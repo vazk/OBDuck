@@ -66,7 +66,7 @@ bus*, and these tools are far better at that than anything you'll write.
 |---|---|
 | **LVGL 9.x** | ✅ The UI toolkit. Mature, good ESP-IDF integration, JPEG/PNG decoders, and real partial-refresh support. |
 | `esp_lcd` + `esp_lcd_panel_io_spi` (QSPI mode) | ✅ The panel transport. IDF-native, DMA. |
-| `esp_lcd_co5300` / `esp_lcd_sh8601` components | ✅ Check the ESP Component Registry for the driver matching your chosen panel before buying the board. |
+| **`waveshare/esp_lcd_sh8601`** | ✅ The driver for the chosen board (D-006). Also `waveshareteam/Waveshare-ESP32-components` on GitHub, and `maucke/esp_lcd_sh8601` as an alternative fork. |
 | `Xinyuan-LilyGO/T-Display-S3-AMOLED-1.43-1.75` | 📖 Board support + examples if you go LilyGO/SH8601. |
 | Waveshare ESP32-S3-Touch-AMOLED wiki/demos | 📖 Board support if you go Waveshare/CO5300. |
 | `moononournation/Arduino_GFX` | 🤔 Broad AMOLED controller support, but Arduino-flavoured. Useful for quick bringup, not for the final IDF build. |

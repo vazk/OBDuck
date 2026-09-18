@@ -102,7 +102,12 @@ device into the laptop over USB *is* the authorisation gesture (see `05-security
 
 ## Device C — AMOLED display
 
-**Panel/board options** (all 466×466 round, QSPI, PSRAM on board):
+> **DECIDED (D-006): Waveshare ESP32-S3-Touch-AMOLED-1.43** for prototype and production.
+> Driver is **SH8601** with **FT3168** touch (not CO5300/CST820 — that pairing is on other
+> Waveshare AMOLED variants; verify by reading the panel ID at bringup). Board notes, pinout
+> caveats and the graphics budget are in [`10-display-ui.md`](10-display-ui.md).
+
+**Panel/board options** (all 466×466 round, QSPI, PSRAM on board) — kept for reference:
 
 | Board | Panel driver | Touch | Notes |
 |---|---|---|---|

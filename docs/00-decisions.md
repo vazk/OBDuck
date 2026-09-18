@@ -102,3 +102,125 @@ display** (~1 A total at 12 V, and voltage drop stops mattering).
   link into firmware.
 - **Never commit real keys, VINs, or vehicle logs.** `.gitignore` already excludes
   `secrets/` and key material; add a pre-commit check before the repo goes public.
+
+## D-006 — Display board: Waveshare ESP32-S3-Touch-AMOLED-1.43, prototype and production
+
+Good choice: 16 MB flash, 8 MB PSRAM, touch, IMU, RTC, SD slot, and a maintained driver
+(`waveshare/esp_lcd_sh8601` on the ESP Component Registry). Keeping the same module for
+production with a custom carrier is the right shape — you keep the panel bringup and only
+redo the parts you control.
+
+**Correction to an earlier note in `03-hardware.md`:** the 1.43 board's driver is **SH8601
+with FT3168 touch**, not CO5300/CST820 (that pairing belongs to other Waveshare AMOLED
+variants). **Verify by reading the panel ID at bringup** rather than trusting any document,
+including this one — Waveshare ships variants under similar names.
+
+**The published pinout table has real errors.** It lists `GPIO49`, which does not exist on
+ESP32-S3 (GPIO0–21 and GPIO26–48 only), and double-assigns GPIO9 and GPIO38. Trust the
+schematic and a meter. Free GPIOs are approximately GPIO0–8, GPIO15–18, GPIO21, GPIO45–47;
+you need three (`TWAI_TX`, `TWAI_RX`, `POS`), avoiding strapping pins GPIO0/3/45/46.
+
+For the production carrier, the additions are small: TCAN1044V, a 12 V→5 V buck, the 5-pin
+bus connector, and the `POS` chain. Details in `10-display-ui.md`.
+
+## D-007 — Licensing: recommendation (your call, not yet decided)
+
+*Not legal advice — but two specifics here have teeth and are worth knowing before you pick.*
+
+**Recommendation: MPL-2.0 for firmware, GPLv3 for the desktop app, Apache-2.0 for the
+protocol spec and generated bindings.** Reasoning:
+
+**Why not GPLv3 on firmware — the secure boot conflict.** GPLv3 §6 requires "Installation
+Information" for User Products: if you ship a consumer device, you must give users what
+they need to install modified versions. You plan **Secure Boot v2 with fused keys**
+(`05-security.md`), whose entire purpose is to prevent exactly that. The two are in direct
+opposition. You'd have to abandon secure boot, ship signing keys, or accept a compliance
+problem. GPLv2 lacks that clause and avoids this specific trap.
+
+**Why copyleft on ESP32 firmware is awkward regardless — the Wi-Fi blobs.** ESP-IDF's
+`esp_wifi` links **closed-source precompiled libraries** (`libnet80211.a`, `libpp.a`,
+`libphy.a`). A strong copyleft licence requires distributing complete corresponding source
+for the whole combined work, and you cannot — you don't have it. Projects in this situation
+either add a linking exception or choose a licence that doesn't create the problem.
+
+**Why MPL-2.0 fits.** File-level copyleft: anyone modifying *your* files must publish those
+changes, which is probably the protection you actually want. But it explicitly permits
+combining with proprietary or binary-only code, so the blobs are a non-issue, and it has no
+anti-tivoization clause, so secure boot is a non-issue. It is also GPL-compatible, so
+GPL-licensed projects can still use your code.
+
+**Why Apache-2.0 for the protocol spec and generated bindings specifically.** An open
+protocol that nobody can implement without adopting your licence isn't open. If you want
+third-party displays or a Python client to exist, the spec and bindings must be permissive.
+Apache-2.0 also carries an explicit patent grant, which matters in automotive.
+
+**Why GPLv3 is fine for the Electron app.** No blobs, no fused keys, and it's the component
+most likely to be forked into a commercial product — which is where copyleft earns its keep.
+
+**If you want one licence for everything:** GPLv2-only avoids the secure boot conflict but
+not the blob issue. Weigh that against the simplicity.
+
+Caveat worth checking either way: some automotive prior art you'll want to borrow from
+(decoders, seed/key work) is GPL. Borrowing GPL code into MPL firmware makes the combined
+work GPL — check the licence of anything you lift *before* you lift it.
+
+## D-008 — Protocol versioning is a first-class requirement
+
+Answering the truncated phase-1 item. Full design in **[`09-versioning.md`](09-versioning.md)**.
+The shape of it:
+
+- **Three independent version numbers** — `proto_version` (wire), `schema_hash` (signal
+  dictionary), `fw_version` (per device). Conflating them is the classic mistake.
+- **Backward compatibility comes from the schema indirection**: layouts reference signals
+  *by name*, resolved through a dictionary pushed over `ctl`. Adding a signal therefore
+  needs **no display firmware update**. This is why hardcoding slot indices into display
+  firmware would be a serious mistake.
+- **Capability flags over version comparison** — `peer.capabilities & CAP_X`, not
+  `peer.version >= N`. Version comparison ages badly and breaks third-party implementations
+  of an open protocol.
+- **Three mismatch tiers** — compatible / degraded / incompatible — each with a defined,
+  *visible* behaviour. The governing rule is a safety rule: **never render data you cannot
+  prove you understand.** A gauge showing wrong units is worse than one showing nothing.
+- **Append-only slots with tombstones.** Changing a signal's unit or meaning is a rename,
+  not an edit; `gen_schema.py` enforces this in CI.
+- **OTA order: consumers before producers** — displays, then B, then A.
+
+## D-009 — Touch in scope, with multiple views per display
+
+Each display holds a *set* of views and switches locally; view changes never round-trip
+through device A. Independent switching by default, ganged (`follow_group`) opt-in, with
+ganging coordinated display-to-display on the CAN bus.
+
+**The interaction model is constrained by the fact that people touch this while driving**,
+more than by anything technical: horizontal swipe for view changes, long-press (not tap) for
+a menu, no nested menus, ~15 mm minimum targets, and an optional lock-while-moving mode.
+Configuration belongs in the desktop app, not on a 1.43" round screen at speed.
+
+This also confirms the control plane is genuinely bidirectional — `InputEvent` travels
+upstream. Details in [`10-display-ui.md`](10-display-ui.md).
+
+## D-010 — Device B grows into a standalone controller (phase 3)
+
+Device B is two separable concerns and should be built that way from day one:
+
+- **`host_link`** — the USB bridge to the laptop.
+- **`network_owner`** — provisioning, key custody, policy, device inventory, version
+  reporting.
+
+Today they live in one small device. In phase 3, B gains its own display, logging and
+flashing capability, and `network_owner` stays with it while `host_link` becomes optional.
+
+**One design consequence to honour now: the provisioning ceremony must not *require* a
+laptop.** Today, USB-cable enrolment is the strongest and simplest option (`05-security.md`)
+and should remain the default. But design the ceremony so a device with a display and a
+button can run the numeric-comparison confirmation standalone — that's what B becomes. If
+you bake "the Electron app is the only thing that can enrol a device" into the protocol,
+phase 3 forces a redesign of the security model, which is the worst thing to redesign.
+
+Similarly, the **device inventory and version-mismatch view** (D-008) is a `network_owner`
+responsibility, not a desktop-app feature. Build it as a protocol capability that the
+Electron app merely *renders*, so it moves to B's own screen later for free.
+
+No hardware decision needed yet — but if phase-3 B wants a large display plus logging plus
+flashing, revisit whether an S3 is still the right part, or whether it wants more flash and
+a bigger panel interface.
