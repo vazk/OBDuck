@@ -10,8 +10,8 @@ displays and a desktop application.
 
 | Type | Role |
 |---|---|
-| **A** | OBD-II bridge — CAN interface, the only publisher of vehicle telemetry |
-| **B** | USB host link — bridges to the Electron app; owns the network's keys; becomes a standalone controller in phase 3 |
+| **A** | OBD-II bridge — CAN interface, the only publisher of vehicle telemetry, and the network manager |
+| **B** | USB host link — bridges to the Electron app; issues membership certificates; becomes a standalone controller in phase 3 |
 | **C** | AMOLED display — subscribes to telemetry; 2–8 units on a shared CAN bus; touch, multiple views |
 | **D** | TPMS receiver (phase 2) — 315/433 MHz |
 
@@ -30,6 +30,7 @@ displays and a desktop application.
 | [08 — Open questions](docs/08-open-questions.md) | Remaining unknowns |
 | [09 — Versioning & compatibility](docs/09-versioning.md) | Three version numbers, mismatch tiers, OTA ordering |
 | [10 — Display UI & touch](docs/10-display-ui.md) | Board notes, graphics budget, views, interaction model |
+| [11 — Addressing & roles](docs/11-addressing-and-roles.md) | Logical addressing, the manager role, granted vs advertised capabilities |
 
 ## The short version
 

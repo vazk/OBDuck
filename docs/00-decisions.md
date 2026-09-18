@@ -224,3 +224,106 @@ Electron app merely *renders*, so it moves to B's own screen later for free.
 No hardware decision needed yet — but if phase-3 B wants a large display plus logging plus
 flashing, revisit whether an S3 is still the right part, or whether it wants more flash and
 a bigger panel interface.
+
+## D-011 — SH8601 + FT3168 is fine; keep the board
+
+Short answer: **not worse, and arguably better supported.** No reason to change.
+
+For a gauge application the four things that matter are QSPI, partial-window addressing
+(MIPI DCS `CASET`/`RASET`), a tearing-effect signal, and software brightness control.
+**Both ICs have all four.** CO5300 does TE via `0x35` and brightness via `0x51`; SH8601A has
+*two* TE mechanisms (a UCS-command one and a better MCS-command one) plus `TEM (0x35)` /
+`TESCAN (0x44)`. Nothing in your use case distinguishes them.
+
+Where SH8601 is actually ahead:
+
+- Espressif hosts the SH8601A datasheet themselves under `esp-iot-solution`.
+- `waveshare/esp_lcd_sh8601` is a first-party ESP Component Registry package, with
+  `maucke/esp_lcd_sh8601` as an alternative fork and a `Waveshare-ESP32-components` GitHub
+  repo behind it.
+- LilyGO's AMOLED boards use SH8601 too, so the community bug-fixing pool is larger.
+- ESPHome, LVGL-forum and Rust (`sh8601-rs`) implementations all exist to cross-reference
+  when something misbehaves.
+
+One small practical note: **chip ID on register `0xDA` reads `0x86` for SH8601 and `0xFF`
+for CO5300.** `0xFF` is also what you read from a bus that isn't responding, so SH8601's ID
+is the more useful one for a bringup self-test — a genuine (if minor) advantage.
+
+**FT3168 vs CST820**: FT3168 is FocalTech, whose touch parts are among the best-documented
+in this class. CST820 (Hynitron) does hardware gesture recognition, but that's not an
+advantage here — LVGL 9 detects gestures itself via `LV_EVENT_GESTURE`, so the controller
+only needs to report coordinates. Either is fine; FT3168 is not a downgrade.
+
+**Keep the board.** The only real risk is buying a differently-revved unit under the same
+name, which is why `10-display-ui.md` says to read the panel ID at bringup rather than trust
+any document.
+
+## D-012 — Licensing deferred
+
+Deferred until the software shape and the dependency set are clearer. The analysis in D-007
+stands for when you come back to it (the GPLv3/secure-boot conflict and the closed Wi-Fi
+blobs don't go away).
+
+**One thing to start now, though, because deferring the decision does not defer the
+constraint: keep a dependency licence inventory from the first commit.** If you lift GPL
+code — and some of the CAN and seed/key prior art you'll want *is* GPL — the licence choice
+gets made for you retroactively. A `THIRD_PARTY.md` listing each dependency, its licence and
+where it's linked costs ten minutes now and avoids an unpickable mess later.
+
+Practical rule until the decision is made: **prefer permissively-licensed dependencies
+(Apache-2.0 / MIT / BSD / zlib) in firmware**, and if you want to use something GPL, note it
+explicitly as a decision point rather than letting it in quietly.
+
+## D-013 — Device A is the network manager; owner and manager are split
+
+**Confirmed: device A creates and runs the network.** It's connected to the car, always
+present, the data source and the natural time base. Correct call.
+
+**Refinement: split "owner" from "manager."** Full design in
+[`11-addressing-and-roles.md`](11-addressing-and-roles.md).
+
+- **Owner** = an offline signing key held by the desktop tooling. Decides which devices may
+  exist. Acts rarely, needs a UI.
+- **Manager** = device A. Runs the network: roster, address assignment, group key and
+  rotation, schema, time base. Acts continuously, **needs no UI**.
+
+The split exists because device A has no display and no buttons and lives under the dash, so
+it cannot run any join ceremony requiring human confirmation. It doesn't need to: a joining
+device presents a **certificate signed by the owner key**, A verifies the signature, done.
+No pairing window means no window to attack. This supersedes `05-security.md`'s description
+of device B as network owner; USB commissioning is unchanged and remains the mechanism.
+
+**And the capability point, which is the important half:** split what a device *advertises*
+from what it is *granted*.
+
+- `capabilities` in `DeviceInfo` — "what I can do". Self-declared. For feature negotiation.
+  **Not trustworthy.**
+- `grants` in the certificate — "what I'm allowed to do". Signed by the owner, **enforced by
+  device A.**
+
+A display advertising `CAP_CAN_WRITE` proves nothing; its certificate never granted it, so A
+refuses. That gives least privilege for free, and makes phase-2 flashing authority something
+you *issue* to a specific device rather than an inherent property of being device B.
+
+## D-014 — Addressing: 1-byte logical addresses over addressed broadcast
+
+**ESP-NOW has no IP layer** — it's 802.11 vendor action frames addressed by MAC. So the
+`1.1.1.1 / 1.1.1.2 / …` idea becomes a **1-byte logical address in our own header**,
+assigned by device A at provisioning:
+
+```
+0x00  broadcast     0x01  device A (manager)     0x10–0x1F  device B class
+0x20–0x3F  device C displays                     0x40–0x4F  device D accessories
+```
+
+**Not** encoded in the MAC via `esp_wifi_set_mac`: address assignment belongs to
+provisioning rather than to the firmware image (otherwise replacing a failed display is a
+reflash), it would discard the factory MAC as a debugging handle, and it invites treating a
+spoofable MAC as identity when identity is the keypair and certificate.
+
+**The part that matters most: send everything as addressed broadcast.** ESP-NOW's 20-peer /
+17-encrypted limits apply only to the *send* path, broadcast needs exactly one peer entry
+regardless of listener count, and receiving does not require the sender to be in your peer
+list. So a `dst` byte plus receiver-side filtering addresses any number of devices with zero
+peer management — **which removes the fleet-size ceiling in R-05 entirely.** Real unicast
+peers get added only around `ctl` bulk transfers where the link-layer ACK earns its keep.

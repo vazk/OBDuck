@@ -128,6 +128,12 @@ Hard numbers from the ESP-IDF docs:
 - All devices must sit on the **same Wi-Fi channel**. If any device also associates to an
   AP, that AP dictates the channel and everyone must follow.
 
+> **PEER CEILING RESOLVED (D-014).** The 20-peer / 17-encrypted limits apply only to the
+> *send* path; broadcast needs one peer entry regardless of listener count, and receiving
+> needs no peer entry at all. Addressed broadcast (a `dst` byte + receiver-side filtering)
+> therefore removes the fleet-size ceiling. The payload and broadcast-encryption limits
+> above still stand.
+
 ### R-06 — The transport you actually need doesn't exist off the shelf (quite). **MEDIUM**
 
 Espressif's `espressif/esp-now` component gets you a long way — ECDH + AES128-CCM security,

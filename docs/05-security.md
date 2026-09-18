@@ -40,6 +40,12 @@ Each device gets a **per-device keypair generated on first boot**, never leaving
   never read, only invoke. Deriving device secrets through it means even a full firmware
   compromise doesn't leak the root secret.
 
+> **SUPERSEDED IN PART (D-013).** This document describes device B as the network owner.
+> The refined model splits that role: the **owner** is an offline signing key held by the
+> desktop tooling, and the **manager** is **device A**. USB commissioning below is unchanged
+> and remains the mechanism. See [`11-addressing-and-roles.md`](11-addressing-and-roles.md)
+> for the join flow, the roster, and the advertised-vs-granted capability distinction.
+
 ## Provisioning — the join ceremony
 
 The security of the whole system reduces to: *how does a device prove it is allowed in?*
