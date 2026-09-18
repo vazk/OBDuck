@@ -1,0 +1,26 @@
+# ESP-IDF
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+dependencies.lock
+.devcontainer/
+*.pyc
+__pycache__/
+
+# Node / Electron
+node_modules/
+dist/
+out/
+.vite/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# Secrets — never commit provisioning material
+secrets/
+*.pem
+*.key
+network_key.bin
