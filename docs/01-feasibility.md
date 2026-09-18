@@ -29,6 +29,10 @@ it is car-specific.
 
 ---
 
+> **Decisions since this was written are in [`00-decisions.md`](00-decisions.md).**
+> D-001/D-002 close out R-01; D-002 substantially mitigates R-04; D-003 raises the stakes
+> on R-02/R-03; D-004 resolves R-09 in favour of a multi-drop bus.
+
 ## Risk register
 
 ### R-01 — ESP32-S3 has no CAN-FD. This may be a blocker depending on the car. **HIGH**
@@ -54,6 +58,9 @@ moved to CAN-FD or DoIP (UDS over Ethernet). Options:
 **Recommendation: design device A with MCP2518FD from the start**, and treat the internal
 TWAI as a spare/second channel. Cheap insurance.
 
+> **RESOLVED (D-001/D-002).** Target vehicles are pre-2015 and 2015–2020, possibly newer.
+> Device A ships with MCP2518FD + TCAN1043-Q1 from revision 1. Risk closed.
+
 ### R-02 — Writing to a live vehicle bus is genuinely hazardous. **HIGH**
 
 This is a legitimate hobbyist/tuning domain and plenty of open-source prior art exists
@@ -73,6 +80,12 @@ This is a legitimate hobbyist/tuning domain and plenty of open-source prior art 
 - Develop against a **bench ECU** (junkyard unit + bench harness) before ever touching
   your own car. Budget for one.
 - Every flash preceded by a **full read-back and archive** of the original image.
+
+> **ELEVATED (D-003).** The phase-2 target is a **stock OEM ECU**, which is the worst case
+> on this axis. The bench ECU is now a hard prerequisite, and the real blocker is obtaining
+> the `SecurityAccess` seed/key algorithm and checksum routines — not the ESP32 side, which
+> is comparatively trivial. Split phase 2 into **2a: read and archive** (safe, useful,
+> exercises the whole transport) and **2b: write**. Ship 2a first.
 
 ### R-03 — Security gateways will block writes on many modern cars. **MEDIUM-HIGH**
 
@@ -97,6 +110,10 @@ Design implications:
   ordinary UART/TWAI pins cannot wake from deep sleep).
 - Add a low-voltage cutoff: below ~11.8 V for N minutes, latch off.
 - Target: **< 1 mA** total in sleep. Measure it, don't estimate it.
+
+> **MITIGATED (D-002).** TCAN1043-Q1's INH output gates the buck's enable pin, so the buck
+> and the ESP32 are genuinely unpowered while the vehicle sleeps and a CAN wake-up pattern
+> restarts them. Sleep draw becomes the transceiver's own, not the system's. Still measure it.
 
 ### R-05 — ESP-NOW ceilings you will hit. **MEDIUM**
 
@@ -155,6 +172,11 @@ no cabling. The chain earns its keep only if you need >17 devices, deterministic
 or RF-quiet operation. See `06-daisy-chain.md` for the honest comparison — but note the
 chain is still worth building because it gives you a wired fallback and a clean way to
 auto-assign roles by position.
+
+> **RESOLVED (D-004).** 2–8 displays distributed around the dash. That is past the point
+> where a point-to-point UART chain is sensible (8-deep single point of failure, long
+> single-ended runs next to ignition noise), so the wired path becomes a **multi-drop CAN
+> bus**. The radio path stays as the fallback, behind the same link abstraction.
 
 ### R-10 — CAN termination on off-the-shelf breakout boards. **LOW (but bites everyone)**
 

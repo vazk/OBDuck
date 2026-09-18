@@ -1,4 +1,8 @@
-# Type-C daisy chain: transport and role autodiscovery
+# Type-C display network: transport and role autodiscovery
+
+> **Revised by D-004.** With 2–8 displays distributed around the dash, the wired path is a
+> **multi-drop CAN bus**, not a point-to-point UART chain. The original UART analysis is
+> kept below because it remains the right answer for a 2–3 display, single-pod build.
 
 ## First, the question worth asking
 
@@ -6,161 +10,170 @@ You asked how to wire the chain. The prior question is **whether to wire it at a
 
 Since `rt` telemetry is an ESP-NOW **broadcast**, every type-C display can simply listen.
 Adding a sixth display costs device A literally nothing — no extra peer, no extra packet,
-no extra CPU. The wireless-only design has no connectors, no cables behind a dash, no
-chain-position logic, and no head-node single point of failure.
+no extra CPU. The wireless-only design has no connectors and no cables behind a dash.
 
-The chain earns its place if — and only if — one of these is true:
+At **8 displays** the calculus shifts, though, and the wire earns its place:
 
-- You need **more than ~17 devices**, or want to avoid the ESP-NOW peer ceiling entirely.
-- You need **deterministic latency/jitter** that 2.4 GHz in a metal box can't promise.
-- You want a **wired fallback** when RF is congested (track days, car meets, dyno rooms).
-- Displays are **mechanically ganged anyway** (a cluster pod) so one cable serves both
-  power and data, and you want a single USB-C feeding the stack.
+- You're near the ESP-NOW ceilings (20 peers total, 17 encrypted max, default 7).
+- Eight radios all waking for every broadcast, in a metal box, is a lot of RF for data
+  that's travelling 40 cm.
+- The displays need a power cable run to them regardless. Once you're pulling a cable,
+  two more conductors for data are nearly free.
 
-That last one is probably your real motivation, and it's a good one. **Recommendation:
-build both.** The chain is a `link_wire` implementation behind the same `LinkOps` vtable
-as `link_espnow`; a type-C display uses whichever is present. That's maybe 400 extra lines
-and it makes the chain optional rather than load-bearing.
+**Build both.** The bus is a `link_wire` implementation behind the same `LinkOps` vtable
+as `link_espnow`; a display uses whichever is present, preferring the wire. That keeps the
+wired path optional rather than load-bearing, and gives you a clean RF-free fallback.
 
-## Transport options, honestly compared
+## Transport options, compared
 
-| Option | Wires | Rate | Extra HW | Multi-drop | Verdict |
+| Option | Wires | Rate | Extra HW | Multi-drop | Verdict at 8 nodes |
 |---|---|---|---|---|---|
-| **UART chain** | 3 (TX, RX, GND) | 2–5 Mbit/s | none | no (point-to-point hops) | ✅ **Recommended** |
-| **CAN/TWAI** | 2 + GND | 1 Mbit/s | transceiver per node (~$0.50) | yes | Good, but burns the only TWAI |
-| **RS-485** | 2 + GND | 10 Mbit/s | transceiver per node | yes (half-duplex) | Good for long/noisy runs |
-| **I2C** | 2 + GND | 0.4–1 Mbit/s | none | yes | ❌ Not over cables |
-| **SPI** | 4–5 | 40 Mbit/s | none | needs CS per node | ❌ Awkward to chain |
-| **USB** | — | 12 Mbit/s | — | — | ❌ One OTG port, device *or* host |
+| **CAN/TWAI** | 2 + GND | 1 Mbit/s (8 with FD) | TCAN1044V/node (~$0.60) | **yes** | ✅ **Recommended** |
+| RS-485 | 2 + GND | 10 Mbit/s | transceiver/node | yes (half-duplex) | ✅ Equivalent alternative |
+| UART chain | 3 (TX, RX, GND) | 2–5 Mbit/s | none | no (hops) | 🤔 Right for 2–3 nodes only |
+| I2C | 2 + GND | 0.4–1 Mbit/s | none | yes | ❌ Not over cables |
+| SPI | 4–5 | 40 Mbit/s | none | needs CS/node | ❌ Awkward to chain |
+| USB | — | 12 Mbit/s | — | — | ❌ One OTG port, device *or* host |
 
-### Why UART wins for this
+### Why CAN wins at this scale
 
-- **Zero additional hardware**, which was your constraint. ESP32-S3 has 3 UARTs; native
-  USB Serial/JTAG handles the console, so UART1 and UART2 are both free — exactly the two
-  you need (in and out).
-- 2 Mbit/s over a short shielded cable is routine; you need ~80 kbit/s. Enormous margin.
-- Point-to-point links mean **no addressing, no arbitration, no bus contention** — and the
-  hop structure is what gives you free position numbering (below).
-- It degrades gracefully: unplug the third display and the first two keep working.
+- **No topology.** Any display taps the bus at any point. Adding a ninth is plugging it in.
+- **A dead node doesn't break its neighbours.** This is the decisive argument: an 8-deep
+  UART chain is an 8-deep single point of failure, and one relay rebooting on a pothole
+  takes out every display downstream of it.
+- **Differential signalling** with real common-mode rejection, in a cabin full of ignition
+  noise, injector drivers and a switching alternator. This is exactly the environment CAN
+  was designed for.
+- **Arbitration and error handling are in silicon**, not in your forwarding code.
+- The displays' internal TWAI controllers are **otherwise completely idle**. You're
+  spending a $0.60 transceiver and a peripheral you weren't using.
+- 1 Mbit/s classic CAN against your ~80 kbit/s need is 8% bus load. Ample. And your
+  message set maps naturally onto CAN IDs = topics, with priority for free.
+
+### Why not a UART chain here
+
+It's the right answer at 2–3 co-located displays: three wires, zero extra hardware, and
+the hop structure gives you position numbering for free. At 8 units spread around a dash
+it inverts — single-ended signalling over long runs, 8 hops of forwarding logic that can
+wedge, and cascading failure. Keep it as the documented option for a minimal build.
 
 ### Why not I2C
 
 I2C was designed for chips on one board. Over cables you get capacitance, ringing, no
-noise immunity, and a bus that latches up when one device holds SDA low. Multi-master is
-painful. In an automotive electrical environment this will fail intermittently, which is
-the worst way for anything to fail. Don't.
-
-### Why CAN is the respectable runner-up
-
-If you're willing to spend a transceiver per node, CAN gives you a genuine multi-drop bus:
-no chain topology at all, any display plugs into any point, differential signalling with
-real noise immunity, and built-in arbitration. The cost is that it consumes the S3's only
-TWAI controller (fine on a display, which has no other CAN use) and adds a part. If you
-ever find the UART chain fighting electrical noise, this is the escalation path.
+noise immunity, and a bus that latches up when one device holds SDA low. In an automotive
+electrical environment this fails intermittently, which is the worst way to fail. Don't.
 
 ## Physical link
 
-A 5-pin connector per display, two connectors per display (upstream / downstream):
+Five conductors, bussed except for `POS`:
 
 ```
   1  GND
-  2  VBUS (5 V, from the head's USB-C, current-limited per hop)
-  3  DATA_DOWN   head->tail   (upstream device's TX -> downstream's RX)
-  4  DATA_UP     tail->head   (downstream's TX -> upstream's RX)
-  5  PRESENCE    driven by the upstream device
+  2  +12V        bussed; local buck at each display
+  3  CAN_H       bussed
+  4  CAN_L       bussed
+  5  POS         daisy-chained: POS_OUT of node k -> POS_IN of node k+1
 ```
 
-JST-GH or a small locking connector — not a header, this lives in a vibrating car.
-Twisted pair for DATA_DOWN/GND if runs exceed ~30 cm.
-
-**Power warning:** a single USB-C port gives you 5 V at 0.5–3 A depending on negotiation.
-Each AMOLED display at full brightness can pull several hundred mA. Four displays from one
-USB-C is plausible but tight — budget it, size the wire, and consider injecting power at
-the tail for longer chains. This is a more likely failure than anything protocol-related.
+- JST-GH or a small locking connector. Not a pin header — this lives in a vibrating car.
+- Twisted pair for CAN_H/CAN_L, and **120 Ω termination at the two physical ends of the
+  bus only**. (Opposite of the device A rule, where the vehicle bus is already terminated.)
+- **12 V distribution, not 5 V.** Eight displays at ~250 mA each is ~2 A at 5 V, which a
+  chained cable and its connectors will not carry gracefully. At 12 V it's ~1 A and the
+  voltage drop stops mattering. Each display bucks locally.
 
 ## Role autodiscovery
 
-Your instinct — "devices get roles from how they're wired" — is right, and there's a clean
-deterministic way to do it. Three mechanisms, layered:
+Your instinct — "devices get roles from how they're wired" — is right, and it survives the
+move to a bus. The trick is to keep **one daisy-chained wire purely for position
+discovery** while all data rides the shared bus.
 
-### 1. Am I the head? — the PRESENCE pin
+### 1. Am I the head? — the POS pin
 
-Each device reads its **upstream** PRESENCE pin at boot, with an internal pull-down.
-An upstream device drives its downstream PRESENCE pin high.
-
-```
-no upstream presence  ->  I am the HEAD  ->  enable radio, become the chain's source
-upstream presence     ->  I am a RELAY   ->  radio off, data comes from the wire
-```
-
-This is deterministic, instant, and needs no timing assumptions. Prefer it over:
-
-- **USB VBUS sense** — works (head is the one plugged into USB-C), but breaks the moment
-  you power the stack from a car USB socket at the tail, or bench-power a middle unit.
-  Use it as a *secondary hint*, not the decider.
-- **"Listen for silence on UART_IN for 250 ms"** — tempting and wrong: on cold power-up all
-  devices boot simultaneously, so silence proves nothing. It only works as a fallback after
-  a settling delay, and it's racy. Keep it as a last resort when PRESENCE is unavailable.
-
-### 2. What's my position? — the enumeration token
-
-Classic and robust. The head starts it; each hop increments.
+Each display reads `POS_IN` at boot, with an internal pull-down. A display drives its own
+`POS_OUT` high once it has claimed a position.
 
 ```
-HEAD:      index = 0
-           send downstream:  ENUMERATE { index: 1, chain_epoch: N }
-RELAY k:   receive ENUMERATE { index: i } -> my_index = i
-           if downstream PRESENCE:  forward ENUMERATE { index: i+1 }
-           else:                    send upstream  ENUM_DONE { total: i+1 }
-HEAD:      receives ENUM_DONE -> knows chain length, reports it to device B over ESP-NOW
+POS_IN low at boot, nothing upstream  ->  I am the HEAD  ->  radio on, I source the data
+POS_IN driven high                    ->  I am a MEMBER  ->  radio off, data from the bus
 ```
 
-Each device now knows its position for free, with no configuration, no DIP switches and no
-NVS state. Re-run enumeration whenever PRESENCE changes (hot-plug) or on a watchdog.
+Deterministic, instant, no timing assumptions. Prefer it over:
+
+- **USB VBUS sense** — works (head is the one on USB-C), but breaks as soon as you power
+  the stack from a car socket at the far end, or bench-power a middle unit. Use it as a
+  *secondary hint*, never the decider.
+- **"Listen for silence on the bus for 250 ms"** — tempting and wrong: on cold power-up
+  everything boots at once, so silence proves nothing. Fallback of last resort only.
+
+### 2. What's my position? — the enumeration walk
+
+The POS wire sequences a token that travels over the CAN bus:
+
+```
+HEAD:      claim index 0, drive POS_OUT high
+           broadcast on the bus:  ENUMERATE { index: 1, epoch: N }
+NODE:      on seeing ENUMERATE{index: i} AND my POS_IN just went high:
+              claim index i, drive POS_OUT high
+              broadcast ENUMERATE { index: i+1, epoch: N }
+           (nodes whose POS_IN is still low ignore it — only one node can claim)
+LAST NODE: no successor responds within a timeout
+HEAD:      timeout -> chain length known, report it to device B
+```
+
+Each display learns its position with no configuration, no DIP switches, no NVS state, and
+it's robust to nodes booting in any order. Re-run on any `POS_IN` change (hot-plug) or on
+a periodic watchdog.
 
 ### 3. What do I display? — position-indexed assignment
 
-Position is not the same as purpose. Position 0 showing RPM and position 1 showing boost is
-a *policy*, and policy belongs on the control plane:
+Position is not purpose. "Slot 0 shows RPM" is *policy*, and policy belongs on the control
+plane:
 
 ```
-B -> head (ctl):  SetChainLayout { [ {index: 0, layout_id: "tach"},
-                                      {index: 1, layout_id: "boost"},
-                                      {index: 2, layout_id: "temps"} ] }
+B -> head (ctl):  SetLayout { [ {index: 0, layout_id: "tach"},
+                                 {index: 1, layout_id: "boost"},
+                                 {index: 2, layout_id: "temps"} ] }
 ```
 
-The head relays it down the wire; each device picks the entry matching its own index and
-caches it in NVS. So: **wiring determines identity, the app determines meaning.** Swap two
-displays physically and their layouts follow the sockets — which is almost certainly the
-behaviour you want in a dash pod.
+The head rebroadcasts it on the bus; each display picks the entry matching its own index
+and caches it in NVS. So: **wiring determines identity, the app determines meaning.** Swap
+two displays physically and their layouts follow the sockets — almost certainly what you
+want in a dash pod. Also give each unit a stable `device_id` so the app can offer "pin this
+layout to *this* display regardless of position" as an override.
 
-Give each device a stable `device_id` too, so the app can offer "pin this layout to *this*
-display regardless of position" as an override.
+## Bus discipline
 
-## Forwarding discipline
+Two classes of traffic, two behaviours:
 
-This is where chains usually go wrong. Two classes of traffic, two behaviours:
+- **`rt` frames — fire and forget.** Broadcast on the bus, no acknowledgement, no
+  retransmission. A depth-1 overwrite ring on the transmit side: if the previous frame
+  hasn't gone out yet, **replace it**, never queue. Stale telemetry is worthless, and a
+  queue that slowly builds is a latency bug that only appears after ten minutes of driving.
+  On classic CAN, an 8-byte payload means an RT frame spans several CAN frames — use a
+  low (high-priority) ID range so telemetry always wins arbitration.
+- **`ctl` frames — end-to-end ARQ**, between the head and the specific target device. Do
+  *not* implement per-hop reliability; on a bus there are no hops, and end-to-end is much
+  easier to reason about. Use a high (low-priority) ID range so a 60 KB image transfer can
+  never delay a tachometer update.
 
-- **`rt` frames — cut-through, never queue.** Forward as bytes arrive; do not wait for the
-  full frame, do not buffer more than one. If the downstream link is busy, **drop**. A
-  depth-1 overwrite ring per hop. Stale telemetry is worthless; a queue that builds is a
-  latency bug that appears only after ten minutes of driving.
-- **`ctl` frames — store, verify CRC, then forward.** These must arrive intact. A relay
-  ACKs its upstream only after the downstream hop ACKs, or (simpler and better) treat the
-  chain as a dumb pipe and run the ARQ **end to end** between the head and the target
-  device, with relays doing pure byte forwarding. End-to-end is much easier to reason
-  about; per-hop ARQ is a lot of state for no gain at these distances.
+The CAN ID layout is worth designing deliberately, because arbitration priority falls out
+of it for free:
 
-Also: **the UP direction matters.** Relays need to send subscriptions, enumeration
-responses, errors and touch events back to the head. Don't design a one-way chain and then
-discover you need a return path.
+```
+  0x100–0x1FF   rt broadcast, by topic          (highest priority)
+  0x200–0x2FF   enumeration / heartbeat / status
+  0x600–0x6FF   ctl, addressed by device index  (lowest priority)
+```
 
 ## Failure behaviour to decide now
 
-- A relay reboots mid-drive → downstream displays go dark. Should the head detect the gap
-  (PRESENCE drop / heartbeat timeout) and re-enumerate? Yes. How fast? Sub-second.
-- A display sees no `rt` frame for N ms → show a clear "no data" state, not a frozen last
-  value. **A gauge stuck at the last-known RPM is actively dangerous.** Stale-data timeout
-  and a visible degraded state are a safety requirement, not a nicety.
-- Chain and radio both present → head prefers the wire, falls back to radio, and says which
-  it's using in a status field so you can debug it from the laptop.
+- A display drops off the bus → head detects a missed heartbeat within ~500 ms, reports it
+  to device B, and re-enumerates if `POS` changed.
+- **A display sees no `rt` frame for N ms → it must show a clear "no data" state, never a
+  frozen last value.** A gauge stuck at the last-known RPM is actively dangerous. Stale-data
+  timeout and a visible degraded state are a safety requirement, not a nicety.
+- Bus and radio both available → prefer the bus, fall back to radio, and expose which one
+  is in use as a status field so you can debug it from the laptop.
+- Head fails → do any members promote themselves? Simplest answer: no, they fall back to
+  ESP-NOW individually. Decide this explicitly rather than discovering it in traffic.

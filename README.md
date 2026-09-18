@@ -12,19 +12,20 @@ displays and a desktop application.
 |---|---|
 | **A** | OBD-II bridge — CAN interface, the only publisher of vehicle telemetry |
 | **B** | USB host link — bridges to the Electron app; owns the network's keys |
-| **C** | AMOLED display head — subscribes to telemetry; daisy-chainable |
+| **C** | AMOLED display — subscribes to telemetry; 2–8 units on a shared CAN bus |
 | **D** | TPMS receiver (phase 2) — 315/433 MHz |
 
 ## Documents
 
 | | |
 |---|---|
+| [00 — Decision log](docs/00-decisions.md) | **What's been decided and why** — read with 01 |
 | [01 — Feasibility & risk register](docs/01-feasibility.md) | Verdict, and the eleven things that can hurt you |
 | [02 — Architecture](docs/02-architecture.md) | Layers, the two planes, pub/sub, repo layout |
 | [03 — Hardware](docs/03-hardware.md) | Peripheral budget, per-device BOM notes |
 | [04 — Protocol](docs/04-protocol.md) | Framing, serialization, the RT frame, reliable transport |
 | [05 — Security](docs/05-security.md) | Threat model, identity, provisioning ceremony, phase-2 authorisation |
-| [06 — Daisy chain](docs/06-daisy-chain.md) | Chain transport options, role autodiscovery |
+| [06 — Display network](docs/06-daisy-chain.md) | Multi-drop bus, role autodiscovery by wiring |
 | [07 — Libraries](docs/07-libraries.md) | What to reuse, what to write |
 | [08 — Open questions](docs/08-open-questions.md) | **Answer these first** |
 
@@ -36,13 +37,16 @@ key lifecycle, and managing four firmware targets against one evolving protocol.
 
 Three decisions are worth making before any code:
 
-1. **Put an MCP2518FD on device A** so CAN-FD can never block you (ESP32-S3's internal TWAI
-   is classic CAN only, and will emit error frames on an FD bus).
+1. **MCP2518FD + TCAN1043-Q1 on device A** — CAN-FD capability so newer cars can never
+   block you, and the transceiver's INH pin gating the buck so the dongle doesn't drain
+   the battery. (Decided: D-001, D-002.)
 2. **Split the protocol into two planes** — a lossy broadcast real-time plane with a packed
    fixed-layout frame, and a reliable unicast control plane using nanopb — both generated
    from one schema shared with the Electron app.
 3. **Provision over USB, not over the air.** Plugging a device into the laptop *is* the
    authorisation gesture; it removes the RF window where provisioning attacks live.
 
-Phase 2's difficulty is almost entirely about your specific car, not about the ESP32.
-See Q1 and Q2 in the open questions.
+Phase 2 targets a stock OEM ECU, so its difficulty is almost entirely about obtaining the
+`SecurityAccess` seed/key algorithm and checksum routines for your platform — not about the
+ESP32, whose part is comparatively trivial. Split it into **2a: read and archive** (ship
+this first) and **2b: write**. A bench ECU is a hard prerequisite. See D-003.

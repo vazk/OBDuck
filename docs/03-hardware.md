@@ -42,17 +42,40 @@ with a low-Iq mode (e.g. TPS62840/TPS62125-class, or an automotive part like the
 MP2338 family), add a bidirectional TVS (SMBJ26CA-ish) plus a series reverse-polarity
 FET on the 12 V input, and **do not fit an always-on power LED**. Target < 1 mA asleep.
 
-**CAN transceiver.** Options: SN65HVD230/232 (3.3 V, well proven, used by RejsaCAN),
-TJA1051T/3 (has a VIO pin for 3.3 V logic, 5 V bus side — better common-mode behaviour),
-or MCP2562FD if you go FD. Whichever you pick:
+**CAN controller (decided, D-001).** **MCP2518FD on SPI2** is the primary channel —
+classic CAN *and* CAN FD. The internal TWAI is wired to a second transceiver as a spare
+or second-bus channel. This eliminates R-01 outright and costs about $3.
+
+**CAN transceiver (decided, D-002): TCAN1043-Q1.** The MCP2518FD is a *controller*; it
+still needs a transceiver, so yes — a TCAN10xx-class part is required.
+
+Note what this rules out: **SN65HVD230/232 is classic-CAN only (~1 Mbit/s)** and cannot
+be used on an FD-capable design, despite being the part in most ESP32 CAN reference
+designs including RejsaCAN. Don't copy that choice across.
+
+TCAN1043-Q1 over the cheaper 8-pin TCAN1044V here for one reason: **the INH output**.
+
+```
+CAN bus ──> TCAN1043 ──INH──> buck EN
+                          └─> buck OFF while the vehicle sleeps
+   wake-up pattern on bus ──> INH asserts ──> buck starts ──> ESP32 boots
+```
+
+That collapses the dongle's parasitic draw (R-04) to the transceiver's own sleep current,
+rather than "ESP32 in deep sleep with the buck, the transceiver and everything else still
+powered". It is a materially better power architecture than gating things in firmware, and
+worth the 14-pin package and two extra GPIOs.
+
+- 14-pin SOIC/VSON, VIO 2.8–5.5 V, ±58 V bus fault (±70 V on `H` variants).
+- 2 Mbit/s base part; specify the **`-G` variant for a 5 Mbit/s FD data phase**.
+- Standby *and* sleep modes, local and remote (ISO 11898-2:2016 WUP) wake.
+
+Regardless of part:
 
 - **No 120 Ω termination on the dongle** (R-10). If your dev board has one, cut it.
-- Add a "silent/listen-only" capability — TWAI has a listen-only mode; use it as the
-  power-on default so the device physically cannot disturb the bus before you mean it to.
-
-**CAN controller decision.** Recommended: **MCP2518FD on SPI2** as the primary channel
-(classic + FD), internal TWAI wired to an optional second transceiver as a spare. This
-costs about $3 and eliminates R-01 entirely.
+- Add a "silent/listen-only" capability — both TWAI and the MCP2518FD have listen-only
+  modes; use it as the power-on default so the device physically cannot disturb the bus
+  before you mean it to.
 
 **Write-enable.** A physical jumper or momentary button that gates TX. Firmware boots
 read-only, always. Phase 2 flashing additionally requires a host-signed authorisation.
@@ -100,8 +123,28 @@ Waveshare CO5300 boards have the better-maintained ESP-IDF/BSP path today.
 - Design gauges as small dirty regions from the start (R-08).
 - Implement pixel-shift anti-burn-in before you have 100 hours on a panel, not after.
 
-**Chain connector.** See `06-daisy-chain.md`. Reserve 5 pins: `GND`, `CHAIN_TX`,
-`CHAIN_RX`, `PRESENCE`, `VBUS/5V`.
+**Chain connector (revised for 2–8 displays, D-004).** Data moves on a **multi-drop CAN
+bus**, not a point-to-point UART chain — see `06-daisy-chain.md` for why. Five conductors:
+
+```
+  1  GND
+  2  +12V        bussed; each display has its own local buck
+  3  CAN_H       bussed
+  4  CAN_L       bussed
+  5  POS         daisy-chained (OUT of node k -> IN of node k+1), for position discovery
+```
+
+Each display needs a **TCAN1044V** (8-pin, VIO drives 3.3 V logic directly, 8 Mbit/s,
+±58 V) on its otherwise-idle internal TWAI. No INH needed — displays aren't parasitically
+powered.
+
+**Power: distribute 12 V, not 5 V.** Eight AMOLED displays at ~250 mA each is ~2 A at 5 V
+— too much to push down a chained cable, and the voltage drop will bite you at the far
+end. At 12 V the same load is ~1 A total and each node bucks locally. This is the single
+most likely source of "it works on the bench, it's flaky in the car".
+
+Fit **termination (120 Ω) at the two physical ends of the display bus only** — the
+opposite of the rule for device A, which taps an already-terminated vehicle bus.
 
 ## Device D — TPMS (phase 2)
 
