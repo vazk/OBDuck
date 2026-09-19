@@ -4,7 +4,8 @@ A family of ESP32-S3 devices for reading (and, later, writing) a vehicle's CAN b
 streaming telemetry over a secure ESP-NOW network, and rendering it on AMOLED gauge
 displays and a desktop application.
 
-> **Status:** design phase. No firmware yet. Read `docs/` and answer `docs/08-open-questions.md`.
+> **Status:** design phase. No firmware yet.
+> **New here? Read [PROJECT.md](PROJECT.md)** — what we're building, why, and the three phases.
 
 ## Devices
 
@@ -19,6 +20,7 @@ displays and a desktop application.
 
 | | |
 |---|---|
+| **[PROJECT.md](PROJECT.md)** | **What we're building and why** — motivation, phases 1–3, vocabulary, non-goals, invariants |
 | **[12 — System overview](docs/12-system-overview.md)** | **Start here** — components, diagrams, provisioning, protocol, serialization, build order |
 | [00 — Decision log](docs/00-decisions.md) | **What's been decided and why** — read with 01 |
 | [01 — Feasibility & risk register](docs/01-feasibility.md) | Verdict, and the eleven things that can hurt you |
