@@ -24,11 +24,8 @@ displays and a desktop application.
 | **[12 — System overview](docs/12-system-overview.md)** | **Start here** — components, diagrams, provisioning, protocol, serialization, build order |
 | [00 — Decision log](docs/00-decisions.md) | **What's been decided and why** — read with 01 |
 | [01 — Feasibility & risk register](docs/01-feasibility.md) | Verdict, and the eleven things that can hurt you |
-| [02 — Architecture](docs/02-architecture.md) | Layers, the two planes, pub/sub, repo layout |
 | [03 — Hardware](docs/03-hardware.md) | Peripheral budget, per-device BOM notes |
-| [04 — Protocol](docs/04-protocol.md) | Framing, serialization, the RT frame, reliable transport |
 | [05 — Security](docs/05-security.md) | Threat model, identity, provisioning ceremony, phase-2 authorisation |
-| [06 — Display network](docs/06-daisy-chain.md) | Multi-drop bus, role autodiscovery by wiring |
 | [07 — Libraries](docs/07-libraries.md) | What to reuse, what to write |
 | [08 — Open questions](docs/08-open-questions.md) | Remaining unknowns |
 | [09 — Versioning & compatibility](docs/09-versioning.md) | Three version numbers, mismatch tiers, OTA ordering |
@@ -36,7 +33,8 @@ displays and a desktop application.
 | [11 — Addressing & roles](docs/11-addressing-and-roles.md) | Logical addressing, the manager role, granted vs advertised capabilities |
 | [13 — Run logging](docs/13-logging.md) | SD on device A, power-loss survival, retrieval paths |
 | **[14 — Wire format](docs/14-wire-format.md)** | **Normative byte-level spec** — offsets, nonce construction, test vectors |
-| [15 — CAN modes](docs/15-can-modes.md) | Device A's four modes and the electrical TX gate |
+| [15 — CAN modes](docs/15-can-modes.md) | Device A's four modes and the TX gate |
+| [archive/](docs/archive/) | Superseded analysis, kept for its reasoning |
 
 ## The short version
 

@@ -1,6 +1,6 @@
 # Wire protocol and serialization
 
-> ⚠️ **HISTORICAL for the wire format.** [`14-wire-format.md`](14-wire-format.md) is
+> ⚠️ **HISTORICAL for the wire format.** [`14-wire-format.md`](../14-wire-format.md) is
 > normative and corrects real defects in the sketch below — a header whose fields did not
 > sum to its stated size, a nonce that named a 2-byte `src` and an untransmitted counter,
 > and a 32-bit microsecond timestamp that wraps after 71 minutes. The *serialization*

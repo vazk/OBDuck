@@ -1,9 +1,9 @@
 # System architecture
 
 > ⚠️ **HISTORICAL — superseded in part.** Current technical state is
-> [`12-system-overview.md`](12-system-overview.md) plus the normative
-> [`14-wire-format.md`](14-wire-format.md). Decisions are in
-> [`00-decisions.md`](00-decisions.md). Retained for the reasoning, not as a specification.
+> [`12-system-overview.md`](../12-system-overview.md) plus the normative
+> [`14-wire-format.md`](../14-wire-format.md). Decisions are in
+> [`00-decisions.md`](../00-decisions.md). Retained for the reasoning, not as a specification.
 
 
 ## Device roles

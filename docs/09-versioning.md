@@ -133,22 +133,19 @@ Two non-negotiables, both safety:
 
 ## The dictionary identifier in the RT header
 
-> **REVISED (D-018).** The 16-bit truncated hash described below was not safe. A collision
-> means a changed dictionary fails to trigger a re-handshake — precisely the silent
-> misinterpretation invariant 1 forbids, and "tripwire, not proof" does not rescue a
-> tripwire that fails to trip. The frame now carries a **1-byte `dict_id` assigned by device
-> A at join and bound to the dictionary's full SHA-256** in the authenticated `JoinAccept`.
-> A assigns the values, so there is no collision to be improbable about — and it costs one
-> byte rather than eight. Unknown `dict_id` → refuse to render, re-handshake. See
-> [`14-wire-format.md`](14-wire-format.md).
+The dictionary's true identity is the **full SHA-256 of its canonical serialization**, which
+travels in the join handshake, the `ctl` dictionary push, and every run log header — along
+with the dictionary itself, stored content-addressed.
 
-### Historical: the 16-bit hash
+RT frames carry a **1-byte `dict_id`**, assigned by device A at join and bound to that full
+hash in the authenticated `JoinAccept`. Device A assigns the values and guarantees uniqueness
+within `(src, epoch)`, so **there is no collision at all**. A truncated hash would have left
+one: a collision means a changed dictionary silently fails to trigger a re-handshake, which
+is exactly the misinterpretation invariant 1 forbids — and "tripwire, not proof" does not
+rescue a tripwire that fails to trip.
 
-`RtFrameHeader.schema_hash` is the low 16 bits of the full 32-bit hash. A 1-in-65536
-collision would be fatal if it were an authentication check — it isn't. It's a **tripwire**
-that says "the dictionary changed, go re-handshake"; the full 32-bit hash is verified on the
-`ctl` handshake before any dictionary is trusted. Keeping the hot-path field at 2 bytes is
-worth it; just never treat it as proof on its own.
+A receiver seeing an unknown `dict_id` refuses to render and re-handshakes. One byte instead
+of eight, and the failure mode removed rather than made improbable.
 
 ## OTA update ordering
 

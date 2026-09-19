@@ -102,9 +102,19 @@ What bounds the damage is an invariant, not more cryptography:
 
 > **`rt` is advisory only. Nothing delivered on `rt` may trigger an action.**
 
-A forged broadcast can then do no more than paint a wrong pixel, on a system whose non-goals
-already state it is not safety-critical — and the attacker must first physically compromise a
-device protected by secure boot and flash encryption.
+Stated plainly, and without softening it:
+
+> **Phase 1 protects against outsiders, but not against malicious or compromised enrolled
+> devices.**
+
+Invariant 12 reduces the consequence from *triggered action* to *misleading information*.
+That is a meaningful reduction, not an elimination. **A false coolant, oil-pressure, boost or
+RPM reading can change what a driver does** — keep driving an overheating engine, lean on
+boost they believe is safe. "Paints a wrong pixel" understates it.
+
+Nor is physical extraction the only way in. Secure boot and flash encryption protect the boot
+chain; they do not protect a running application from its own bugs, a compromised dependency,
+or a malicious update. An enrolled device can become hostile without anyone touching it.
 
 **Why not per-packet signatures:** Ed25519 verification is ~8–16 ms in software on an
 ESP32-S3. At 60 Hz that is 50–100% of a core, on the device that also renders gauges. Ruled
@@ -121,9 +131,10 @@ Link-layer encryption is unavailable for broadcast, so do it at the app layer:
 - **ChaCha20-Poly1305** (or AES-128-GCM — the S3 has an AES accelerator, but ChaCha20 is
   fast enough at these rates and has no timing-attack footguns).
 - Key: the **group key**, distributed at provisioning, rotated on membership change.
-- **Nonce = device_id (2 B) || seq (10 B).** Never a random nonce, never a reused one —
-  nonce reuse with a stream cipher is catastrophic. The monotonic sequence number is
-  persisted across reboot (or a reboot epoch counter is folded in).
+- **Nonce = `src (1 B) || epoch (2 B) || counter (4 B) || zeros (5 B)`**, with epoch and
+  counter **transmitted** in the NetHeader and authenticated as AAD. Never random, never
+  reused. See [`14-wire-format.md`](14-wire-format.md), which is normative — an implicit
+  counter cannot be reconstructed on a lossy broadcast link.
 - Receivers keep a **replay window** (a sliding 64-bit bitmap of recent seqs per sender)
   and drop anything old or already-seen.
 - 16 B tag on a 144 B frame is 11% overhead. Acceptable.

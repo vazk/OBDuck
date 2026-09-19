@@ -39,9 +39,24 @@ So the hardware provides two switches, and firmware provides the rest:
 - **`TX_ENABLE`** — an electrical gate on the transceiver's TXD line. Off means the device
   physically cannot assert a dominant bit, verifiable with a scope. Separates mode 0 from
   modes 1–3.
-- **`PROGRAM_ENABLE`** — a second, separate physical enable, required *in addition* for
+- **`PROGRAM_ENABLE`** — a second, separate physical input, required *in addition* for
   mode 3. Deliberately awkward to leave installed: a jumper you have to fit, not a switch
   you can flick.
+
+**`PROGRAM_ENABLE` is operator consent, not a security boundary — be precise about this.**
+`TX_ENABLE` is genuinely electrical: when it is deasserted, TXD is physically held recessive
+and no firmware can assert a dominant bit. `PROGRAM_ENABLE` cannot work that way, because
+**no gate can electrically distinguish a UDS erase service from any other CAN frame** — by
+the time `TX_ENABLE` is on (which mode 1 requires), the hardware has no way to tell
+diagnostics from programming.
+
+So `PROGRAM_ENABLE` is a **physical operator-consent input, enforced by firmware.** It
+prevents *accidental* programming and makes intent explicit and physical. It does **not**
+stop compromised or buggy firmware from issuing UDS write services while in mode 2.
+
+What actually gates ECU writes against a compromised host is cryptographic, not physical:
+the flash authorisation signed by the **ECU-image key** and verified on device A itself.
+`PROGRAM_ENABLE` is defence in depth layered on top of that, not the thing doing the work.
 
 ## Gate polarity — get this wrong and you jam the bus
 
@@ -66,7 +81,7 @@ TWAI and the MCP2518FD support it), so the node doesn't even transmit ACK bits.
 
 Mode 3 requires **all** of:
 
-1. `PROGRAM_ENABLE` physically fitted.
+1. `PROGRAM_ENABLE` physically fitted — operator consent, firmware-enforced.
 2. A flash authorization signed by the **ECU-image key** — which is a different, more
    tightly held key than the membership-signing key (D-019). Verified on device A itself,
    not on the host that sent it.
@@ -79,7 +94,9 @@ Mode 3 requires **all** of:
 Replacing invariant 5, which was unimplementable:
 
 > **5. Device A powers on in listen-only mode and cannot transmit until a hardware TX gate is
-> physically enabled.** Diagnostic polling (mode 1) is the normal operating mode and is
-> firmware-restricted to diagnostic IDs — a policy, not a hardware guarantee, and documented
-> as such. ECU programming requires a second physical enable, a separately-keyed signed
-> authorization, and vehicle interlocks.
+> physically enabled.** That gate is the only hardware-enforced boundary in the ladder.
+> Diagnostic polling (mode 1) is the normal operating mode and is firmware-restricted to
+> diagnostic IDs — a policy, not a hardware guarantee. ECU programming additionally requires
+> `PROGRAM_ENABLE` (physical operator consent, firmware-enforced), an authorisation signed by
+> the separate ECU-image key and verified on device A, and vehicle interlocks. The signature
+> is what defends against a compromised host; the jumper is what defends against an accident.

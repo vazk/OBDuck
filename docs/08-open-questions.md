@@ -72,7 +72,7 @@ Your outline ends with "phase #1: we need" — what was that going to be?
 > decide it on phase 2's merits.
 
 Pushing a multi-megabyte ECU image through ESP-NOW takes minutes (see the table in
-`04-protocol.md`); over a temporary SoftAP+TCP link it takes seconds and you get TCP's
+[`14-wire-format.md`](14-wire-format.md)); over a temporary SoftAP+TCP link it takes seconds and you get TCP's
 reliability for free. Adding `link_wifi_tcp` as a fourth link implementation is cheap
 *if the link abstraction exists from day one*, expensive to retrofit. My recommendation is
 to build the abstraction now and implement Wi-Fi in phase 2.

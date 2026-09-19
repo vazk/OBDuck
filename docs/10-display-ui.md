@@ -21,7 +21,9 @@ IMU INT, and GPIO38 to both display RST and SD CS. **Trust the schematic, not th
 table.** Verify every pin with a meter before committing a custom layout.
 
 Per the wiki, free GPIOs are roughly **GPIO0–8, GPIO15–18, GPIO21, GPIO45–47**. You need
-three: `TWAI_TX`, `TWAI_RX`, `POS`. That fits comfortably — but avoid the strapping pins
+none for networking — displays subscribe over ESP-NOW and need no bus pins (D-022). A wired
+fallback, if ever revisited, would want three (`TWAI_TX`, `TWAI_RX`, `POS`), which fits
+comfortably — but avoid the strapping pins
 (GPIO0, GPIO3, GPIO45, GPIO46) for anything that's driven at boot, and GPIO5 is the battery
 ADC.
 

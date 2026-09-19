@@ -26,11 +26,24 @@ Keep the capability, drop the cost: **a rolling raw-CAN ring buffer in PSRAM**, 
 capturing, never written to storage unless asked.
 
 ```
-CAN RX  ->  rolling PSRAM ring, last ~60 s  (~2.4 MB — device A has 8 MB)
+CAN RX  ->  rolling PSRAM ring, fixed SIZE  ->  window length depends on bus load
                     |
                     +--> marker / command  ->  dump the window to storage
                     +--> otherwise          ->  overwritten, costs nothing
 ```
+
+**Size the buffer in bytes, not seconds, and report the achieved window.** The window varies
+by more than an order of magnitude with bus type:
+
+| Bus | Rate | 4 MB buffer holds |
+|---|---|---|
+| Busy classic CAN, 500 kbit/s | ~40 kB/s | ~100 s |
+| Busy CAN-FD, 500 k arb / 2 M data, 64 B payloads | **~385 kB/s** | **~10 s** |
+| Dual bus | sum of both | proportionally less |
+
+A fixed "60 seconds" would be ~23 MB on CAN-FD — **more than device A's entire 8 MB PSRAM.**
+Firmware measures actual bus load, derives the window, and reports it; capturing CAN-FD or
+dual-bus with a useful window wants 16 MB PSRAM.
 
 Black-box style. You're driving, something odd happens, you long-press a display, and the
 preceding minute of raw bus traffic is saved for SavvyCAN. All the reverse-engineering value
@@ -152,11 +165,15 @@ Run {
 ```
 
 - **Auto start/stop** on engine state or first bus activity, so you never forget to record.
-- **The `schema_hash` is not optional.** A log recorded under one dictionary and replayed
-  under another decodes to silently wrong values — the exact failure the versioning
-  invariants exist to prevent. Store it; refuse to decode a log whose dictionary is gone.
-  This is more important now, not less: with decoded-only logging the dictionary *is* the
-  only key to the data.
+- **Store the dictionary itself, not just its hash.** A hash identifies data you still have;
+  it does not preserve data you have lost. Each run header carries the full SHA-256 **and**
+  the run directory contains the dictionary's canonical serialization in content-addressed
+  storage (`dicts/<sha256>.yaml`, shared across runs that used it). The same applies to the
+  `VehicleProfile` in force.
+
+  With decoded-only logging the dictionary *is* the only key to the data. A log replayed
+  under a different dictionary decodes to silently wrong values — invariant 1, deferred by
+  months. Refuse to decode a log whose dictionary is missing.
 - **Markers.** A long-press on a display stamps "something happened here", and doubles as
   the raw-capture trigger. The `InputEvent` path already exists. Costs nothing, worth a lot
   during testing.

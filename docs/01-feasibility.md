@@ -154,7 +154,7 @@ the protocol evolves. Strong recommendations:
   (link layer, crypto, codecs, signal dictionary) lives in `firmware/components/`.
 - **Protocol version negotiation from day one**, with a hard rule that device A tells
   everyone the schema hash and no device renders data from an unknown schema.
-- A **single source-of-truth schema file** (see `04-protocol.md`) that generates C headers
+- A **single source-of-truth schema file** (see [`12-system-overview.md`](12-system-overview.md) §6) that generates C headers
   *and* TypeScript for the Electron app. Hand-maintained parallel definitions will drift.
 
 ### R-08 — AMOLED framerate, and burn-in. **MEDIUM**
@@ -177,7 +177,7 @@ exceed a typical AMOLED's 70 °C spec, and cold-start at −20 °C is a differen
 You can wire the type-C devices, or you can just let every type-C device listen to the
 same ESP-NOW broadcast. For ≤4 displays the radio-only design is strictly simpler and has
 no cabling. The chain earns its keep only if you need >17 devices, deterministic latency,
-or RF-quiet operation. See `06-daisy-chain.md` for the honest comparison — but note the
+or RF-quiet operation. See [`archive/06-daisy-chain.md`](archive/06-daisy-chain.md) — but note the
 chain is still worth building because it gives you a wired fallback and a clean way to
 auto-assign roles by position.
 

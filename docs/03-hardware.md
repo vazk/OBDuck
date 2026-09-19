@@ -175,8 +175,11 @@ Waveshare CO5300 boards have the better-maintained ESP-IDF/BSP path today.
 - Design gauges as small dirty regions from the start (R-08).
 - Implement pixel-shift anti-burn-in before you have 100 hours on a panel, not after.
 
-**Chain connector (revised for 2–8 displays, D-004).** Data moves on a **multi-drop CAN
-bus**, not a point-to-point UART chain — see `06-daisy-chain.md` for why. Five conductors:
+**No data connector (D-022).** Displays subscribe over ESP-NOW independently — no wired bus,
+no head node, no position discovery. They need power only. The wired design below is retained
+as the option if RF testing ever justifies a fallback; see
+[`archive/06-daisy-chain.md`](archive/06-daisy-chain.md), and note the POS bug recorded there.
+Five conductors, *if revisited*:
 
 ```
   1  GND

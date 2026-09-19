@@ -40,7 +40,7 @@ bus*, and these tools are far better at that than anything you'll write.
 | TinyCBOR | Fine alternative if you dislike codegen; self-describing costs bytes. Not needed if you have nanopb. |
 | MessagePack (`cmp`) | Same tradeoff as CBOR. No reason to prefer it here. |
 | FlatBuffers / Cap'n Proto | Zero-copy is attractive but the C tooling is heavy for this scale. Skip. |
-| **Hand-written packed RT frame** | ✅ Real-time plane. ~150 lines, generated from `signals.yaml`. See `04-protocol.md` for why. |
+| **Hand-written packed RT frame** | ✅ Real-time plane. ~150 lines, generated from `signals.yaml`. See [`12-system-overview.md`](12-system-overview.md) §6 for why, [`14-wire-format.md`](14-wire-format.md) for the bytes. |
 
 ## Wireless
 

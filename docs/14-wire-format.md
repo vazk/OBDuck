@@ -1,7 +1,6 @@
 # Canonical wire format
 
-**This document is normative.** Where it disagrees with `04-protocol.md` or
-`12-system-overview.md`, this document wins; those become narrative overviews. Nothing in
+**This document is normative.** Where it disagrees with any other document, this one wins. Nothing in
 the transport should be implemented before this is agreed, and every field below must be
 covered by a committed test vector.
 
@@ -32,17 +31,34 @@ The NetHeader travels in the clear because receivers filter on it before doing a
 It is **fully covered as AEAD associated data**, so it is authenticated but not encrypted.
 Everything after it is encrypted.
 
-### NetHeader (11 bytes, cleartext, authenticated)
+### NetHeader (12 bytes, cleartext, authenticated)
 
 | Off | Size | Field | Notes |
 |---|---|---|---|
-| 0 | u8 | `magic` | `0xA7` |
-| 1 | u8 | `version` | protocol **minor**; major is negotiated at join and never differs mid-session |
-| 2 | u8 | `dst` | logical address; `0x00` = broadcast |
-| 3 | u8 | `src` | logical address of sender |
-| 4 | u8 | `plane` | `0x01` = RT, `0x02` = CTL |
-| 5 | u16 | `epoch` | sender's boot/key epoch |
-| 7 | u32 | `counter` | monotonic per `(src, epoch)` |
+| 0 | u8 | `magic` | `0xA7` — **frozen forever** |
+| 1 | u8 | `major` | protocol major — **frozen forever** |
+| 2 | u8 | `minor` | protocol minor |
+| 3 | u8 | `dst` | logical address; `0x00` = broadcast |
+| 4 | u8 | `src` | logical address of sender |
+| 5 | u8 | `plane` | `0x01` = RT, `0x02` = CTL |
+| 6 | u16 | `epoch` | sender's boot/key epoch |
+| 8 | u32 | `counter` | monotonic per `(src, epoch)` |
+
+### Bytes 0–2 are a permanently stable bootstrap prefix
+
+An earlier draft put only the *minor* version in the clear header and said the major was
+"negotiated at join". **That is circular**: two devices whose majors are incompatible would
+have to parse a join exchange whose format may be exactly what differs between them.
+
+So `magic`, `major` and `minor` occupy fixed offsets and **their meaning never changes across
+any protocol version, ever.** A receiver reads three bytes, and:
+
+- `magic` wrong → not ours, drop silently.
+- `major` differs → **incompatible.** Report which versions, refuse, parse nothing further.
+  No handshake is attempted, because no handshake format can be assumed.
+- `major` matches → the rest of this specification applies for that major.
+
+Everything else in the frame, including the handshake, may change freely between majors.
 
 ### Nonce construction
 
@@ -89,8 +105,8 @@ Then `n_groups` × acquisition group:
 | 2 | u32 | `present` | bitmap of which of the topic's 32 slots are in this group |
 | 6 | — | `f32[popcount(present)]` | values in ascending slot order |
 
-A 32-signal, single-group frame: 11 + 9 + 6 + 128 + 16 = **170 bytes**. Three groups:
-**182 bytes**. Both inside the 250-byte ESP-NOW v1 broadcast budget.
+A 32-signal, single-group frame: 12 + 9 + 6 + 128 + 16 = **171 bytes**. Three groups:
+**183 bytes**. Both inside the 250-byte ESP-NOW v1 broadcast budget.
 
 ### Why acquisition groups
 
@@ -185,15 +201,41 @@ Partly yes, and the part that matters most is the part I was most likely to get 
 | Vehicle signal definitions | **Adopt DBC** — see `06`/D-021. |
 | CoAP block-wise, QUIC | Rejected. Impedance mismatch costs more than it saves. |
 
-**Noise is the strong recommendation.** Every defect in point 4 of the review — no proof of
-possession, no transcript binding, conflated signing and key-agreement keys, hand-rolled
-nonce management — is a thing Noise solves by construction, because it is a formally
-analysed framework rather than a protocol assembled from primitives. WireGuard uses
-`Noise_IK`. Hand-rolling this layer is precisely where projects of this kind get broken.
+### Exactly how much of Noise we use
 
-Use Noise for the join handshake and all pairwise `ctl` sessions. The group-keyed `rt`
-broadcast sits outside Noise's model and keeps the construction specified above — with the
-insider limitation documented rather than papered over (see `05-security.md`).
+**Noise handshake only. We do not use Noise transport messages.** An earlier draft said both,
+which would have meant two AEAD layers managing the same nonces — incoherent, and it would
+have made the claim "Noise solves nonce management" false while we continued to manage those
+nonces ourselves.
+
+```
+Noise_XX / Noise_IK handshake   ->  authenticated, forward-secret key agreement
+                                ->  Split() exports two session keys
+                                        |
+                                        v
+        those keys feed THE SAME transport construction specified above
+        (ChaCha20-Poly1305, explicit epoch + counter in the NetHeader)
+```
+
+So there is **one** transport construction in the system. `rt` uses it with the group key;
+`ctl` uses it with Noise-derived per-session keys. One nonce rule, one replay window, one set
+of test vectors.
+
+**Why not Noise transport mode:** its nonce is an implicit per-message counter that assumes
+in-order delivery. Over a lossy datagram link a dropped `ctl` fragment desynchronises it —
+the identical failure that made our own implicit counter wrong. **WireGuard, which is built
+on `Noise_IK`, does exactly what we are doing here**: it uses the Noise handshake and then
+carries an explicit 64-bit counter in every data packet. This is the established pattern for
+Noise over datagrams, not a deviation from it.
+
+**What Noise still buys us**, and it is the part most likely to be got wrong by hand: proof
+of possession of the certified private key, transcript binding, forward secrecy, correct
+key separation between directions, and a formally analysed handshake instead of one
+assembled from primitives.
+
+The group-keyed `rt` broadcast sits outside Noise's model entirely — Noise is pairwise. Its
+insider limitation is documented rather than papered over; see
+[`05-security.md`](05-security.md).
 
 ## Test vectors are part of the specification
 

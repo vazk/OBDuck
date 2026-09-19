@@ -689,3 +689,105 @@ has no 802.15.4 radio, which rules it out.
 **Wi-Fi's role is a transient on-demand bulk channel** — raised for a phase-2 ECU image or a
 fast log pull, torn down after — as `link_wifi_tcp` behind the existing link abstraction.
 Never the always-on telemetry path.
+
+---
+
+# Review round 2: D-027 — D-031
+
+## D-027 — The documentation rule was backwards
+
+**Accepted, and this was a process defect, not a content one.** `CLAUDE.md` said to record
+decisions here and "add a superseding note" to the other documents rather than rewriting
+them. That is right for an ADR log and **wrong for current-state documents**, and it was
+manufacturing exactly the archaeological layering the reviewer describes: `PROJECT.md` and
+the system overview still specified wired displays, a head node, addresses signed into
+certificates, `ctl` CRC32, "`ctl` never gives up", and a build step for a deferred bus —
+while D-025 claimed everything was fixed.
+
+New rule, now in `CLAUDE.md`:
+
+| | Rule |
+|---|---|
+| `00-decisions.md` | **Append-only history.** Never rewrite an entry. |
+| `PROJECT.md`, `12-system-overview.md`, `14-wire-format.md`, `15-can-modes.md` | **Always current, rewritten in place.** No superseded content, **no "this changed" banners.** |
+| Other numbered docs | Kept accurate; when fully superseded they **move to `docs/archive/`** rather than lingering with a banner. |
+
+A decision that changes the design requires **both** a new `D-nnn` **and** a rewrite of the
+current-state documents.
+
+Actions taken: `PROJECT.md` and `12-system-overview.md` rewritten from scratch; `02`, `04`
+and `06` moved to `docs/archive/` with a README explaining what superseded each; every stale
+instance the reviewer listed fixed; cross-references and the README index repaired.
+
+## D-028 — Protocol major moves into a frozen bootstrap prefix
+
+**Accepted — the negotiation was circular.** The clear header carried only the minor version
+because the major was "negotiated at join", but two devices with incompatible majors would
+have to parse a join exchange whose format may be precisely what differs between them.
+
+The NetHeader becomes **12 bytes**, and **bytes 0–2 (`magic`, `major`, `minor`) are frozen
+forever** — their meaning never changes across any protocol version. A receiver reads three
+bytes and decides: wrong magic → drop; different major → report both versions and refuse,
+attempting no handshake; same major → this specification applies. Everything after those
+three bytes, the handshake included, may change freely between majors.
+
+Frame sizes: 171 B single-group, 183 B three-group. Still inside the 250 B budget.
+
+## D-029 — Noise handshake only; one transport construction
+
+**Accepted, and the overlap was incoherent as written.** The previous text claimed Noise
+"solves nonce management" while separately specifying our own session nonces, counters, AEAD
+and replay handling for the same sessions. Two AEAD layers managing the same nonces.
+
+**Chosen: Noise handshake only.** `Noise_XX`/`Noise_IK` runs the handshake; `Split()` exports
+session keys; those keys then feed **the same transport construction the `rt` plane uses** —
+ChaCha20-Poly1305 with explicit `epoch` and `counter` in the NetHeader. One nonce rule, one
+replay window, one set of test vectors.
+
+**Not Noise transport mode**, because its implicit per-message counter assumes in-order
+delivery; over a lossy datagram link a dropped `ctl` fragment desynchronises it — the
+identical failure that made our own implicit counter wrong. **WireGuard, built on
+`Noise_IK`, does exactly this**: Noise handshake, then an explicit 64-bit counter in every
+data packet. Established pattern, not a deviation.
+
+What Noise still provides, and it is the part most likely to be got wrong by hand: proof of
+possession, transcript binding, forward secrecy, directional key separation, and a formally
+analysed handshake.
+
+## D-030 — State the RT forgery limitation plainly; stop understating it
+
+**Accepted.** "Can do no more than paint a wrong pixel" was glib in two ways.
+
+**The consequence is not trivial.** A false coolant, oil-pressure, boost or RPM reading can
+change what a driver does — keep driving an overheating engine, lean on boost they believe is
+safe. Invariant 12 reduces the consequence from *triggered action* to *misleading
+information*. That is a meaningful reduction, not an elimination.
+
+**And physical compromise is not the only route.** Secure boot and flash encryption protect
+the boot chain; they do not protect a running application from its own bugs, a compromised
+dependency, or a malicious update. An enrolled device can turn hostile without anyone
+touching it.
+
+The wording adopted in `PROJECT.md` and `05-security.md`:
+
+> **Phase 1 protects against outsiders, but not against malicious or compromised enrolled
+> devices.**
+
+TESLA remains the upgrade path. Deferred, not dismissed.
+
+## D-031 — `PROGRAM_ENABLE` is operator consent, not a hardware boundary
+
+**Accepted.** `TX_ENABLE` is genuinely electrical: deasserted, TXD is physically held
+recessive and no firmware can assert a dominant bit. `PROGRAM_ENABLE` cannot work that way,
+because **no gate can electrically distinguish a UDS erase service from any other CAN
+frame** — by the time `TX_ENABLE` is on, which mode 1 requires, the hardware cannot tell
+diagnostics from programming.
+
+So it is described as a **physical operator-consent input, enforced by firmware.** It
+prevents *accidental* programming and makes intent explicit and physical. It does not stop
+compromised or buggy firmware from issuing UDS writes in mode 2.
+
+What actually defends against a compromised host is cryptographic: the flash authorisation
+signed by the separate **ECU-image key** and verified on device A itself. `PROGRAM_ENABLE` is
+defence in depth on top of that, not the thing doing the work. Invariant 5 reworded to say
+which boundary is hardware and which is not.
