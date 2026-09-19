@@ -376,3 +376,50 @@ the existing link abstraction serves both.
 — critically — the **`schema_hash`**. A log recorded under one dictionary and replayed under
 another decodes to silently wrong values, which is the exact failure the versioning
 invariants exist to prevent. Store it; refuse to decode a log whose dictionary is gone.
+
+## D-016 — Log decoded signals only; no always-on raw CAN
+
+Revises D-015. Full design in [`13-logging.md`](13-logging.md).
+
+**Log selected metrics, not raw frames.** This is roughly a 10x reduction and flips two
+earlier conclusions.
+
+| | Rate | Per hour |
+|---|---|---|
+| Raw CAN (was the plan) | ~40 kB/s | ~150 MB |
+| Decoded, naive | ~8.8 kB/s | ~32 MB |
+| **Decoded, per-signal rates** | **~4 kB/s** | **~12–15 MB** |
+
+**Per-signal log rates are most of the win and nearly free** — logging coolant temperature
+at 50 Hz is absurd. `signals.yaml` gains a `log_hz` field; 50 Hz for RPM/TPS/MAP/lambda,
+1–5 Hz for temperatures and voltages.
+
+**Retrieval via device B now works — my earlier pushback no longer applies.** A 1-hour run
+is ~12 MB ≈ **4 minutes** over ESP-NOW, which is fine when you're sitting in the car with
+the laptop on the passenger seat. Device B becomes the everyday path. USB-MSC from device A
+stays as the fast path and for recovery.
+
+**Open question Q7 reverts to undecided by this.** I had justified on-demand Wi-Fi partly on
+bulk log retrieval; that justification is gone. Its remaining case is **phase 2 alone**,
+where a 2–8 MB ECU image is 40–160 s over ESP-NOW versus seconds over TCP. Still probably
+worth building, but decide it on phase 2's merits.
+
+**SD is no longer arithmetically forced, but still recommended.** Internal flash now holds
+~55 minutes, and flash wear is not a constraint. Fit the card anyway for **history** (phase 3
+tuning is comparative — before/after, accumulated lambda error, a run from last month; a
+track day is 4–6 sessions), for removability, and because raw-capture dumps need somewhere
+to land. Flash-only is a defensible v1; keep the storage abstraction so it stays reversible.
+
+**The trade-off to be explicit about: you can only log what you're sampling.** A signal not
+in the dictionary cannot be recovered from a past run. That bites hardest in phase 1, when
+you're still discovering what the car puts on the bus.
+
+**Mitigation — raw capture on demand.** Keep a rolling raw-CAN ring buffer in PSRAM (~60 s ≈
+2.4 MB of device A's 8 MB), never written to storage unless a marker or command dumps the
+window. Black-box style: something odd happens, you long-press a display, and the preceding
+minute of raw bus traffic is saved for SavvyCAN. All the reverse-engineering value, zero
+steady-state cost. Plus a bounded "capture raw for the next N minutes" mode for deliberate
+sessions.
+
+**The `schema_hash` in the run header matters more now, not less** — with decoded-only
+logging the dictionary is the *only* key to the data.

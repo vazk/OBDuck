@@ -21,7 +21,7 @@ The only device with a vehicle CAN connection, and the network manager.
 | Internal TWAI + 2nd transceiver *(spare bus)* | `manager/` — address assignment, time base, CRL |
 | USB-C — commissioning, bench SLCAN/GVRET, **USB-MSC** | `logger/` — run index, ring buffer, SDMMC writer |
 | **Write-enable jumper** (gates all CAN TX) | |
-| **microSD (SDMMC 4-bit)** — run logs | |
+| **microSD (SDMMC 4-bit)** — run logs, decoded signals | |
 | **PCF85063 RTC** + coin cell | |
 | **Holdup caps + brown-out sense** on 12 V | |
 

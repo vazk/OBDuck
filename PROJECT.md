@@ -101,8 +101,9 @@ the way they're defined:
 - Device A also speaks **SLCAN and GVRET over its own USB port**, so SavvyCAN, `can-utils`
   and python-can work against your car from day one — before any of the bespoke software
   is good.
-- **Device A records every run to an SD card** — both raw CAN and decoded signals — whether
-  or not anything is listening. Those logs are what phase 3's tuning analysis consumes, so
+- **Device A records every run** — the selected metrics, in engineering units, whether or
+  not anything is listening. Plus a rolling raw-CAN buffer that a marker can dump when
+  something interesting happens. Those logs are what phase 3's tuning analysis consumes, so
   the recording format matters more than it looks: every run stores the `schema_hash` that
   decodes it.
 - Devices are commissioned over USB with certificates, join the network without human

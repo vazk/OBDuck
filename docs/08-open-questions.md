@@ -44,8 +44,9 @@ no laptop", then:
 
 ### Q5. Logging: does device A need to record to SD/flash when no consumer is connected?
 
-> **ANSWERED — yes (D-015).** Device A gets SDMMC, an RTC, and holdup capacitance. Raw CAN
-> plus decoded signals. Bulk retrieval over USB-MSC or on-demand Wi-Fi, not ESP-NOW.
+> **ANSWERED — yes (D-015, revised by D-016).** Device A logs **decoded signals only**, with
+> raw CAN captured on demand from a rolling PSRAM buffer. SD recommended (not forced), plus
+> an RTC and holdup capacitance. Retrieval via device B over ESP-NOW works at these rates.
 
 This changes device A's hardware (SD slot or a bigger flash), its power profile (can't sleep
 while logging), and adds a whole "download the log" flow on the control plane. Cheap to
@@ -58,8 +59,10 @@ Your outline ends with "phase #1: we need" — what was that going to be?
 
 ### Q7. ESP-NOW only, or ESP-NOW + on-demand Wi-Fi for bulk?
 
-> **ANSWERED — build it (D-015).** Bulk log retrieval and phase-2 ECU image push are the
-> same problem; one `link_wifi_tcp` behind the existing link abstraction serves both.
+> **REOPENED (D-016).** I had justified this partly on bulk log retrieval; decoded-only
+> logging removed that justification. The remaining case is **phase 2 alone** — a 2–8 MB ECU
+> image is 40–160 s over ESP-NOW versus seconds over TCP. Probably still worth building;
+> decide it on phase 2's merits.
 
 Pushing a multi-megabyte ECU image through ESP-NOW takes minutes (see the table in
 `04-protocol.md`); over a temporary SoftAP+TCP link it takes seconds and you get TCP's

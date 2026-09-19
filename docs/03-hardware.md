@@ -84,7 +84,9 @@ read-only, always. Phase 2 flashing additionally requires a host-signed authoris
 
 - **microSD on SDMMC 4-bit.** On ESP32-S3 the SDMMC host routes through the GPIO matrix, so
   any GPIO works — no IO_MUX constraint. Not SD-over-SPI: SPI2 belongs to the MCP2518FD.
-  Power it from a switchable rail so it's genuinely off in sleep.
+  Power it from a switchable rail so it's genuinely off in sleep. Recommended but, since
+  D-016 dropped always-on raw logging, no longer arithmetically forced — internal flash
+  holds ~55 minutes. Fit it for history and for raw-capture dumps.
 - **PCF85063 RTC + coin cell**, so logs carry wall-clock time across power cycles.
 - **Holdup capacitance on 5 V plus an input-voltage sense line.** A car cuts power abruptly;
   a card that loses power mid-write can corrupt itself. A few hundred milliseconds of holdup
