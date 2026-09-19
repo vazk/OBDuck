@@ -213,7 +213,7 @@ sequenceDiagram
     DEV->>L: device_pubkey, hw_rev, factory MAC
     L->>U: "Enrol 3C:84:27:…  as role C, addr 0x22?"
     U->>L: Confirm
-    L->>L: Cert = Sign(owner_key,<br/>device_pubkey ‖ role ‖ addr ‖ grants ‖ network_id ‖ not_after)
+    L->>L: Cert = Sign(owner_key, device_pubkey +<br/>role + addr + grants + network_id + not_after)
     L->>DEV: cert, owner_pubkey, network_id, channel hint
     DEV->>DEV: Store in encrypted NVS, reboot provisioned
 ```
