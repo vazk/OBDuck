@@ -327,3 +327,52 @@ regardless of listener count, and receiving does not require the sender to be in
 list. So a `dst` byte plus receiver-side filtering addresses any number of devices with zero
 peer management — **which removes the fleet-size ceiling in R-05 entirely.** Real unicast
 peers get added only around `ctl` bulk transfers where the link-layer ACK earns its keep.
+
+## D-015 — Device A logs runs to SD; bulk retrieval is not over ESP-NOW
+
+Reverses the earlier "no" to open question Q5. Full design in
+[`13-logging.md`](13-logging.md).
+
+**Log on device A**, because it is the only device that sees raw CAN losslessly —
+everything downstream is either lossy by design (`rt` broadcast) or already decoded to the
+subscribed signal set. Two streams: **raw CAN** (~40 kB/s, ~150 MB/hour on a busy classic
+bus) for reverse engineering and SavvyCAN replay, and **decoded signals** (~9 kB/s,
+~32 MB/hour) for phase-3 log analysis.
+
+**Yes, device A needs an SD slot.** Internal flash is not close — 16 MB minus two OTA slots
+and NVS leaves ~11 MB, which is about **four and a half minutes** of raw CAN. Use **SDMMC
+4-bit**: on ESP32-S3 it routes through the GPIO matrix so any GPIO works, and SPI2 is
+already committed to the MCP2518FD. **Also add a PCF85063 RTC + coin cell** — without a
+clock, logs are labelled "run #47" instead of a date.
+
+**The risk that actually matters is power-loss corruption.** A car cuts power abruptly and
+often, and a card that loses power mid-write can corrupt the file, the FAT, or its own
+internal mapping tables. Mitigations, in order of value: **holdup capacitance plus early
+brown-out detection** (the real fix — a few hundred ms to close cleanly), pre-allocated
+contiguous log segments that never touch FAT metadata per write, segment-level sync, and
+industrial/pSLC cards.
+
+**New ordering constraint on the sleep design (D-002):** INH cutting the buck must not race
+the log close. `bus quiet → notice → close, flush, sync → only then permit sleep`. Backwards,
+and every ignition-off corrupts the log tail.
+
+**Retrieval via device B is the wrong path for raw logs.** ESP-NOW tops out around
+400 kbit/s, so a 150 MB run takes ~50 minutes. Build two better paths instead:
+
+- **USB Mass Storage from device A** — expose the SD card over the USB-C port it already
+  has; the laptop mounts it as a drive and there is no protocol to write. ESP-IDF ships
+  `examples/peripherals/usb/device/tusb_msc` doing exactly this over SDMMC. ~2–3 minutes.
+  Gate it on vehicle-stationary and logging-stopped.
+- **On-demand Wi-Fi from device A** — SoftAP + TCP, ~30–75 s for a full run.
+
+Device B keeps the parts it's good at: browsing the run index, pulling short decoded-signal
+logs, live logging status, and dropping markers remotely.
+
+**This decides open question Q7 in favour of on-demand Wi-Fi.** Bulk log retrieval and
+phase-2 ECU image push are the same problem, and one `link_wifi_tcp` implementation behind
+the existing link abstraction serves both.
+
+**Runs are a first-class concept**, with a session index carrying start time, duration, and
+— critically — the **`schema_hash`**. A log recorded under one dictionary and replayed under
+another decodes to silently wrong values, which is the exact failure the versioning
+invariants exist to prevent. Store it; refuse to decode a log whose dictionary is gone.

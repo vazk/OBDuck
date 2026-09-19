@@ -19,8 +19,11 @@ The only device with a vehicle CAN connection, and the network manager.
 | Buck 12 V→5 V→3V3, **EN gated by INH** | `secure/` — cert verification, group key, roster |
 | TVS + reverse-polarity FET on 12 V | `link_espnow/`, `link_usb/` |
 | Internal TWAI + 2nd transceiver *(spare bus)* | `manager/` — address assignment, time base, CRL |
-| USB-C — commissioning, bench SLCAN/GVRET | |
+| USB-C — commissioning, bench SLCAN/GVRET, **USB-MSC** | `logger/` — run index, ring buffer, SDMMC writer |
 | **Write-enable jumper** (gates all CAN TX) | |
+| **microSD (SDMMC 4-bit)** — run logs | |
+| **PCF85063 RTC** + coin cell | |
+| **Holdup caps + brown-out sense** on 12 V | |
 
 ### Device B — Host link *(at the laptop)*
 
@@ -498,6 +501,9 @@ SLCAN/GVRET mode. It is not a development-only convenience.
 | **6** | Commissioning, certs, grants, roster | Security, before the fleet exists rather than after |
 | **7** | Display CAN bus, POS enumeration, displays 2..N | The wired fan-out |
 | **8** | Device A sleep/wake via INH; measure sleep current | R-04 closed with a number, not an estimate |
+
+Run logging (D-015) slots in after step 3 and before step 5, since the run index is a `ctl`
+service. `link_wifi_tcp` for bulk retrieval follows it.
 
 Steps 1 and 2 are independent and can run in parallel. Step 6 before step 7 is deliberate —
 retrofitting identity onto a working network is how security models get compromised.

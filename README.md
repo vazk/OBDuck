@@ -34,6 +34,7 @@ displays and a desktop application.
 | [09 — Versioning & compatibility](docs/09-versioning.md) | Three version numbers, mismatch tiers, OTA ordering |
 | [10 — Display UI & touch](docs/10-display-ui.md) | Board notes, graphics budget, views, interaction model |
 | [11 — Addressing & roles](docs/11-addressing-and-roles.md) | Logical addressing, the manager role, granted vs advertised capabilities |
+| [13 — Run logging](docs/13-logging.md) | SD on device A, power-loss survival, retrieval paths |
 
 ## The short version
 

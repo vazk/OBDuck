@@ -80,6 +80,18 @@ Regardless of part:
 **Write-enable.** A physical jumper or momentary button that gates TX. Firmware boots
 read-only, always. Phase 2 flashing additionally requires a host-signed authorisation.
 
+**Storage and clock (D-015).** Run logging lives here, so device A also carries:
+
+- **microSD on SDMMC 4-bit.** On ESP32-S3 the SDMMC host routes through the GPIO matrix, so
+  any GPIO works — no IO_MUX constraint. Not SD-over-SPI: SPI2 belongs to the MCP2518FD.
+  Power it from a switchable rail so it's genuinely off in sleep.
+- **PCF85063 RTC + coin cell**, so logs carry wall-clock time across power cycles.
+- **Holdup capacitance on 5 V plus an input-voltage sense line.** A car cuts power abruptly;
+  a card that loses power mid-write can corrupt itself. A few hundred milliseconds of holdup
+  is what lets the log close cleanly. See [`13-logging.md`](13-logging.md).
+- For production, consider soldered **eMMC** instead of a card slot — no connector to
+  vibrate loose, wider temperature range, controlled part quality.
+
 ## Device B — USB host link
 
 Simplest board in the system: any ESP32-S3 module with native USB broken out

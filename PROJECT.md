@@ -54,7 +54,7 @@ Four device types. One is special; the rest are consumers.
 
 | | | |
 |---|---|---|
-| **A** | **Bridge** | Plugs into the OBD-II port. The **only** device with a vehicle CAN connection, the sole publisher of telemetry, and the network manager. Lives in the car permanently. |
+| **A** | **Bridge** | Plugs into the OBD-II port. The **only** device with a vehicle CAN connection, the sole publisher of telemetry, the run logger, and the network manager. Lives in the car permanently. |
 | **B** | **Host link** | A radio-to-USB tether to the desktop app. **No CAN hardware.** Issues membership certificates. Grows into a standalone controller in phase 3. |
 | **C** | **Display** | 466×466 round AMOLED gauge, 2–8 of them around the dash on a shared wire bus. Touch, multiple views. |
 | **D** | **TPMS** | 315/433 MHz tyre-pressure sensor receiver. Phase 2. |
@@ -101,6 +101,10 @@ the way they're defined:
 - Device A also speaks **SLCAN and GVRET over its own USB port**, so SavvyCAN, `can-utils`
   and python-can work against your car from day one — before any of the bespoke software
   is good.
+- **Device A records every run to an SD card** — both raw CAN and decoded signals — whether
+  or not anything is listening. Those logs are what phase 3's tuning analysis consumes, so
+  the recording format matters more than it looks: every run stores the `schema_hash` that
+  decodes it.
 - Devices are commissioned over USB with certificates, join the network without human
   involvement, and are authorised by signed grants rather than by what they claim to be.
 
@@ -232,6 +236,9 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
    the stack testable on a laptop and lets displays work on radio or wire identically.
 10. **Read and archive before you write.** Every phase-2 flash is preceded by a verified,
     stored copy of what was there.
+11. **Every log records the `schema_hash` that decodes it.** A log replayed under the wrong
+    dictionary produces silently wrong values — the same failure as invariant 1, deferred by
+    months.
 
 ## Where to read next
 
