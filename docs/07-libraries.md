@@ -20,12 +20,13 @@ codec, the pub/sub session layer, the chain protocol).**
 | `isotp-c` (lishen2) | ISO 15765-2 segmentation, small and portable | ✅ port it |
 | `bri3d/esp32-isotp-ble-bridge` | Working ESP32 ISO-TP implementation used for real VW flashing | ✅ read it — closest prior art to your phase 2 |
 | `bri3d/VW_Flash` | Full UDS flashing toolchain: security access, compression, checksums, RSA bypass | 📖 reference for what phase 2 actually involves |
-| `collin80/ESP32RET` | GVRET protocol on ESP32, SavvyCAN-compatible, has LAWICEL/SLCAN mode | ✅ crib the GVRET framing for device B |
+| `collin80/ESP32RET` | GVRET protocol on ESP32, SavvyCAN-compatible, has LAWICEL/SLCAN mode | ✅ crib the GVRET framing for **device A** |
 | `meatpi/WiCAN` | Open-source ESP32 OBD dongle: ELM327 emulation, SocketCAN over TCP | 📖 reference for the dongle product shape |
 | `MagnusThome/RejsaCAN-ESP32` | ESP32(-S3) OBD-powered CAN board with auto-shutdown | 📖 **hardware** reference, esp. the power path |
 | `iDoka/awesome-canbus` | Curated index of everything above | 📖 start here when stuck |
 
-**Strong recommendation for device B:** implement **SLCAN (LAWICEL ASCII)** early, even
+**Strong recommendation for device A** (device B has no CAN hardware): implement **SLCAN
+(LAWICEL ASCII)** early, even
 before your own protocol is good. It's a trivial text protocol, and it immediately gives
 you Linux `slcand` + `can-utils` (`candump`, `cansniffer`, `cangen`), python-can, and
 SavvyCAN. You will spend a lot of phase 1 figuring out *what your car actually puts on the
@@ -52,6 +53,11 @@ bus*, and these tools are far better at that than anything you'll write.
 | BLE | 🤔 Worth considering as a *second* path for a phone app later. Not needed for phase 1. |
 
 ## Crypto
+
+| Thing | Verdict |
+|---|---|
+| **Noise Protocol Framework** (`noise-c`, MIT) | ✅ **Adopt for the join handshake and all pairwise `ctl` sessions (D-018).** Gives proof of possession, transcript binding, forward secrecy and correct nonce handling by construction. WireGuard uses `Noise_IK`. Hand-rolling this layer is where projects of this kind get broken. |
+
 
 - **libsodium** — available as an IDF component; gives you X25519, Ed25519,
   ChaCha20-Poly1305 with a hard-to-misuse API. Preferred.

@@ -1,8 +1,10 @@
 # CLAUDE.md
 
 **Read [`PROJECT.md`](PROJECT.md) first.** It defines what this project is, its three
-phases, its vocabulary, its non-goals, and ten invariants that hold across all work here.
-[`docs/12-system-overview.md`](docs/12-system-overview.md) is the technical companion.
+phases, its vocabulary, its non-goals, and the invariants that hold across all work here.
+[`docs/12-system-overview.md`](docs/12-system-overview.md) is the technical companion, and
+[`docs/14-wire-format.md`](docs/14-wire-format.md) is **normative** — where it disagrees with
+any other document, it wins.
 
 ## Before changing anything
 

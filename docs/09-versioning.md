@@ -131,7 +131,18 @@ Two non-negotiables, both safety:
 - **Stale data is its own failure mode.** No `rt` frame for N ms (suggest 500 ms) → the
   gauge shows a clear no-data state, never a frozen last value.
 
-## The 16-bit hash in the RT header
+## The dictionary identifier in the RT header
+
+> **REVISED (D-018).** The 16-bit truncated hash described below was not safe. A collision
+> means a changed dictionary fails to trigger a re-handshake — precisely the silent
+> misinterpretation invariant 1 forbids, and "tripwire, not proof" does not rescue a
+> tripwire that fails to trip. The frame now carries a **1-byte `dict_id` assigned by device
+> A at join and bound to the dictionary's full SHA-256** in the authenticated `JoinAccept`.
+> A assigns the values, so there is no collision to be improbable about — and it costs one
+> byte rather than eight. Unknown `dict_id` → refuse to render, re-handshake. See
+> [`14-wire-format.md`](14-wire-format.md).
+
+### Historical: the 16-bit hash
 
 `RtFrameHeader.schema_hash` is the low 16 bits of the full 32-bit hash. A 1-in-65536
 collision would be fatal if it were an authentication check — it isn't. It's a **tripwire**

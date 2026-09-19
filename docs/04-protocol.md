@@ -1,5 +1,12 @@
 # Wire protocol and serialization
 
+> ⚠️ **HISTORICAL for the wire format.** [`14-wire-format.md`](14-wire-format.md) is
+> normative and corrects real defects in the sketch below — a header whose fields did not
+> sum to its stated size, a nonce that named a 2-byte `src` and an untransmitted counter,
+> and a 32-bit microsecond timestamp that wraps after 71 minutes. The *serialization*
+> reasoning here still holds; the byte layouts do not.
+
+
 ## The core decision: two encodings, one schema
 
 You asked whether to reuse protobuf or write something lighter. The honest answer is
@@ -91,7 +98,7 @@ assets — is control-plane protobuf.
 | Link | Framing | Rationale |
 |---|---|---|
 | ESP-NOW | none needed | Already packetised, already CRC'd by 802.11 |
-| UART chain | **COBS** + CRC-16 | Byte-stuffing gives unambiguous resync after noise |
+| USB CDC | **COBS** + CRC-16 | Byte-stuffing gives unambiguous resync after noise |
 | USB CDC | COBS + CRC-16 | CDC is a byte stream, not a packet stream |
 
 COBS (Consistent Overhead Byte Stuffing) rather than SLIP or length-prefixing: it
@@ -129,7 +136,7 @@ adopt it wholesale, its framing and windowing are a sound model.
 
 ## Sizing reality check
 
-| Payload | Size | Over ESP-NOW (~400 kbit/s effective) | Over 2 Mbit/s UART chain |
+| Payload | Size | Over ESP-NOW (~400 kbit/s effective) | Over on-demand Wi-Fi |
 |---|---|---|---|
 | One RT frame, 32 signals | 144 B | 3 ms | 0.7 ms |
 | RT stream at 50 Hz | 7.2 kB/s | 14% duty | 3% duty |

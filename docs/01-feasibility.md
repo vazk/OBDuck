@@ -94,7 +94,9 @@ buses since ~2017; VAG has SFD; BMW gates via certificate-based authentication. 
 cars the OBD port gives you read-only DTCs and nothing else without manufacturer-side
 authentication. No amount of firmware cleverness gets around that legitimately.
 
-This is a **which car?** question, not a technology question — see `07-open-questions.md`.
+This is a **which car?** question, not a technology question — see
+[`08-open-questions.md`](08-open-questions.md) Q1, which D-021 elevates to the top blocking
+question for the whole project.
 
 ### R-04 — Parasitic battery drain from a permanently-plugged OBD dongle. **MEDIUM**
 

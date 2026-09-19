@@ -294,36 +294,37 @@ earns its keep.
 
 ### Frame layout
 
+> **[`14-wire-format.md`](14-wire-format.md) is normative.** The summary here is for
+> orientation; it deliberately omits offsets so there is only one place to get them wrong.
+
 ```
-+------------------+--------------------+-------------------------+--------+
-| NetHeader  5 B   | plane header       | payload                 | tag 16 |
-+------------------+--------------------+-------------------------+--------+
-  magic 0xA7                                                       AEAD
-  version                                                          ChaCha20-
-  dst                                                              Poly1305
-  src
-  plane (RT|CTL)
++---------------------+------------------------------+-----------+
+| NetHeader  11 B     | ciphertext                   | tag 16 B  |
+| cleartext, = AAD    | plane header + payload       | Poly1305  |
++---------------------+------------------------------+-----------+
+  magic, version, dst, src, plane, epoch, counter
 ```
 
-Header in the clear (needed for filtering before decryption); payload and plane header are
-authenticated and encrypted. Nonce = `src (2 B) ‖ counter (10 B)`, persisted across reboot —
-**never random, never reused.** Receivers keep a 64-bit replay window per sender.
+The NetHeader is cleartext because receivers filter on it before doing crypto, and is fully
+authenticated as AEAD associated data.
+
+**Nonce = `src(1) ‖ epoch(2) ‖ counter(4) ‖ zeros(5)`.** Both `epoch` and `counter` are
+**transmitted**; an implicit counter cannot be reconstructed on a lossy broadcast link. The
+epoch is persisted in NVS and bumped *before* first transmit after boot. Receivers keep a
+64-bit replay window per sender.
 
 ### `rt` plane
 
-```c
-typedef struct __attribute__((packed)) {
-    uint16_t schema_hash;   // low 16 bits — a tripwire, not proof
-    uint8_t  topic_id;
-    uint8_t  n_slots;
-    uint16_t seq;           // gaps = loss; diagnostic only, never triggers retransmit
-    uint32_t t_us;          // device A's clock, stamped at CAN receive
-    uint32_t present;       // bitmap of which of the topic's 32 slots follow
-    // float32 values[n_slots];
-} RtFrameHeader;            // 16 B
-```
+Encrypted body: `dict_id` (1 B), `topic_id` (1 B), `t_us` (**48-bit** monotonic µs since
+boot — the old 32-bit field wrapped after 71 minutes), `n_groups`, then one **acquisition
+group** per sampling event, each carrying its own `age_ms` and slot bitmap.
 
-16 B header + 4 B per signal. A 32-signal topic is 144 B, comfortably inside the 250 B
+Acquisition groups exist because a single frame-level timestamp is wrong once polled OBD
+PIDs are involved: a 15-PID cycle at 20 Hz leaves a signal up to 750 ms older than the frame
+carrying it. **Freshness is evaluated per group, not per frame** — frames can keep flowing
+while one signal goes stale.
+
+A 32-signal single-group frame is **170 B**; three groups, **182 B**. Both inside the 250 B
 ESP-NOW v1 broadcast budget.
 
 **Timestamps are stamped at device A on CAN receive**, not when the laptop sees the frame —

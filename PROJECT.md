@@ -39,14 +39,24 @@ that serves live gauges, log analysis and ROM tables alike**.
 
 That last point is the actual thesis of this project, and it's worth stating plainly:
 
-> **A signal dictionary and a ROM definition are the same kind of artifact** — a declarative
-> description that turns raw bytes into named values with units and scaling. One describes
-> bytes arriving in a CAN frame; the other describes bytes sitting in a flash image. If you
-> build that abstraction once and properly, the live gauge, the datalog viewer and the 3D
-> fuel map editor are all consumers of the same pipeline.
+> **A signal dictionary and a ROM definition are the same *kind* of artifact** — a
+> declarative description that turns raw bytes into named values with units and scaling. One
+> describes bytes arriving in a CAN frame; the other describes bytes sitting in a flash
+> image. Build the *units, expressions and type system* once and properly, and the live
+> gauge, the datalog viewer and the 3D fuel map editor share a foundation.
 
-Phase 1 builds that pipeline for CAN frames. Phase 3 points it at ROM images. That is why
-the schema work in phase 1 matters far more than it appears to at the time.
+**They are not one artifact, and an earlier draft of this document oversold that** (D-021).
+There are three, and conflating them would serve none of them well:
+
+| | Contents |
+|---|---|
+| **`VehicleProfile`** | Frame IDs, bit offsets, byte order, signedness, multiplexing, invalid values, timeouts, diagnostic addresses, PID/UDS requests, polling constraints. **Use DBC** — don't invent a format. |
+| **`SignalDictionary`** | The wire contract: slots, units, log rates, max age, acquisition grouping. Derived from a profile plus a selection. |
+| **`RomDefinition`** | Address spaces, axes, table dimensions, expressions, checksums, variants, patches, inter-table dependencies. RomRaider XML / TunerPro XDF. |
+
+What genuinely carries across is the shared units/expression layer, and the discipline of
+keeping the description declarative and versioned. That is why the schema work in phase 1
+matters more than it appears to at the time.
 
 ## The system
 
@@ -82,7 +92,10 @@ the way they're defined:
 | **`capabilities`** | What a device *says* it can do. Self-declared. For feature negotiation. **Not trustworthy.** |
 | **`grants`** | What a device is *allowed* to do. Signed into its certificate by the owner, **enforced by device A**. |
 | **Head display** | The one type-C device whose radio is active; it relays to the rest over the wire. Determined by wiring, not configuration. |
-| **ROM definition** | Phase 3. The same idea as a signal dictionary, applied to a flash image: addresses, table dimensions, axis definitions, scaling. |
+| **Vehicle profile** | A DBC plus a diagnostic companion file: how to get bytes off *this* car's bus. Upstream of the signal dictionary. |
+| **ROM definition** | Phase 3. Addresses, axes, table dimensions, expressions, checksums, variants. RomRaider XML / TunerPro XDF. A *sibling* of the signal dictionary, not the same artifact. |
+| **`dict_id`** | The 1-byte, session-bound dictionary identifier in every `rt` frame, assigned by device A and bound to the dictionary's full SHA-256 at join. |
+| **Acquisition group** | Signals sampled at the same instant, carrying their own age. Freshness is per group, never per frame. |
 
 ---
 
@@ -101,9 +114,11 @@ the way they're defined:
 - Device A also speaks **SLCAN and GVRET over its own USB port**, so SavvyCAN, `can-utils`
   and python-can work against your car from day one — before any of the bespoke software
   is good.
-- **Device A records every run** — the selected metrics, in engineering units, whether or
-  not anything is listening. Plus a rolling raw-CAN buffer that a marker can dump when
-  something interesting happens. Those logs are what phase 3's tuning analysis consumes, so
+- **Device A records runs when logging is enabled** (enabled from a device B) — the selected
+  metrics, in engineering units, regardless of whether any remote consumer is connected. The
+  logger is a permanent *local subscriber* in the sampling planner, which is what keeps it
+  consistent with "A stops polling when the last subscriber lapses". Plus a rolling raw-CAN
+  buffer that a marker can dump when something interesting happens. Those logs are what phase 3's tuning analysis consumes, so
   the recording format matters more than it looks: every run stores the `schema_hash` that
   decodes it.
 - Devices are commissioned over USB with certificates, join the network without human
@@ -128,8 +143,8 @@ it's what makes phases 2 and 3 tractable.
 - **Read and archive first.** Phase 2 splits into **2a (read the existing image and store
   it)** and **2b (write)**. 2a is safe, immediately useful, and exercises the entire
   transport. Ship it first.
-- Device D arrives: TPMS reception at 315/433 MHz, publishing its own topic like any other
-  data source.
+- Device D arrives: TPMS reception at 315/433 MHz. It **reports to device A over pairwise
+  `ctl`**, and A republishes — device A remains the sole `rt` publisher (D-019).
 
 **The honest framing:** the ESP32 side of this is the easy part. The real work is obtaining
 the `SecurityAccess` algorithm and checksum routines for your specific ECU, and on newer
@@ -225,8 +240,12 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
 3. **`rt` is never retransmitted. `ctl` never gives up.** A late telemetry value is worse
    than none; a 99%-delivered ECU image is worthless.
 4. **`ctl` never starves `rt`.** A firmware upload must not stutter a tachometer.
-5. **Device A boots read-only.** CAN transmit is gated by a physical write-enable that
-   firmware cannot override.
+5. **Device A powers on in listen-only mode** and cannot transmit until a **hardware** TX
+   gate is physically enabled — an OR gate on the transceiver's TXD line, not a GPIO a
+   firmware bug can ignore. Diagnostic polling is the normal mode and is *firmware*-limited
+   to diagnostic IDs: a policy, not a hardware guarantee, and stated as such. ECU
+   programming needs a second physical enable, a separately-keyed signed authorization, and
+   vehicle interlocks. See [`docs/15-can-modes.md`](docs/15-can-modes.md).
 6. **Authority is granted, never claimed.** A device's certificate says what it may do;
    device A enforces it. Role fields and MAC addresses are not authorisation.
 7. **Slots are append-only.** Never renumbered, never reused. Changing a signal's unit or
@@ -237,15 +256,24 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
    the stack testable on a laptop and lets displays work on radio or wire identically.
 10. **Read and archive before you write.** Every phase-2 flash is preceded by a verified,
     stored copy of what was there.
-11. **Every log records the `schema_hash` that decodes it.** A log replayed under the wrong
-    dictionary produces silently wrong values — the same failure as invariant 1, deferred by
-    months.
+11. **Every log records the dictionary that decodes it** — the full hash, and the dictionary
+    itself in content-addressed storage. A log replayed under the wrong dictionary produces
+    silently wrong values: invariant 1, deferred by months. A hash is not the data.
+12. **`rt` is advisory only. Nothing delivered on `rt` may trigger an action.** Anything
+    that causes something to happen travels on authenticated pairwise `ctl`. This is what
+    bounds the consequence of the group key's insider limitation — any key holder can forge
+    a broadcast, so a forged broadcast must never be able to do more than paint a wrong
+    pixel. See [`docs/05-security.md`](docs/05-security.md).
+13. **A `ctl` stream either completes and verifies, or fails explicitly with a reason.**
+    Never silent, never infinite retry — least of all during an ECU programming session.
 
 ## Where to read next
 
 | | |
 |---|---|
 | [`docs/12-system-overview.md`](docs/12-system-overview.md) | **Technical front door** — components, diagrams, provisioning, protocol, serialization, build order |
+| [`docs/14-wire-format.md`](docs/14-wire-format.md) | **Normative byte-level specification.** Wins over every other document |
+| [`docs/15-can-modes.md`](docs/15-can-modes.md) | Device A's four CAN modes and the electrical TX gate |
 | [`docs/00-decisions.md`](docs/00-decisions.md) | Every decision made so far, and why. Read before proposing a change |
 | [`docs/01-feasibility.md`](docs/01-feasibility.md) | Risk register — the eleven things that can hurt this project |
 | [`README.md`](README.md) | Index of all documents |

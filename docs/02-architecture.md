@@ -1,11 +1,17 @@
 # System architecture
 
+> ⚠️ **HISTORICAL — superseded in part.** Current technical state is
+> [`12-system-overview.md`](12-system-overview.md) plus the normative
+> [`14-wire-format.md`](14-wire-format.md). Decisions are in
+> [`00-decisions.md`](00-decisions.md). Retained for the reasoning, not as a specification.
+
+
 ## Device roles
 
 | Type | Role | Radio | Wired I/O | Power |
 |---|---|---|---|---|
 | **A** — Bridge | CAN/OBD-II interface; sole *publisher* of vehicle telemetry; phase 2 flash executor | ESP-NOW (RX+TX) | CAN (+ 2nd CAN optional) | OBD-II pin 16, 12 V via buck |
-| **B** — Host link | USB bridge to the Electron app; **network owner** (holds root key, provisions devices); phase 2 image source | ESP-NOW (RX+TX) | USB-C device (CDC / vendor) | USB bus power |
+| **B** — Host link | USB bridge to the Electron app; issues membership certificates on behalf of the owner key; phase 2 image source. **No CAN hardware.** | ESP-NOW (RX+TX) | USB-C device (CDC / vendor) | USB bus power |
 | **C** — Display head | AMOLED gauge; *subscriber*; head-of-chain also relays to downstream C devices | ESP-NOW (RX only, head only) | Chain link in/out | USB-C (head) or chain (downstream) |
 | **D** — TPMS (phase 2) | 315/433 MHz receiver, later programmer | ESP-NOW (RX+TX) | SPI to CC1101/SX1276 | TBD |
 
@@ -26,7 +32,7 @@ keeps the security model and the time base simple.
 +-----------------------------------------------------------+
 |  secure:  AEAD (ChaCha20-Poly1305 / AES-GCM), replay window |
 +-----------------------------------------------------------+
-|  link:  link_espnow | link_wire (UART chain) | link_usb      |
+|  link:  link_espnow | link_usb | link_loopback (host tests)   |
 +-----------------------------------------------------------+
 ```
 
@@ -89,6 +95,10 @@ Because `rt` is broadcast, the subscription is really just a hint that lets A de
 *what to sample and how fast*; it is not a delivery filter. Subscribers filter locally.
 This is the cheap and robust design: no per-peer state in the hot path.
 
+**The run logger is a permanent local subscriber** (D-024) whose configured signals and
+rates participate in this planner exactly like a remote one — that is what reconciles
+"device A records runs" with "A stops polling when the last subscriber lapses".
+
 Rate is the max of all subscribers' requests, per topic. When the last subscriber for a
 topic goes away (no `SubscribeRenew` within a timeout), A stops polling that PID — which
 matters, because on a 500 kbit/s diagnostic bus, request/response PID polling is the
@@ -115,7 +125,7 @@ esp-obd2-ecosystem/
 ├── firmware/
 │   ├── components/
 │   │   ├── link_espnow/       # ESP-NOW link impl
-│   │   ├── link_wire/         # UART chain link impl (COBS framing)
+│   │   ├── link_wifi_tcp/     # on-demand bulk channel (phase 2)
 │   │   ├── link_usb/          # TinyUSB CDC/vendor link impl
 │   │   ├── transport/         # rt + ctl, fragmentation, ARQ
 │   │   ├── secure/            # identity, provisioning, AEAD, replay

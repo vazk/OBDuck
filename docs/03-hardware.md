@@ -37,10 +37,21 @@ OBD-II DA-15 (J1962)
 ```
 
 **Power.** This is the part people get wrong. Requirements: 9–16 V nominal, survive load
-dump and cold crank, **very low quiescent current** (see R-04). Pick a synchronous buck
-with a low-Iq mode (e.g. TPS62840/TPS62125-class, or an automotive part like the LM5164 /
-MP2338 family), add a bidirectional TVS (SMBJ26CA-ish) plus a series reverse-polarity
-FET on the 12 V input, and **do not fit an always-on power LED**. Target < 1 mA asleep.
+dump and cold crank, **very low quiescent current** (see R-04).
+
+> **Correction (D-023): TPS62840 accepts only 1.8–6.5 V** and cannot sit on an automotive
+> battery rail. An earlier draft listed it among 12 V candidates; that was wrong. It is a
+> downstream part at most.
+
+Wide-Vin, low-Iq candidates: **LM5164** (100 V, ~10.5 µA Iq), TPS62933 (3.8–30 V),
+LMR33630. Add a bidirectional TVS plus a series reverse-polarity FET on the 12 V input, and
+**do not fit an always-on power LED**. Target < 1 mA asleep.
+
+**Part selection is not a design.** Before PCB, write down the test requirements rather
+than picking plausible parts: **ISO 7637-2** (transients), **ISO 16750-2** (load dump, cold
+crank, jump start, reverse battery), **CISPR 25** (EMI), **ISO 10605** (ESD), plus fusing
+and wake-storm behaviour. TI's [TIDA-00699](https://www.ti.com/tool/TIDA-00699) shows the
+scope of what qualification actually involves.
 
 **CAN controller (decided, D-001).** **MCP2518FD on SPI2** is the primary channel —
 classic CAN *and* CAN FD. The internal TWAI is wired to a second transceiver as a spare
@@ -94,6 +105,26 @@ read-only, always. Phase 2 flashing additionally requires a host-signed authoris
 - For production, consider soldered **eMMC** instead of a card slot — no connector to
   vibrate loose, wider temperature range, controlled part quality.
 
+## GPIO budget for device A — do this before PCB design
+
+First pass, to be confirmed against the schematic:
+
+| Function | Pins |
+|---|---|
+| MCP2518FD (SCK, MOSI, MISO, CS, INT) | 5 |
+| SDMMC 4-bit (CLK, CMD, D0–D3) | 6 |
+| TCAN1043 (TXD, RXD, STB, EN, nINH sense, WAKE) | 6 |
+| Internal TWAI + 2nd transceiver | 2–3 |
+| I²C for RTC (SDA, SCL, INT) | 3 |
+| USB D+/D− (GPIO19/20, fixed) | 2 |
+| `TX_ENABLE` sense, `PROGRAM_ENABLE` sense | 2 |
+| VBAT sense (ADC), status LED | 2 |
+| **Total** | **~28** |
+
+A WROOM-1 with octal PSRAM leaves roughly **31 usable GPIOs** (GPIO33–37 go to PSRAM), minus
+strapping-pin constraints on GPIO0/3/45/46. Feasible but tight. **The second CAN channel is
+the first thing to cut** if pins run short.
+
 ## Device B — USB host link
 
 Simplest board in the system: any ESP32-S3 module with native USB broken out
@@ -105,13 +136,15 @@ headaches. If you later need more throughput or want to avoid CDC's flow-control
 add a **vendor interface with MS OS 2.0 descriptors** so Windows binds WinUSB automatically
 and use WebUSB/libusb — but do not start there.
 
-**Bonus worth taking:** also implement **SLCAN (LAWICEL)** and/or **GVRET** framing on a
-second CDC interface or behind a mode switch. That instantly buys you SavvyCAN, `can-utils`
-via `slcand`, and python-can — an enormous amount of free tooling for reverse-engineering
-your car, without waiting for your Electron app to be good. `ESP32RET` is a working
-reference implementation of GVRET on ESP32.
+**SLCAN/GVRET belongs on device A, not here.** Device B has no CAN hardware and never
+touches a vehicle bus. Device A speaks SLCAN (LAWICEL) and GVRET over *its own* USB-C port,
+which is what buys you SavvyCAN, `can-utils` via `slcand`, and python-can. `ESP32RET` is a
+working reference implementation of GVRET on ESP32. Note this requires CAN **mode 2**
+(unrestricted transmit) — see [`15-can-modes.md`](15-can-modes.md).
 
-**Provisioning role.** Device B is the network owner. The physical act of plugging a new
+**Provisioning role (revised, D-013).** Device B *issues* membership certificates on behalf
+of the owner key; the **owner** is an offline signing key and the **manager** is device A.
+The physical act of plugging a new
 device into the laptop over USB *is* the authorisation gesture (see `05-security.md`).
 
 ## Device C — AMOLED display

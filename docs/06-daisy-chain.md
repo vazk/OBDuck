@@ -1,5 +1,13 @@
 # Type-C display network: transport and role autodiscovery
 
+> ⚠️ **HISTORICAL — deferred by D-022.** For v1, **every display runs ESP-NOW** and layouts
+> are assigned by stable device ID. A 170-byte RT frame fragments into ~22 classic CAN
+> frames, which puts a reassembly state machine in the `rt` hot path for no gain now that
+> addressed broadcast has removed the peer ceiling. The POS scheme below also has a real
+> bug: **an unpowered intermediate device breaks POS propagation, and everything downstream
+> elects itself head.** Retained for when RF testing justifies revisiting a wired fallback.
+
+
 > **Revised by D-004.** With 2–8 displays distributed around the dash, the wired path is a
 > **multi-drop CAN bus**, not a point-to-point UART chain. The original UART analysis is
 > kept below because it remains the right answer for a 2–3 display, single-pod build.

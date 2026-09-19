@@ -423,3 +423,269 @@ sessions.
 
 **The `schema_hash` in the run header matters more now, not less** — with decoded-only
 logging the dictionary is the *only* key to the data.
+
+---
+
+# Review round: D-017 — D-026
+
+External design review. Most points accepted; two reasonings corrected.
+
+## D-017 — Device A gets four CAN modes with an electrical TX gate
+
+**Accepted in full.** "Boots read-only, all TX gated by a physical jumper" was
+unimplementable: phase 1 polls OBD-II PIDs, which requires transmitting, so the jumper would
+have to be permanently fitted and would protect nothing.
+
+Four modes — listen-only (power-on default), diagnostic (phase-1 normal), unrestricted
+(SLCAN/reverse engineering), programming (phase 2b). Full design in
+[`15-can-modes.md`](15-can-modes.md).
+
+The reviewer's stronger point is also right: **"firmware cannot override it" is only true if
+the gate is electrical.** A jumper read through a GPIO is a software check in a hardware
+costume. So `TX_ENABLE` becomes an **OR gate on the transceiver's TXD line** with an inverted
+enable, holding TXD recessive when deasserted.
+
+**Polarity is safety-critical here.** CAN TXD is active-low: HIGH is recessive. Gating with
+an **AND** gate would force TXD low — a permanent dominant that jams the entire vehicle bus.
+One inverted gate between correct and taking modules offline while driving.
+
+And one honest limit worth stating rather than implying otherwise: **a hardware gate gives
+exactly one bit.** It cannot distinguish diagnostic IDs from arbitrary ones. The mode 1 / 2
+boundary is firmware policy and is documented as such. Invariant 5 is rewritten accordingly.
+
+## D-018 — One canonical wire specification; the old sketch had real defects
+
+**Accepted in full.** The reviewer found three genuine bugs, not stylistic issues:
+
+1. A header labelled 16 bytes whose fields sum to 14 (`12-system-overview.md`).
+2. **The AEAD nonce was specified as `src (2 B) || counter (10 B)` when `src` is one byte
+   and no counter was ever transmitted.** Reconstructing an implicit counter on a *lossy
+   broadcast* link is impossible — a receiver that drops frames loses sync and every
+   subsequent frame fails authentication. This would have shipped as a mysterious
+   intermittent decrypt failure.
+3. `uint32_t t_us` **wraps after 71.6 minutes.** A track day or a road trip exceeds that
+   routinely.
+
+[`14-wire-format.md`](14-wire-format.md) is now normative; `04-protocol.md` and
+`12-system-overview.md` become narrative. Key resolutions:
+
+- **Nonce = `src(1) || epoch(2) || counter(4) || zeros(5)`**, with `epoch` and `counter`
+  transmitted in the NetHeader and authenticated as AAD. `epoch` persists in NVS and
+  increments *before* first transmit after boot, which is what makes crash-and-reboot safe.
+- **`t_us` becomes 48-bit** monotonic microseconds since boot — 8.9 years. Wall-clock
+  mapping moves to `ctl` and the run header, out of the hot path.
+- **Per-fragment CRC32 dropped.** The Poly1305 tag already authenticates every byte; a CRC
+  adds nothing an attacker can't recompute. Whole-object SHA-256 stays — different purpose.
+- **"`ctl` never gives up" is replaced by "a `ctl` stream either completes and verifies, or
+  fails explicitly with a reason."** Accepted without reservation: unbounded retry during an
+  ECU programming session is a hazard, not a virtue.
+- **Test vectors are part of the spec**, and the C and TypeScript implementations must both
+  pass the same ones. That catches drift more reliably than shared codegen, which guarantees
+  identical structure but not identical interpretation.
+
+### On "is there a standard we should use instead?"
+
+**Yes, for the layer most likely to be got wrong: adopt the [Noise Protocol
+Framework](https://noiseprotocol.org/)** (`Noise_XX`/`Noise_IK`; `noise-c` is MIT) for the
+join handshake and all pairwise `ctl` sessions. Every handshake defect raised in the review
+— missing proof of possession, no transcript binding, conflated signing and key-agreement
+keys, hand-rolled nonce management — is something Noise solves by construction. WireGuard
+uses `Noise_IK`.
+
+Keep nanopb, keep COBS, consider `espressif/esp-now`'s OTA transport instead of writing ARQ.
+Reject CoAP block-wise and QUIC — impedance mismatch costs more than it saves. The RT
+telemetry frame has no standard that fits; it stays hand-rolled and fully specified.
+
+## D-019 — Publisher authentication: accepting the action, correcting the reasoning
+
+**The core finding is correct and is the sharpest point in the review:** with a shared group
+key, AEAD gives integrity against *outsiders* only. Any key holder can forge. A compromised
+display can fabricate believable gauge data and send it directly to another display, and
+signed grants enforced by device A cannot prevent that — A is not in the path.
+
+**Where I disagree: the recommended option 4 does not fix this.** Making A the sole
+publisher and having D report privately to A is right, and should be done — but for
+*architectural coherence*, not authentication. Displays still hold the group key, so a
+compromised display can still forge. Adopting option 4 and considering the problem solved
+would be worse than not adopting it, because it would leave a known hole behind a fix that
+doesn't cover it.
+
+### What actually addresses it
+
+**Per-packet signatures are not viable.** Ed25519 verification is roughly 8–16 ms in
+software on an ESP32-S3; at 60 Hz that is 50–100% of a core spent verifying, on the device
+that also has to render gauges. Ruled out on measurement, not taste.
+
+**TESLA** (delayed key disclosure) is the textbook answer for authenticated broadcast on
+constrained devices and remains the upgrade path — one MAC per packet plus a disclosure
+delay, loss-tolerant by design, and the loose time sync it needs already exists.
+
+**The proportionate answer for phase 1 is a new invariant rather than new cryptography:**
+
+> **`rt` is advisory only. Nothing delivered on `rt` may trigger an action.** Anything that
+> causes something to happen travels on authenticated pairwise `ctl`.
+
+That confines the forgery consequence to "a gauge shows a wrong number" on a system whose
+non-goals already state it is not safety-critical, and the attacker must first physically
+compromise a device protected by secure boot and flash encryption. The insider limitation is
+documented explicitly in `05-security.md` rather than left implicit.
+
+### Accepted without reservation
+
+- **Device A is the sole `rt` publisher.** Device D reports TPMS to A over pairwise `ctl`;
+  A republishes. Resolves the contradiction with "A is the sole publisher" and reduces the
+  set of devices that ever transmit `rt`.
+- **Join needs proof of possession** of the certified private key (challenge–response over a
+  fresh nonce), **signed transcript binding**, and **distinct certified signing (Ed25519) and
+  key-agreement (X25519) keys.** Adopting Noise (D-018) delivers all three.
+- **Separate the membership-signing key from the ECU-image authorization key.** The
+  membership key is used whenever a device is commissioned; the ECU key should be offline,
+  ideally on a hardware token, used rarely. Compromising the commissioning key must not
+  confer the ability to flash an ECU.
+
+## D-020 — Logical addresses are leased, not certified
+
+**Accepted in full.** The documents contradicted themselves — A assigns addresses in one
+place, the owner signs `addr` into the certificate in another. If the address is signed, A
+cannot resolve a collision or reassign without reissuing a certificate.
+
+- **Certificate:** stable device ID, role, grants, network ID, public keys. **No address.**
+- **`JoinAccept`:** a logical address *leased* for this session, with an expiry that must be
+  renewed. A device that vanishes frees its address.
+- **Layout assignment:** by stable device ID, never by leased address.
+
+## D-021 — Three separate schemas, and adopt DBC
+
+**Accepted — my "one schema for CAN and ROMs" thesis was oversold.** The conceptual
+similarity is real and worth exploiting *at the level of a shared units/expression/type
+library*, but they are not one artifact and pretending otherwise would have produced
+something that served neither well.
+
+Three:
+
+| | Contents |
+|---|---|
+| **`VehicleProfile`** | Frame IDs, bit offsets, Motorola/Intel byte order, signedness, multiplexing, invalid-value handling, timeouts, diagnostic addresses, PID/UDS requests, polling constraints |
+| **`SignalDictionary`** | The wire contract: slots, units, log rates, `max_age_ms`, acquisition grouping. Derived from a `VehicleProfile` plus a selection |
+| **`RomDefinition`** | Address spaces, axes, table dimensions, expressions, checksums, variants, patches, inter-table dependencies |
+
+**And use DBC for `VehicleProfile` rather than inventing a format.** It already covers frame
+IDs, bit offsets, byte order, signedness, multiplexing, scaling and value tables; `cantools`,
+SavvyCAN and python-can all read it; and it is what any CAN work you find online will be
+expressed in. A small companion file covers what DBC does not: PID/UDS request definitions
+and polling constraints.
+
+The reviewer is also right that the current `signals.yaml` example is too thin — it has
+names, units, ranges and slots but no *acquisition source*. Every signal needs to say where
+it comes from: a DBC message+signal, an OBD PID, or a UDS DID.
+
+**The most actionable criticism in the review: pick one exact vehicle, diagnostic bus, ECU
+part number and protocol before generalising.** "Pre-2015 and 2015–2020 mixed, possibly
+newer" does not close Q1 — it defers it, and everything downstream (CAN-FD or not, gateway
+or not, which UDS dialect, which ROM definitions exist) hangs on the answer. **This is now
+the top blocking question.**
+
+## D-022 — Defer the wired display bus; ESP-NOW on every display for v1
+
+**Accepted.** Once addressed broadcast removed the peer ceiling (D-014), eight displays no
+longer force a wired bus, and the reviewer names a cost I had under-weighted: **a 170-byte RT
+frame fragments into ~22 classic CAN frames**, about 1,100 CAN frames/s at 50 Hz, with a
+reassembly state machine in the hot path — which `04-protocol.md` explicitly says to avoid
+for `rt`. CAN-FD would fix it, but the S3's internal TWAI is classic-only, so that means an
+external controller per display. Not worth it.
+
+Deferring removes: head election, POS wiring and enumeration, non-head bootstrap relaying,
+radio-vs-wire fallback logic, and the fragmentation above.
+
+**The POS failure mode they identify is also a real bug:** an unpowered intermediate device
+doesn't drive its `POS_OUT`, so the next device downstream sees `POS_IN` low and elects
+itself head. Multiple heads, contending radios. Whatever revisits this must handle it.
+
+**Layouts assign by stable device ID.** That loses the property where swapping displays
+physically swaps their layouts — a genuine UX win. Mitigations, if wanted later: an
+identify-this-display flash from the app (what every multi-monitor setup does), or **a
+resistor divider per socket read by one ADC pin**, which gives socket identity with no
+chain, no propagation, and none of the POS failure mode.
+
+`06-daisy-chain.md` becomes historical analysis, retained for when RF testing justifies
+revisiting.
+
+## D-023 — Hardware needs a qualification phase; TPS62840 was wrong
+
+**Accepted, including the specific error.** **TPS62840 accepts 1.8–6.5 V** and cannot sit
+directly on an automotive battery rail. Listing it among 12 V candidates was a mistake.
+Correct candidates for wide-Vin + low-Iq: **LM5164** (100 V, ~10.5 µA Iq), TPS62933
+(3.8–30 V), LMR33630. TPS62840 is a *downstream* part at most.
+
+Also accepted:
+
+- **Name the standards instead of hand-waving parts.** ISO 7637-2 (transients), ISO 16750-2
+  (load dump, cold crank, jump start, reverse battery), CISPR 25 (EMI), ISO 10605 (ESD),
+  plus fusing and wake-storm behaviour. TI's [TIDA-00699](https://www.ti.com/tool/TIDA-00699)
+  shows the scope. "SMBJ26CA-ish" is not a design.
+- **Produce an exact GPIO/peripheral budget before PCB design.** First pass is ~28 pins
+  against ~31 usable on a WROOM-1 with octal PSRAM — feasible but tight. The second CAN
+  channel is the first thing to cut.
+- **The Waveshare board is a prototype module**, not a production decision, until
+  temperature, brightness, vibration, connector and burn-in testing say otherwise. D-006 is
+  softened accordingly.
+- **Secure boot breaks USB recovery, and this is worse than assumed.** Espressif: *"enabling
+  Secure Boot or flash encryption disables the USB-OTG USB stack in the ROM, disallowing
+  updates via the serial emulation or Device Firmware Update (DFU) on that port."* UART ROM
+  download mode goes to secure mode or disabled. So **"USB-C for firmware recovery" is not
+  available on a secured production unit** — you need an application-level signed updater,
+  and exposed UART production pads as the last resort. This must be designed in, not
+  discovered after fusing a batch.
+
+## D-024 — The logger is a permanent local subscriber
+
+**Accepted.** "A records every run even when nobody is listening" contradicted "A stops
+polling when the last subscriber expires". The logger is modelled as a **local subscriber**
+whose configured signals and rates participate in the sampling planner like any other.
+
+Clarified per the project owner: **runs are recorded only when logging is enabled, and it is
+enabled from a device B.** So the logger-subscriber exists while logging is enabled,
+regardless of whether any *remote* consumer is connected. `PROJECT.md` is corrected.
+
+**Raw ring buffer recalculated.** The 60 s / 2.4 MB figure assumed a busy classic bus. On
+CAN-FD (500 k arbitration, 2 M data, 64-byte payloads) a busy bus is roughly **385 kB/s**, so
+60 s is ~23 MB — **more than device A's 8 MB PSRAM**. The buffer is therefore specified in
+*bytes* with the window length derived from measured bus load, and reported to the operator.
+Dual-bus or CAN-FD capture wants 16 MB PSRAM or a window of ~20 s.
+
+## D-025 — Documentation consolidation
+
+**Accepted; every specific instance verified and fixed.** The decision log claimed the other
+documents represent current state; several did not.
+
+- Device B described as network owner in `02-architecture.md` and `03-hardware.md`.
+- SLCAN/GVRET still assigned to device B in `07-libraries.md` and `03-hardware.md`, though
+  device B has no CAN hardware.
+- `02-architecture.md` and `04-protocol.md` still described the UART display chain.
+- `01-feasibility.md` linked to a nonexistent `07-open-questions.md`.
+- `CLAUDE.md` said ten invariants; `PROJECT.md` had eleven.
+
+Going forward: `12-system-overview.md` plus `14-wire-format.md` are the current technical
+state. Superseded analyses carry an explicit historical banner rather than being silently
+left to rot.
+
+## D-026 — ESP-NOW stays; Wi-Fi is a transient bulk channel only
+
+**ESP-NOW is the right primary choice, and for stronger reasons than privacy preference:**
+
+- **Availability from cold boot.** ESP-NOW transmits within ~100 ms of power-up. Wi-Fi
+  association takes seconds, and every device A reboot would black out every gauge while
+  everyone re-associates. In a car, you turn the key and want gauges *now*.
+- **True one-packet-to-N broadcast.** Adding a display costs device A nothing. Wi-Fi
+  multicast is sent at basic rate and is unreliable; the alternative is N unicast streams.
+- **No association state to lose**, no AP client limit, no DHCP.
+- **No AP attack surface.** There is no SSID, no association, no beacon to attack. A hidden
+  SoftAP is trivially discoverable; ESP-NOW simply has no network to join.
+
+Alternatives considered: **BLE** — connection-oriented, worse broadcast, higher latency;
+useful later for a phone app. **802.15.4/Thread** — standard mesh security, but the ESP32-S3
+has no 802.15.4 radio, which rules it out.
+
+**Wi-Fi's role is a transient on-demand bulk channel** — raised for a phase-2 ECU image or a
+fast log pull, torn down after — as `link_wifi_tcp` behind the existing link abstraction.
+Never the always-on telemetry path.
