@@ -11,7 +11,7 @@ displays and a desktop application.
 | Type | Role |
 |---|---|
 | **A** | OBD-II bridge — CAN interface, the only publisher of vehicle telemetry, and the network manager |
-| **B** | USB host link — bridges to the Electron app; issues membership certificates; becomes a standalone controller in phase 3 |
+| **B** | USB host link — radio-to-USB tether for the Electron app (**no CAN hardware**); issues membership certificates; becomes a standalone controller in phase 3 |
 | **C** | AMOLED display — subscribes to telemetry; 2–8 units on a shared CAN bus; touch, multiple views |
 | **D** | TPMS receiver (phase 2) — 315/433 MHz |
 
@@ -19,6 +19,7 @@ displays and a desktop application.
 
 | | |
 |---|---|
+| **[12 — System overview](docs/12-system-overview.md)** | **Start here** — components, diagrams, provisioning, protocol, serialization, build order |
 | [00 — Decision log](docs/00-decisions.md) | **What's been decided and why** — read with 01 |
 | [01 — Feasibility & risk register](docs/01-feasibility.md) | Verdict, and the eleven things that can hurt you |
 | [02 — Architecture](docs/02-architecture.md) | Layers, the two planes, pub/sub, repo layout |
