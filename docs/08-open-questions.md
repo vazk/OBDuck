@@ -4,7 +4,14 @@ Ordered by how much the answer changes the design. The top five actually block d
 
 ## Blocking
 
-### Q1. Which vehicle(s)? Year, make, model.
+### Q1. Which vehicle(s)? Year, make, model. — **TOP BLOCKING QUESTION**
+
+> **STILL OPEN, and D-021 escalates it.** "Pre-2015 and 2015–2020 mixed, possibly newer"
+> defers this rather than answering it. **Pick one exact vehicle, one diagnostic bus, one ECU
+> part number and one protocol** before generalising. Everything downstream hangs on it:
+> CAN-FD or not, gateway or not, which UDS dialect, which `VehicleProfile` DBC to start
+> from, and whether any `RomDefinition` exists for phase 3.
+
 This is the single highest-leverage question in the project and it determines:
 - **CAN-FD or not** (R-01) — whether device A needs an MCP2518FD.
 - **Security gateway** (R-03) — whether phase 2 writes are possible at all through the

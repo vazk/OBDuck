@@ -35,6 +35,8 @@ displays and a desktop application.
 | [10 — Display UI & touch](docs/10-display-ui.md) | Board notes, graphics budget, views, interaction model |
 | [11 — Addressing & roles](docs/11-addressing-and-roles.md) | Logical addressing, the manager role, granted vs advertised capabilities |
 | [13 — Run logging](docs/13-logging.md) | SD on device A, power-loss survival, retrieval paths |
+| **[14 — Wire format](docs/14-wire-format.md)** | **Normative byte-level spec** — offsets, nonce construction, test vectors |
+| [15 — CAN modes](docs/15-can-modes.md) | Device A's four modes and the electrical TX gate |
 
 ## The short version
 

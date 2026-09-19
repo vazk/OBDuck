@@ -88,6 +88,32 @@ numeric comparison closes.
 
 ## Cryptography on the wire
 
+### The group key's insider limitation — stated, not papered over
+
+**Any device holding the `rt` group key can forge a valid broadcast.** AEAD gives integrity
+against *outsiders*; it says nothing about which insider sent a packet. So a compromised
+display can fabricate believable gauge data and send it directly to another display, and
+signed grants enforced by device A cannot prevent it — A is not in the path.
+
+Making device A the sole publisher (D-019) is right and is done, but **it does not fix
+this** — displays still hold the key.
+
+What bounds the damage is an invariant, not more cryptography:
+
+> **`rt` is advisory only. Nothing delivered on `rt` may trigger an action.**
+
+A forged broadcast can then do no more than paint a wrong pixel, on a system whose non-goals
+already state it is not safety-critical — and the attacker must first physically compromise a
+device protected by secure boot and flash encryption.
+
+**Why not per-packet signatures:** Ed25519 verification is ~8–16 ms in software on an
+ESP32-S3. At 60 Hz that is 50–100% of a core, on the device that also renders gauges. Ruled
+out on measurement, not taste.
+
+**Upgrade path if `rt` ever carries something consequential:** TESLA (delayed key
+disclosure) — one MAC per packet plus a disclosure delay, loss-tolerant by design, and the
+loose time sync it needs already exists.
+
 ### Real-time broadcast (`rt`)
 
 Link-layer encryption is unavailable for broadcast, so do it at the app layer:

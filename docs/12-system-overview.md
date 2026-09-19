@@ -49,10 +49,14 @@ The only device with a vehicle CAN connection, and the network manager.
 
 ### Device D — TPMS *(phase 2)*
 
+**Reports to device A over pairwise `ctl`; A republishes.** Device A remains the sole `rt`
+publisher (D-019) — every additional `rt` publisher is another device whose compromise
+produces believable forged telemetry.
+
 | Hardware | Software |
 |---|---|
 | ESP32-S3 | `tpms/` — decoders ported from `rtl_433` |
-| CC1101 (315/433 MHz, SPI) | `sigdict/` — publishes its own topic |
+| CC1101 (315/433 MHz, SPI) | `link_espnow/` — reports readings to A over `ctl` |
 | *(later: 125 kHz LF activation coil)* | `link_espnow/` |
 
 ### Laptop
@@ -145,7 +149,7 @@ flowchart LR
     A -->|"rt - broadcast"| C1
     A <-->|"ctl - unicast, reliable ARQ<br/>per-session key"| B
     A <-->|"ctl - unicast"| C1
-    D -->|"rt - broadcast, TPMS topic"| A
+    D -->|"ctl - TPMS readings; A republishes"| A
     A <-->|"ctl"| D
 
     C1 -->|"rt - CAN broadcast, fire and forget"| C2
