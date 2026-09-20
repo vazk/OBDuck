@@ -17,12 +17,22 @@ except ImportError:  # pragma: no cover - environment problem, not a data proble
 
 FORMAT_TAG = "obduck/signal-dictionary/v1"
 
-# The RT fixed-layout candidate carries a u32 `present` bitmap, so a topic can
-# never exceed 32 slots (docs/14-wire-format.md). The nanopb RT candidate caps a
-# topic at 16 (rollout/MVP.md). The encoding is not selected until step 4, so a
-# topic above the nanopb cap is a warning, and above the bitmap it is an error.
-MAX_SLOTS_PER_TOPIC = 32
-NANOPB_RT_SLOT_BUDGET = 16
+# D-055: a topic carries at most 16 slots under either RT candidate, which is why
+# the RT `present` bitmap is a u16 (docs/14-wire-format.md). Slot indices are 0 to
+# 15. A slot the wire cannot carry is an error at the source, never a warning,
+# because invariant 7 makes an accepted slot permanent.
+MAX_SLOTS_PER_TOPIC = 16
+
+# The remaining v1 static bounds, stated in the grammar in docs/14-wire-format.md.
+# They are the Gauge's allocation limits (lib_firmware/components/gauge_ui,
+# dictionary.hpp) and therefore part of the contract: a dictionary this toolchain
+# accepts must never be one every Gauge refuses for a size it could have known.
+MAX_ACQUISITION_GROUPS = 8
+MAX_DICTIONARY_REVISION = 0xFFFF
+MAX_SIGNAL_NAME_BYTES = 39
+MAX_DICTIONARY_NAME_BYTES = 39
+MAX_GROUP_NAME_BYTES = 31
+MAX_UNIT_BYTES = 11
 
 # `0xFFFF` is the stale/unknown sentinel in the RT acquisition group header.
 MAX_AGE_MS_SENTINEL = 0xFFFF
@@ -322,7 +332,12 @@ def load_dictionary(path):
         where=path,
     )
     dictionary.name = header["name"].as_ident()
-    dictionary.revision = header["revision"].as_uint(0, 0xFFFFFFFF)
+    if len(dictionary.name) > MAX_DICTIONARY_NAME_BYTES:
+        header["name"].fail(
+            "dictionary name is longer than {0} bytes, the v1 bound every Gauge "
+            "enforces".format(MAX_DICTIONARY_NAME_BYTES)
+        )
+    dictionary.revision = header["revision"].as_uint(0, MAX_DICTIONARY_REVISION)
     dictionary.topic_id = header["topic_id"].as_uint(0, 0xFF)
     dictionary.topic_name = header["topic_name"].as_ident()
     dictionary.vehicle_profile = header["vehicle_profile"].as_text()
@@ -338,6 +353,11 @@ def load_dictionary(path):
         where = entry["name"].where if isinstance(entry, dict) and "name" in entry else path
         require_keys(entry, required=["name", "rate_hz"], optional=["note"], where=where)
         name = entry["name"].as_ident()
+        if len(name) > MAX_GROUP_NAME_BYTES:
+            entry["name"].fail(
+                "group name is longer than {0} bytes, the v1 bound every Gauge "
+                "enforces".format(MAX_GROUP_NAME_BYTES)
+            )
         if name in seen_groups:
             entry["name"].fail("duplicate acquisition group '{0}'".format(name))
         seen_groups.add(name)
@@ -351,6 +371,14 @@ def load_dictionary(path):
         dictionary.groups.append(group)
     if not dictionary.groups:
         raise SchemaError("at least one acquisition group is required", path)
+    if len(dictionary.groups) > MAX_ACQUISITION_GROUPS:
+        raise SchemaError(
+            "{0} acquisition groups declared; more than {1} acquisition groups is beyond "
+            "the v1 bound every Gauge enforces (docs/14-wire-format.md)".format(
+                len(dictionary.groups), MAX_ACQUISITION_GROUPS
+            ),
+            path,
+        )
 
     previous_slot = -1
     used_names = {}
@@ -376,15 +404,6 @@ def load_dictionary(path):
 
     if not dictionary.signals:
         raise SchemaError("at least one signal is required", path)
-
-    active_count = len(dictionary.active_signals)
-    if active_count > NANOPB_RT_SLOT_BUDGET:
-        dictionary.warnings.append(
-            "topic '{0}' has {1} active slots. The nanopb RT candidate caps a topic at {2} "
-            "(rollout/MVP.md); the RT encoding is not selected until step 4.".format(
-                dictionary.topic_name, active_count, NANOPB_RT_SLOT_BUDGET
-            )
-        )
 
     return dictionary
 
@@ -415,8 +434,8 @@ def _load_signal(entry, dictionary, path):
     slot_index = entry["slot"].as_uint(0, 0xFF)
     if slot_index >= MAX_SLOTS_PER_TOPIC:
         entry["slot"].fail(
-            "slot {0} is beyond the {1}-slot RT `present` bitmap "
-            "(docs/14-wire-format.md). Split the topic.".format(slot_index, MAX_SLOTS_PER_TOPIC)
+            "slot {0} is beyond the {1}-slot topic (D-055, docs/14-wire-format.md); the RT "
+            "`present` bitmap is a u16. Split the topic.".format(slot_index, MAX_SLOTS_PER_TOPIC)
         )
 
     signal = Signal(
@@ -426,10 +445,21 @@ def _load_signal(entry, dictionary, path):
         kind=entry["type"].as_text(),
         status=status,
     )
+    if len(signal.name) > MAX_SIGNAL_NAME_BYTES:
+        entry["name"].fail(
+            "signal name is longer than {0} bytes, the v1 bound every Gauge "
+            "enforces".format(MAX_SIGNAL_NAME_BYTES)
+        )
     if not UNIT_RE.match(signal.unit) or signal.unit not in UNIT_REGISTRY:
         entry["unit"].fail(
             "unit '{0}' is not in the units registry ({1})".format(
                 signal.unit, ", ".join(sorted(UNIT_REGISTRY))
+            )
+        )
+    if len(signal.unit) > MAX_UNIT_BYTES:
+        entry["unit"].fail(
+            "unit is longer than {0} bytes, the v1 bound every Gauge enforces".format(
+                MAX_UNIT_BYTES
             )
         )
     if signal.type not in SIGNAL_TYPES:

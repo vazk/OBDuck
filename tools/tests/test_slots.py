@@ -5,6 +5,7 @@ has seen fail is not a check.
 """
 
 import os
+import tempfile
 import unittest
 
 import support
@@ -63,6 +64,24 @@ class SlotCheckTests(unittest.TestCase):
 
     def test_deleting_a_tombstone_is_rejected(self):
         self.assert_rejected("deleted_tombstone.yaml", TOMBSTONED_LOCK, "stays tombstoned")
+
+    def test_a_slot_the_wire_cannot_carry_is_refused_before_the_registry_is_consulted(self):
+        # D-055: 16 slots, indices 0 to 15. A legal-looking append at slot 16 must fail here,
+        # because once the registry records it invariant 7 forbids renumbering it away.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        candidate = os.path.join(directory.name, "slot_16.yaml")
+        support.write(
+            candidate,
+            support.read(fixture("baseline.yaml"))
+            + "\n  - slot: 16\n    name: one_too_many\n    unit: rpm\n    type: f32\n"
+            "    group: passive_engine\n    max_age_ms: 200\n    log_hz: 1\n"
+            "    source: {kind: dbc_signal, message: ENGINE_DATA, signal: Extra}\n",
+        )
+        completed = self.check(candidate, BASELINE_LOCK)
+        output = completed.stdout + completed.stderr
+        self.assertNotEqual(completed.returncode, 0, output)
+        self.assertIn("slot 16 is beyond the 16-slot topic", output)
 
     def test_every_broken_fixture_is_covered(self):
         broken = {

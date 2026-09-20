@@ -28,7 +28,7 @@
 #define OBDUCK_SIGNAL_COUNT 8u
 #define OBDUCK_SLOT_COUNT 8u
 #define OBDUCK_GROUP_COUNT 3u
-#define OBDUCK_MAX_SLOTS_PER_TOPIC 32u
+#define OBDUCK_MAX_SLOTS_PER_TOPIC 16u
 #define OBDUCK_AGE_MS_UNKNOWN 0xFFFFu
 
 // The dictionary's full identity. RT may carry a session-bound 1-byte dict_id

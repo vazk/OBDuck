@@ -102,24 +102,101 @@ class ValidationTests(unittest.TestCase):
         )
         self.expect_rejection(text, "missing key(s): retired_in, note")
 
-    def test_rejects_a_topic_beyond_the_rt_bitmap(self):
+    def filler_signals(self, slots, group="passive_engine"):
         entries = []
-        for index in range(model.MAX_SLOTS_PER_TOPIC + 1):
+        for index in slots:
             entries.append(
                 "  - slot: {0}\n"
                 "    name: filler_{0}\n"
                 "    unit: rpm\n"
                 "    type: f32\n"
-                "    group: passive_engine\n"
+                "    group: {1}\n"
                 "    max_age_ms: 200\n"
                 "    log_hz: 1\n"
                 "    source: {{kind: dbc_signal, message: ENGINE_DATA, signal: S{0}}}\n".format(
-                    index
+                    index, group
                 )
             )
-        text = self.baseline.split("signals:\n")[0] + "signals:\n" + "\n".join(entries)
-        self.expect_rejection(text, "beyond the 32-slot RT `present` bitmap")
+        return "\n".join(entries)
 
+    def with_signals(self, slots):
+        return self.baseline.split("signals:\n")[0] + "signals:\n" + self.filler_signals(slots)
+
+    # D-055 and docs/14-wire-format.md: a topic carries at most 16 slots, indices 0 to 15.
+    # Invariant 7 makes an accepted slot permanent, so an index the wire cannot carry is an
+    # error at the source, not a warning.
+
+    def test_accepts_slot_15_the_last_legal_index(self):
+        dictionary = self.load(self.with_signals(range(16)))
+        self.assertEqual(len(dictionary.active_signals), 16)
+
+    def test_rejects_slot_16(self):
+        self.expect_rejection(self.with_signals(range(17)), "slot 16 is beyond the 16-slot topic")
+
+    def test_rejects_slot_20_even_with_few_signals(self):
+        # The bound is the index, not the count: three signals with one at slot 20 is still a
+        # dictionary the wire cannot carry.
+        self.expect_rejection(self.with_signals([0, 1, 20]), "slot 20 is beyond the 16-slot topic")
+
+    # The remaining v1 bounds are the Gauge's allocation limits, stated in the grammar in
+    # docs/14-wire-format.md. A dictionary the toolchain accepts must not be one every Gauge
+    # refuses for a size it could have known.
+
+    def test_rejects_a_revision_above_16_bits(self):
+        self.expect_rejection(
+            self.baseline.replace("revision: 1\n", "revision: 65536\n"), "outside 0..65535"
+        )
+
+    def test_accepts_the_largest_16_bit_revision(self):
+        dictionary = self.load(self.baseline.replace("revision: 1\n", "revision: 65535\n"))
+        self.assertEqual(dictionary.revision, 65535)
+
+    def test_rejects_more_than_eight_acquisition_groups(self):
+        groups = "".join(
+            "  - name: extra_group_{0}\n    rate_hz: 1\n".format(index) for index in range(7)
+        )
+        text = self.baseline.replace("  - name: polled_obd\n", groups + "  - name: polled_obd\n")
+        self.expect_rejection(text, "more than 8 acquisition groups")
+
+    def test_accepts_exactly_eight_acquisition_groups(self):
+        groups = "".join(
+            "  - name: extra_group_{0}\n    rate_hz: 1\n".format(index) for index in range(6)
+        )
+        dictionary = self.load(
+            self.baseline.replace("  - name: polled_obd\n", groups + "  - name: polled_obd\n")
+        )
+        self.assertEqual(len(dictionary.groups), 8)
+
+    def test_rejects_a_signal_name_longer_than_39_bytes(self):
+        long_name = "n" + "x" * 39  # 40 bytes
+        self.expect_rejection(
+            self.baseline.replace("name: engine_rpm\n", "name: {0}\n".format(long_name)),
+            "longer than 39 bytes",
+        )
+
+    def test_accepts_a_39_byte_signal_name(self):
+        long_name = "n" + "x" * 38
+        dictionary = self.load(
+            self.baseline.replace("name: engine_rpm\n", "name: {0}\n".format(long_name))
+        )
+        self.assertEqual(dictionary.signals[0].name, long_name)
+
+    def test_rejects_a_dictionary_name_longer_than_39_bytes(self):
+        long_name = "d" + "x" * 39
+        self.expect_rejection(
+            self.baseline.replace("name: fixture_baseline\n", "name: {0}\n".format(long_name)),
+            "longer than 39 bytes",
+        )
+
+    def test_rejects_a_group_name_longer_than_31_bytes(self):
+        long_name = "g" + "x" * 31  # 32 bytes
+        text = self.baseline.replace("  - name: polled_obd\n", "  - name: {0}\n".format(long_name))
+        text = text.replace("group: polled_obd\n", "group: {0}\n".format(long_name))
+        self.expect_rejection(text, "longer than 31 bytes")
+
+    def test_every_registered_unit_fits_the_gauge_buffer(self):
+        for unit in model.UNIT_REGISTRY:
+            self.assertLessEqual(len(unit), model.MAX_UNIT_BYTES, unit)
 
 if __name__ == "__main__":
     unittest.main()
