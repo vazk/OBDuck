@@ -48,9 +48,9 @@ obduck::usb_protocol::MemoryStagingStore<1024> g_staging;
 
 class MemoryEpochStore : public obduck::wire::EpochStore {
 public:
-    bool load_epoch(uint16_t& epoch_out) override {
+    obduck::wire::EpochLoad load_epoch(uint16_t& epoch_out) override {
         epoch_out = stored_;
-        return true;
+        return obduck::wire::EpochLoad::FOUND;
     }
 
     bool store_epoch(uint16_t epoch) override {

@@ -13,6 +13,20 @@ const char* sequencer_status_name(SequencerStatus status) {
             return "EPOCH_EXHAUSTED";
         case SequencerStatus::PERSIST_FAILED:
             return "PERSIST_FAILED";
+        case SequencerStatus::LOAD_FAILED:
+            return "LOAD_FAILED";
+    }
+    return "UNKNOWN";
+}
+
+const char* epoch_load_name(EpochLoad load) {
+    switch (load) {
+        case EpochLoad::FOUND:
+            return "FOUND";
+        case EpochLoad::NOT_FOUND:
+            return "NOT_FOUND";
+        case EpochLoad::ERROR:
+            return "ERROR";
     }
     return "UNKNOWN";
 }
@@ -73,10 +87,20 @@ SequencerStatus NonceSequencer::begin_boot(EpochStore& store) {
     next_counter_ = 0;
 
     uint16_t stored = EPOCH_NEVER_TRANSMITTED;
-    if (!store.load_epoch(stored)) {
-        // A device that has never stored an epoch starts from 0, so its first boot
-        // transmits under epoch 1.
-        stored = EPOCH_NEVER_TRANSMITTED;
+    switch (store.load_epoch(stored)) {
+        case EpochLoad::FOUND:
+            break;
+        case EpochLoad::NOT_FOUND:
+            // A device that has never stored an epoch starts from 0, so its first boot
+            // transmits under epoch 1.
+            stored = EPOCH_NEVER_TRANSMITTED;
+            break;
+        case EpochLoad::ERROR:
+            // Nothing is known about which epochs are spent. Starting from 0 here would
+            // reuse every nonce of the first boot under the same key, so this boot sends
+            // nothing. Nothing is written either: a value the store could not read is
+            // not a value to overwrite.
+            return halt(SequencerStatus::LOAD_FAILED);
     }
     epoch_ = stored;
 

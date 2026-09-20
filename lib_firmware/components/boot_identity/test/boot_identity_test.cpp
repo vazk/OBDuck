@@ -287,9 +287,9 @@ OBDUCK_TEST(the_boot_nonce_is_not_derived_from_the_transport_epoch) {
     // is untouched, and the target reboots while the sequencer keeps counting.
     class FakeStore : public obduck::wire::EpochStore {
     public:
-        bool load_epoch(uint16_t& epoch_out) override {
+        obduck::wire::EpochLoad load_epoch(uint16_t& epoch_out) override {
             epoch_out = stored_;
-            return true;
+            return obduck::wire::EpochLoad::FOUND;
         }
         bool store_epoch(uint16_t epoch) override {
             stored_ = epoch;

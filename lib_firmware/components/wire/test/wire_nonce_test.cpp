@@ -42,17 +42,24 @@ public:
         stored_ = 0;
     }
 
+    void set_load_fails() {
+        load_fails_ = true;
+    }
+
     void set_store_succeeds(bool succeeds) {
         store_succeeds_ = succeeds;
     }
 
-    bool load_epoch(uint16_t& epoch_out) override {
+    obduck::wire::EpochLoad load_epoch(uint16_t& epoch_out) override {
         load_count_ = load_count_ + 1;
+        if (load_fails_) {
+            return obduck::wire::EpochLoad::ERROR;
+        }
         if (!has_value_) {
-            return false;
+            return obduck::wire::EpochLoad::NOT_FOUND;
         }
         epoch_out = stored_;
-        return true;
+        return obduck::wire::EpochLoad::FOUND;
     }
 
     bool store_epoch(uint16_t epoch) override {
@@ -89,6 +96,7 @@ public:
 private:
     bool has_value_ = false;
     bool store_succeeds_ = true;
+    bool load_fails_ = false;
     uint16_t stored_ = 0;
     int store_attempts_ = 0;
     int successful_stores_ = 0;
@@ -113,6 +121,9 @@ SequencerStatus status_from_name(const std::string& name) {
     }
     if (name == "PERSIST_FAILED") {
         return SequencerStatus::PERSIST_FAILED;
+    }
+    if (name == "LOAD_FAILED") {
+        return SequencerStatus::LOAD_FAILED;
     }
     return SequencerStatus::NOT_STARTED;
 }
@@ -302,6 +313,28 @@ OBDUCK_TEST(a_device_that_exhausts_the_epoch_space_halts_and_demands_a_rekey) {
     OBDUCK_CHECK(sequencer.next(epoch, counter) == SequencerStatus::EPOCH_EXHAUSTED);
     OBDUCK_CHECK(sequencer.next(epoch, counter) == SequencerStatus::EPOCH_EXHAUSTED);
     OBDUCK_CHECK_EQ(sequencer.epoch(), EPOCH_MAX);
+}
+
+OBDUCK_TEST(a_store_whose_read_fails_must_not_start_the_sequencer) {
+    // The whole safety argument is that an epoch is never reused under one key. A store that
+    // cannot be read tells the sequencer nothing about which epochs are spent, so starting
+    // from 1 would reuse every nonce of the first boot. NVS can fail to read; the interface
+    // must be able to say so, and the sequencer must refuse.
+    FakeEpochStore store;
+    store.set_load_fails();
+
+    NonceSequencer sequencer;
+    const SequencerStatus status = sequencer.begin_boot(store);
+    OBDUCK_CHECK(status == SequencerStatus::LOAD_FAILED);
+    OBDUCK_CHECK(!sequencer.is_started());
+    OBDUCK_CHECK(sequencer.is_halted());
+    OBDUCK_CHECK(sequencer.halt_reason() == SequencerStatus::LOAD_FAILED);
+
+    uint16_t epoch = 0;
+    uint32_t counter = 0;
+    OBDUCK_CHECK(sequencer.next(epoch, counter) != SequencerStatus::OK);
+    // And nothing was written over a value the store could not read.
+    OBDUCK_CHECK_EQ(store.store_attempts(), 0);
 }
 
 OBDUCK_TEST(a_sequencer_that_was_never_started_issues_nothing) {

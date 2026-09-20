@@ -49,12 +49,32 @@ void build_nonce(uint8_t src, uint16_t epoch, uint32_t counter, crypto::AeadNonc
 
 void build_nonce(const NetHeader& header, crypto::AeadNonce& nonce_out);
 
+// The outcome of reading the persisted epoch. Three states, not two, on purpose: a store
+// that could only say "no value" would make a read failure look like a fresh device, the
+// sequencer would restart at epoch 1, and every nonce of the first boot would be reused
+// under the same key. A read that fails must be told apart from a value that was never
+// written, and the sequencer refuses to transmit on the former.
+enum class EpochLoad : uint8_t {
+    // A value was stored and was read back.
+    FOUND = 0,
+    // No epoch has ever been stored. A fresh device, which starts from 0.
+    NOT_FOUND = 1,
+    // The store could not be read, or what it held was unusable. Nothing may be sent
+    // until it can be.
+    ERROR = 2
+};
+
+const char* epoch_load_name(EpochLoad load);
+
 // Persistence for the epoch. An interface because the epoch lives in NVS on the target and
 // nowhere at all in a host test, and because invariant 9's reasoning applies: the sequencer
 // must be testable on a laptop.
 //
 // store_epoch() must not return true until the value is durable. The whole safety argument
-// is that a crash after a successful store can never re-issue a used epoch.
+// is that a crash after a successful store can never re-issue a used epoch. load_epoch()
+// must report ERROR for anything other than a clean read of a stored value or a clean
+// absence of one; an NVS implementation maps a missing key to NOT_FOUND and every other
+// failure, including a corrupt value, to ERROR.
 class EpochStore {
 public:
     EpochStore() = default;
@@ -63,8 +83,8 @@ public:
     EpochStore(const EpochStore& other) = delete;
     EpochStore& operator=(const EpochStore& other) = delete;
 
-    // Returns false when no epoch has ever been stored, which a fresh device treats as 0.
-    virtual bool load_epoch(uint16_t& epoch_out) = 0;
+    // Writes `epoch_out` only for FOUND.
+    virtual EpochLoad load_epoch(uint16_t& epoch_out) = 0;
 
     // Returns false when the value could not be made durable.
     virtual bool store_epoch(uint16_t epoch) = 0;
@@ -79,7 +99,10 @@ enum class SequencerStatus : uint8_t {
     EPOCH_EXHAUSTED = 2,
     // The epoch could not be persisted, so transmitting would risk reusing one after a
     // reboot. Also terminal for this boot.
-    PERSIST_FAILED = 3
+    PERSIST_FAILED = 3,
+    // The persisted epoch could not be read, so nothing is known about which epochs are
+    // spent and transmitting would risk reusing one. Terminal for this boot.
+    LOAD_FAILED = 4
 };
 
 const char* sequencer_status_name(SequencerStatus status);
@@ -104,7 +127,8 @@ public:
     }
 
     // Loads the persisted epoch, increments it, and persists the new value BEFORE any
-    // transmission is permitted. Refuses when the previous epoch was already EPOCH_MAX.
+    // transmission is permitted. Refuses when the previous epoch was already EPOCH_MAX,
+    // and halts without writing anything when the store could not be read.
     SequencerStatus begin_boot(EpochStore& store);
 
     // Issues the next (epoch, counter). Rolls to a new persisted epoch when the counter is
