@@ -1,0 +1,128 @@
+"""control.proto: it compiles, and nothing in it can allocate at decode time."""
+
+import os
+import shutil
+import tempfile
+import unittest
+
+import support
+
+import check_proto_options
+
+CONTROL_PROTO = os.path.join(support.SCHEMA_DIR, "control.proto")
+CONTROL_OPTIONS = os.path.join(support.SCHEMA_DIR, "control.options")
+
+
+@unittest.skipIf(shutil.which("protoc") is None, "protoc is not installed")
+class ProtoOptionTests(unittest.TestCase):
+    def test_the_committed_proto_passes(self):
+        completed = support.run_tool("check_proto_options.py")
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_an_unbounded_field_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proto = os.path.join(directory, "control.proto")
+            options = os.path.join(directory, "control.options")
+            support.write(
+                proto,
+                support.read(CONTROL_PROTO).replace(
+                    "message LogStatus {", "message LogStatus {\n    string unbounded = 30;"
+                ),
+            )
+            shutil.copy(CONTROL_OPTIONS, options)
+            completed = support.run_tool(
+                "check_proto_options.py", "--schema-dir", directory, "--proto", proto
+            )
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("no max_size", completed.stderr)
+
+    def test_an_options_line_naming_nothing_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proto = os.path.join(directory, "control.proto")
+            options = os.path.join(directory, "control.options")
+            shutil.copy(CONTROL_PROTO, proto)
+            support.write(
+                options,
+                support.read(CONTROL_OPTIONS) + "\nobduck.ctl.LogStatus.no_such_field max_size:8\n",
+            )
+            completed = support.run_tool(
+                "check_proto_options.py", "--schema-dir", directory, "--proto", proto
+            )
+        self.assertEqual(completed.returncode, 1)
+        self.assertIn("names no field", completed.stderr)
+
+    def test_fixed_size_fields_use_the_sizes_the_wire_format_fixes(self):
+        entries, problems = check_proto_options.load_options(CONTROL_OPTIONS)
+        self.assertEqual(problems, [])
+        expected = {
+            "obduck.ctl.CommandRequest.sender_id": "16",
+            "obduck.ctl.CommandRequest.boot_nonce": "16",
+            "obduck.ctl.StatusReport.project_id": "16",
+            "obduck.ctl.StatusReport.boot_nonce": "16",
+            "obduck.ctl.StatusReport.dictionary_sha256": "32",
+            "obduck.ctl.ObjectManifest.sha256": "32",
+            "obduck.ctl.DeviceInfo.dictionary_sha256": "32",
+        }
+        for pattern, size in expected.items():
+            self.assertEqual(entries[pattern]["max_size"], size, pattern)
+
+    def test_the_envelope_body_fits_one_espnow_packet(self):
+        entries, _problems = check_proto_options.load_options(CONTROL_OPTIONS)
+        body = int(entries["obduck.ctl.CtlEnvelope.body"]["max_size"])
+        # 250 B ESP-NOW budget - 12 NetHeader - 16 tag - 11 ctl header - 11 envelope
+        self.assertLessEqual(body, 250 - 12 - 16 - 11 - 11)
+
+
+class ProtoContentTests(unittest.TestCase):
+    def setUp(self):
+        self.text = support.read(CONTROL_PROTO)
+
+    def test_the_mvp_command_set_is_complete(self):
+        for command in (
+            "GetStatusCommand",
+            "SetStreamingCommand",
+            "SelectTelemetryPlanCommand",
+            "StartLogCommand",
+            "StopLogCommand",
+            "AddLogMarkerCommand",
+            "GetLogStatusCommand",
+        ):
+            self.assertIn("message {0} {{".format(command), self.text)
+
+    def test_commands_are_idempotent_by_construction(self):
+        # rollout/MVP.md: use SetStreaming{enabled:true}, never ToggleStreaming.
+        self.assertNotIn("message Toggle", self.text)
+        self.assertIn("bool enabled = 1;", self.text)
+
+    def test_the_envelope_carries_the_criticality_bit(self):
+        self.assertIn("message CtlEnvelope {", self.text)
+        self.assertIn("bool critical = 2;", self.text)
+
+    def test_the_status_codes_match_the_usb_protocol_registry(self):
+        for code, number in (
+            ("STATUS_CODE_OK", 0),
+            ("STATUS_CODE_INVALID_ARGUMENT", 1),
+            ("STATUS_CODE_PERMISSION_DENIED", 4),
+            ("STATUS_CODE_REQUEST_ID_CONFLICT", 9),
+            ("STATUS_CODE_UNSUPPORTED_MAJOR", 10),
+            ("STATUS_CODE_INTERNAL_ERROR", 11),
+        ):
+            self.assertIn("{0} = {1};".format(code, number), self.text)
+
+    def test_can_modes_match_the_mode_ladder(self):
+        for mode, number in (
+            ("CAN_MODE_LISTEN_ONLY", 0),
+            ("CAN_MODE_DIAGNOSTIC", 1),
+            ("CAN_MODE_UNRESTRICTED", 2),
+            ("CAN_MODE_PROGRAMMING", 3),
+        ):
+            self.assertIn("{0} = {1};".format(mode, number), self.text)
+
+    def test_no_rt_frame_is_defined_here(self):
+        # The RT encoding is the step-4 bench's decision. Defining a telemetry
+        # frame now would pre-empt it.
+        self.assertNotIn("TelemetryFrame", self.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

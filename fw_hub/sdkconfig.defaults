@@ -1,0 +1,6 @@
+# Defaults applied on first configure. `sdkconfig` itself is generated and gitignored.
+#
+# Keep this file to settings the Hub actually needs. A value added "because it might help"
+# is a value nobody can explain when it causes trouble.
+
+CONFIG_IDF_TARGET="esp32s3"

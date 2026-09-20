@@ -1,0 +1,341 @@
+# MVP Console USB product protocol
+
+## Scope and authority
+
+This document is normative for the MVP product USB link between the Console and a directly
+connected Hub or Gauge. It specifies framing, versioning, message surfaces, provisioning,
+resume behavior, and failure handling.
+
+It does **not** specify SLCAN. On the Hub, these are separate logical USB-CDC interfaces:
+
+| Interface | Protocol | Purpose |
+|---|---|---|
+| Console product CDC | This document: COBS records carrying bounded protobuf payloads | Device/project management, decoded live data, logs, local controls |
+| Raw-CAN CDC | LAWICEL SLCAN | Existing CAN tools |
+
+SLCAN is never wrapped in this protocol, and product messages are never injected into the
+SLCAN stream. A Gauge exposes only the Console product interface. Interface descriptors must
+name the functions so the Console does not guess from serial-port order.
+
+MVP authorizes secret provisioning through direct physical USB possession. The USB stream is
+not encrypted. The Console stores secrets in the OS protected credential store; project
+files contain references, not raw keys. Production flash encryption and Secure Boot are V1,
+so an MVP device is explicitly a development unit whose flash must not be treated as
+extraction-resistant.
+
+## Record framing — frozen v1
+
+Each wire record is:
+
+```text
+COBS(decoded_record) || 0x00
+```
+
+`decoded_record` is:
+
+```text
++--------------------+----------------------+------------------+
+| UsbHeader   16 B   | payload  0..2048 B  | CRC-16     2 B   |
++--------------------+----------------------+------------------+
+```
+
+All multi-byte integers are little-endian.
+
+### `UsbHeader`
+
+| Off | Size | Field | Rule |
+|---|---:|---|---|
+| 0 | u8 | `magic_0` | ASCII `O`, `0x4f`, frozen |
+| 1 | u8 | `magic_1` | ASCII `D`, `0x44`, frozen |
+| 2 | u8 | `major` | `1` for this protocol |
+| 3 | u8 | `minor` | `0` initially |
+| 4 | u16 | `message_type` | Registry below |
+| 6 | u16 | `flags` | Exactly one of request/response/event |
+| 8 | u32 | `request_id` | Nonzero for request/response; zero for events |
+| 12 | u32 | `payload_length` | `0..2048`, exact bytes following the header |
+
+Flags:
+
+| Bit | Name | Meaning |
+|---:|---|---|
+| 0 | `REQUEST` | Console-to-device request |
+| 1 | `RESPONSE` | Device response; same type and request ID |
+| 2 | `EVENT` | Unsolicited device event; request ID is zero |
+| 3–15 | reserved | zero on transmit; reject if set in protocol major 1 |
+
+The CRC is **CRC-16/CCITT-FALSE** over `UsbHeader || payload`: polynomial `0x1021`, initial
+value `0xffff`, no input/output reflection, final XOR `0x0000`. The resulting `u16` is
+appended little-endian before COBS encoding. CRC detects accidental corruption and supplies
+no authentication.
+
+The receiver accumulates until `0x00`, COBS-decodes, and then validates, in order: decoded
+length at least 18, magic, supported major, flags/request-ID relationship, declared payload
+length, maximum length, and CRC. It discards an empty delimiter, malformed COBS, oversized
+record, or bad CRC and resumes at the next delimiter. It must never allocate based on an
+unvalidated length.
+
+The decoded record is at most **2066 bytes**. Its maximum COBS form is **2075 bytes**, or
+2076 including the delimiter. Implementations use fixed buffers and, after reaching the
+encoded limit without a delimiter, discard through the next delimiter. Protobuf payload
+definitions live in `schema/usb.proto`; nanopb options bound every `bytes`, `string`, and
+repeated field. Protobuf is the payload encoding, not the record delimiter.
+
+### Framing vector 1
+
+A payload-free `Hello` request with `request_id = 1` is:
+
+| Form | Hex |
+|---|---|
+| Header | `4f440100010001000100000000000000` |
+| CRC value | `0x7e01` |
+| Decoded record, CRC little-endian | `4f440100010001000100000000000000017e` |
+| Complete COBS wire record | `044f440102010201020101010101010103017e00` |
+
+The machine-readable vector is
+[`../schema/testvectors/usb_framing_v1.json`](../schema/testvectors/usb_framing_v1.json).
+
+## Version behavior
+
+The record envelope—COBS delimiter, 16-byte header offsets, CRC algorithm, and `Hello` type
+`0x0001`—is bootstrap-stable across protocol majors. A future major may replace payload
+schemas and the rest of the message registry, but not the envelope needed to report a
+version mismatch.
+
+`Hello` is the first request after opening a port. Its response reports device kind, hardware
+revision, firmware version, supported product-protocol major/minor range, provisioning state,
+factory Wi-Fi MAC, stable device ID if assigned, active project ID/revision if assigned, and
+size/capability limits.
+
+- Unknown magic: discard silently.
+- Unsupported major: process no payload. If and only if the record is a structurally valid
+  `Hello` request with a valid CRC, return a `Hello` response using the device's highest
+  supported major, `UNSUPPORTED_MAJOR`, and its supported major/minor range. Discard other
+  message types under an unsupported major.
+- Same major and newer minor: ignore only fields explicitly optional in the protobuf schema;
+  reject unknown critical message types.
+- The Console must finish `Hello` negotiation before any state-changing request.
+
+## Request, response, and event rules
+
+The Console chooses a nonzero `request_id`. The response repeats the request's type and ID.
+At most one provisioning mutation and one log-read session may be active on a device; ordinary
+queries may be pipelined up to the device-advertised limit, which is one if omitted.
+
+Retries use the same request ID and identical payload. During one USB connection, the device
+caches the bounded most-recent result for state-changing requests and returns it without
+applying the operation again. A reused request ID with different payload returns
+`REQUEST_ID_CONFLICT`. Provisioning transaction IDs provide persistence across reconnects.
+`ExecuteCommand` additionally uses the Hub's boot-scoped command-result cache keyed by
+`(Console sender_id, boot_nonce, request_id)`, so the same command can be retried safely after
+a USB reconnect during the same Hub boot.
+
+Every response payload begins semantically with:
+
+```text
+status_code
+detail_code
+human_detail      // optional, bounded, diagnostic only
+```
+
+Logic never branches on `human_detail`. Stable top-level status codes are:
+
+| Code | Meaning |
+|---:|---|
+| 0 | `OK` |
+| 1 | `INVALID_ARGUMENT` |
+| 2 | `UNSUPPORTED` |
+| 3 | `WRONG_STATE` |
+| 4 | `PERMISSION_DENIED` |
+| 5 | `BUSY` |
+| 6 | `NOT_FOUND` |
+| 7 | `INTEGRITY_FAILED` |
+| 8 | `OUT_OF_SPACE` |
+| 9 | `REQUEST_ID_CONFLICT` |
+| 10 | `UNSUPPORTED_MAJOR` |
+| 11 | `INTERNAL_ERROR` |
+
+Timeout is a Console-side outcome, not a fabricated device response. The Console reports it
+explicitly and may retry only idempotently as described above.
+
+## Message registry
+
+| Type | Name | Direction | Purpose |
+|---:|---|---|---|
+| `0x0001` | `Hello` | request/response | Negotiate and identify the directly attached device |
+| `0x0002` | `GetStatus` | request/response | Current project, faults, radio, stream/log state, CAN mode where applicable |
+| `0x0010` | `BeginProvision` | request/response | Open or resume an inactive project-bundle transaction |
+| `0x0011` | `WriteProvisionChunk` | request/response | Write the next bounded contiguous chunk |
+| `0x0012` | `GetProvisionStatus` | request/response | Return transaction identity and next required offset |
+| `0x0013` | `CommitProvision` | request/response | Verify, validate, and atomically activate the staged bundle |
+| `0x0014` | `AbortProvision` | request/response | Delete inactive staging for the named transaction |
+| `0x0020` | `SubscribeTelemetry` | request/response | Begin bounded decoded live events at the requested supported rate |
+| `0x0021` | `UnsubscribeTelemetry` | request/response | Stop the subscription idempotently |
+| `0x0022` | `TelemetryEvent` | event | Bounded values with dictionary identity and acquisition ages |
+| `0x0023` | `IdentifyGauge` | request/response | Visible, time-bounded identification on a directly attached Gauge |
+| `0x0030` | `ListLogs` | request/response | Paged immutable log metadata |
+| `0x0031` | `OpenLog` | request/response | Open one immutable log and return size/hash |
+| `0x0032` | `ReadLogChunk` | request/response | Stateless bounded read by log ID, offset, and length |
+| `0x0033` | `CloseLog` | request/response | Release the optional read handle |
+| `0x0040` | `GetCanMode` | request/response | Hub only |
+| `0x0041` | `SetCanMode` | request/response | Hub-local USB safety surface only |
+| `0x0042` | `SetDiagnosticPoller` | request/response | Hub-local USB surface only; select an allowlisted profile operation |
+| `0x0050` | `ExecuteCommand` | request/response | Console-only MVP product operations such as streaming/logging, using the shared command schema |
+
+An unknown type receives `UNSUPPORTED` only after framing/version validation. Types are never
+reinterpreted within a major version.
+
+## Provisioning bundle and transaction
+
+The Console creates the project ID and reserves the Hub's stable device ID **before** any
+Gauge is provisioned. This permits A/C key derivation even though the physical Hub is
+connected last. Connecting the Hub binds that reserved identity to its factory MAC; it does
+not create a new Hub identity.
+
+The public project document contains:
+
+- format version, 16-byte project ID, reserved 16-byte Hub ID, and project revision;
+- vehicle-profile ID and content hash;
+- ESP-NOW channel;
+- telemetry plans and signal-dictionary content hash;
+- device records: stable ID, observed factory MAC, role, permissions, and layout/config
+  references.
+
+The protected Console store contains, under opaque references:
+
+- 32-byte broadcast application key;
+- 32-byte `project_admin_key`;
+- each 32-byte peer pair root;
+- each 32-byte per-device management root where that trust profile uses one.
+
+No secret value appears in the public project JSON or logs.
+
+The serialized provisioning bundle sent to a device contains only the records and secrets
+that device needs. Its manifest names bundle format, target stable ID and hardware, project
+ID/revision, encoded byte length, decoded limits, and SHA-256 of the exact transferred bytes.
+The bundle is declarative data; no scripts, bytecode, native modules, or downloadable shaders
+are permitted.
+
+### Transaction sequence
+
+1. `Hello` confirms target identity/capacity and returns any pending transaction.
+2. `BeginProvision` supplies a random 16-byte `transaction_id`, manifest, total encoded size,
+   and SHA-256. The device rejects a wrong target, rollback revision, incompatible format,
+   or size above its advertised maximum before writing bytes.
+3. `WriteProvisionChunk` carries transaction ID, `offset`, and at most **1024 data bytes**.
+   MVP accepts contiguous chunks only. A chunk at the immediately previous offset with
+   identical bytes is an idempotent retry; overlap with different bytes fails.
+4. `GetProvisionStatus` returns the manifest hash and `next_offset`. After disconnect or
+   reboot, the Console resumes only if these match its transaction; otherwise it aborts and
+   begins a new one.
+5. `CommitProvision` is accepted only when the exact length and SHA-256 match and all nested
+   fields, permissions, schema references, keys, and device limits validate. The device then
+   atomically switches the active configuration slot and returns the activated revision.
+6. If reboot is required, it occurs only after the commit response has entered the USB
+   transmit queue. Reconnecting `Hello` proves which revision became active.
+
+Power loss or cable removal before successful commit leaves the previous configuration
+active. MVP has one bounded staging slot and no clock-based expiry: it persists until commit,
+`AbortProvision`, or an explicitly confirmed `BeginProvision` that replaces a different
+pending transaction. It cannot grow beyond the advertised bundle limit. `AbortProvision`
+never touches the active slot. Commit of the already-active transaction/revision is
+idempotent.
+
+Factory reset/re-home is deliberately not a normal protocol message. It requires the
+device-specific physical recovery gesture defined by the provisioning design.
+
+## Live telemetry and commands
+
+`TelemetryEvent` carries the full signal-dictionary SHA-256, monotonic acquisition time,
+bounded signal identifiers/values, and per-acquisition ages. It is a Console view, not raw
+CAN capture. Backpressure drops intermediate live events rather than blocking acquisition or
+radio RT; the next event is current state. The Console resubscribes after reconnect—there is
+no replay of missed live telemetry.
+
+Product-protocol `GetStatus` (`0x0002`) is the harmless bootstrap operation: it requires no
+known boot nonce and returns the current Hub `boot_nonce`. `ExecuteCommand` carries only the
+state-changing shared commands; every one includes the current nonce. Its payload command
+`request_id` MUST equal the enclosing USB header `request_id`, avoiding two independent
+idempotency identities for one operation. The direct Console uses its provisioned manager ID
+as `sender_id`. USB does not weaken application state semantics merely because delivery is
+reliable.
+
+In MVP, `ExecuteCommand` exists only on the Hub's directly attached Console product USB
+dispatcher. There is no radio alias for it. An authenticated Gauge may query pairwise status
+for peer verification, but Hub firmware returns `PERMISSION_DENIED` for every Gauge-originated
+runtime or logging mutation.
+
+With a valid active project, the Hub starts RT automatically after safe startup.
+`SetStreaming` overrides that desired state only for the current boot and is not written to
+the project configuration. A reboot returns to automatic RT startup. This has no effect on
+the independently enforced CAN mode and never starts logging.
+
+## Logs
+
+Logs are immutable while being read. `ListLogs` is paged and bounded. `OpenLog` returns a
+stable log ID, exact length, and whole-object hash. `ReadLogChunk` is stateless by
+`(log_id, offset, length)`, so reconnect/resume needs no mutable cursor; a duplicate read
+returns identical bytes. The Console verifies the whole hash after retrieval. Reading an
+active log is rejected in MVP rather than exposing a changing object.
+
+## Local-only safety surfaces
+
+`SetCanMode` and `SetDiagnosticPoller` are accepted only on the Hub's directly attached
+Console product USB interface. There is no radio message that tunnels or aliases them.
+
+- Mode 0 is always allowed.
+- Mode 1 and an allowlisted diagnostic poller require the normal physical TX-enable state
+  and profile policy.
+- Mode 2 additionally requires the unrestricted-mode policy and physical TX gate described
+  in `15-can-modes.md`.
+- Mode 3 and ECU programming do not exist in MVP.
+
+A request cannot make unavailable hardware permission true; failure is explicit. SLCAN raw
+transmit is governed by the same Hub mode/gate even though it uses a different USB interface.
+
+## Required vectors and failure tests
+
+The registry is frozen together, but executable conformance is staged with the feature that
+uses each message family. Firmware C/C++ and Console TypeScript pass the same applicable
+vectors because they are the two product-USB endpoints.
+
+### G2 — before step 6
+
+1. Framing vector above plus empty, embedded-zero, and 2048-byte payload cases.
+2. CRC known answer and single-bit corruption rejection.
+3. Truncated COBS, decoded frame under 18 bytes, length mismatch, oversize, bad flags, zero
+   request ID on request, nonzero event ID, unknown major, and unknown message type.
+4. `Hello` negotiation across supported, newer-minor, and unsupported-major cases;
+   `GetStatus`; duplicate ordinary requests with identical versus conflicting payloads.
+5. Provision begin/chunk/status/resume/commit, duplicate chunk, conflicting overlap, wrong
+   target, rollback revision, bad SHA-256, out-of-space, power loss before commit, and
+   duplicate commit.
+6. Subscribe/unsubscribe and bounded `TelemetryEvent` decoding, including backpressure that
+   drops intermediate UI events without blocking acquisition.
+7. Local-only mode/poller requests refused on every radio-facing dispatcher.
+
+Fuzz the decoded-record parser and every G2 bounded protobuf payload on the host. Malformed
+input must fail closed without reset, leak, active-configuration mutation, or unbounded
+allocation.
+
+### Step 7 — commands
+
+1. Wire-format vector class 9: command authority and boot identity in both endpoints.
+2. Duplicate `ExecuteCommand` with identical payload versus `REQUEST_ID_CONFLICT`, including
+   retry across a USB disconnect/reconnect during one Hub boot.
+3. Every runtime/logging mutation refused for an authenticated Gauge identity, including with
+   an otherwise valid current boot nonce and request ID.
+4. A current-boot `SetStreaming{enabled:false}` stops RT while status remains available;
+   rebooting with the same valid project automatically starts RT again and leaves logging
+   stopped.
+
+Fuzz every command payload and assert that malformed or unauthorized input causes no state
+mutation.
+
+### Step 8 — logs
+
+1. Paged list and immutable open/close behavior, including active-log read rejection.
+2. Reads resumed from arbitrary offsets, duplicate reads returning identical bytes, bounds
+   failures, and whole-object-hash verification.
+3. Disconnect/reconnect during retrieval without an implicit mutable cursor.
+
+Fuzz every log payload and assert that malformed reads cannot alter stored run data.

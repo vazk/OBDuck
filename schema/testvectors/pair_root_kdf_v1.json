@@ -1,0 +1,26 @@
+{
+  "spec": "OBDuck pair-root KDF v1",
+  "hash": "SHA-256",
+  "kdf": "HKDF per RFC 5869",
+  "inputs": {
+    "pair_root_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "project_id_hex": "00112233445566778899aabbccddeeff",
+    "low_id_hex": "102132435465768798a9babcbddcedfe",
+    "high_id_hex": "2031425364758697a8b9cadbecfd0e1f"
+  },
+  "labels_ascii": {
+    "salt": "OBDuck/pair-root/salt/v1",
+    "ctl": "OBDuck/pair-root/ctl/v1",
+    "espnow_lmk": "OBDuck/pair-root/espnow-lmk/v1",
+    "join_proof": "OBDuck/pair-root/join-proof/v1"
+  },
+  "expected": {
+    "salt_hex": "00e43bd2317c12213b9ad5b86a38412ec090a23000a19c09b31f461ba4c4d1b5",
+    "prk_hex": "1a93a36437b242db1d5670a2464deaa14b72df010061ffe39f25ee3917e3cf5a",
+    "ctl_low_to_high_hex": "a4489e6dbbb4f775a3a13e5c3c149a47ae6a30d94bc223fb7e004bbea4cb43b6",
+    "ctl_high_to_low_hex": "86e57a2632fde976591e18ecc564df39f9ff1b533a175c186e3c9defc5be06c4",
+    "espnow_lmk_hex": "42a195bbab9a1fe8be6728043509113c",
+    "join_proof_low_to_high_hex": "a8cd57518a58428447178988b8730188fbefb3c0ebd74f83a72feda00e40d73a",
+    "join_proof_high_to_low_hex": "f4699c84e96febd2e36201e03d3aa6b55e400b6591d16a0dc0bb4fd94c27e6e9"
+  }
+}

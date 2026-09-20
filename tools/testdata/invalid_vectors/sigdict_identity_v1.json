@@ -1,0 +1,154 @@
+{
+  "spec": "OBDuck signal dictionary identity v1",
+  "generated_by": "tools/gen_schema.py",
+  "canonical_form": "obduck/sigdict-canonical/v1",
+  "hash": "SHA-256",
+  "rules": [
+    "US-ASCII only, LF line endings, no trailing whitespace, exactly one final newline.",
+    "Line 1 is the canonical-form tag; every other line is key=value.",
+    "Slot indices are zero padded to three digits and emitted in ascending order.",
+    "Numbers are canonical decimal text; no float formatting is involved.",
+    "description and note are documentation and are excluded from the identity.",
+    "The hashed artifact is the canonical text itself, so a stored copy verifies."
+  ],
+  "dictionary": {
+    "name": "obduck_mvp",
+    "revision": 1,
+    "topic_id": 1,
+    "topic_name": "powertrain",
+    "vehicle_profile": "subaru-wrx-sti-2014",
+    "provisional": true
+  },
+  "expected": {
+    "canonical_sha256_hex": "cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c50",
+    "canonical_length_bytes": 1842,
+    "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=obduck_mvp\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.passive_vehicle.rate_hz=20\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=vehicle_speed\nslot.001.unit=kph\nslot.001.type=f32\nslot.001.group=passive_vehicle\nslot.001.max_age_ms=200\nslot.001.log_hz=20\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\nslot.002.status=active\nslot.002.name=throttle_pct\nslot.002.unit=pct\nslot.002.type=f32\nslot.002.group=passive_engine\nslot.002.max_age_ms=200\nslot.002.log_hz=50\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\nslot.003.status=active\nslot.003.name=coolant_c\nslot.003.unit=degC\nslot.003.type=f32\nslot.003.group=polled_obd\nslot.003.max_age_ms=2000\nslot.003.log_hz=2\nslot.003.source=obd_pid:01.05\nslot.004.status=active\nslot.004.name=intake_air_c\nslot.004.unit=degC\nslot.004.type=f32\nslot.004.group=polled_obd\nslot.004.max_age_ms=2000\nslot.004.log_hz=2\nslot.004.source=obd_pid:01.0f\nslot.005.status=active\nslot.005.name=map_kpa\nslot.005.unit=kPa\nslot.005.type=f32\nslot.005.group=polled_obd\nslot.005.max_age_ms=1500\nslot.005.log_hz=20\nslot.005.source=obd_pid:01.0b\nslot.006.status=active\nslot.006.name=control_module_voltage_v\nslot.006.unit=V\nslot.006.type=f32\nslot.006.group=polled_obd\nslot.006.max_age_ms=2000\nslot.006.log_hz=2\nslot.006.source=obd_pid:01.42\nslot.007.status=active\nslot.007.name=mil_on\nslot.007.unit=bool\nslot.007.type=bool\nslot.007.group=polled_obd\nslot.007.max_age_ms=5000\nslot.007.log_hz=1\nslot.007.source=obd_pid:01.01.bit7\n",
+    "slots": [
+      {
+        "slot": 0,
+        "status": "active",
+        "name": "engine_rpm",
+        "unit": "rpm",
+        "type": "f32",
+        "group": "passive_engine",
+        "max_age_ms": 200,
+        "log_hz": 50.0,
+        "source": "dbc_signal:ENGINE_DATA.EngineSpeed"
+      },
+      {
+        "slot": 1,
+        "status": "active",
+        "name": "vehicle_speed",
+        "unit": "kph",
+        "type": "f32",
+        "group": "passive_vehicle",
+        "max_age_ms": 200,
+        "log_hz": 20.0,
+        "source": "dbc_signal:VEHICLE_DATA.VehicleSpeed"
+      },
+      {
+        "slot": 2,
+        "status": "active",
+        "name": "throttle_pct",
+        "unit": "pct",
+        "type": "f32",
+        "group": "passive_engine",
+        "max_age_ms": 200,
+        "log_hz": 50.0,
+        "source": "dbc_signal:ENGINE_DATA.ThrottlePosition"
+      },
+      {
+        "slot": 3,
+        "status": "active",
+        "name": "coolant_c",
+        "unit": "degC",
+        "type": "f32",
+        "group": "polled_obd",
+        "max_age_ms": 2000,
+        "log_hz": 2.0,
+        "source": "obd_pid:01.05"
+      },
+      {
+        "slot": 4,
+        "status": "active",
+        "name": "intake_air_c",
+        "unit": "degC",
+        "type": "f32",
+        "group": "polled_obd",
+        "max_age_ms": 2000,
+        "log_hz": 2.0,
+        "source": "obd_pid:01.0f"
+      },
+      {
+        "slot": 5,
+        "status": "active",
+        "name": "map_kpa",
+        "unit": "kPa",
+        "type": "f32",
+        "group": "polled_obd",
+        "max_age_ms": 1500,
+        "log_hz": 20.0,
+        "source": "obd_pid:01.0b"
+      },
+      {
+        "slot": 6,
+        "status": "active",
+        "name": "control_module_voltage_v",
+        "unit": "V",
+        "type": "f32",
+        "group": "polled_obd",
+        "max_age_ms": 2000,
+        "log_hz": 2.0,
+        "source": "obd_pid:01.42"
+      },
+      {
+        "slot": 7,
+        "status": "active",
+        "name": "mil_on",
+        "unit": "bool",
+        "type": "bool",
+        "group": "polled_obd",
+        "max_age_ms": 5000,
+        "log_hz": 1.0,
+        "source": "obd_pid:01.01.bit7"
+      }
+    ]
+  },
+  "negative": [
+    {
+      "name": "unit_changed",
+      "expect": "hash_differs",
+      "reason": "Changing a signal's unit is a rename, not an edit (invariant 7). The identity must move so no consumer keeps rendering under the old contract.",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=obduck_mvp\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.passive_vehicle.rate_hz=20\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=vehicle_speed\nslot.001.unit=kph\nslot.001.type=f32\nslot.001.group=passive_vehicle\nslot.001.max_age_ms=200\nslot.001.log_hz=20\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\nslot.002.status=active\nslot.002.name=throttle_pct\nslot.002.unit=pct\nslot.002.type=f32\nslot.002.group=passive_engine\nslot.002.max_age_ms=200\nslot.002.log_hz=50\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\nslot.003.status=active\nslot.003.name=coolant_c\nslot.003.unit=degC\nslot.003.type=f32\nslot.003.group=polled_obd\nslot.003.max_age_ms=2000\nslot.003.log_hz=2\nslot.003.source=obd_pid:01.05\nslot.004.status=active\nslot.004.name=intake_air_c\nslot.004.unit=degC\nslot.004.type=f32\nslot.004.group=polled_obd\nslot.004.max_age_ms=2000\nslot.004.log_hz=2\nslot.004.source=obd_pid:01.0f\nslot.005.status=active\nslot.005.name=map_kpa\nslot.005.unit=kPa\nslot.005.type=f32\nslot.005.group=polled_obd\nslot.005.max_age_ms=1500\nslot.005.log_hz=20\nslot.005.source=obd_pid:01.0b\nslot.006.status=active\nslot.006.name=control_module_voltage_v\nslot.006.unit=V\nslot.006.type=f32\nslot.006.group=polled_obd\nslot.006.max_age_ms=2000\nslot.006.log_hz=2\nslot.006.source=obd_pid:01.42\nslot.007.status=active\nslot.007.name=mil_on\nslot.007.unit=bool\nslot.007.type=bool\nslot.007.group=polled_obd\nslot.007.max_age_ms=5000\nslot.007.log_hz=1\nslot.007.source=obd_pid:01.01.bit7\n"
+    },
+    {
+      "name": "crlf_line_endings",
+      "expect": "reject",
+      "reason": "CRLF would change the bytes and therefore the identity on one platform.",
+      "canonical_text": "obduck/sigdict-canonical/v1\r\ndictionary.name=obduck_mvp\r\ndictionary.revision=1\r\ndictionary.vehicle_profile=subaru-wrx-sti-2014\r\ndictionary.provisional=1\r\ntopic.id=1\r\ntopic.name=powertrain\r\ngroup.passive_engine.rate_hz=50\r\ngroup.passive_vehicle.rate_hz=20\r\ngroup.polled_obd.rate_hz=5\r\nslot.000.status=active\r\nslot.000.name=engine_rpm\r\nslot.000.unit=rpm\r\nslot.000.type=f32\r\nslot.000.group=passive_engine\r\nslot.000.max_age_ms=200\r\nslot.000.log_hz=50\r\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\r\nslot.001.status=active\r\nslot.001.name=vehicle_speed\r\nslot.001.unit=kph\r\nslot.001.type=f32\r\nslot.001.group=passive_vehicle\r\nslot.001.max_age_ms=200\r\nslot.001.log_hz=20\r\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\r\nslot.002.status=active\r\nslot.002.name=throttle_pct\r\nslot.002.unit=pct\r\nslot.002.type=f32\r\nslot.002.group=passive_engine\r\nslot.002.max_age_ms=200\r\nslot.002.log_hz=50\r\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\r\nslot.003.status=active\r\nslot.003.name=coolant_c\r\nslot.003.unit=degC\r\nslot.003.type=f32\r\nslot.003.group=polled_obd\r\nslot.003.max_age_ms=2000\r\nslot.003.log_hz=2\r\nslot.003.source=obd_pid:01.05\r\nslot.004.status=active\r\nslot.004.name=intake_air_c\r\nslot.004.unit=degC\r\nslot.004.type=f32\r\nslot.004.group=polled_obd\r\nslot.004.max_age_ms=2000\r\nslot.004.log_hz=2\r\nslot.004.source=obd_pid:01.0f\r\nslot.005.status=active\r\nslot.005.name=map_kpa\r\nslot.005.unit=kPa\r\nslot.005.type=f32\r\nslot.005.group=polled_obd\r\nslot.005.max_age_ms=1500\r\nslot.005.log_hz=20\r\nslot.005.source=obd_pid:01.0b\r\nslot.006.status=active\r\nslot.006.name=control_module_voltage_v\r\nslot.006.unit=V\r\nslot.006.type=f32\r\nslot.006.group=polled_obd\r\nslot.006.max_age_ms=2000\r\nslot.006.log_hz=2\r\nslot.006.source=obd_pid:01.42\r\nslot.007.status=active\r\nslot.007.name=mil_on\r\nslot.007.unit=bool\r\nslot.007.type=bool\r\nslot.007.group=polled_obd\r\nslot.007.max_age_ms=5000\r\nslot.007.log_hz=1\r\nslot.007.source=obd_pid:01.01.bit7\r\n"
+    },
+    {
+      "name": "missing_final_newline",
+      "expect": "reject",
+      "reason": "The canonical form ends with exactly one newline.",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=obduck_mvp\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.passive_vehicle.rate_hz=20\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=vehicle_speed\nslot.001.unit=kph\nslot.001.type=f32\nslot.001.group=passive_vehicle\nslot.001.max_age_ms=200\nslot.001.log_hz=20\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\nslot.002.status=active\nslot.002.name=throttle_pct\nslot.002.unit=pct\nslot.002.type=f32\nslot.002.group=passive_engine\nslot.002.max_age_ms=200\nslot.002.log_hz=50\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\nslot.003.status=active\nslot.003.name=coolant_c\nslot.003.unit=degC\nslot.003.type=f32\nslot.003.group=polled_obd\nslot.003.max_age_ms=2000\nslot.003.log_hz=2\nslot.003.source=obd_pid:01.05\nslot.004.status=active\nslot.004.name=intake_air_c\nslot.004.unit=degC\nslot.004.type=f32\nslot.004.group=polled_obd\nslot.004.max_age_ms=2000\nslot.004.log_hz=2\nslot.004.source=obd_pid:01.0f\nslot.005.status=active\nslot.005.name=map_kpa\nslot.005.unit=kPa\nslot.005.type=f32\nslot.005.group=polled_obd\nslot.005.max_age_ms=1500\nslot.005.log_hz=20\nslot.005.source=obd_pid:01.0b\nslot.006.status=active\nslot.006.name=control_module_voltage_v\nslot.006.unit=V\nslot.006.type=f32\nslot.006.group=polled_obd\nslot.006.max_age_ms=2000\nslot.006.log_hz=2\nslot.006.source=obd_pid:01.42\nslot.007.status=active\nslot.007.name=mil_on\nslot.007.unit=bool\nslot.007.type=bool\nslot.007.group=polled_obd\nslot.007.max_age_ms=5000\nslot.007.log_hz=1\nslot.007.source=obd_pid:01.01.bit7"
+    },
+    {
+      "name": "wrong_canonical_tag",
+      "expect": "reject",
+      "reason": "A consumer must refuse a serialization whose canonical form it does not know.",
+      "canonical_text": "obduck/sigdict-canonical/v0\ndictionary.name=obduck_mvp\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.passive_vehicle.rate_hz=20\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=vehicle_speed\nslot.001.unit=kph\nslot.001.type=f32\nslot.001.group=passive_vehicle\nslot.001.max_age_ms=200\nslot.001.log_hz=20\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\nslot.002.status=active\nslot.002.name=throttle_pct\nslot.002.unit=pct\nslot.002.type=f32\nslot.002.group=passive_engine\nslot.002.max_age_ms=200\nslot.002.log_hz=50\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\nslot.003.status=active\nslot.003.name=coolant_c\nslot.003.unit=degC\nslot.003.type=f32\nslot.003.group=polled_obd\nslot.003.max_age_ms=2000\nslot.003.log_hz=2\nslot.003.source=obd_pid:01.05\nslot.004.status=active\nslot.004.name=intake_air_c\nslot.004.unit=degC\nslot.004.type=f32\nslot.004.group=polled_obd\nslot.004.max_age_ms=2000\nslot.004.log_hz=2\nslot.004.source=obd_pid:01.0f\nslot.005.status=active\nslot.005.name=map_kpa\nslot.005.unit=kPa\nslot.005.type=f32\nslot.005.group=polled_obd\nslot.005.max_age_ms=1500\nslot.005.log_hz=20\nslot.005.source=obd_pid:01.0b\nslot.006.status=active\nslot.006.name=control_module_voltage_v\nslot.006.unit=V\nslot.006.type=f32\nslot.006.group=polled_obd\nslot.006.max_age_ms=2000\nslot.006.log_hz=2\nslot.006.source=obd_pid:01.42\nslot.007.status=active\nslot.007.name=mil_on\nslot.007.unit=bool\nslot.007.type=bool\nslot.007.group=polled_obd\nslot.007.max_age_ms=5000\nslot.007.log_hz=1\nslot.007.source=obd_pid:01.01.bit7\n"
+    },
+    {
+      "name": "trailing_whitespace",
+      "expect": "reject",
+      "reason": "Invisible whitespace must never be able to change an identity silently.",
+      "canonical_text": "obduck/sigdict-canonical/v1 \ndictionary.name=obduck_mvp\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.passive_vehicle.rate_hz=20\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=vehicle_speed\nslot.001.unit=kph\nslot.001.type=f32\nslot.001.group=passive_vehicle\nslot.001.max_age_ms=200\nslot.001.log_hz=20\nslot.001.source=dbc_signal:VEHICLE_DATA.VehicleSpeed\nslot.002.status=active\nslot.002.name=throttle_pct\nslot.002.unit=pct\nslot.002.type=f32\nslot.002.group=passive_engine\nslot.002.max_age_ms=200\nslot.002.log_hz=50\nslot.002.source=dbc_signal:ENGINE_DATA.ThrottlePosition\nslot.003.status=active\nslot.003.name=coolant_c\nslot.003.unit=degC\nslot.003.type=f32\nslot.003.group=polled_obd\nslot.003.max_age_ms=2000\nslot.003.log_hz=2\nslot.003.source=obd_pid:01.05\nslot.004.status=active\nslot.004.name=intake_air_c\nslot.004.unit=degC\nslot.004.type=f32\nslot.004.group=polled_obd\nslot.004.max_age_ms=2000\nslot.004.log_hz=2\nslot.004.source=obd_pid:01.0f\nslot.005.status=active\nslot.005.name=map_kpa\nslot.005.unit=kPa\nslot.005.type=f32\nslot.005.group=polled_obd\nslot.005.max_age_ms=1500\nslot.005.log_hz=20\nslot.005.source=obd_pid:01.0b\nslot.006.status=active\nslot.006.name=control_module_voltage_v\nslot.006.unit=V\nslot.006.type=f32\nslot.006.group=polled_obd\nslot.006.max_age_ms=2000\nslot.006.log_hz=2\nslot.006.source=obd_pid:01.42\nslot.007.status=active\nslot.007.name=mil_on\nslot.007.unit=bool\nslot.007.type=bool\nslot.007.group=polled_obd\nslot.007.max_age_ms=5000\nslot.007.log_hz=1\nslot.007.source=obd_pid:01.01.bit7\n"
+    }
+  ],
+  "deliberately_invalid": "DELIBERATELY CORRUPT. This file exists so tools/run_vectors.py can be watched failing. MVP-PLAN.md step 2 makes 'a deliberately invalid vector fails the runner' an exit criterion, because a runner nobody has seen fail proves nothing. Never consume this directory as a real corpus. Generated by tools/make_invalid_vectors.py.",
+  "invalidations": [
+    "expected.canonical_sha256_hex has its last hex digit changed, so a correct implementation computes a different identity.",
+    "The 'unit_changed' negative case was replaced with the unmodified canonical text, so a runner that skips negative cases passes it and a runner that honours them fails."
+  ]
+}

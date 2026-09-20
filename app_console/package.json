@@ -1,0 +1,32 @@
+{
+    "name": "obduck-console",
+    "version": "0.0.0",
+    "private": true,
+    "description": "OBDuck Console — the desktop application (Electron implementation, D-041).",
+    "main": "dist/main/main.js",
+    "engines": {
+        "node": "^22.12.0 || >=24"
+    },
+    "scripts": {
+        "clean": "node scripts/clean.mjs",
+        "build": "node scripts/clean.mjs && tsc -p tsconfig.json && node scripts/copy_assets.mjs",
+        "typecheck": "tsc -p tsconfig.typecheck.json",
+        "lint": "eslint .",
+        "test": "vitest run",
+        "test:watch": "vitest",
+        "start": "npm run build && electron dist/main/main.js",
+        "verify:host": "npm run build && electron dist/verify/host_check.js"
+    },
+    "dependencies": {
+        "serialport": "13.0.0"
+    },
+    "devDependencies": {
+        "@eslint/js": "9.39.5",
+        "@types/node": "22.20.4",
+        "electron": "41.10.7",
+        "eslint": "9.39.5",
+        "typescript": "5.9.3",
+        "typescript-eslint": "8.70.0",
+        "vitest": "5.0.1"
+    }
+}

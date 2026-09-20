@@ -1,0 +1,56 @@
+# nanopb options for control.proto.
+#
+# Every `bytes`, `string` and repeated field gets a fixed max_size or max_count,
+# so nanopb compiles them to static storage and decoding a manifest or a command
+# performs no dynamic allocation (docs/14-wire-format.md).
+#
+# tools/check_proto_options.py fails if a field is added to control.proto
+# without a bound here, and also if a line here names a field that does not
+# exist -- a typo in this file is silent in nanopb, which is exactly the kind of
+# thing that is discovered three months later in a heap fragmentation bug.
+#
+# Sizes are budgets, not guesses. Where a value is fixed by the wire format it
+# is that exact size:
+#
+#   16 B  project_id, stable device ids, boot_nonce (docs/14-wire-format.md)
+#   32 B  every SHA-256
+#
+# CtlEnvelope.body is bounded by one ESP-NOW packet, not by taste:
+#
+#   250 B ESP-NOW v1 budget
+#   - 12  NetHeader
+#   - 16  Poly1305 tag
+#   - 11  ctl fragment header (stream_id, frag_index, frag_total, flags)
+#   = 211 B of fragment payload
+#   - 11  CtlEnvelope overhead (msg_type, critical, body tag and length)
+#   = 200 B
+
+obduck.ctl.CtlEnvelope.body                 max_size:200
+
+obduck.ctl.DeviceInfo.device_id             max_size:16
+obduck.ctl.DeviceInfo.fw_version            max_size:32
+obduck.ctl.DeviceInfo.build_id              max_size:48
+obduck.ctl.DeviceInfo.dictionary_sha256     max_size:32
+obduck.ctl.DeviceInfo.hw_rev                max_size:24
+
+obduck.ctl.ObjectManifest.object_id         max_size:32
+obduck.ctl.ObjectManifest.target_device_id  max_size:16
+obduck.ctl.ObjectManifest.target_hw         max_size:32
+obduck.ctl.ObjectManifest.sha256            max_size:32
+
+obduck.ctl.StartLogCommand.label            max_size:32
+
+obduck.ctl.CommandRequest.sender_id         max_size:16
+obduck.ctl.CommandRequest.boot_nonce        max_size:16
+
+obduck.ctl.CommandResult.human_detail       max_size:96
+
+obduck.ctl.StatusReport.project_id          max_size:16
+obduck.ctl.StatusReport.hub_device_id       max_size:16
+obduck.ctl.StatusReport.boot_nonce          max_size:16
+obduck.ctl.StatusReport.dictionary_sha256   max_size:32
+obduck.ctl.StatusReport.fw_version          max_size:32
+
+obduck.ctl.LogStatus.log_id                 max_size:16
+obduck.ctl.LogStatus.label                  max_size:32
+obduck.ctl.LogStatus.dictionary_sha256      max_size:32

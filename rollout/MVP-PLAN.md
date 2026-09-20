@@ -1,0 +1,664 @@
+# MVP execution plan
+
+## What this document is
+
+[`MVP.md`](MVP.md) defines **what MVP is and when it is done** — scope, topology, non-goals,
+acceptance. This document defines **how it gets built**: `MVP.md`'s delivery order expanded
+into work packages with entry and exit criteria, the gates that must close before certain
+steps can start, and the package that closes each open decision.
+
+It does not restate MVP scope and it does not change it. Where this plan and `MVP.md`
+disagree about *what* is being built, `MVP.md` wins. For byte-level rules,
+[`../docs/14-wire-format.md`](../docs/14-wire-format.md) wins over both.
+
+This is a delivery-stage document. A work package omitted here is deferred from MVP, not
+removed from the target architecture in [`../PROJECT.md`](../PROJECT.md).
+
+Device names follow D-043: **A is the Hub**, **B is the Bridge**, **C is the Gauge**.
+
+## Bench state — 2026-09-19
+
+| | Status |
+|---|---|
+| ESP32-S3-MINI Nano S3-N16R8 | 2 on hand — enough for the Hub prototype and the protocol bench |
+| SN65HVD230 | on hand |
+| Waveshare ESP32-S3-Touch-AMOLED-1.43 | **2 on hand.** Acceptance asks for three — see [The third Gauge](#the-third-gauge). Blocks nothing before step 9 |
+| ESP32-S3 GPIO budget for the Hub | all required pins available — confirmed, so 4-bit SDMMC is not at risk |
+| 2014 Subaru WRX STI | available daily — vehicle work is a continuous track, not batched sessions |
+| `TX_ENABLE` OR gate, SD breakout, RTC, reference USB-CAN adapter | **not on hand** — see [Procurement](#procurement) |
+
+Daily vehicle access does not remove the need for the host replay fixture in step 2. A
+recorded capture replayed on the laptop is what makes the decode pipeline repeatable; the car
+is not a test harness.
+
+---
+
+## Ordering
+
+**This plan follows [`MVP.md`](MVP.md) § *Delivery order*.** Its nine steps are the spine and
+they keep their numbers.
+
+[`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 7 now summarizes this same
+order; this file remains the authoritative detailed execution schedule. Step 5 deliberately
+fans out to Gauges before the Console provisioning wizard arrives in step 6. **That ordering
+costs nothing in security, because it does not put the fleet on improvised keys.** Per D-060,
+step 5 loads real, randomly generated keys through the USB provisioning transaction both
+endpoints implement as G2 work, driven by a command-line tool instead of the wizard UI. No
+key material enters the source tree, so there is no development-key build flavour to contain —
+see [Step 5](#step-5--the-hub-broadcasts-rt-to-the-gauges).
+
+`MVP.md`'s list is a list of product milestones. Two kinds of work it assumes but does not
+enumerate are added here without renumbering anything:
+
+- **W0 — Foundations**, before step 1. Repo skeleton, toolchain pin, host test rig.
+- **Gates G1 and G2**, each blocking a specific later step. D-044 through D-047 now freeze
+  their design answers. G1 remains open until firmware host tests pass the committed radio
+  vectors; G2 remains open until the firmware C/C++ and Console TypeScript USB endpoints pass
+  the same corpus. A decision written in Markdown is necessary, but is not a completed
+  implementation gate.
+
+```mermaid
+flowchart TD
+    W0["W0 — foundations<br/>skeleton, toolchain, host rig"]
+    S1["1 — passive CAN capture<br/>Hub wiring, SLCAN, mode ladder"]
+    S2["2 — vehicle profile<br/>schema + replay fixture"]
+    G1{{"G1 — verify radio<br/>wire-format gates"}}
+    S3["3 — Gauge bring-up<br/>simulated values"]
+    S4["4 — protocol bench"]
+    S5["5 — Hub broadcasts rt<br/>to the Gauges"]
+    G2{{"G2 — verify MVP USB<br/>product protocol"}}
+    S6["6 — MVP Console<br/>project, provision, live view"]
+    S7["7 — Console commands<br/>Gauge status"]
+    S8["8 — commanded logging"]
+    S9["9 — in-car RF<br/>and acceptance"]
+
+    W0 --> S1 --> S2 --> G1 --> S4
+    W0 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
+    S2 --> S5
+    S2 --> G2
+    G2 --> S6
+```
+
+Steps 1–2 (vehicle track) and step 3 (display track) are independent and run in parallel.
+G1's specification half is already frozen and can be implemented during those tracks. Its
+firmware-host verification depends on step 2's schema generator/vector harness and must close
+before step 4 starts. G2 also follows step 2, but it can run in parallel with G1 and step 4;
+it proves the direct USB contract across firmware and Console TypeScript before step 6. One
+half of G2 is needed earlier than the gate itself: step 5 provisions real keys over the USB
+provisioning transaction (D-060), so that transaction must work on the firmware side while
+step 5 runs. The gate as a whole still closes after step 5, because its live-telemetry corpus
+needs step 5's real telemetry source. Start G2 as soon as step 2's harness exists.
+
+### Current blocking-gate status
+
+| Concern | Design answer | Remaining implementation before dependent work |
+|---|---|---|
+| Pair-root derivation | Frozen in D-044; exact HKDF and known-answer JSON exist | Firmware implementation passes the known-answer vector |
+| `epoch` / `boot_nonce` | Frozen independent in D-045; zero-nonce `GetStatus` is the sole exception | Firmware replay tests pass G1; firmware/Console command semantics pass step 7 |
+| Project and status beacons | Frozen fixed bodies in D-046 | Body/protected-packet vectors and bench behavior pass |
+| MVP USB product protocol | Framing, messages, transactions, safety boundaries, and first vector frozen in D-047/`17-mvp-usb-protocol.md` | `usb.proto` plus bounded firmware/TypeScript implementations; the provisioning transaction works on the firmware side before step 5 loads real keys (D-060); the G2 subset passes before step 6, commands in step 7, and logs in step 8 |
+| Schema/code generation | Assigned to step 2 | `gen_schema.py`, firmware host runner, generated TypeScript types, and USB runner foundation exist in CI |
+
+This means **W0 may begin now**. After W0, step 3 can start immediately; step 1 can start when
+the TX gate and reference adapter are on hand; step 2 follows the trusted step-1 capture.
+Radio transport work in step 4 may not begin until G1 passes, and the MVP Console's
+product-USB workflow in step 6 may not begin until G2 passes.
+
+---
+
+## W0 — Foundations
+
+*Before step 1. Partially complete.*
+
+**Done.** The target directories and names now match [`../CLAUDE.md`](../CLAUDE.md) § *Repo
+shape*: `fw_hub/ fw_bridge/ fw_gauge/ lib_firmware/ app_console/ schema/ hardware/ tools/`.
+Software-target and schema directories have scope READMEs; `hardware/` and `tools/` remain
+empty until their first W0/step artifacts. The stale `desktop/` and `firmware/` directories
+are gone. D-043 settled the device names that D-042 left ambiguous, and the current-state
+documents were rewritten to match.
+
+`fw_tpms_tool/` is deliberately **not** created. Device D is not in the current rollout, and
+an empty directory for a deferred device is exactly the "cheap to add" reasoning the scope
+rule rejects.
+
+**Remaining**
+
+- Pin exact versions in one place, referenced by CI: ESP-IDF 5.x, nanopb, the protobuf
+  generator, `ts-proto`, Python, and the Node ≥ 22.12 / Electron ≥ 41.7.2 Console baseline
+  from D-058. The nanopb runtime is vendored into `lib_firmware` and its generator pinned
+  with pip, per D-059. [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) requires these pinned before
+  the bench runs; pinning them now means the bench inherits them instead of choosing them
+  under time pressure. Do not follow `*` or a moving branch.
+- Scaffold `fw_hub`, `fw_gauge`, and `lib_firmware` as buildable ESP-IDF/CMake targets with a
+  shared component and host-test target. `fw_bridge` remains documentation-only for MVP.
+- Scaffold `app_console` as a buildable Electron + TypeScript application with unit tests;
+  this is an MVP executable target, not UI work that begins only after the firmware is done.
+- Name one primary MVP host OS and verify serial discovery plus protected-secret storage on
+  it. Other desktop platforms are best-effort until V1; cross-platform packaging must not
+  block the first working Console.
+- `link_loopback` and the host test rig in [`../lib_firmware`](../lib_firmware), so protocol
+  and transport code builds and runs on the laptop from the first commit. Per `CLAUDE.md`,
+  protocol logic that can only be tested on hardware is not acceptable. The host build uses
+  the same mbedTLS backend as the device (D-057), so vendor it or record a documented install
+  step rather than losing the offline clean-checkout build.
+- Define root-level documented commands for firmware configure/build, host tests, Console
+  build/test, and schema validation; CI runs the same commands.
+- CI skeleton: firmware compile, Console build/unit tests, host unit tests, and a slot
+  append-only check stub for step 2.
+
+**Exit** — both MVP firmware applications compile against one trivial shared component, its
+host test runs, the Electron application builds and passes one unit test, CI executes those
+same paths, and all pinned versions plus the primary MVP host OS are recorded.
+
+---
+
+## Step 1 — Passive CAN capture from the STI over USB
+
+*Vehicle track. Entry: W0, `TX_ENABLE` OR gate in hand.*
+
+System overview calls this "the smallest genuinely useful slice", and it is: the Hub on the
+laptop's USB speaking LAWICEL SLCAN on a dedicated CDC interface, needing no radio, no
+Bridge, and no Console protocol. It points `can-utils`, python-can and compatible SavvyCAN
+setups at the car immediately.
+
+Includes the Hub prototype wiring and the pin-budget artifact that
+[`../docs/03-hardware.md`](../docs/03-hardware.md) requires *before* the CAN gate or SD
+breakout is wired. The only GPIO table in that document is for the conditional CAN-FD
+variant — MCP2518FD, TCAN1043, dual CAN — and none of that is MVP hardware. Pin availability
+is confirmed, so this is a recording exercise, not a feasibility one.
+
+Implement CAN modes 0, 1 and 2 from
+[`../docs/15-can-modes.md`](../docs/15-can-modes.md). Mode 3 is not MVP and no code for it is
+written.
+
+**Artifacts**
+
+- `hardware/mvp-hub/pin-budget.md` — board vendor and revision, full GPIO assignment,
+  strapping-pin state, PSRAM mode, SD interface, and what each unused pin is reserved for.
+- SLCAN on its own logical CDC interface, never wrapped in COBS and never multiplexed with
+  the Console product protocol.
+- Mode ladder with mode 0 as the power-on default, and a way to read the current mode.
+
+**Exit**
+
+- **`TX_ENABLE` verified on a scope before the board ever touches the car**: deasserted holds
+  TXD recessive (HIGH). `15-can-modes.md` is emphatic that an AND gate here forces a
+  permanent dominant level, jams the entire vehicle bus, and takes modules offline — "the
+  single most destructive mistake available in this design, and it is one inverted gate
+  away." Verify the polarity. Do not assume it.
+- No 120 Ω termination fitted; if the dev board has one it is cut, and that is recorded.
+- The Hub powers up in listen-only and reports its mode.
+- `candump` shows live STI traffic through the Hub.
+- The Hub's capture is cross-checked against the reference USB-CAN adapter — same bus, same
+  frames. This is what makes step 2's data trustworthy.
+
+---
+
+## Step 2 — Vehicle profile and a host-side CAN replay fixture
+
+*Vehicle track. Entry: step 1. Closes open question 1.*
+
+Two halves: the STI `VehicleProfile`, and the schema toolchain that consumes it. The second
+half is on the critical path for the Hub, the Gauge, the Console **and** the protocol bench.
+G1 needs generated firmware artifacts plus a host firmware vector runner; G2 additionally
+needs generated TypeScript types and a Console-side USB vector runner.
+
+Follow [`MVP.md`](MVP.md) § *Vehicle scope*. Start passive-only. The output is a profile — a
+DBC plus a diagnostic companion file — not STI constants spread through Hub firmware.
+
+**Artifacts**
+
+- `schema/vehicle/subaru-wrx-sti-2014/` — DBC, diagnostic companion, fingerprints, provenance
+  and replay captures kept together, so later vehicles join the same database and are
+  exercised by the same host tests.
+- A recorded answer to: bus rate, ECU part number, which frames appear passively, which
+  signals need OBD/SSM/UDS requests, and where ISO-TP is required.
+- Measured diagnostic polling budget. Measure it; do not assume 20–60 Hz per signal.
+- `tools/gen_schema.py` — `signals.yaml` → `sigdict_generated.h` (C) → `signals.ts` (Console)
+  → `schema/testvectors/`.
+- `schema/control.proto` plus nanopb `.options` giving every `bytes` and `string` field a
+  fixed `max_size`, so manifest decoding allocates nothing.
+- A host firmware vector runner in `lib_firmware` tests for radio/common formats, plus the
+  TypeScript test-harness foundation in `app_console` for schemas and the G2 USB corpus.
+  Each consumes the committed vectors for formats that its production endpoint implements.
+- The host-side replay fixture that plays captures through the decode pipeline.
+- CI enforcement of slot append-only: never renumbered, never reused, retired slots
+  tombstoned, a unit or meaning change treated as a rename.
+
+**Exit**
+
+- The initial signal set is selected — `MVP.md` suggests RPM, vehicle speed, throttle,
+  coolant, intake temperature, manifold pressure/boost, control module voltage from PID `0x42`
+  (D-061), and one status bit. If the capture turns up a true battery voltage among the SSM
+  parameters, it is appended as a new slot; renaming the `0x42` slot to mean something else
+  would cost a permanent tombstone under invariant 7.
+- The profile decodes a stored capture to engineering units on the host, through the fixture.
+- Adding one signal to `signals.yaml` regenerates C, TypeScript and vectors; CI fails on a
+  renumbered slot.
+- A deliberately invalid firmware vector fails the firmware runner. A deliberately invalid
+  shared USB/schema vector fails both endpoint runners, proving G2 executes both sides rather
+  than merely compiling generated types.
+- If essential gauge signals are not broadcast passively, an allowlisted diagnostic poller
+  opens as an explicit MVP substage — enabled as a local USB operation, behind the physical TX
+  gate, and **never** exposed as a generic CAN transmit command.
+
+---
+
+## Gate G1 — Implement and verify the frozen MVP wire-format gates
+
+*Blocks step 4. Specification complete; implementation depends on step 2's schema toolchain.*
+
+[`../docs/14-wire-format.md`](../docs/14-wire-format.md) states that these rules must be
+frozen **before transport code is written**. D-044 through D-046 and the rewritten wire-format
+document now close the design gap. This gate owns the remaining executable proof before the
+protocol bench begins.
+
+**1. Pair-root HKDF — frozen by D-044.** RFC 5869 HKDF-SHA-256, the exact salt and labels,
+canonical ID ordering, output sizes, and a known-answer vector are specified in
+[`14-wire-format.md`](../docs/14-wire-format.md#mvpv1-private-fleet-pairwise-key-separation--frozen).
+The machine-readable vector is
+[`pair_root_kdf_v1.json`](../schema/testvectors/pair_root_kdf_v1.json).
+
+**2. `boot_nonce` versus `epoch` — frozen by D-045.** They remain independent. `epoch` is
+persisted sender state that prevents AEAD nonce reuse. `boot_nonce` is a fresh random command-
+target identity that rejects commands captured before a target reboot. `GetStatus` is the only
+zero-nonce bootstrap exception. The precise validation and request-cache order is in
+[`14-wire-format.md`](../docs/14-wire-format.md#epoch-and-boot_nonce-are-independent).
+
+**3. MVP beacon frames — frozen by D-046.** `plane = 0x03` has two fixed bodies:
+
+- `ProjectBeacon`, from which a Gauge learns a candidate Hub radio MAC before pairwise
+  `GetStatus` proves and commits the binding;
+- `StatusBeacon`, which stays alive when telemetry is stopped and exposes the current boot
+  nonce and visible Hub state.
+
+Their byte layouts, one-second cadence, state-change rate limit, group authentication, and
+non-authoritative security semantics are in
+[`14-wire-format.md`](../docs/14-wire-format.md#beacon-plane--fixed-mvp-framing).
+
+**Vector staging without a circular dependency.** Of the twelve classes in
+`14-wire-format.md` § *Test vectors are part of the specification*:
+
+| Vectors | Stage | Why |
+|---|---|---|
+| 1, 2, 6–8 — nonce, AEAD, replay window, pair-root KDF, beacons | **G1, before bench** | Firmware radio rules the bench assumes rather than decides |
+| 3–5 — selected RT encode/decode, endianness/float, time width | **Step 4 bench output** | The bench chooses nanopb or the fallback, so final selected-encoding vectors cannot be its entry condition |
+| 9 — command authority and boot identity | **Step 7** | The Console and Hub are the MVP command endpoints; verify these semantics when the command feature is implemented rather than making Console TypeScript implement radio framing |
+| 10–11 — administrator/runtime-control envelopes and device-management envelope | **V1** | These envelopes exist to be opaque to the Bridge as a courier. MVP has no Bridge; Console↔Hub and Console↔Gauge are direct USB. MVP needs the keys and an authenticated-at-rest roster, not the nested envelope byte format |
+| 12 — provisioning bootstrap | **V1** | Specific to the displayed-code PAKE flow, which is V1 |
+
+That split is a scope judgement, not a licence to skip work: 10–12 remain V1 deliverables and
+the keys they protect still exist in MVP.
+
+**Exit**
+
+- **Specification half complete:** `14-wire-format.md` contains the KDF, both beacons, and
+  epoch/boot-nonce rules; D-044 through D-046 record the decisions.
+- **Gate closes only when** vector classes 1, 2, and 6–8 are committed under
+  `schema/testvectors/` and the host-built firmware implementation passes them in CI. The
+  current KDF vector is the first of that corpus, not the whole gate. Step 4 adds classes 3–5
+  and verifies the complete radio contract on both boards before the bench itself closes.
+
+---
+
+## Step 3 — Gauge bring-up with simulated values
+
+*Display track. Entry: W0. Parallel with steps 1–2.*
+
+SH8601 panel bring-up, FT3168 touch, LVGL 9 gauge rendering — driven by a local simulated
+signal source, so this needs no radio, no protocol decision and no vehicle. That is why
+`MVP.md` puts it before the bench.
+
+Check `esp-bsp` for this exact board before writing panel bring-up by hand; per
+[`../docs/07-libraries.md`](../docs/07-libraries.md) it may remove the whole job.
+
+Two things from [`../docs/03-hardware.md`](../docs/03-hardware.md) that are cheap now and
+expensive later: design gauges as small dirty regions from the start, and implement
+pixel-shift burn-in mitigation before the panel has 100 hours on it, not after.
+
+**Exit**
+
+- A gauge renders smoothly from simulated values, with two partial buffers in internal SRAM
+  rather than one full framebuffer in PSRAM.
+- The layout interpreter resolves signals **by name through the dictionary**, never by
+  hardcoded slot index (invariant 8). Proven by rendering a layout that names a signal added
+  after the firmware was built.
+- **Invariant 1**: an unknown dictionary renders nothing — never a value in wrong units.
+- **Invariant 2**: a widget whose acquisition group exceeds its declared `max_age_ms` shows
+  no-data, never a frozen last reading. Verified by holding one group stale while other
+  groups keep updating — not by stopping the feed, which is the easy case that proves
+  nothing.
+
+---
+
+## Step 4 — Protocol bench
+
+*Entry: step 3, G1. Closes open question 2; pre-screens open question 3.*
+
+Execute [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) as written on the two S3-N16R8 boards. Board
+2 runs test-peer firmware; it is test equipment and **does not make the Bridge an MVP
+deliverable**.
+
+One addition the bench document does not currently require: a **channel pre-screen**. Scan
+and record candidate ESP-NOW channels on the bench so step 9's in-car run starts from a short
+list rather than from scratch. The bench cannot close open question 3 — only the installed car
+can — but it can narrow it.
+
+**Exit**
+
+- Every acceptance gate in `PROTOCOL-BENCH.md` met and reported with p50, p95, p99 and max.
+- Final vector classes 3–5 for the selected RT representation pass the firmware host runner
+  and both boards; with G1, radio wire-format classes 1–8 now pass. Class 9 closes in step 7.
+- The RT encoding decision recorded as a `D-nnn` with dependency versions, packet-size
+  distribution, timing distribution, and memory and code-size cost.
+- **Only one RT encoding is enabled in product firmware.** If nanopb fails, protobuf is
+  retained for `ctl` and only `TelemetryFrame` is replaced. Do not carry both.
+
+---
+
+## Step 5 — The Hub broadcasts `rt` to the Gauges
+
+*Entry: steps 2 and 4, plus a working firmware-side USB provisioning transaction and a host
+tool that drives it. One Gauge first, then the full set.*
+
+The first complete radio path: real STI signals, through the selected RT encoding, over
+ESP-NOW broadcast, rendered on the Gauges brought up in step 3.
+
+**This step runs before the Console provisioning wizard exists, which is `MVP.md`'s order and
+the direction being executed. It does not run on improvised keys.** Per D-060, the bench fleet
+is keyed the way the product is:
+
+- Keys are **real and randomly generated** — one 32-byte A/C pair root per Gauge, the project
+  broadcast key, and the derived directional CTL keys and native LMKs.
+- They are written over the **USB provisioning transaction specified in
+  [`17-mvp-usb-protocol.md`](../docs/17-mvp-usb-protocol.md)**, the same transaction the
+  Console will use, implemented on the firmware side as G2 work that runs in parallel with
+  steps 3–5. A command-line tool drives it; step 6 adds the wizard UI over the same mechanism.
+- The Hub and Gauges **read those keys from storage exactly as they will in production**, so
+  step 5 exercises the shipping code path instead of one that ships to nobody.
+
+**There is therefore no development-key build flavour.** That is not a weakened mitigation; it
+is the absence of the hazard a mitigation would have been managing. No key material enters the
+source tree, so there is nothing to grep for, no flavour for CI to refuse, and no exception
+anyone has to remember at release time.
+
+What system overview § 7 warns about is not hardcoded keys as such but the silence of the
+failure they produce: a board keyed from committed material keeps working perfectly,
+indistinguishable from a provisioned one, on secrets anyone can read out of the repository
+history, with nothing to indicate it. Keys that were never committed cannot put a board in
+that state. An unprovisioned board has no keys, cannot join the project, and fails loudly
+instead.
+
+The command-line provisioning tool is **early step-6 work, not scaffolding to be discarded.**
+It drives the transaction the wizard will drive, and it remains the headless path for bench
+and CI provisioning afterwards.
+
+**Exit**
+
+- The Hub publishes one topic of real decoded signals with correct per-acquisition-group ages.
+- Both Gauges render live values and the dictionary content hash they are bound to.
+- Every device on the bench runs on keys generated at provisioning and read from storage. No
+  key material exists in the source tree or in any build artifact.
+- The provisioned bench project starts RT automatically after safe startup. Local bench
+  control can stop and restart it, and the low-rate status beacon survives a stop; the Console
+  command surface is added in step 7.
+- Timestamps are stamped at the Hub at acquisition, not when a consumer sees the frame.
+
+---
+
+## Gate G2 — Implement and verify the frozen MVP USB product protocol
+
+*Blocks step 6. Starts after step 2 and closes after step 5 supplies the real telemetry source.
+Specification is complete; implementation uses step 2's generator and vector harness and may
+otherwise run in parallel with G1 and steps 3–5.*
+
+D-047 and [`17-mvp-usb-protocol.md`](../docs/17-mvp-usb-protocol.md) now freeze the separate
+MVP product protocol: record framing, version behavior, bounded messages, provisioning and
+log resume, local-only safety surfaces, and the Console's focused scope. SLCAN remains a
+different CDC interface and is never wrapped in the product protocol.
+
+**Artifacts**
+
+- `schema/usb.proto` and nanopb bounds for every variable-size field.
+- Firmware C/C++ and Console TypeScript implementations of the stable envelope,
+  discovery/status, provisioning transaction, and live-telemetry message families.
+- The shared vector/failure corpus listed in the specification, beginning with
+  [`usb_framing_v1.json`](../schema/testvectors/usb_framing_v1.json), plus host parser fuzzing.
+
+**Exit** — the G2 subset in `17-mvp-usb-protocol.md` passes in firmware C/C++ and Console
+TypeScript, parser fuzzing passes, telemetry backpressure does not block acquisition, and
+dispatcher tests prove `SetCanMode` and `SetDiagnosticPoller` cannot be reached over radio.
+Command vectors close in step 7 and log-transfer vectors close in step 8.
+
+---
+
+## Step 6 — MVP Console: project management, USB provisioning, and live telemetry
+
+*Entry: step 5, G2.*
+
+Deliver the first complete `app_console` slice, not only a provisioning dialog. It creates and
+reopens the project, keeps secrets in the OS-protected store, discovers directly attached Hub
+and Gauge product interfaces, displays device/protocol compatibility, provisions the fleet,
+and shows bounded decoded live telemetry from the Hub.
+
+The provisioning flow from `MVP.md` § *Electron project and USB provisioning* generates a
+reserved Hub ID, broadcast key, channel and telemetry plan; provisions each Gauge over USB
+with its own 32-byte pair root; then connects the Hub last, binds the reserved ID to its
+factory MAC, and writes the complete roster. Use the transaction and atomic-commit rules in
+[`17-mvp-usb-protocol.md`](../docs/17-mvp-usb-protocol.md). Live view uses
+`SubscribeTelemetry`/`TelemetryEvent`; it is decoded product data, not raw CAN and not the
+ESP-NOW RT packet format.
+
+"Hub last" is the normal wizard flow, not a protocol limitation — Gauges may be prepared
+first and show `Waiting for vehicle unit`.
+
+**Exit**
+
+- The Electron application builds and starts through the normal repository workflow, creates
+  and reopens an STI project, and identifies a directly connected Hub or Gauge without
+  guessing serial-port order.
+- Public project files contain only secret references; project keys are stored through the
+  selected OS-protected-store adapter and never appear in logs.
+- Each Gauge holds a distinct pair root. No root or derived key is reused across edges.
+- Gauges learn the Hub's radio MAC from the group-authenticated project beacon and add it as
+  an encrypted unicast peer using the derived native LMK.
+- Add, replace and remove operations increment `project_revision` and update the Hub plus the
+  affected devices.
+- The Console displays decoded live Hub telemetry with dictionary identity and visible
+  reconnect/backpressure behavior; it does not implement the ESP-NOW RT decoder.
+- Portable backup, restore and full rotation are V1 and are not built here.
+
+---
+
+## Step 7 — Console-only commands and encrypted Gauge status reconciliation
+
+*Entry: step 6.*
+
+The MVP Console operation set includes state-changing `SetStreaming`, `SelectTelemetryPlan`,
+`StartLog`, `StopLog`, and `AddLogMarker`, plus non-mutating `GetStatus` and `GetLogStatus`.
+It is available only over the Console's direct product USB connection. Every mutation is
+idempotent and carries `sender_id`, `request_id`, `project_revision` and the Hub's current
+`boot_nonce`; product-protocol `GetStatus` retrieves that nonce without requiring it first.
+
+The A/C pairwise application-AEAD plus native-LMK unicast path is retained for non-mutating
+`GetStatus`, peer proof, and status reconciliation. A Gauge has no runtime/logging control
+permission. The radio dispatcher must reject a state-changing request from C even if its
+pairwise transport authentication and boot nonce are valid.
+
+With a valid active configuration, the Hub starts RT automatically after safe startup.
+Console `SetStreaming` overrides that state for the current boot only; it is not persisted.
+This boot policy does not change CAN mode and never starts logging.
+
+Configure and test **at least nine encrypted peers** on the Hub. ESP-IDF allows 17 but
+defaults to seven; eight Gauges plus a future Bridge needs nine, and the SDK default is not
+sufficient.
+
+**Exit**
+
+- **Invariant 6**: permissions come from the Hub's authenticated policy and the Hub enforces
+  them. Capability fields, roles and MAC addresses authorize nothing — tested by sending each
+  runtime/logging mutation from an authenticated Gauge and receiving `PERMISSION_DENIED`
+  without any state change.
+- A Console retry of the same `request_id` returns the recorded result and does not apply
+  twice, including after a USB reconnect during the same Hub boot.
+- A Console command captured before the Hub reboots is rejected on the stale boot nonce.
+- Gauges cannot mutate streaming, logging, telemetry plans, CAN mode, or poller state.
+- Firmware C/C++ and Console TypeScript both pass wire-format class 9 and the complete
+  `ExecuteCommand` retry/authority corpus from `17-mvp-usb-protocol.md`.
+- After `SetStreaming{enabled:false}`, a Hub reboot with the same valid project resumes RT
+  without any Console or Gauge command; logging remains stopped and CAN mode is unchanged.
+- **No build contains development key material and no development-key build flavour exists**
+  (D-060). Every device in the fleet, bench units included, runs on keys generated at
+  provisioning and read from storage; a search of the source tree and build outputs for key
+  material finds none, because none was ever committed.
+
+---
+
+## Step 8 — Explicit start/stop logging and retrieval over USB
+
+*Entry: step 7. Confirms open question 4.*
+
+Per [`../docs/13-logging.md`](../docs/13-logging.md) and `MVP.md`: logging starts only on
+Console `StartLog` and ends on Console `StopLog`, storage error, or safe shutdown. It is never
+enabled because the bus or engine became active, and a Gauge cannot start, stop, or mark it.
+
+Each log records the selected decoded signal samples plus project and schema content hashes,
+an embedded copy of the exact telemetry plan and dictionary, monotonic start time and any
+wall-clock mapping, firmware versions, explicit markers, and the stop reason.
+
+**Exit**
+
+- **Invariant 11**: the log carries the dictionary itself, not only its hash.
+- A log survives abrupt power removal mid-write with at most the current chunk lost.
+- Retrieval works over direct USB.
+- Firmware C/C++ and Console TypeScript pass the log list/open/read/close, arbitrary-offset
+  resume, active-log rejection, and whole-object-hash corpus.
+- Raw CAN is confirmed absent from the product log; it stays a development capture path
+  through the USB CAN interface.
+
+---
+
+## Step 9 — In-car RF, stale-data, power-cycle and bus-safety tests
+
+*Entry: step 8. Closes open questions 3 and 5.*
+
+Run `MVP.md` § *RF validation* in the installed vehicle, engine running, with the intended
+number and placement of Gauges plus nearby phone, hotspot and Bluetooth traffic. Then walk
+`MVP.md` § *MVP acceptance* and record the result of every bullet.
+
+**Exit — all measured and recorded**
+
+- At 50 Hz, 99th-percentile telemetry inter-arrival ≤ 100 ms per Gauge.
+- No unexplained telemetry gap ≥ 500 ms in a 60-minute run.
+- Command success or explicit failure within 500 ms.
+- A jammed or disconnected Gauge shows `NO DATA` within 500 ms and never freezes its last
+  value.
+- Cold-start to first valid gauge value measured and reported.
+- The Hub powers up unable to transmit CAN and exposes its current mode.
+- Adding a signal or layout requires reprovisioning but **no Gauge firmware rebuild** — this
+  is phase 1's real acceptance test and the thing the dictionary indirection was bought for.
+
+If RF targets fail, investigate antenna placement and channel choice first. The wired display
+fallback is an extension gate in
+[`../docs/08-open-questions.md`](../docs/08-open-questions.md), not a hedge to start building.
+
+---
+
+## The third Gauge
+
+`MVP.md` asks for three in three places — the outcome, delivery step 5, and acceptance — and
+[`../PROJECT.md`](../PROJECT.md) says phase 1 is done when "you can drive the car with three
+gauges live on the dash." **No document justifies the number**, so it is worth being precise
+about what the third unit actually buys, because two are on hand.
+
+What three tests that two does not:
+
+| Property | Proven at | Note |
+|---|---|---|
+| Broadcast fan-out is genuinely one-to-many | **2** | One ESP-NOW broadcast frame costs the same airtime regardless of how many devices receive it. The `rt` path at three is identical to the `rt` path at two |
+| Layout binding by stable device ID | **2** | Two distinct IDs already exercise it |
+| `Identify display` action | **2** | |
+| Encrypted-peer count above the SDK default of seven | **8** | Neither two nor three approaches it. This is a step-7 configuration test, not a display-count test |
+| Realistic in-car RF loading and placement | the intended installed count | This is what step 9 measures |
+
+So the third Gauge is the **target dash configuration**, not a protocol threshold that two
+fails. Steps 1 through 8 execute completely on two units. Only step 9's acceptance run needs
+the third, and only because acceptance is written that way.
+
+**Recommendation:** order a third now so it is on the bench before step 9, and do not treat it
+as a blocker before then. Reducing MVP acceptance to two units is a scope change to `MVP.md`
+and `PROJECT.md` — it is available, but the whole point of the acceptance bullet is proving
+the dash configuration works in the car, and that is worth keeping.
+
+## Open decisions and who closes them
+
+[`README.md`](README.md) lists five and
+[`../docs/08-open-questions.md`](../docs/08-open-questions.md) lists six. Those two files
+state the questions; this table owns the schedule. Five entries remain open and close on
+evidence a work package produces; the rest are settled in
+[`../docs/00-decisions.md`](../docs/00-decisions.md) and are listed here with the decision
+that settled them.
+
+| Question | Closed by | Evidence that closes it |
+|---|---|---|
+| Which STI signals are passive, which need polling | Step 2 | Capture log plus the first `VehicleProfile` decoding it |
+| Where the MVP log is stored | Step 1 → confirmed step 8 | Pin budget artifact; survived power-loss write test |
+| Which ESP-NOW channel | Step 4 pre-screen → step 9 | Bench short-list; installed-car RF run |
+| Whether nanopb meets the RT gates | Step 4 | Measured bench report and a `D-nnn` |
+| How prototype Gauges are powered | Step 9 | Bench supply or USB for MVP; the fused harness is V1 |
+| Console scope: focused tool or CAN workbench | **closed** | D-047 — focused tool; SavvyCAN/python-can for RE |
+| Pair-root HKDF | **closed design; G1 verifies** | D-044, frozen vector and firmware known-answer test |
+| `boot_nonce` versus `epoch` | **closed design; G1 and step 7 verify** | D-045 — G1 verifies sender epoch/replay, including D-054's rule that a higher epoch is accepted and resets the replay window; step 7 verifies target-boot command freshness |
+| Project/status beacon framing | **closed design; G1 verifies** | D-046 — fixed beacon plane and bodies |
+| MVP USB product protocol | **closed design; G2 verifies** | D-047 and `17-mvp-usb-protocol.md` |
+| Protocol `major` and `minor` values | **closed** | D-053 — major `1`, minor `0`, normative in `14-wire-format.md`; a higher minor is accepted, never a reason to refuse |
+| RT topic width — 16 or 32 slots | **closed** | D-055 — 16 slots under either candidate, `present` narrowed to 16 bits, so step 4 measures one payload shape |
+| Canonical serialization behind the dictionary hash | **closed** | D-056 — `obduck/sigdict-canonical/v1`; the canonical text is itself the stored artifact |
+| Crypto backend for SHA-256, HMAC, HKDF and ChaCha20-Poly1305 | **closed; W0 implements** | D-057 — mbedTLS on host and device behind a thin interface; W0 preserves the offline clean-checkout build by vendoring or a documented install step |
+| Console Node and Electron baseline | **closed; W0 records** | D-058 — Node ≥ 22.12 and Electron ≥ 41.7.2 in `versions.json`, `app_console/package.json` engines, and CI setup |
+| How nanopb is obtained | **closed; W0 implements** | D-059 — runtime vendored into `lib_firmware` at the pinned version, generator pinned with pip; it is not a component-registry package |
+| Key material for step 5, before the wizard exists | **closed** | D-060 — real keys over the USB provisioning transaction driven by a command-line tool; no development-key build flavour exists |
+| The MVP voltage signal | **closed** | D-061 — control module voltage from PID `0x42`; a true battery voltage found in step 2 is a new appended slot, not a rename |
+| Target-to-device naming | **closed** | D-043 — Hub, Bridge, Gauge |
+| Secure Boot v2 and flash encryption flow | **not MVP** | See below |
+
+**Secure Boot and flash encryption are V1, and MVP prototypes are explicitly unsecured
+development units.** [`V1.md`](V1.md) lists them as V1 work and `08-open-questions.md` asks
+for the production manufacturing and recovery flow; `MVP.md`'s non-goals never mention them,
+which leaves the omission implicit. Make it explicit, because the eFuse operations are
+one-way and a unit burned early is a unit you cannot debug.
+
+## Procurement
+
+Each item blocks a named step. Ordering now keeps steps 1 and 2 off the critical path.
+
+| Item | Blocks | Note |
+|---|---|---|
+| SN74LVC1G32 or equivalent 2-input OR gate | **Step 1** | `TX_ENABLE`. An AND gate here jams the vehicle bus — see `15-can-modes.md` |
+| Known-good USB-CAN adapter | **Step 2** | `MVP.md` wants the first capture taken with one, and `03-hardware.md` wants it as the reference the Hub is checked against |
+| microSD breakout | **Step 8** | Pins are confirmed available, so 4-bit SDMMC is the working plan; step 1's pin budget records the final choice |
+| PCF85063 RTC + coin cell | **Step 8** | *Possibly deferrable in MVP* — the Console can supply `boot_utc` over USB at log start, and `14-wire-format.md` already keeps wall-clock mapping out of the hot path. Decide it explicitly rather than omitting it silently |
+| Third Gauge | **Step 9** | See [The third Gauge](#the-third-gauge). Blocks nothing before then |
+| Bench supply with µA resolution, logic analyser | Steps 1, 9 | From `03-hardware.md` § *Bench setup you will want regardless* |
+
+A bench ECU is **not** an MVP prerequisite. It is mandatory for phase 2 per D-003, and MVP's
+equivalent is step 2's host replay fixture built from real captures.
+
+## What this plan deliberately does not do
+
+Per the scope rule in [`README.md`](README.md) — "useful later", "cheap to add", and "the
+abstraction can support it" are not reasons to pull work forward.
+
+- **No Bridge**, including as the protocol bench's second board. That board runs test-peer
+  firmware and is test equipment. `fw_bridge/` exists to settle the naming, not to be built.
+- **No wireless provisioning, PAKE, or `protocomm_security2` spike.** V1.
+- **No admin or device-management envelope byte formats.** V1, for the reason given in G1.
+- **No OTA, Secure Boot, flash encryption, or signed update path.** V1.
+- **No CAN mode 3, `MAINTENANCE_RX`, ECU package staging, or any UDS write service.** The
+  safety ladder in `15-can-modes.md` is defined early so the boundary exists; that is not a
+  licence to implement dormant programming code.
+- **No wired display fallback, CAN FD, TPMS tool, or Wi-Fi/IP path.** Each has a named trigger
+  in `08-open-questions.md` and none of those triggers has fired.
+
+None of these are rejections. They are deferrals from this release, and the target
+architecture in [`../PROJECT.md`](../PROJECT.md) still contains them.

@@ -1,0 +1,704 @@
+{
+  "spec": "OBDuck MVP Console USB payloads v1",
+  "source": "schema/usb.proto",
+  "note": "encoded_hex is produced by `protoc --encode`, not by either endpoint. Both must decode these bytes into `fields` AND re-encode `fields` to exactly these bytes. Reproduce any case with: protoc --proto_path=schema --encode=<message> schema/usb.proto < <protoc_text>",
+  "cases": [
+    {
+      "name": "hello_request_empty",
+      "message": "obduck.usb.HelloRequest",
+      "description": "Every field at its proto3 default, so nothing is encoded. This is the payload of the committed framing vector.",
+      "protoc_text": "",
+      "encoded_hex": "",
+      "fields": {
+        "console_protocol_major": 0,
+        "console_protocol_minor": 0,
+        "console_version": ""
+      }
+    },
+    {
+      "name": "hello_request_v1",
+      "message": "obduck.usb.HelloRequest",
+      "description": "minor 0 is the proto3 default and is absent from the bytes. An encoder that emits it does not match protoc.",
+      "protoc_text": "console_protocol_major: 1\nconsole_protocol_minor: 0\nconsole_version: \"0.1.0\"\n",
+      "encoded_hex": "08011a05302e312e30",
+      "fields": {
+        "console_protocol_major": 1,
+        "console_protocol_minor": 0,
+        "console_version": "0.1.0"
+      }
+    },
+    {
+      "name": "hello_response_provisioned",
+      "message": "obduck.usb.HelloResponse",
+      "description": "A present-but-empty `status` submessage encodes to two bytes. Presence is meaningful for a message field where it is not for a scalar.",
+      "protoc_text": "status { }\ndevice_kind: DEVICE_ROLE_HUB\nhardware_revision: \"rev-b\"\nfirmware_version: \"0.1.0+g1234567\"\nsupported { min_major: 1 max_major: 1 max_minor: 0 }\nprovisioning_state: PROVISIONING_STATE_PROVISIONED\nfactory_wifi_mac: \"\\174\\337\\241\\001\\002\\003\"\ndevice_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\nproject_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\nproject_revision: 7\nlimits { max_record_payload: 2048 max_provision_chunk: 1024 max_bundle_bytes: 4096 max_pipelined_requests: 1 max_telemetry_signals: 32 }\n",
+      "encoded_hex": "0a0010011a057265762d62220e302e312e302b67313233343536372a040801100130023a067cdfa10102034210101112131415161718191a1b1c1d1e1f4a10a0a1a2a3a4a5a6a7a8a9aaabacadaeaf50075a0d08801010800818802020012820",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "device_kind": 1,
+        "hardware_revision": "rev-b",
+        "firmware_version": "0.1.0+g1234567",
+        "supported": {
+          "min_major": 1,
+          "max_major": 1,
+          "max_minor": 0
+        },
+        "provisioning_state": 2,
+        "factory_wifi_mac_hex": "7cdfa1010203",
+        "device_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_id_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "project_revision": 7,
+        "limits": {
+          "max_record_payload": 2048,
+          "max_provision_chunk": 1024,
+          "max_bundle_bytes": 4096,
+          "max_pipelined_requests": 1,
+          "max_telemetry_signals": 32
+        },
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "hello_response_unsupported_major",
+      "message": "obduck.usb.HelloResponse",
+      "description": "What a device answers a Hello request under a major it does not support. No other payload is processed.",
+      "protoc_text": "status { status: STATUS_CODE_UNSUPPORTED_MAJOR }\ndevice_kind: DEVICE_ROLE_HUB\nsupported { min_major: 1 max_major: 1 max_minor: 0 }\n",
+      "encoded_hex": "0a02080a10012a0408011001",
+      "fields": {
+        "status": {
+          "status": 10,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "device_kind": 1,
+        "supported": {
+          "min_major": 1,
+          "max_major": 1,
+          "max_minor": 0
+        }
+      }
+    },
+    {
+      "name": "get_status_request",
+      "message": "obduck.usb.GetStatusRequest",
+      "description": "GetStatus takes no arguments; it is the harmless bootstrap operation.",
+      "protoc_text": "",
+      "encoded_hex": "",
+      "fields": {}
+    },
+    {
+      "name": "get_status_response_hub",
+      "message": "obduck.usb.GetStatusResponse",
+      "description": "Carries obduck.ctl.StatusReport unchanged, so one operation has one answer on both planes. can_mode LISTEN_ONLY is the proto3 default and is absent from the bytes.",
+      "protoc_text": "status { }\nreport {\n  project_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\n  hub_device_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\n  project_revision: 7\n  state_revision: 3\n  boot_nonce: \"\\120\\121\\122\\123\\124\\125\\126\\127\\130\\131\\132\\133\\134\\135\\136\\137\"\n  can_mode: CAN_MODE_LISTEN_ONLY\n  streaming: true\n  dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\n  fw_version: \"0.1.0+g1234567\"\n  uptime_us: 1234567890\n}\nprovisioning_state: PROVISIONING_STATE_PROVISIONED\n",
+      "encoded_hex": "0a0012740a10a0a1a2a3a4a5a6a7a8a9aaabacadaeaf1210101112131415161718191a1b1c1d1e1f180720032a10505152535455565758595a5b5c5d5e5f38015a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc6a0e302e312e302b673132333435363770d285d8cc042802",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "report": {
+          "project_id_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "hub_device_id_hex": "101112131415161718191a1b1c1d1e1f",
+          "project_revision": 7,
+          "state_revision": 3,
+          "boot_nonce_hex": "505152535455565758595a5b5c5d5e5f",
+          "can_mode": 0,
+          "streaming": true,
+          "logging": false,
+          "storage_fault": false,
+          "configuration_fault": false,
+          "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+          "last_error": 0,
+          "fw_version": "0.1.0+g1234567",
+          "uptime_us": 1234567890
+        },
+        "telemetry_subscription_active": false,
+        "log_read_session_active": false,
+        "provisioning_state": 2,
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "begin_provision_request",
+      "message": "obduck.usb.BeginProvisionRequest",
+      "description": "The manifest a device validates before writing a single byte to staging.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nmanifest {\n  bundle_format_version: 1\n  target_device_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\n  target_hardware: \"esp32s3-hub-rev-b\"\n  project_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\n  project_revision: 8\n  encoded_size: 2048\n  decoded_size_limit: 4096\n  sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\n}\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f126308011210101112131415161718191a1b1c1d1e1f1a11657370333273332d6875622d7265762d622210a0a1a2a3a4a5a6a7a8a9aaabacadaeaf2808308010388020422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "replace_pending": false,
+        "manifest": {
+          "bundle_format_version": 1,
+          "target_device_id_hex": "101112131415161718191a1b1c1d1e1f",
+          "target_hardware": "esp32s3-hub-rev-b",
+          "project_id_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+          "project_revision": 8,
+          "encoded_size": 2048,
+          "decoded_size_limit": 4096,
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a"
+        }
+      }
+    },
+    {
+      "name": "begin_provision_response_resumed",
+      "message": "obduck.usb.BeginProvisionResponse",
+      "description": "A resumed transaction. next_offset is what the Console compares against its own progress before continuing.",
+      "protoc_text": "status { }\ntransaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nnext_offset: 1024\nmax_chunk_bytes: 1024\nresumed: true\n",
+      "encoded_hex": "0a001210303132333435363738393a3b3c3d3e3f1880082080082801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "next_offset": 1024,
+        "max_chunk_bytes": 1024,
+        "resumed": true
+      }
+    },
+    {
+      "name": "write_provision_chunk_request_max",
+      "message": "obduck.usb.WriteProvisionChunkRequest",
+      "description": "A chunk at the 1024-byte cap. One byte more must fail to decode against the nanopb bound in usb.options.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\noffset: 1024\ndata: \"\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\040\\041\\042\\043\\044\\045\\046\\047\\050\\051\\052\\053\\054\\055\\056\\057\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\\100\\101\\102\\103\\104\\105\\106\\107\\110\\111\\112\\113\\114\\115\\116\\117\\120\\121\\122\\123\\124\\125\\126\\127\\130\\131\\132\\133\\134\\135\\136\\137\\140\\141\\142\\143\\144\\145\\146\\147\\150\\151\\152\\153\\154\\155\\156\\157\\160\\161\\162\\163\\164\\165\\166\\167\\170\\171\\172\\173\\174\\175\\176\\177\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\\340\\341\\342\\343\\344\\345\\346\\347\\350\\351\\352\\353\\354\\355\\356\\357\\360\\361\\362\\363\\364\\365\\366\\367\\370\\371\\372\\373\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\040\\041\\042\\043\\044\\045\\046\\047\\050\\051\\052\\053\\054\\055\\056\\057\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\\100\\101\\102\\103\\104\\105\\106\\107\\110\\111\\112\\113\\114\\115\\116\\117\\120\\121\\122\\123\\124\\125\\126\\127\\130\\131\\132\\133\\134\\135\\136\\137\\140\\141\\142\\143\\144\\145\\146\\147\\150\\151\\152\\153\\154\\155\\156\\157\\160\\161\\162\\163\\164\\165\\166\\167\\170\\171\\172\\173\\174\\175\\176\\177\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\\340\\341\\342\\343\\344\\345\\346\\347\\350\\351\\352\\353\\354\\355\\356\\357\\360\\361\\362\\363\\364\\365\\366\\367\\370\\371\\372\\373\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\040\\041\\042\\043\\044\\045\\046\\047\\050\\051\\052\\053\\054\\055\\056\\057\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\\100\\101\\102\\103\\104\\105\\106\\107\\110\\111\\112\\113\\114\\115\\116\\117\\120\\121\\122\\123\\124\\125\\126\\127\\130\\131\\132\\133\\134\\135\\136\\137\\140\\141\\142\\143\\144\\145\\146\\147\\150\\151\\152\\153\\154\\155\\156\\157\\160\\161\\162\\163\\164\\165\\166\\167\\170\\171\\172\\173\\174\\175\\176\\177\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\\340\\341\\342\\343\\344\\345\\346\\347\\350\\351\\352\\353\\354\\355\\356\\357\\360\\361\\362\\363\\364\\365\\366\\367\\370\\371\\372\\373\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\\040\\041\\042\\043\\044\\045\\046\\047\\050\\051\\052\\053\\054\\055\\056\\057\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\\100\\101\\102\\103\\104\\105\\106\\107\\110\\111\\112\\113\\114\\115\\116\\117\\120\\121\\122\\123\\124\\125\\126\\127\\130\\131\\132\\133\\134\\135\\136\\137\\140\\141\\142\\143\\144\\145\\146\\147\\150\\151\\152\\153\\154\\155\\156\\157\\160\\161\\162\\163\\164\\165\\166\\167\\170\\171\\172\\173\\174\\175\\176\\177\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\\340\\341\\342\\343\\344\\345\\346\\347\\350\\351\\352\\353\\354\\355\\356\\357\\360\\361\\362\\363\\364\\365\\366\\367\\370\\371\\372\\373\\001\\002\\003\\004\\005\\006\\007\\010\\011\\012\\013\\014\\015\\016\\017\\020\\021\\022\\023\\024\"\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f1080081a80080102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f1011121314",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "offset": 1024,
+        "data_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafb0102030405060708090a0b0c0d0e0f1011121314"
+      }
+    },
+    {
+      "name": "write_provision_chunk_response_duplicate",
+      "message": "obduck.usb.WriteProvisionChunkResponse",
+      "description": "The answer to an idempotent rewrite of the previous chunk: next_offset does not move.",
+      "protoc_text": "status { }\nnext_offset: 2048\nduplicate_accepted: true\n",
+      "encoded_hex": "0a001080101801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "next_offset": 2048,
+        "duplicate_accepted": true
+      }
+    },
+    {
+      "name": "get_provision_status_response_active",
+      "message": "obduck.usb.GetProvisionStatusResponse",
+      "description": "Transaction identity and next required offset: the two values a Console compares before resuming after a reconnect.",
+      "protoc_text": "status { }\ntransaction_active: true\ntransaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nmanifest_sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nnext_offset: 1024\ndeclared_size: 2048\n",
+      "encoded_hex": "0a0010011a10303132333435363738393a3b3c3d3e3f222005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a288008308010",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_active": true,
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "manifest_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "next_offset": 1024,
+        "declared_size": 2048
+      }
+    },
+    {
+      "name": "commit_provision_request",
+      "message": "obduck.usb.CommitProvisionRequest",
+      "description": "Commit repeats the length and hash so it cannot rely on staged state alone.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nsha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nencoded_size: 2048\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f122005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a188010",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "encoded_size": 2048
+      }
+    },
+    {
+      "name": "commit_provision_response_activated",
+      "message": "obduck.usb.CommitProvisionResponse",
+      "description": "The activated revision is what proves which configuration became active.",
+      "protoc_text": "status { }\nactivated_project_revision: 8\n",
+      "encoded_hex": "0a001008",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "activated_project_revision": 8,
+        "reboot_required": false,
+        "already_active": false
+      }
+    },
+    {
+      "name": "commit_provision_response_already_active",
+      "message": "obduck.usb.CommitProvisionResponse",
+      "description": "Commit of the already-active transaction is idempotent and says so.",
+      "protoc_text": "status { }\nactivated_project_revision: 8\nalready_active: true\n",
+      "encoded_hex": "0a0010082001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "activated_project_revision": 8,
+        "reboot_required": false,
+        "already_active": true
+      }
+    },
+    {
+      "name": "abort_provision_request",
+      "message": "obduck.usb.AbortProvisionRequest",
+      "description": "Abort names the transaction. It never touches the active slot.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "name": "abort_provision_response_cleared",
+      "message": "obduck.usb.AbortProvisionResponse",
+      "description": "staging_cleared false would mean the named transaction was not the staged one.",
+      "protoc_text": "status { }\nstaging_cleared: true\n",
+      "encoded_hex": "0a001001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "staging_cleared": true
+      }
+    },
+    {
+      "name": "subscribe_telemetry_request",
+      "message": "obduck.usb.SubscribeTelemetryRequest",
+      "description": "Naming the expected dictionary is invariant 1 on the wire: a Console that cannot prove which dictionary decodes a value asks to be refused.",
+      "protoc_text": "requested_hz: 20\nexpected_dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\n",
+      "encoded_hex": "08141220030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+      "fields": {
+        "requested_hz": 20,
+        "expected_dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc"
+      }
+    },
+    {
+      "name": "subscribe_telemetry_response",
+      "message": "obduck.usb.SubscribeTelemetryResponse",
+      "description": "granted_hz is at most the requested rate and never more.",
+      "protoc_text": "status { }\ngranted_hz: 20\ndictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmax_signals_per_event: 32\n",
+      "encoded_hex": "0a0010141a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc2020",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "granted_hz": 20,
+        "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+        "max_signals_per_event": 32
+      }
+    },
+    {
+      "name": "unsubscribe_telemetry_response",
+      "message": "obduck.usb.UnsubscribeTelemetryResponse",
+      "description": "Unsubscribing twice is not an error; was_subscribed is how the Console tells.",
+      "protoc_text": "status { }\nwas_subscribed: true\n",
+      "encoded_hex": "0a001001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "was_subscribed": true
+      }
+    },
+    {
+      "name": "telemetry_event",
+      "message": "obduck.usb.TelemetryEvent",
+      "description": "A signal with valid:false and a group with stale:true are what invariants 1 and 2 look like on the wire. The third signal's value is absent because 0.0 is the proto3 default, which is exactly why `valid` exists.",
+      "protoc_text": "dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmonotonic_us: 98765432100\nsignals { slot: 0 value: 3200.5 acquisition_group: 1 valid: true }\nsignals { slot: 3 value: 92.25 acquisition_group: 2 valid: true }\nsignals { slot: 5 acquisition_group: 3 valid: false }\nages { acquisition_group: 1 age_ms: 16 }\nages { acquisition_group: 2 age_ms: 48 }\nages { acquisition_group: 3 age_ms: 1800 stale: true }\ndropped_since_last: 4\nsequence: 1011\n",
+      "encoded_hex": "0a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc10a4ca83f7ef021a091500084845180120011a0b0803150080b842180220011a04080518032204080110102204080210302207080310880e1801280430f307",
+      "fields": {
+        "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+        "monotonic_us": 98765432100,
+        "signals": [
+          {
+            "slot": 0,
+            "value": 3200.5,
+            "acquisition_group": 1,
+            "valid": true
+          },
+          {
+            "slot": 3,
+            "value": 92.25,
+            "acquisition_group": 2,
+            "valid": true
+          },
+          {
+            "slot": 5,
+            "value": 0.0,
+            "acquisition_group": 3,
+            "valid": false
+          }
+        ],
+        "ages": [
+          {
+            "acquisition_group": 1,
+            "age_ms": 16,
+            "stale": false
+          },
+          {
+            "acquisition_group": 2,
+            "age_ms": 48,
+            "stale": false
+          },
+          {
+            "acquisition_group": 3,
+            "age_ms": 1800,
+            "stale": true
+          }
+        ],
+        "dropped_since_last": 4,
+        "sequence": 1011
+      }
+    },
+    {
+      "name": "telemetry_event_max_width",
+      "message": "obduck.usb.TelemetryEvent",
+      "description": "32 signals and 8 acquisition groups: the widest legal event. One more of either must fail to decode against the bounds in usb.options.",
+      "protoc_text": "dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmonotonic_us: 1\nsignals { slot: 0 value: 0.5 acquisition_group: 1 valid: true }\nsignals { slot: 1 value: 1.5 acquisition_group: 2 valid: true }\nsignals { slot: 2 value: 2.5 acquisition_group: 3 valid: true }\nsignals { slot: 3 value: 3.5 acquisition_group: 4 valid: true }\nsignals { slot: 4 value: 4.5 acquisition_group: 5 valid: true }\nsignals { slot: 5 value: 5.5 acquisition_group: 6 valid: true }\nsignals { slot: 6 value: 6.5 acquisition_group: 7 valid: true }\nsignals { slot: 7 value: 7.5 acquisition_group: 8 valid: true }\nsignals { slot: 8 value: 8.5 acquisition_group: 1 valid: true }\nsignals { slot: 9 value: 9.5 acquisition_group: 2 valid: true }\nsignals { slot: 10 value: 10.5 acquisition_group: 3 valid: true }\nsignals { slot: 11 value: 11.5 acquisition_group: 4 valid: true }\nsignals { slot: 12 value: 12.5 acquisition_group: 5 valid: true }\nsignals { slot: 13 value: 13.5 acquisition_group: 6 valid: true }\nsignals { slot: 14 value: 14.5 acquisition_group: 7 valid: true }\nsignals { slot: 15 value: 15.5 acquisition_group: 8 valid: true }\nsignals { slot: 16 value: 16.5 acquisition_group: 1 valid: true }\nsignals { slot: 17 value: 17.5 acquisition_group: 2 valid: true }\nsignals { slot: 18 value: 18.5 acquisition_group: 3 valid: true }\nsignals { slot: 19 value: 19.5 acquisition_group: 4 valid: true }\nsignals { slot: 20 value: 20.5 acquisition_group: 5 valid: true }\nsignals { slot: 21 value: 21.5 acquisition_group: 6 valid: true }\nsignals { slot: 22 value: 22.5 acquisition_group: 7 valid: true }\nsignals { slot: 23 value: 23.5 acquisition_group: 8 valid: true }\nsignals { slot: 24 value: 24.5 acquisition_group: 1 valid: true }\nsignals { slot: 25 value: 25.5 acquisition_group: 2 valid: true }\nsignals { slot: 26 value: 26.5 acquisition_group: 3 valid: true }\nsignals { slot: 27 value: 27.5 acquisition_group: 4 valid: true }\nsignals { slot: 28 value: 28.5 acquisition_group: 5 valid: true }\nsignals { slot: 29 value: 29.5 acquisition_group: 6 valid: true }\nsignals { slot: 30 value: 30.5 acquisition_group: 7 valid: true }\nsignals { slot: 31 value: 31.5 acquisition_group: 8 valid: true }\nages { acquisition_group: 1 age_ms: 10 }\nages { acquisition_group: 2 age_ms: 20 }\nages { acquisition_group: 3 age_ms: 30 }\nages { acquisition_group: 4 age_ms: 40 }\nages { acquisition_group: 5 age_ms: 50 }\nages { acquisition_group: 6 age_ms: 60 }\nages { acquisition_group: 7 age_ms: 70 }\nages { acquisition_group: 8 age_ms: 80 }\nsequence: 2\n",
+      "encoded_hex": "0a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc10011a09150000003f180120011a0b0801150000c03f180220011a0b08021500002040180320011a0b08031500006040180420011a0b08041500009040180520011a0b0805150000b040180620011a0b0806150000d040180720011a0b0807150000f040180820011a0b08081500000841180120011a0b08091500001841180220011a0b080a1500002841180320011a0b080b1500003841180420011a0b080c1500004841180520011a0b080d1500005841180620011a0b080e1500006841180720011a0b080f1500007841180820011a0b08101500008441180120011a0b08111500008c41180220011a0b08121500009441180320011a0b08131500009c41180420011a0b0814150000a441180520011a0b0815150000ac41180620011a0b0816150000b441180720011a0b0817150000bc41180820011a0b0818150000c441180120011a0b0819150000cc41180220011a0b081a150000d441180320011a0b081b150000dc41180420011a0b081c150000e441180520011a0b081d150000ec41180620011a0b081e150000f441180720011a0b081f150000fc411808200122040801100a22040802101422040803101e22040804102822040805103222040806103c2204080710462204080810503002",
+      "fields": {
+        "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
+        "monotonic_us": 1,
+        "signals": [
+          {
+            "slot": 0,
+            "value": 0.5,
+            "acquisition_group": 1,
+            "valid": true
+          },
+          {
+            "slot": 1,
+            "value": 1.5,
+            "acquisition_group": 2,
+            "valid": true
+          },
+          {
+            "slot": 2,
+            "value": 2.5,
+            "acquisition_group": 3,
+            "valid": true
+          },
+          {
+            "slot": 3,
+            "value": 3.5,
+            "acquisition_group": 4,
+            "valid": true
+          },
+          {
+            "slot": 4,
+            "value": 4.5,
+            "acquisition_group": 5,
+            "valid": true
+          },
+          {
+            "slot": 5,
+            "value": 5.5,
+            "acquisition_group": 6,
+            "valid": true
+          },
+          {
+            "slot": 6,
+            "value": 6.5,
+            "acquisition_group": 7,
+            "valid": true
+          },
+          {
+            "slot": 7,
+            "value": 7.5,
+            "acquisition_group": 8,
+            "valid": true
+          },
+          {
+            "slot": 8,
+            "value": 8.5,
+            "acquisition_group": 1,
+            "valid": true
+          },
+          {
+            "slot": 9,
+            "value": 9.5,
+            "acquisition_group": 2,
+            "valid": true
+          },
+          {
+            "slot": 10,
+            "value": 10.5,
+            "acquisition_group": 3,
+            "valid": true
+          },
+          {
+            "slot": 11,
+            "value": 11.5,
+            "acquisition_group": 4,
+            "valid": true
+          },
+          {
+            "slot": 12,
+            "value": 12.5,
+            "acquisition_group": 5,
+            "valid": true
+          },
+          {
+            "slot": 13,
+            "value": 13.5,
+            "acquisition_group": 6,
+            "valid": true
+          },
+          {
+            "slot": 14,
+            "value": 14.5,
+            "acquisition_group": 7,
+            "valid": true
+          },
+          {
+            "slot": 15,
+            "value": 15.5,
+            "acquisition_group": 8,
+            "valid": true
+          },
+          {
+            "slot": 16,
+            "value": 16.5,
+            "acquisition_group": 1,
+            "valid": true
+          },
+          {
+            "slot": 17,
+            "value": 17.5,
+            "acquisition_group": 2,
+            "valid": true
+          },
+          {
+            "slot": 18,
+            "value": 18.5,
+            "acquisition_group": 3,
+            "valid": true
+          },
+          {
+            "slot": 19,
+            "value": 19.5,
+            "acquisition_group": 4,
+            "valid": true
+          },
+          {
+            "slot": 20,
+            "value": 20.5,
+            "acquisition_group": 5,
+            "valid": true
+          },
+          {
+            "slot": 21,
+            "value": 21.5,
+            "acquisition_group": 6,
+            "valid": true
+          },
+          {
+            "slot": 22,
+            "value": 22.5,
+            "acquisition_group": 7,
+            "valid": true
+          },
+          {
+            "slot": 23,
+            "value": 23.5,
+            "acquisition_group": 8,
+            "valid": true
+          },
+          {
+            "slot": 24,
+            "value": 24.5,
+            "acquisition_group": 1,
+            "valid": true
+          },
+          {
+            "slot": 25,
+            "value": 25.5,
+            "acquisition_group": 2,
+            "valid": true
+          },
+          {
+            "slot": 26,
+            "value": 26.5,
+            "acquisition_group": 3,
+            "valid": true
+          },
+          {
+            "slot": 27,
+            "value": 27.5,
+            "acquisition_group": 4,
+            "valid": true
+          },
+          {
+            "slot": 28,
+            "value": 28.5,
+            "acquisition_group": 5,
+            "valid": true
+          },
+          {
+            "slot": 29,
+            "value": 29.5,
+            "acquisition_group": 6,
+            "valid": true
+          },
+          {
+            "slot": 30,
+            "value": 30.5,
+            "acquisition_group": 7,
+            "valid": true
+          },
+          {
+            "slot": 31,
+            "value": 31.5,
+            "acquisition_group": 8,
+            "valid": true
+          }
+        ],
+        "ages": [
+          {
+            "acquisition_group": 1,
+            "age_ms": 10,
+            "stale": false
+          },
+          {
+            "acquisition_group": 2,
+            "age_ms": 20,
+            "stale": false
+          },
+          {
+            "acquisition_group": 3,
+            "age_ms": 30,
+            "stale": false
+          },
+          {
+            "acquisition_group": 4,
+            "age_ms": 40,
+            "stale": false
+          },
+          {
+            "acquisition_group": 5,
+            "age_ms": 50,
+            "stale": false
+          },
+          {
+            "acquisition_group": 6,
+            "age_ms": 60,
+            "stale": false
+          },
+          {
+            "acquisition_group": 7,
+            "age_ms": 70,
+            "stale": false
+          },
+          {
+            "acquisition_group": 8,
+            "age_ms": 80,
+            "stale": false
+          }
+        ],
+        "dropped_since_last": 0,
+        "sequence": 2
+      }
+    },
+    {
+      "name": "refusal_preamble_permission_denied",
+      "message": "obduck.usb.HelloResponse",
+      "description": "A refusal carries the preamble and nothing else. Every response message has `status` as field 1, so this decodes as any of them.",
+      "protoc_text": "status { status: STATUS_CODE_PERMISSION_DENIED detail_code: 1 }\n",
+      "encoded_hex": "0a0408041001",
+      "fields": {
+        "status": {
+          "status": 4,
+          "detail_code": 1,
+          "human_detail": ""
+        }
+      }
+    }
+  ],
+  "tolerated": [
+    {
+      "name": "unknown_field_is_skipped",
+      "message": "obduck.usb.HelloRequest",
+      "description": "A field a newer minor added. It is skipped and the known fields still decode, which is what 'ignore only fields explicitly optional in the protobuf schema' means in practice.",
+      "encoded_hex": "08011a05302e312e309806b960",
+      "fields": {
+        "console_protocol_major": 1,
+        "console_protocol_minor": 0,
+        "console_version": "0.1.0"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "name": "bytes_field_over_bound",
+      "message": "obduck.usb.HelloResponse",
+      "description": "A 17-byte device_id against a 16-byte bound. Rejected, never truncated: a truncated identifier that still compares equal to something is how the wrong unit gets provisioned.",
+      "encoded_hex": "42110000000000000000000000000000000000"
+    },
+    {
+      "name": "string_field_over_bound",
+      "message": "obduck.usb.ResponseStatus",
+      "description": "A 97-character human_detail against the 96-character bound.",
+      "encoded_hex": "1a6161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161"
+    },
+    {
+      "name": "repeated_field_over_bound",
+      "message": "obduck.usb.TelemetryEvent",
+      "description": "33 signals against the 32-entry bound. A consumer that renders a truncated event renders something the publisher did not send.",
+      "encoded_hex": "0a2000000000000000000000000000000000000000000000000000000000000000001a0208001a0208011a0208021a0208031a0208041a0208051a0208061a0208071a0208081a0208091a02080a1a02080b1a02080c1a02080d1a02080e1a02080f1a0208101a0208111a0208121a0208131a0208141a0208151a0208161a0208171a0208181a0208191a02081a1a02081b1a02081c1a02081d1a02081e1a02081f1a020820"
+    },
+    {
+      "name": "truncated_varint",
+      "message": "obduck.usb.HelloRequest",
+      "description": "A varint whose continuation bit is set at the end of the buffer.",
+      "encoded_hex": "088080"
+    },
+    {
+      "name": "length_runs_past_end",
+      "message": "obduck.usb.HelloRequest",
+      "description": "A length-delimited field claiming 32 bytes with 2 remaining. Nothing is ever sized from a declared length before it is checked.",
+      "encoded_hex": "1a206162"
+    },
+    {
+      "name": "wrong_wire_type_for_known_field",
+      "message": "obduck.usb.HelloRequest",
+      "description": "console_protocol_major sent as length-delimited instead of varint.",
+      "encoded_hex": "0a0101"
+    },
+    {
+      "name": "zero_field_number",
+      "message": "obduck.usb.HelloRequest",
+      "description": "Field number 0 does not exist in protobuf.",
+      "encoded_hex": "0001"
+    },
+    {
+      "name": "submessage_length_past_end",
+      "message": "obduck.usb.HelloResponse",
+      "description": "A status submessage claiming more bytes than the payload holds.",
+      "encoded_hex": "0a280801"
+    }
+  ]
+}

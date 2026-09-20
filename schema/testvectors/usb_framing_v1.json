@@ -1,0 +1,20 @@
+{
+  "spec": "OBDuck MVP Console USB framing v1",
+  "crc": {
+    "name": "CRC-16/CCITT-FALSE",
+    "polynomial_hex": "1021",
+    "initial_hex": "ffff",
+    "reflect_input": false,
+    "reflect_output": false,
+    "xor_output_hex": "0000",
+    "serialized": "little-endian"
+  },
+  "vector": {
+    "description": "Payload-free Hello request, request_id 1",
+    "header_hex": "4f440100010001000100000000000000",
+    "payload_hex": "",
+    "crc_value_hex": "7e01",
+    "decoded_record_hex": "4f440100010001000100000000000000017e",
+    "cobs_wire_record_hex": "044f440102010201020101010101010103017e00"
+  }
+}

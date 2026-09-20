@@ -1,0 +1,29 @@
+# Component: crypto - the mbedTLS modules the device build needs.
+#
+# ESP-IDF ships mbedTLS, which is half of why D-057 chose it, but it ships the four modules
+# this component needs turned OFF: CONFIG_MBEDTLS_CHACHA20_C, CONFIG_MBEDTLS_POLY1305_C,
+# CONFIG_MBEDTLS_CHACHAPOLY_C and CONFIG_MBEDTLS_HKDF_C are all "default n" in
+# components/mbedtls/Kconfig. Without them the firmware build fails on the #error in
+# src/crypto_mbedtls.cpp.
+#
+# Selecting them here, rather than in each application's sdkconfig.defaults, keeps the
+# requirement with the component that has it. Any application that builds `crypto` gets a
+# usable mbedTLS, and there is no per-application copy to fall out of step - fw_hub and
+# fw_gauge cannot end up configured differently.
+#
+# The symbol has no prompt because it is not a choice: it is this component's statement of
+# what it needs. The backend itself is chosen at CMake configure time with
+# OBDUCK_CRYPTO_BACKEND (see CMakeLists.txt). Under OBDUCK_CRYPTO_BACKEND=portable these
+# four modules are still enabled and simply unused - a deliberate cost of keeping the
+# statement unconditional, and one the linker removes from the image.
+
+config OBDUCK_CRYPTO_MBEDTLS_PRIMITIVES
+    bool
+    default y
+    select MBEDTLS_CHACHA20_C
+    select MBEDTLS_POLY1305_C
+    select MBEDTLS_CHACHAPOLY_C
+    select MBEDTLS_HKDF_C
+    help
+        Not a user option. The crypto component's mbedTLS backend (D-057) needs
+        ChaCha20-Poly1305 and HKDF, and ESP-IDF leaves both off by default.

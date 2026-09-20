@@ -1,0 +1,201 @@
+{
+  "spec": "OBDuck radio nonce construction v1",
+  "wire_format_class": 1,
+  "reference": "docs/14-wire-format.md section 'Nonce construction'; D-045",
+  "construction": {
+    "layout": "src (1 B) || epoch (2 B) || counter (4 B) || 0x00 x 5",
+    "total_bytes": 12,
+    "integer_encoding": "little-endian",
+    "aead": "ChaCha20-Poly1305 (RFC 8439)"
+  },
+  "limits": {
+    "counter_max_hex": "ffff0000",
+    "counter_max_note": "the largest counter an epoch may issue; the epoch is incremented whenever the next counter would exceed it",
+    "epoch_max_hex": "ffff",
+    "epoch_max_note": "the epoch must not wrap; a device that exhausts it stops and demands a re-key",
+    "epoch_never_transmitted": 0
+  },
+  "cases": [
+    {
+      "name": "hub_first_frame_of_its_first_epoch",
+      "src_hex": "01",
+      "epoch": 1,
+      "counter": 0,
+      "nonce_hex": "010100000000000000000000",
+      "note": "A freshly provisioned Hub: epoch 0 is persisted, incremented to 1 before the first transmission, and the counter starts at 0."
+    },
+    {
+      "name": "hub_second_frame",
+      "src_hex": "01",
+      "epoch": 1,
+      "counter": 1,
+      "nonce_hex": "010100010000000000000000",
+      "note": "The counter increments per frame, never resets in an epoch."
+    },
+    {
+      "name": "gauge_with_multi_byte_fields",
+      "src_hex": "20",
+      "epoch": 258,
+      "counter": 50595078,
+      "nonce_hex": "200201060504030000000000",
+      "note": "Little-endian: epoch 0x0102 serializes 02 01 and counter 0x03040506 serializes 06 05 04 03."
+    },
+    {
+      "name": "byte_order_trap",
+      "src_hex": "01",
+      "epoch": 256,
+      "counter": 1,
+      "nonce_hex": "010001010000000000000000",
+      "note": "Epoch 256 and counter 1. A big-endian implementation produces the same twelve bytes as epoch 1 counter 16777216 would, so this pair catches a swapped field."
+    },
+    {
+      "name": "counter_at_the_issuable_limit",
+      "src_hex": "01",
+      "epoch": 7,
+      "counter": 4294901760,
+      "nonce_hex": "0107000000ffff0000000000",
+      "note": "0xFFFF0000 is the largest counter an epoch may issue; the next frame is in a new epoch."
+    },
+    {
+      "name": "first_frame_after_a_counter_rollover",
+      "src_hex": "01",
+      "epoch": 8,
+      "counter": 0,
+      "nonce_hex": "010800000000000000000000",
+      "note": "After the epoch rolls, the counter restarts at 0 and the nonce is still unique because the epoch changed."
+    },
+    {
+      "name": "last_usable_epoch",
+      "src_hex": "fe",
+      "epoch": 65535,
+      "counter": 4294901760,
+      "nonce_hex": "feffff0000ffff0000000000",
+      "note": "The final nonce a device can ever issue under one pair of keys. The next one would wrap the epoch, which the device must refuse."
+    },
+    {
+      "name": "broadcast_sender_address_zero_is_still_a_legal_nonce_input",
+      "src_hex": "00",
+      "epoch": 1,
+      "counter": 0,
+      "nonce_hex": "000100000000000000000000",
+      "note": "0x00 is the broadcast/any DESTINATION. It is not a legal source in the roster, but the nonce construction itself imposes no such rule, and this records that the twelve bytes are defined for it."
+    }
+  ],
+  "epoch_sequence": {
+    "rules": [
+      "The epoch is persisted and incremented BEFORE the first transmission after every boot.",
+      "A device that has never stored an epoch treats the stored value as 0, so its first boot transmits under epoch 1.",
+      "The counter never resets within an epoch and is shared across the rt, ctl and beacon planes.",
+      "When the next counter would exceed 0xFFFF0000 the epoch is incremented and persisted, and the counter restarts at 0.",
+      "When the epoch itself would wrap, the device must not wrap: it stops and demands a re-key.",
+      "When the epoch cannot be persisted the device must not transmit, because a reboot could then reuse it."
+    ],
+    "cases": [
+      {
+        "name": "a_fresh_device_transmits_under_epoch_one",
+        "stored_epoch": null,
+        "store_succeeds": true,
+        "expected_begin_boot": "OK",
+        "expected_epoch": 1,
+        "expected_persisted_epoch": 1,
+        "issued_counters": [
+          0,
+          1,
+          2
+        ]
+      },
+      {
+        "name": "a_reboot_increments_the_persisted_epoch_before_transmitting",
+        "stored_epoch": 7,
+        "store_succeeds": true,
+        "expected_begin_boot": "OK",
+        "expected_epoch": 8,
+        "expected_persisted_epoch": 8,
+        "issued_counters": [
+          0,
+          1
+        ]
+      },
+      {
+        "name": "a_device_that_cannot_persist_its_epoch_must_not_transmit",
+        "stored_epoch": 7,
+        "store_succeeds": false,
+        "expected_begin_boot": "PERSIST_FAILED",
+        "expected_epoch": null,
+        "expected_persisted_epoch": null,
+        "issued_counters": []
+      },
+      {
+        "name": "the_last_epoch_is_usable",
+        "stored_epoch": 65534,
+        "store_succeeds": true,
+        "expected_begin_boot": "OK",
+        "expected_epoch": 65535,
+        "expected_persisted_epoch": 65535,
+        "issued_counters": [
+          0
+        ]
+      },
+      {
+        "name": "an_exhausted_epoch_space_demands_a_rekey_instead_of_wrapping",
+        "stored_epoch": 65535,
+        "store_succeeds": true,
+        "expected_begin_boot": "EPOCH_EXHAUSTED",
+        "expected_epoch": null,
+        "expected_persisted_epoch": null,
+        "issued_counters": []
+      }
+    ],
+    "counter_rollover": {
+      "note": "Driven with a lowered counter ceiling so the boundary is reachable; the frozen ceiling is 0xFFFF0000 and the behaviour is identical.",
+      "counter_ceiling": 2,
+      "stored_epoch": 4,
+      "expected_sequence": [
+        {
+          "epoch": 5,
+          "counter": 0
+        },
+        {
+          "epoch": 5,
+          "counter": 1
+        },
+        {
+          "epoch": 5,
+          "counter": 2
+        },
+        {
+          "epoch": 6,
+          "counter": 0
+        },
+        {
+          "epoch": 6,
+          "counter": 1
+        },
+        {
+          "epoch": 6,
+          "counter": 2
+        },
+        {
+          "epoch": 7,
+          "counter": 0
+        }
+      ]
+    },
+    "counter_rollover_into_an_exhausted_epoch": {
+      "note": "The last epoch runs out of counters. The device stops rather than reusing a nonce.",
+      "counter_ceiling": 1,
+      "stored_epoch": 65534,
+      "expected_sequence": [
+        {
+          "epoch": 65535,
+          "counter": 0
+        },
+        {
+          "epoch": 65535,
+          "counter": 1
+        }
+      ],
+      "expected_next_status": "EPOCH_EXHAUSTED"
+    }
+  }
+}

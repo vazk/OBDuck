@@ -1,0 +1,264 @@
+// OBDuck `ctl` plane messages.
+//
+// The control plane carries commands and typed objects: dictionaries, display
+// bundles, logs, firmware and ECU packages (PROJECT.md). It is rare, structured
+// and evolving, which is what protobuf is for; `rt` is a different problem and
+// its encoding is chosen by the step-4 protocol bench, not here.
+//
+// Compiled by nanopb for firmware and ts-proto for the Console. Every `bytes`,
+// `string` and repeated field is bounded in control.options, so decoding
+// allocates nothing. tools/check_proto_options.py fails the build if a field is
+// added without a bound.
+//
+// Rules that are not style preferences:
+//
+//   * Never renumber or repurpose a field. Ever. Add a new one
+//     (docs/09-versioning.md).
+//   * Unknown and not critical -> ignore and carry on. Unknown and critical ->
+//     refuse the exchange and report it. Fail closed.
+//   * `rt` is advisory. Anything that causes something to happen travels here,
+//     on authenticated pairwise `ctl` (invariant 12).
+
+syntax = "proto3";
+
+package obduck.ctl;
+
+// ---------------------------------------------------------------------------
+// Envelope
+// ---------------------------------------------------------------------------
+
+// Every ctl message travels inside this wrapper so an unknown-but-dangerous
+// operation cannot be silently skipped by protobuf's ordinary
+// ignore-what-you-do-not-understand behaviour.
+//
+// A receiver that does not know `msg_type`:
+//   critical == false -> ignore the message, log it, carry on.
+//   critical == true  -> reject the exchange and surface the reason.
+message CtlEnvelope {
+    uint32 msg_type = 1;   // CtlMessageType
+    bool critical = 2;
+    bytes body = 3;        // the encoded message named by msg_type
+}
+
+// The registry behind CtlEnvelope.msg_type. Values are permanent.
+enum CtlMessageType {
+    CTL_MESSAGE_TYPE_UNSPECIFIED = 0;
+    CTL_MESSAGE_TYPE_DEVICE_INFO = 1;
+    CTL_MESSAGE_TYPE_OBJECT_MANIFEST = 2;
+    CTL_MESSAGE_TYPE_COMMAND_REQUEST = 3;
+    CTL_MESSAGE_TYPE_COMMAND_RESULT = 4;
+    CTL_MESSAGE_TYPE_STATUS_REPORT = 5;
+    CTL_MESSAGE_TYPE_LOG_STATUS = 6;
+}
+
+// ---------------------------------------------------------------------------
+// Shared enumerations
+// ---------------------------------------------------------------------------
+
+// The stable top-level status codes from docs/17-mvp-usb-protocol.md. The same
+// numbers are used on both planes so one operation has one result vocabulary.
+enum StatusCode {
+    STATUS_CODE_OK = 0;
+    STATUS_CODE_INVALID_ARGUMENT = 1;
+    STATUS_CODE_UNSUPPORTED = 2;
+    STATUS_CODE_WRONG_STATE = 3;
+    STATUS_CODE_PERMISSION_DENIED = 4;
+    STATUS_CODE_BUSY = 5;
+    STATUS_CODE_NOT_FOUND = 6;
+    STATUS_CODE_INTEGRITY_FAILED = 7;
+    STATUS_CODE_OUT_OF_SPACE = 8;
+    STATUS_CODE_REQUEST_ID_CONFLICT = 9;
+    STATUS_CODE_UNSUPPORTED_MAJOR = 10;
+    STATUS_CODE_INTERNAL_ERROR = 11;
+}
+
+// docs/15-can-modes.md. Mode 0 is the power-on default, always. Mode 3 does not
+// exist in MVP and no code implements it.
+enum CanMode {
+    CAN_MODE_LISTEN_ONLY = 0;
+    CAN_MODE_DIAGNOSTIC = 1;
+    CAN_MODE_UNRESTRICTED = 2;
+    CAN_MODE_PROGRAMMING = 3;
+}
+
+enum DeviceRole {
+    DEVICE_ROLE_UNSPECIFIED = 0;
+    DEVICE_ROLE_HUB = 1;
+    DEVICE_ROLE_BRIDGE = 2;
+    DEVICE_ROLE_GAUGE = 3;
+    DEVICE_ROLE_SERVICE_TOOL = 4;
+}
+
+enum ObjectType {
+    OBJECT_TYPE_UNSPECIFIED = 0;
+    OBJECT_TYPE_SIGNAL_DICTIONARY = 1;
+    OBJECT_TYPE_VEHICLE_PROFILE = 2;
+    OBJECT_TYPE_DISPLAY_BUNDLE = 3;
+    OBJECT_TYPE_RUN_LOG = 4;
+    OBJECT_TYPE_FIRMWARE_IMAGE = 5;
+    OBJECT_TYPE_ECU_PACKAGE = 6;
+}
+
+enum LogMarkerKind {
+    LOG_MARKER_KIND_UNSPECIFIED = 0;
+    LOG_MARKER_KIND_GENERIC = 1;
+    LOG_MARKER_KIND_RUN_START = 2;
+    LOG_MARKER_KIND_RUN_END = 3;
+    LOG_MARKER_KIND_FAULT = 4;
+}
+
+enum LogStopReason {
+    LOG_STOP_REASON_UNSPECIFIED = 0;
+    LOG_STOP_REASON_CONSOLE_REQUEST = 1;
+    LOG_STOP_REASON_STORAGE_ERROR = 2;
+    LOG_STOP_REASON_SAFE_SHUTDOWN = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Identity and objects
+// ---------------------------------------------------------------------------
+
+// docs/09-versioning.md. Capabilities are self-declared and are for feature
+// negotiation. They are not authorization: permissions come from the Hub's
+// authenticated roster (invariant 6).
+message DeviceInfo {
+    bytes device_id = 1;            // 16 random bytes
+    DeviceRole role = 2;
+    string fw_version = 3;          // semver plus git describe
+    string build_id = 4;            // exact commit, for bug reports
+    uint32 proto_version = 5;       // (major << 16) | minor
+    bytes dictionary_sha256 = 6;    // exactly 32 bytes
+    uint64 capabilities = 7;
+    string hw_rev = 8;
+}
+
+// docs/14-wire-format.md. The OPEN payload of an object transfer. The receiver
+// rejects an unsupported type, wrong target, incompatible hardware or format,
+// or a size beyond its declared limit *before* accepting any data. Chunks go to
+// inactive staging; activation is atomic and happens only after the exact
+// length and SHA-256 verify (invariant 14).
+message ObjectManifest {
+    bytes object_id = 1;            // stable content identity
+    ObjectType object_type = 2;
+    bytes target_device_id = 3;
+    string target_hw = 4;
+    uint32 format_version = 5;
+    uint64 encoded_size = 6;
+    uint64 decoded_size_limit = 7;
+    bytes sha256 = 8;               // exactly 32 bytes
+}
+
+// ---------------------------------------------------------------------------
+// The MVP command set
+// ---------------------------------------------------------------------------
+//
+// rollout/MVP.md and MVP-PLAN.md step 7. In MVP the Console is the only
+// principal authorized to mutate Hub state and it reaches the Hub over direct
+// product USB; a Gauge's valid pairwise key authorizes non-mutating status and
+// peer proof only. These definitions are the shared command schema that
+// docs/17-mvp-usb-protocol.md's ExecuteCommand carries, so one operation has
+// one definition rather than two that drift.
+//
+// Every command is idempotent by construction: SetStreaming{enabled}, never
+// ToggleStreaming.
+
+message GetStatusCommand {
+}
+
+message SetStreamingCommand {
+    bool enabled = 1;
+}
+
+message SelectTelemetryPlanCommand {
+    uint32 plan_id = 1;
+}
+
+message StartLogCommand {
+    uint32 plan_id = 1;
+    string label = 2;
+}
+
+message StopLogCommand {
+}
+
+message AddLogMarkerCommand {
+    LogMarkerKind kind = 1;
+}
+
+message GetLogStatusCommand {
+}
+
+// A state-changing request carries the target's current boot_nonce. The Hub
+// rejects a stale nonce *before* request-ID lookup or any mutation, which is
+// what makes a captured command harmless after a reboot
+// (docs/14-wire-format.md).
+//
+// GetStatus is the deliberate bootstrap exception: it is harmless and MAY carry
+// sixteen zero bytes when the caller does not yet know the current value. No
+// other command accepts the zero value.
+//
+// An unset `command` is not a no-op. A receiver that decodes this message with
+// no oneof member set rejects it: an unknown command number arriving from a
+// newer sender must fail closed, never be treated as "nothing to do".
+message CommandRequest {
+    bytes sender_id = 1;            // 16 bytes, the provisioned manager identity
+    uint32 request_id = 2;          // nonzero
+    uint32 project_revision = 3;
+    bytes boot_nonce = 4;           // 16 bytes
+
+    oneof command {
+        GetStatusCommand get_status = 10;
+        SetStreamingCommand set_streaming = 11;
+        SelectTelemetryPlanCommand select_telemetry_plan = 12;
+        StartLogCommand start_log = 13;
+        StopLogCommand stop_log = 14;
+        AddLogMarkerCommand add_log_marker = 15;
+        GetLogStatusCommand get_log_status = 16;
+    }
+}
+
+// The Console may retry the same request_id; the target returns the recorded
+// result without applying the operation twice. The cache is scoped to
+// (sender_id, boot_nonce, request_id) and is cleared at boot.
+//
+// Logic never branches on human_detail.
+message CommandResult {
+    uint32 request_id = 1;
+    StatusCode status = 2;
+    uint32 detail_code = 3;
+    uint32 state_revision = 4;      // increments after every successful mutation
+    string human_detail = 5;        // bounded, diagnostic only
+}
+
+// The authoritative answer to GetStatus. The 1 Hz StatusBeacon carries a subset
+// of the same state, but a beacon is a group-authenticated broadcast that any
+// enrolled device can forge: this pairwise reply is what is authoritative
+// (docs/14-wire-format.md).
+message StatusReport {
+    bytes project_id = 1;           // 16 bytes
+    bytes hub_device_id = 2;        // 16 bytes
+    uint32 project_revision = 3;
+    uint32 state_revision = 4;
+    bytes boot_nonce = 5;           // 16 bytes
+    CanMode can_mode = 6;
+    bool streaming = 7;
+    bool logging = 8;
+    bool storage_fault = 9;
+    bool configuration_fault = 10;
+    bytes dictionary_sha256 = 11;   // exactly 32 bytes
+    uint32 last_error = 12;         // stable error-code registry; zero means none
+    string fw_version = 13;
+    uint64 uptime_us = 14;          // monotonic since boot
+}
+
+message LogStatus {
+    bool active = 1;
+    bytes log_id = 2;               // 16 bytes
+    string label = 3;
+    uint32 plan_id = 4;
+    uint64 started_monotonic_us = 5;
+    uint64 bytes_written = 6;
+    uint32 marker_count = 7;
+    LogStopReason stop_reason = 8;
+    bytes dictionary_sha256 = 9;    // invariant 11: the log names its dictionary
+}

@@ -1,0 +1,71 @@
+# nanopb options for usb.proto.
+#
+# Every `bytes`, `string` and repeated field gets a fixed max_size or max_count,
+# so nanopb compiles them to static storage and decoding a Hello, a provisioning
+# chunk or a telemetry event performs no dynamic allocation
+# (docs/17-mvp-usb-protocol.md section Record framing: "It must never allocate based
+# on an unvalidated length").
+#
+# tools/check_proto_options.py fails if a field is added to usb.proto without a
+# bound here, and also if a line here names a field that does not exist --
+# nanopb ignores an unmatched pattern silently, so a typo removes a bound
+# without removing the line that claims to set it.
+#
+# Sizes are budgets, not guesses. Where a value is fixed by the specification it
+# is that exact size:
+#
+#     6 B  factory Wi-Fi MAC
+#    16 B  project id, stable device id, transaction id (docs/14-wire-format.md)
+#    32 B  every SHA-256
+#  1024 B  WriteProvisionChunkRequest.data -- the chunk cap in
+#          docs/17-mvp-usb-protocol.md section Transaction sequence step 3
+#
+# String budgets match control.options where the same value appears on both
+# planes, so one field does not have two sizes.
+#
+# TelemetryEvent.signals is capped at 32, the widest topic any dictionary may
+# legally contain (tools/gen_schema.py hard-fails above 32). It is deliberately
+# NOT the nanopb RT candidate's 16: this is a Console view over a reliable USB
+# link and is not bound by the 250-byte ESP-NOW packet budget that produced that
+# number. The widest event in schema/testvectors/usb_messages_v1.json encodes
+# to 500 bytes, well inside the 2048-byte payload cap.
+
+obduck.usb.ResponseStatus.human_detail                      max_size:96
+
+obduck.usb.HelloRequest.console_version                     max_size:32
+
+obduck.usb.HelloResponse.hardware_revision                  max_size:24
+obduck.usb.HelloResponse.firmware_version                   max_size:32
+obduck.usb.HelloResponse.factory_wifi_mac                   max_size:6
+obduck.usb.HelloResponse.device_id                          max_size:16
+obduck.usb.HelloResponse.project_id                         max_size:16
+obduck.usb.HelloResponse.pending_transaction_id             max_size:16
+
+obduck.usb.GetStatusResponse.pending_transaction_id         max_size:16
+
+obduck.usb.BundleManifest.target_device_id                  max_size:16
+obduck.usb.BundleManifest.target_hardware                   max_size:32
+obduck.usb.BundleManifest.project_id                        max_size:16
+obduck.usb.BundleManifest.sha256                            max_size:32
+
+obduck.usb.BeginProvisionRequest.transaction_id             max_size:16
+obduck.usb.BeginProvisionResponse.transaction_id            max_size:16
+
+obduck.usb.WriteProvisionChunkRequest.transaction_id        max_size:16
+obduck.usb.WriteProvisionChunkRequest.data                  max_size:1024
+
+obduck.usb.GetProvisionStatusRequest.transaction_id         max_size:16
+obduck.usb.GetProvisionStatusResponse.transaction_id        max_size:16
+obduck.usb.GetProvisionStatusResponse.manifest_sha256       max_size:32
+
+obduck.usb.CommitProvisionRequest.transaction_id            max_size:16
+obduck.usb.CommitProvisionRequest.sha256                    max_size:32
+
+obduck.usb.AbortProvisionRequest.transaction_id             max_size:16
+
+obduck.usb.SubscribeTelemetryRequest.expected_dictionary_sha256   max_size:32
+obduck.usb.SubscribeTelemetryResponse.dictionary_sha256           max_size:32
+
+obduck.usb.TelemetryEvent.dictionary_sha256                 max_size:32
+obduck.usb.TelemetryEvent.signals                           max_count:32
+obduck.usb.TelemetryEvent.ages                              max_count:8

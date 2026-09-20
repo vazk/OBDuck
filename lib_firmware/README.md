@@ -1,0 +1,111 @@
+# `lib_firmware` — shared ESP-IDF components
+
+Everything the firmware targets share: `obd/`, `sigdict/`, `transport/`, `manager/`,
+`secure/`, `logger/`, `ui/`, and the `link_*` implementations.
+
+Two rules from [`../CLAUDE.md`](../CLAUDE.md) that shape what belongs here:
+
+- **Protocol and transport code must build and run on the host** against `link_loopback`, with
+  unit tests, and must pass the committed wire-format test vectors. Do not write protocol logic
+  that can only be tested on hardware.
+- **Nothing above the `link` layer knows which link it is running on** (invariant 9). That is
+  what makes the stack testable on a laptop.
+
+## Layout
+
+```
+CMakeLists.txt              host build root; lists every component explicitly
+cmake/obduck_host.cmake     obduck_host_library() and obduck_add_host_test()
+host/test_support/          the host test harness; never built for a target
+components/<name>/          one directory per component
+```
+
+A component:
+
+```
+components/<name>/
+    CMakeLists.txt                      both builds, one source list
+    README.md                           what it is and what it must not depend on
+    include/obduck/<name>/<name>.hpp    public headers, and only public headers
+    src/<name>.cpp                      implementation
+    test/<name>_test.cpp                host unit tests
+```
+
+## The five conventions
+
+**1. One CMakeLists.txt serves both builds.** It registers the component with ESP-IDF, then
+returns; everything after the `return()` is the host build. The source list appears once, so
+the two builds cannot drift:
+
+```cmake
+if(ESP_PLATFORM)
+    idf_component_register(SRCS "src/thing.cpp" INCLUDE_DIRS "include" REQUIRES link)
+    return()
+endif()
+
+obduck_host_library(obduck_thing src/thing.cpp)
+target_link_libraries(obduck_thing PUBLIC obduck_link)
+
+obduck_add_host_test(thing_test SOURCES test/thing_test.cpp LIBRARIES obduck_thing)
+```
+
+**2. Public headers live under `include/obduck/<component>/`.** Consumers write
+`#include "obduck/link/link.hpp"`. Anything in `src/` is private and stays private —
+`obduck_host_library()` only exports `include/`.
+
+**3. One namespace per component, nested in `obduck`.** `obduck::link`,
+`obduck::link_loopback`, and so on. Host target names are `obduck_<component>`; the ESP-IDF
+component name is the directory name.
+
+**4. A new component is added to [`CMakeLists.txt`](CMakeLists.txt) by hand.** There is no
+glob. The line you add is the reminder that the component also needs host tests, because a
+component with no host test is the thing `CLAUDE.md` forbids.
+
+**5. Tests are named as statements.** `broadcast_reaches_every_other_endpoint_but_not_the_sender`,
+not `test_broadcast_2`. A failing test name should be a sentence about what broke.
+
+## The host test harness
+
+`host/test_support/obduck_test.hpp` is a small dependency-free harness: `OBDUCK_TEST`,
+`OBDUCK_CHECK`, `OBDUCK_CHECK_EQ`. It has no third-party dependency and needs no network at
+configure time, so the host tests build offline from a clean checkout. Each executable takes
+an optional substring filter as `argv[1]`. Swapping in GoogleTest or Catch2 later touches
+only that header, `obduck_test_main.cpp`, and `cmake/obduck_host.cmake`.
+
+Run it from the repository root:
+
+```
+make host-test
+```
+
+That configures `lib_firmware` into `build/host`, builds it, and runs CTest. CI runs the
+same target on Linux and macOS.
+
+## Components today
+
+| Component | What it is |
+|---|---|
+| [`link`](components/link) | The link-layer interface. `Address`, `Frame`, `Status`, `Link`. Carries opaque bytes and nothing else |
+| [`link_loopback`](components/link_loopback) | In-memory `Link` for host tests. Explicit delivery, so a test controls when frames cross the wire |
+| [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
+| [`pair_keys`](components/pair_keys) | D-044 pair-root derivation. Reproduces `pair_root_kdf_v1.json` exactly |
+| [`wire`](components/wire) | `NetHeader` and its version gate, nonce construction, the epoch/counter sequencer, replay windows, frame protect and open |
+| [`beacon`](components/beacon) | D-046 plane `0x03` — both fixed bodies, receive verdicts, peer binding, cadence and rate limit |
+| [`boot_identity`](components/boot_identity) | D-045 `boot_nonce` validation and the duplicate-result cache |
+| [`usb_protocol`](components/usb_protocol) | The D-047 Console USB product protocol: COBS + CRC-16 framing, `UsbHeader`, ordered validation, dispatcher authority |
+| [`vectors`](components/vectors) | Host-test support that reads the committed JSON corpus, so no test carries its own copy of the expected bytes |
+
+`link_espnow` and `link_usb` are the other two implementations named in
+[`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 3. They are not written
+yet and they are not W0 work.
+
+## What does not belong in a component
+
+- Anything that only compiles under ESP-IDF, in a component that claims to be host-testable.
+  If it needs `esp_wifi` or `driver/twai.h`, that part belongs in a link or driver component
+  behind an interface the rest of the tree is written against.
+- Wire formats and byte layouts invented here. `../docs/14-wire-format.md` is normative for
+  frozen fields and `../docs/17-mvp-usb-protocol.md` for the USB product protocol; a
+  component implements them and proves it against `../schema/testvectors/`.
+- Vehicle constants. The 2014 STI is a `VehicleProfile` input artifact, not conditions
+  compiled into shared firmware.

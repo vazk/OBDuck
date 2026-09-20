@@ -2,11 +2,14 @@
 
 ## Verdict
 
-**Phase 1 is clearly feasible** on ESP32-S3, with one caveat that may force a hardware
-change (CAN-FD, see R-01). Nothing in phase 1 is close to the limits of the silicon —
+**Phase 1 is clearly feasible** on ESP32-S3. The current 2014 STI MVP/V1 uses classic CAN,
+so CAN FD and legacy non-CAN interfaces are not blockers for those releases; a later target
+may require a separate A hardware/driver variant (R-01). Nothing in phase 1 is close to the
+limits of the silicon—
 the telemetry rates you describe are ~1% of what the links can carry. The hard parts
 are not throughput; they are **role/provisioning ceremony design**, **key management**,
-and **build/release management across four firmware targets**.
+and **build/release management across three current firmware targets plus optional future
+service tools**.
 
 **Phase 2 (ECU flashing) is feasible as an engineering exercise but is the highest-risk
 part of the project** for reasons that are mostly *not* about the ESP32 (see R-02, R-03).
@@ -18,20 +21,20 @@ it is car-specific.
 | Area | Difficulty | Notes |
 |---|---|---|
 | CAN read + OBD-II PIDs (device A) | Low | Well-trodden; ESP-IDF TWAI driver + ISO-TP |
-| USB bridge to laptop (device B) | Low | S3 native USB-CDC, driverless on win/mac/linux |
+| Conditional legacy vehicle interface | High / vehicle-specific | K-line, J1850, or OEM electrical layer and protocol driver; a profile alone is insufficient |
+| USB bridge to laptop (V1 device B) | Low | S3 native USB-CDC, driverless on win/mac/linux |
 | AMOLED gauges (device C) | Medium | LVGL 9 + QSPI panel; framerate needs care, see R-08 |
-| ESP-NOW telemetry fan-out | Low-Medium | Broadcast + app-layer AEAD; 20-peer ceiling |
+| ESP-NOW telemetry fan-out | Low-Medium | Broadcast + app-layer AEAD; unicast peer budget affects `ctl`, not RT fan-out |
 | Reliable bulk transfer over ESP-NOW | Medium | You write a mini-transport; ~800 LOC |
-| Daisy-chain + role autodiscovery | Medium | Design problem more than a code problem |
+| Conditional wired display fallback | Medium | Build only if installed RF measurements justify it |
 | Secure provisioning | Medium-High | Easy to get *nearly* right and be insecure |
 | ECU flashing (phase 2) | High / car-specific | Security access, checksums, SGW, recovery |
-| TPMS 433/315 MHz (phase 2, device D) | Medium-High | Per-manufacturer protocols, mostly undocumented |
+| Optional TPMS service tool D | Medium-High | Per-sensor RF decoding plus vehicle-specific ECU registration; not in current rollout |
 
 ---
 
-> **Decisions since this was written are in [`00-decisions.md`](00-decisions.md).**
-> D-001/D-002 close out R-01; D-002 substantially mitigates R-04; D-003 raises the stakes
-> on R-02/R-03; D-004 resolves R-09 in favour of a multi-drop bus.
+The risk register covers the hardware family. Release containment matters: a risk can be
+absent from MVP/V1 while remaining open for a conditional end-system variant.
 
 ## Risk register
 
@@ -55,11 +58,16 @@ moved to CAN-FD or DoIP (UDS over Ethernet). Options:
   TWAI with FD. But the P4 has no radio (needs a companion ESP32-C6 over SDIO for
   Wi-Fi/ESP-NOW), which materially complicates device A.
 
-**Recommendation: design device A with MCP2518FD from the start**, and treat the internal
-TWAI as a spare/second channel. Cheap insurance.
+**Current disposition (D-035):** contain rather than universalize this risk. MVP/V1 uses
+internal TWAI on the named classic-CAN STI. Add MCP2518FD (or a selected equivalent) and an
+appropriate automotive transceiver in a separate A variant only when a named target needs
+CAN FD or a second bus. CAN-FD compatibility remains a hardware-variant risk; it is not a
+reason to burden the classic-CAN board from revision 1.
 
-> **RESOLVED (D-001/D-002).** Target vehicles are pre-2015 and 2015–2020, possibly newer.
-> Device A ships with MCP2518FD + TCAN1043-Q1 from revision 1. Risk closed.
+Older non-CAN vehicles are a separate variant of the same risk. ISO 9141/KWP over K-line,
+SAE J1850, and OEM interfaces require their own physical transceiver and acquisition driver.
+Once implemented, a `VehicleProfile` can select and configure that engine; it cannot make the
+classic-CAN board electrically compatible. SLCAN also remains specific to CAN variants.
 
 ### R-02 — Writing to a live vehicle bus is genuinely hazardous. **HIGH**
 
@@ -73,8 +81,10 @@ This is a legitimate hobbyist/tuning domain and plenty of open-source prior art 
   EU type approval). That is your call to make, but it should be a deliberate one.
 
 **Mitigations to build into the design, not bolt on later:**
-- A hardware **write-enable**: device A refuses to transmit anything until a physical
-  jumper/button is asserted. Read-only is the default power-on state.
+- A hardware **`TX_ENABLE`** gate makes device A electrically unable to transmit until
+  enabled. ECU programming separately requires a fresh OFF-to-ON transition of the guarded
+  `PROGRAM_ENABLE` switch; that switch is firmware-sensed operator consent, not a substitute
+  for the ECU-image signature. Read-only is the default power-on state.
 - **Vehicle-speed and engine-state interlock**: no UDS programming session unless the
   vehicle reports stationary/ignition-on-engine-off.
 - Develop against a **bench ECU** (junkyard unit + bench harness) before ever touching
@@ -94,9 +104,9 @@ buses since ~2017; VAG has SFD; BMW gates via certificate-based authentication. 
 cars the OBD port gives you read-only DTCs and nothing else without manufacturer-side
 authentication. No amount of firmware cleverness gets around that legitimately.
 
-This is a **which car?** question, not a technology question — see
-[`08-open-questions.md`](08-open-questions.md) Q1, which D-021 elevates to the top blocking
-question for the whole project.
+This is a **which car?** question, not a technology question. The 2014 STI closes it for the
+current rollout. Every later vehicle/ECU must reopen this gate before its hardware or write
+support enters scope.
 
 ### R-04 — Parasitic battery drain from a permanently-plugged OBD dongle. **MEDIUM**
 
@@ -113,9 +123,9 @@ Design implications:
 - Add a low-voltage cutoff: below ~11.8 V for N minutes, latch off.
 - Target: **< 1 mA** total in sleep. Measure it, don't estimate it.
 
-> **MITIGATED (D-002).** TCAN1043-Q1's INH output gates the buck's enable pin, so the buck
-> and the ESP32 are genuinely unpowered while the vehicle sleeps and a CAN wake-up pattern
-> restarts them. Sleep draw becomes the transceiver's own, not the system's. Still measure it.
+> **V1 mitigation candidate:** use a wake-capable automotive transceiver/power design;
+> TCAN1043-Q1's INH output can gate the buck so only the transceiver remains powered. This
+> must be validated on the V1 classic-CAN board rather than assumed from a part number.
 
 ### R-05 — ESP-NOW ceilings you will hit. **MEDIUM**
 
@@ -130,11 +140,10 @@ Hard numbers from the ESP-IDF docs:
 - All devices must sit on the **same Wi-Fi channel**. If any device also associates to an
   AP, that AP dictates the channel and everyone must follow.
 
-> **PEER CEILING RESOLVED (D-014).** The 20-peer / 17-encrypted limits apply only to the
-> *send* path; broadcast needs one peer entry regardless of listener count, and receiving
-> needs no peer entry at all. Addressed broadcast (a `dst` byte + receiver-side filtering)
-> therefore removes the fleet-size ceiling. The payload and broadcast-encryption limits
-> above still stand.
+> **Contained for V1:** broadcast telemetry needs one broadcast peer, while A and B are each
+> tested for the maximum nine encrypted unicast peers in the planned eight-display fleet.
+> The ceiling is not “removed” for every future topology: a larger fleet or public trust
+> profile must revisit peer churn, addressed broadcast, or another link strategy.
 
 ### R-06 — The transport you actually need doesn't exist off the shelf (quite). **MEDIUM**
 
@@ -145,17 +154,18 @@ probably the right thing to start from. But it is built around *its* device mode
 control channel. Expect to either extend it or lift its crypto and write your own session
 layer. Budget for that honestly rather than assuming a drop-in.
 
-### R-07 — Four firmware images multiply your release surface. **MEDIUM**
+### R-07 — Multiple firmware images multiply your release surface. **MEDIUM**
 
-You said each device type gets its own firmware. That is fine, but it means four
-independent OTA streams, four sdkconfigs, and a combinatorial compatibility matrix once
-the protocol evolves. Strong recommendations:
-- **One repo, one component tree, thin per-role app directories.** Everything shared
-  (link layer, crypto, codecs, signal dictionary) lives in `firmware/components/`.
+The current rollout has A, B, and C firmware; optional service tools such as D add more later.
+Each adds an OTA stream, sdkconfig, and compatibility combinations once the protocol
+evolves. Strong recommendations:
+- **One repo, one component tree, thin per-role firmware directories.** Everything shared
+  (link layer, crypto, codecs, signal dictionary) lives in `lib_firmware/`; the apps are
+  `fw_hub/`, `fw_bridge/`, `fw_gauge/`, and the conditional `fw_tpms_tool/`.
 - **Protocol version negotiation from day one**, with a hard rule that device A tells
   everyone the schema hash and no device renders data from an unknown schema.
 - A **single source-of-truth schema file** (see [`12-system-overview.md`](12-system-overview.md) §6) that generates C headers
-  *and* TypeScript for the Electron app. Hand-maintained parallel definitions will drift.
+  *and* TypeScript for the Console. Hand-maintained parallel definitions will drift.
 
 ### R-08 — AMOLED framerate, and burn-in. **MEDIUM**
 
@@ -172,19 +182,15 @@ chrome, true-black backgrounds, and an idle/screensaver mode.
 Also confirm the panel's temperature rating. A dash-mounted display in direct sun can
 exceed a typical AMOLED's 70 °C spec, and cold-start at −20 °C is a different failure mode.
 
-### R-09 — "Daisy chain" and "all on ESP-NOW" are competing designs. **LOW-MEDIUM**
+### R-09 — Direct ESP-NOW may still need a measured wired fallback. **LOW-MEDIUM**
 
-You can wire the type-C devices, or you can just let every type-C device listen to the
-same ESP-NOW broadcast. For ≤4 displays the radio-only design is strictly simpler and has
-no cabling. The chain earns its keep only if you need >17 devices, deterministic latency,
-or RF-quiet operation. See [`archive/06-daisy-chain.md`](archive/06-daisy-chain.md) — but note the
-chain is still worth building because it gives you a wired fallback and a clean way to
-auto-assign roles by position.
+Every C directly receives the same ESP-NOW broadcast in MVP/V1 and the planned topology.
+This removes the data harness and avoids a head-node failure. The risk is installed-car RF,
+not throughput, so measure with all 2–8 displays in their real positions.
 
-> **RESOLVED (D-004).** 2–8 displays distributed around the dash. That is past the point
-> where a point-to-point UART chain is sensible (8-deep single point of failure, long
-> single-ended runs next to ignition noise), so the wired path becomes a **multi-drop CAN
-> bus**. The radio path stays as the fallback, behind the same link abstraction.
+If antenna/channel work cannot meet the stale-data target, a **multi-drop CAN display bus**
+is the conditional fallback behind the same link abstraction. It is not scheduled merely as
+insurance. See [`archive/06-daisy-chain.md`](archive/06-daisy-chain.md).
 
 ### R-10 — CAN termination on off-the-shelf breakout boards. **LOW (but bites everyone)**
 
@@ -193,13 +199,14 @@ bus is already terminated at both ends; adding a third resistor loads the bus an
 cause intermittent, maddening errors. **Remove or jumper the resistor on any dongle that
 plugs into a car.** Keep it switchable for bench work.
 
-### R-11 — TPMS (phase 2, device D) is a per-manufacturer reverse-engineering project. **MEDIUM**
+### R-11 — Optional TPMS service tool D spans RF decoding and ECU registration. **MEDIUM**
 
-Reading TPMS is achievable — 315 MHz (North America) / 433 MHz (Europe), FSK/ASK, and
-rtl_433 has decoders for many sensor families you can port. *Programming* sensors is a
-different animal: it usually needs a 125 kHz LF activation coil to wake the sensor, plus
-proprietary per-brand programming protocols. Treat "read" and "program" as two separate
-projects with very different risk.
+Reading TPMS IDs is achievable—315 MHz (North America) / 433 MHz (Europe), FSK/ASK, and
+`rtl_433` has decoders for many sensor families you can port. Passive capture depends on the
+sensor transmitting; reliable per-wheel identification may need a 125 kHz LF trigger. The
+separate vehicle-specific risk is registering confirmed IDs in the ECU through A's guarded
+diagnostic path. D reports observations but receives no raw-CAN or ECU-write permission.
+This does not block any current rollout or ECU phase; reassess only if the tool is proposed.
 
 ---
 
@@ -210,8 +217,8 @@ For calibration, these are the things that sound hard and aren't:
 - **Telemetry bandwidth.** 40 signals × 4 B × 60 Hz = 9.6 kB/s ≈ 77 kbit/s. ESP-NOW does
   several hundred kbit/s comfortably; a 2 Mbit/s UART chain link carries this with 95%
   idle time. You have two orders of magnitude of headroom.
-- **Chain latency.** A 160-byte frame at 2 Mbit/s is 0.8 ms on the wire. Even with naive
-  store-and-forward, a 5-device chain adds single-digit milliseconds.
+- **Conditional wired-link latency.** A 160-byte frame at 2 Mbit/s is 0.8 ms on the wire;
+  latency is not the reason to build the fallback.
 - **USB to the laptop.** ESP32-S3 native USB CDC-ACM is driverless on Windows 10+, macOS
   and Linux, and comfortably carries a full 500 kbit/s CAN bus at 100% load.
 - **CPU.** Even decoding every frame on a busy bus, you will be idle most of the time on

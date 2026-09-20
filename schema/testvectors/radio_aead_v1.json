@@ -1,0 +1,209 @@
+{
+  "spec": "OBDuck radio AEAD v1",
+  "wire_format_class": 2,
+  "reference": "docs/14-wire-format.md section 'Frame anatomy'",
+  "aead": {
+    "algorithm": "ChaCha20-Poly1305 (RFC 8439)",
+    "key_bytes": 32,
+    "nonce_bytes": 12,
+    "tag_bytes": 16,
+    "associated_data": "the twelve cleartext NetHeader bytes, authenticated but not encrypted",
+    "frame_layout": "NetHeader (12 B) || ciphertext || Poly1305 tag (16 B)",
+    "max_frame_bytes": 250,
+    "max_plaintext_bytes": 222
+  },
+  "key_material_warning": "Every key below is test-only. No provisioned key, project key or pair root may ever be committed to this repository.",
+  "external_reference_vector": {
+    "name": "rfc_8439_section_2_8_2",
+    "why": "Anchors the primitive against a published value. The OBDuck frames below are generated with the same implementation, so without this anchor the corpus could be self-consistently wrong.",
+    "key_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "nonce_hex": "070000004041424344454647",
+    "aad_hex": "50515253c0c1c2c3c4c5c6c7",
+    "plaintext_hex": "4c616469657320616e642047656e746c656d656e206f662074686520636c617373206f66202739393a204966204920636f756c64206f6666657220796f75206f6e6c79206f6e652074697020666f7220746865206675747572652c2073756e73637265656e20776f756c642062652069742e",
+    "ciphertext_hex": "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b6116",
+    "tag_hex": "1ae10b594f09e26a7e902ecbd0600691"
+  },
+  "frames": [
+    {
+      "name": "empty_body_minimum_frame",
+      "key_hex": "00112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe",
+      "header": {
+        "magic_hex": "a7",
+        "major": 1,
+        "minor": 0,
+        "dst_hex": "20",
+        "src_hex": "01",
+        "plane_hex": "02",
+        "epoch": 1,
+        "counter": 0
+      },
+      "header_hex": "a70100200102010000000000",
+      "aad_hex": "a70100200102010000000000",
+      "nonce_hex": "010100000000000000000000",
+      "plaintext_hex": "",
+      "ciphertext_hex": "",
+      "tag_hex": "1a821fe374f5cc2baa690fa564c3c244",
+      "frame_hex": "a701002001020100000000001a821fe374f5cc2baa690fa564c3c244",
+      "frame_length": 28,
+      "note": "12 header bytes plus a 16-byte tag and nothing else: the shortest frame that can be valid."
+    },
+    {
+      "name": "short_opaque_body",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "header": {
+        "magic_hex": "a7",
+        "major": 1,
+        "minor": 0,
+        "dst_hex": "00",
+        "src_hex": "01",
+        "plane_hex": "01",
+        "epoch": 3,
+        "counter": 42
+      },
+      "header_hex": "a7010000010103002a000000",
+      "aad_hex": "a7010000010103002a000000",
+      "nonce_hex": "0103002a0000000000000000",
+      "plaintext_hex": "101112131415161718191a1b1c1d1e1f",
+      "ciphertext_hex": "225146c692ee3ef1e9a58baa2299a26f",
+      "tag_hex": "e7f51fb29e02f79e5c221bf8de81f83c",
+      "frame_hex": "a7010000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "frame_length": 44,
+      "note": "Sixteen opaque body bytes. This vector fixes the FRAMING only - the rt body encoding is chosen by the step 4 protocol bench and these bytes are filler, not an rt layout."
+    },
+    {
+      "name": "maximum_body",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "header": {
+        "magic_hex": "a7",
+        "major": 1,
+        "minor": 0,
+        "dst_hex": "00",
+        "src_hex": "01",
+        "plane_hex": "01",
+        "epoch": 258,
+        "counter": 50595078
+      },
+      "header_hex": "a70100000101020106050403",
+      "aad_hex": "a70100000101020106050403",
+      "nonce_hex": "010201060504030000000000",
+      "plaintext_hex": "4142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e",
+      "ciphertext_hex": "e36998d301ab08e37b0d9b1d8e0ab5bf09b2896197d77636a84db57c23cf02b7dd46d807492185c0277e03177c2935c7c2865eab6b56ea1e3d002d510ba77f44ff18975dd235c96b5d02b229a1bde53f5afa49a745d4f294a6e5c4191edecf9efb9540594c4ab6863a0a80a56009e1005c4e3aaa1d0ea0d0414333af01434d38fe465d0154c38cf05b8bf1cd2972a7b4cec7b395ff6d68d85a85ff24c167a54f69ed233ccc192197963bc4a6e5b5ef63a1a51a0967bb85e516f53b3b0575be6355136388db82f990f81376af8826eda68a8c36254728458743442932f74c",
+      "tag_hex": "3a672c55b3a4a4ca7f58cf713e0f560c",
+      "frame_hex": "a70100000101020106050403e36998d301ab08e37b0d9b1d8e0ab5bf09b2896197d77636a84db57c23cf02b7dd46d807492185c0277e03177c2935c7c2865eab6b56ea1e3d002d510ba77f44ff18975dd235c96b5d02b229a1bde53f5afa49a745d4f294a6e5c4191edecf9efb9540594c4ab6863a0a80a56009e1005c4e3aaa1d0ea0d0414333af01434d38fe465d0154c38cf05b8bf1cd2972a7b4cec7b395ff6d68d85a85ff24c167a54f69ed233ccc192197963bc4a6e5b5ef63a1a51a0967bb85e516f53b3b0575be6355136388db82f990f81376af8826eda68a8c36254728458743442932f74c3a672c55b3a4a4ca7f58cf713e0f560c",
+      "frame_length": 250,
+      "note": "222 plaintext bytes, which with the header and tag is exactly the 250-byte ESP-NOW v1 cap."
+    },
+    {
+      "name": "unicast_ctl_body",
+      "key_hex": "00112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe",
+      "header": {
+        "magic_hex": "a7",
+        "major": 1,
+        "minor": 0,
+        "dst_hex": "21",
+        "src_hex": "01",
+        "plane_hex": "02",
+        "epoch": 9,
+        "counter": 1000
+      },
+      "header_hex": "a701002101020900e8030000",
+      "aad_hex": "a701002101020900e8030000",
+      "nonce_hex": "010900e80300000000000000",
+      "plaintext_hex": "deadbeef",
+      "ciphertext_hex": "e4db87a0",
+      "tag_hex": "59b787a89c1b63f016d397d780dbd2e0",
+      "frame_hex": "a701002101020900e8030000e4db87a059b787a89c1b63f016d397d780dbd2e0",
+      "frame_length": 32,
+      "note": "A unicast frame. dst is a logical address, not a MAC."
+    }
+  ],
+  "negative": [
+    {
+      "name": "a_flipped_tag_bit_fails_authentication",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83d",
+      "expected": "AUTH_FAILED"
+    },
+    {
+      "name": "a_flipped_ciphertext_bit_fails_authentication",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002a000000a25146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED"
+    },
+    {
+      "name": "the_header_is_authenticated_so_a_changed_src_fails",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000030103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED",
+      "note": "src is both associated data and a nonce input, so changing it breaks the tag twice over."
+    },
+    {
+      "name": "the_header_is_authenticated_so_a_changed_plane_fails",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010203002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED"
+    },
+    {
+      "name": "the_header_is_authenticated_so_a_changed_counter_fails",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002b000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED"
+    },
+    {
+      "name": "the_minor_version_is_authenticated_even_though_it_is_compatible",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010100010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED",
+      "note": "A differing minor is compatible by the version rule, but the byte is still covered by the tag, so a forged one cannot be silently accepted."
+    },
+    {
+      "name": "a_foreign_project_key_fails_authentication",
+      "key_hex": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "frame_hex": "a7010000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "AUTH_FAILED",
+      "note": "A receiver cannot distinguish a foreign project from a tampered frame, and must not act on either."
+    },
+    {
+      "name": "a_wrong_magic_is_not_ours_and_is_dropped_silently",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "58010000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "NOT_OURS"
+    },
+    {
+      "name": "a_differing_major_is_refused_without_parsing_anything_further",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7000000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c",
+      "expected": "INCOMPATIBLE_MAJOR"
+    },
+    {
+      "name": "two_bytes_are_not_enough_to_decide_anything",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a701",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "a_header_without_a_tag_is_too_short",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002a000000",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "a_frame_one_byte_short_of_its_tag_is_too_short",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002a000000225146c692ee3ef1e9a58baa2299a2",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "a_frame_beyond_the_link_cap_is_refused_before_any_crypto",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a7010000010103002a000000225146c692ee3ef1e9a58baa2299a26fe7f51fb29e02f79e5c221bf8de81f83c000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "FRAME_TOO_LARGE"
+    },
+    {
+      "name": "a_truncated_maximum_frame_fails_authentication_rather_than_decoding_short",
+      "key_hex": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+      "frame_hex": "a70100000101020106050403e36998d301ab08e37b0d9b1d8e0ab5bf09b2896197d77636a84db57c23cf02b7dd46d807492185c0277e03177c2935c7c2865eab6b56ea1e3d002d510ba77f44ff18975dd235c96b5d02b229a1bde53f5afa49a745d4f294a6e5c4191edecf9efb9540594c4ab6863a0a80a56009e1005c4e3aaa1d0ea0d0414333af01434d38fe465d0154c38cf05b8bf1cd2972a7b4cec7b395ff6d68d85a85ff24c167a54f69ed233ccc192197963bc4a6e5b5ef63a1a51a0967bb85e516f53b3b0575be6355136388db82f990f81376af8826eda68a8c36254728458743442932f74c3a672c55b3a4a4ca7f58cf713e0f56",
+      "expected": "AUTH_FAILED"
+    }
+  ]
+}

@@ -8,6 +8,11 @@ dependencies.lock
 *.pyc
 __pycache__/
 
+# Host build (CMake + CTest). `build/` above already covers build/host.
+Testing/
+CTestTestfile.cmake
+compile_commands.json
+
 # Node / Electron
 node_modules/
 dist/
@@ -19,8 +24,22 @@ out/
 .idea/
 .DS_Store
 
-# Secrets — never commit provisioning material
+# Secrets — never commit provisioning material.
+# These match at any depth. `secrets/` has already swallowed a source directory once, so
+# check a new directory with `git check-ignore -v <path>` before assuming it is committed.
 secrets/
 *.pem
 *.key
 network_key.bin
+
+# Committed on purpose, called out because they look generated and are not disposable:
+#
+#   lib_firmware/components/nanopb/{include,src}/  the vendored nanopb runtime (D-059).
+#       Three .c files and their headers at the tag versions.json pins. Without them the
+#       firmware does not build offline, which is the whole point of vendoring.
+#   schema/generated/      C, TypeScript, the hashed canonical form and the .pb sources.
+#   schema/slots.lock.json the append-only slot registry. Invariant 7 is only enforceable
+#       across commits because this file is in history.
+#
+# tools/tests/test_nanopb.py asserts none of these is ignored, so a future rule that
+# swallowed one would fail the test suite rather than quietly delete them from the tree.

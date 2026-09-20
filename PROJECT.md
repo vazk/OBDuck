@@ -1,8 +1,10 @@
-# esp-obd2-ecosystem — what we're building and why
+# OBDuck — what we're building and why
 
-*This document is the front door, and it describes the **current** system. It is rewritten
-in place whenever a decision changes the design; it never accumulates superseded content.
-History lives in [`docs/00-decisions.md`](docs/00-decisions.md).*
+*This document is the front door. It describes the accepted **target architecture and
+capability direction**, not the exact feature list of the next hardware release. It is
+rewritten in place whenever that direction changes; history lives in
+[`docs/00-decisions.md`](docs/00-decisions.md), and concrete release scope lives in
+[`rollout/`](rollout/README.md).*
 
 ---
 
@@ -54,23 +56,48 @@ What carries across is the shared units/expression layer and the discipline of k
 description declarative, versioned and content-addressed. That is why the schema work in
 phase 1 matters more than it appears to at the time.
 
+The **2014 Subaru WRX STI is the primary reference profile, not hardcoded product logic**.
+Firmware and the console consume a `VehicleProfile` as an input artifact. Supporting another
+vehicle should normally mean adding a reviewed profile to a growing database. A new firmware
+driver—and possibly a different A hardware variant—is needed when the vehicle introduces an
+electrical interface, protocol, checksum, or acquisition behavior the existing engines do
+not implement. A profile cannot turn CAN hardware into a K-line or J1850 interface.
+
 ## The system
+
+### Two roadmaps, different jobs
+
+The names in this repository are deliberately not interchangeable:
+
+| Axis | Names | Meaning |
+|---|---|---|
+| Capability roadmap | **Phase 1 / 2 / 3** | What the system eventually learns to do: observe, write, then tune. |
+| Delivery roadmap | **MVP / V1 / optional V2** | The smallest concrete releases used to build and validate it, beginning with one 2014 STI. |
+
+An MVP/V1/V2 omission is not automatically an end-system rejection. For example, V1 is
+classic CAN and has no TPMS or Wi-Fi/IP path; the architecture still permits an FD-capable A
+variant, a future TPMS service tool, and a measured-need bulk transport. Conversely, the safety
+invariants below apply regardless of release.
 
 Four device types. One is special; the rest are consumers.
 
 | | | |
 |---|---|---|
-| **A** | **Bridge** | Plugs into the OBD-II port. The **only** device with a vehicle CAN connection, the sole publisher of telemetry, the run logger, and the network manager. Lives in the car permanently. |
-| **B** | **Host link** | A radio-to-USB tether to the desktop app. **No CAN hardware.** Issues membership certificates on behalf of the owner key. Grows into a standalone controller in phase 3. |
-| **C** | **Display** | 466×466 round AMOLED gauge, 2–8 of them around the dash. **Each runs ESP-NOW and subscribes directly** — there is no wired bus and no head node. Touch, multiple views. |
-| **D** | **TPMS** | 315/433 MHz receiver. **Reports to device A over pairwise `ctl`; A republishes.** Phase 2. |
+| **A** | **Hub** | Plugs into the vehicle diagnostic connector. The **only** device with a vehicle-bus connection, the sole legitimate publisher of telemetry, the run logger, and the network manager. The first variants use classic CAN; named future targets may require CAN FD, K-line, J1850, or an OEM interface. Lives in the car permanently. |
+| **B** | **Bridge** | V1 is a radio-to-USB courier with no CAN hardware or inherent authority. A later B may gain a display, storage, and the explicitly provisioned project-administrator service; authority comes from credentials and permissions, never from being type B. |
+| **C** | **Gauge** | Round AMOLED display, 2–8 around the dash; the current board is 466×466. **Each normally runs ESP-NOW and subscribes directly.** It may query authenticated status but never controls Hub streaming, logging, plans, or CAN behavior. There is no wired display bus in MVP/V1; a wired fallback is conditional on measured RF failure. Touch, multiple views. |
+| **D** | **Optional service tool** | The first candidate discovers TPMS sensor IDs and sends typed observations to the Console through B or to A for staging. The Console confirms the wheel mapping and asks A to perform the vehicle-specific ECU registration. D has no vehicle-bus or ECU-write authority. It is not in the current rollout. |
 
-Plus a **desktop application** (Electron) and an **owner signing key** that decides which
-devices are allowed to exist.
+Plus the **Console**, initially a desktop application built with Electron. In the private
+MVP/V1 trust profile, the Console and device A share a project-administration key that
+encrypts and authorizes roster changes end
+to end; V1 B never receives it. A future standalone B may host that administrator function
+only through an explicit ownership transfer/provisioning flow.
 
 Topology, provisioning and protocol diagrams are in
-[`docs/12-system-overview.md`](docs/12-system-overview.md). The byte-level wire format is
-[`docs/14-wire-format.md`](docs/14-wire-format.md), which is normative.
+[`docs/12-system-overview.md`](docs/12-system-overview.md). Frozen byte-level rules and
+candidate/profile gates are in [`docs/14-wire-format.md`](docs/14-wire-format.md); candidate
+sections become normative only after their stated spike or trigger is accepted.
 
 ## Vocabulary
 
@@ -80,17 +107,17 @@ the way they're defined:
 | Term | Meaning |
 |---|---|
 | **`rt` plane** | Real-time telemetry. Broadcast, **lossy by design**, 20–60 Hz, latest-value-wins, **never retransmitted**. Advisory only. |
-| **`ctl` plane** | Control. Unicast, **reliable**, fragmented with bounded ARQ. Dictionary, layouts, images, provisioning, firmware. |
+| **`ctl` plane** | Control. Unicast, **reliable**, fragmented with bounded ARQ. Commands and typed objects such as dictionaries, display bundles, logs and firmware. |
 | **Vehicle profile** | A DBC plus a diagnostic companion file: how to get bytes off *this* car's bus. Upstream of the signal dictionary. |
 | **Signal dictionary** | The declarative map from wire bytes to named, scaled, engineering-unit signals. Identified by the SHA-256 of its canonical serialization. |
-| **`dict_id`** | The 1-byte, session-bound dictionary identifier in every `rt` frame, assigned by device A and bound to that full hash at join. |
+| **Dictionary binding** | Every RT value is bound to the full content identity of its signal dictionary. If the fixed-layout RT fallback is selected, `dict_id` is its 1-byte session-bound representation; nanopb RT may use a different measured encoding. |
 | **Slot** | A signal's fixed index within a topic. **Append-only, never renumbered, never reused.** |
 | **Topic** | A group of signals published together. |
 | **Acquisition group** | Signals sampled at the same instant, carrying their own age. Freshness is per group, never per frame. |
-| **Owner** | The offline signing key that decides which devices may exist. Acts rarely; needs a UI. |
-| **Manager** | Device A. Runs the live network: roster, address leases, group key, schema, time base. Acts continuously; **has no UI**. |
+| **Manager** | Device A. Runs the live network: roster, logical addresses, group key, schema, time base. Acts continuously; **has no UI**. |
+| **Project administrator** | The explicitly trusted service/UI that authorizes membership and permissions. Electron holds this role in MVP/V1; a future standalone B may be provisioned to hold it. |
 | **`capabilities`** | What a device *says* it can do. Self-declared. For feature negotiation. **Not trustworthy.** |
-| **`grants`** | What a device is *allowed* to do. Signed into its certificate by the owner, **enforced by device A**. |
+| **`permissions`** | What a provisioned device is allowed to do. Stored in A's authenticated roster and **enforced by device A**. |
 | **ROM definition** | Phase 3. A *sibling* of the signal dictionary, not the same artifact. |
 
 ---
@@ -99,22 +126,42 @@ the way they're defined:
 
 **Goal: understand what the car is saying, everywhere you want to see it.**
 
-- Device A reads the vehicle CAN bus (classic CAN and CAN-FD), decodes OBD-II PIDs over
-  ISO-TP, and timestamps every acquisition at the moment it happens.
+- Device A reads the target vehicle bus, performs the diagnostic exchanges required by its
+  `VehicleProfile` (including ISO-TP where needed), and timestamps every acquisition at the
+  moment it happens. The first rollout target is the 2014 Subaru WRX STI on classic CAN; a
+  later A hardware variant may add CAN FD for a named vehicle that requires it.
 - It publishes telemetry as an encrypted ESP-NOW broadcast that any number of subscribers
   consume simultaneously. Losing a frame is fine — another arrives 16 ms later.
-- **Type-C displays each subscribe over ESP-NOW directly.** No wired bus, no head node, no
-  position discovery. Layouts bind to a display's stable device ID.
-- Device B relays telemetry to a desktop application over USB.
-- Device A also speaks **SLCAN and GVRET over its own USB port**, so SavvyCAN, `can-utils`
-  and python-can work against your car from day one — before any of the bespoke software is
-  good.
-- **Device A records runs when logging is enabled** (enabled from a device B) — the selected
+- **Type-C displays each subscribe over ESP-NOW directly in the planned topology.** MVP/V1
+  has no wired bus, head node, or position discovery; a wired fallback is activated only by
+  failed installed-car RF targets. Layouts bind to a display's stable device ID regardless
+  of link.
+- **The Console is the sole Hub runtime-command authority in MVP/V1.** Gauges may verify the
+  Hub and query status but cannot mutate streaming, logging, telemetry plans, CAN modes, or
+  poller state. V1 B carries Console commands without gaining authority. A later standalone
+  Controller derived from B requires an explicit controller credential and permission grant.
+- **A provisioned Hub starts RT automatically on each normal boot** after validating its
+  active profile, dictionary, and stored telemetry plan. Console `SetStreaming` is a
+  current-boot override, not a persisted setting. CAN transmit mode remains independent and
+  logging never auto-starts. This is what lets the Gauges operate without a laptop.
+- Device B can relay telemetry to the Console over USB. It can also deliver typed
+  display bundles—layouts, backgrounds and gauge styles—directly to C over reliable `ctl`.
+  Receivers stage, hash and atomically activate complete objects; B is a courier, not an
+  authority.
+- Device A also speaks **SLCAN over its own USB port**, so `can-utils`, python-can, and
+  compatible SavvyCAN setups work against the car from day one. This standard raw-CAN
+  interface is separate from the Console's COBS-framed product protocol.
+- **Device A records runs only when logging is explicitly started** — the selected
   metrics, in engineering units, regardless of whether any remote consumer is connected. The
-  logger is a permanent *local subscriber* in the sampling planner. Plus a rolling raw-CAN
-  buffer that a marker can dump when something interesting happens.
-- Devices are commissioned over USB with certificates, join the network without human
-  involvement, and are authorised by signed grants rather than by what they claim to be.
+  logger is a local subscriber in the sampling planner only while the command is active. Raw
+  CAN capture remains available to development tools through A's USB CAN interface.
+- The current private-fleet rollout commissions MVP devices over USB and adds displayed-code
+  PAKE through B for V1 C devices; see the
+  [MVP USB protocol](docs/17-mvp-usb-protocol.md) and
+  [V1 wireless provisioning](docs/16-v1-wireless-provisioning.md). The target
+  architecture keeps enrollment and authorization behind a replaceable trust profile so a
+  later public/multi-owner deployment can add certificates and a public-key join without
+  changing RT/CTL semantics.
 
 **Phase 1 is done when** you can drive the car with three gauges live on the dash, a datalog
 recording, and add a new signal to the system without reflashing a single display.
@@ -126,15 +173,23 @@ it's what makes phases 2 and 3 tractable.
 
 **Goal: put bytes into the car, safely.**
 
-- Send an ECU image or a fuel map from the desktop to device A over the reliable `ctl`
-  plane, with a whole-object hash and an **ECU-image-key signature** verified on device A
-  itself — not on the host that sent it.
+- The Console sends an end-to-end authenticated critical maintenance-transfer request to A;
+  an ordinary B may relay it but cannot create it. A later explicitly credentialed Controller
+  derived from B may become the requester. A stops `rt` and logging cleanly, keeps
+  authenticated `ctl` and status alive, and receives exactly one declared ECU package into
+  inactive staging.
+- The package carries a whole-object hash and an **ECU-image-key signature** verified on
+  device A itself—not on B or the host. Receiving and staging it does not enable CAN
+  transmission.
 - Device A performs the UDS sequence: programming session, `SecurityAccess` seed/key,
   `RequestDownload`, `TransferData`, `RequestTransferExit`, checksum routine, reset.
 - **Read and archive first.** Phase 2 splits into **2a (read the existing image and store
   it)** and **2b (write)**. 2a is safe, immediately useful, and exercises the entire
   transport. Ship it first.
-- Device D arrives: TPMS reception at 315/433 MHz, reporting to device A over `ctl`.
+- Optional service tools such as a future TPMS-ID reader send typed findings over
+  authenticated `ctl`; they do not publish `rt` or write the vehicle. The Console confirms
+  the requested change and A alone performs any vehicle-specific ECU registration. The TPMS
+  tool is not required for this phase and is not in the current rollout.
 
 **The honest framing:** the ESP32 side is the easy part. The real work is obtaining the
 `SecurityAccess` algorithm and checksum routines for your specific ECU, and on newer units
@@ -143,8 +198,9 @@ getting past signed images. That is car-specific reverse engineering, and prior 
 
 **Prerequisites that are not optional:** a bench ECU on a harness (never develop flashing
 against a car you drive), the CAN mode ladder in
-[`docs/15-can-modes.md`](docs/15-can-modes.md), a vehicle-stationary interlock, and a
-verified archive of the original image before the first erase command.
+[`docs/15-can-modes.md`](docs/15-can-modes.md), a fresh OFF-to-ON transition of A's guarded
+`PROGRAM_ENABLE` switch, a vehicle-stationary interlock, and a verified archive of the
+original image before the first erase command.
 
 ## Phase 3 — Tune
 
@@ -188,8 +244,8 @@ Every datalog is already in engineering units with per-acquisition timestamps:
 
 - Where the platform supports it, adjust and observe without a full reflash cycle.
 - **Device B becomes a standalone controller** — its own display, its own storage, able to
-  log and flash with no laptop present. The provisioning ceremony was designed so a device
-  with a screen and a button can run it, precisely so this doesn't force a security redesign.
+  log and flash with no laptop present. If it takes over project administration, that happens
+  through explicit credential transfer; the type-B role itself grants no authority.
 
 ---
 
@@ -209,7 +265,7 @@ Every datalog is already in engineering units with per-acquisition timestamps:
 
 ### Known limitation: `rt` is not protected against enrolled devices
 
-Stated plainly, because it is a deliberate v1 trade and not an oversight:
+Stated plainly, because it is a deliberate private-fleet/V1 trade and not an oversight:
 
 > **Phase 1 protects against outsiders, but not against malicious or compromised enrolled
 > devices.**
@@ -242,19 +298,24 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
    group**, not per frame — frames keep flowing while one signal goes stale. A widget whose
    group exceeds its declared `max_age_ms` shows no-data, never a frozen last reading.
 3. **`rt` is never retransmitted.** A late telemetry value is worse than none.
-4. **`ctl` never starves `rt`.** A firmware upload must not stutter a tachometer.
+4. **`ctl` never accidentally starves `rt`.** A display-asset or firmware upload must not
+   stutter a tachometer. ECU maintenance is the explicit exception: A announces maintenance,
+   stops `rt` deliberately, and keeps status alive over `ctl`.
 5. **Device A powers on in listen-only mode** and cannot transmit until a **hardware** TX
    gate is physically enabled — an OR gate on the transceiver's TXD line, not a GPIO a
    firmware bug can ignore. Diagnostic polling is the normal mode and is *firmware*-limited
    to diagnostic IDs: a policy, not a hardware guarantee. See
-   [`docs/15-can-modes.md`](docs/15-can-modes.md).
-6. **Authority is granted, never claimed.** A device's certificate says what it may do;
-   device A enforces it. Role fields, MAC addresses and leased addresses are not
-   authorisation.
+   [`docs/15-can-modes.md`](docs/15-can-modes.md). ECU programming additionally requires a
+   fresh transition of the guarded `PROGRAM_ENABLE` switch, but that firmware-sensed switch
+   is operator consent—not the electrical security boundary.
+6. **Authority is granted, never claimed.** A device's permissions come from an
+   authenticated enrollment policy and A enforces them. In MVP/V1 that policy is the
+   Electron-authorized symmetric roster; a later trust profile may use signed certificates.
+   Capability fields, roles, MAC addresses and logical addresses are not authorization.
 7. **Slots are append-only.** Never renumbered, never reused. Changing a signal's unit or
    meaning is a rename, not an edit.
 8. **Layouts reference signals by name, never by slot index**, and bind to a device's stable
-   ID, never to its leased address.
+   ID, never to its logical address.
 9. **Nothing above the `link` layer knows which link it's running on.** That's what makes the
    stack testable on a laptop.
 10. **Read and archive before you write.** Every phase-2 flash is preceded by a verified,
@@ -266,18 +327,24 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
     consequence of the limitation above.
 13. **A `ctl` stream either completes and verifies, or fails explicitly with a reason.**
     Never silent, never infinite retry — least of all during an ECU programming session.
+14. **Received objects are staged before use.** A display bundle, firmware image or ECU
+    package becomes active only after type, bounds, compatibility and whole-object hash
+    checks pass; interrupted transfer leaves the previous object intact.
 
 ## Where to read next
 
 | | |
 |---|---|
 | [`docs/12-system-overview.md`](docs/12-system-overview.md) | **Technical front door** — components, diagrams, provisioning, protocol, build order. Current state. |
-| [`docs/14-wire-format.md`](docs/14-wire-format.md) | **Normative byte-level specification.** Wins over every other document |
+| [`docs/14-wire-format.md`](docs/14-wire-format.md) | Frozen byte-level rules plus explicitly labelled candidate/profile gates |
 | [`docs/15-can-modes.md`](docs/15-can-modes.md) | Device A's four CAN modes and the TX gate |
+| [`docs/16-v1-wireless-provisioning.md`](docs/16-v1-wireless-provisioning.md) | V1 displayed-code PAKE, staged roster transaction, repair and recovery |
+| [`rollout/README.md`](rollout/README.md) | **What is actually built in MVP, V1, and V2** |
 | [`docs/00-decisions.md`](docs/00-decisions.md) | Append-only decision history. Read before proposing a change |
 | [`docs/01-feasibility.md`](docs/01-feasibility.md) | Risk register |
 | [`README.md`](README.md) | Index of all documents |
 
 **Status:** design phase. No firmware yet. Build order is in
-[`docs/12-system-overview.md`](docs/12-system-overview.md) §7. The top blocking question is
-Q1 in [`docs/08-open-questions.md`](docs/08-open-questions.md): **pick one exact vehicle.**
+[`docs/12-system-overview.md`](docs/12-system-overview.md) §7. The first vehicle is fixed as
+the 2014 Subaru WRX STI; the next vehicle-specific task is documenting its exact diagnostic
+bus, ECU part number, passive frames, and required requests.

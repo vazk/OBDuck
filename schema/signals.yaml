@@ -1,0 +1,172 @@
+# =====================================================================
+#  OBDuck SignalDictionary - the wire contract.
+#
+#  THIS FILE IS THE SINGLE SOURCE OF TRUTH.
+#  Everything else is generated: run tools/gen_schema.py after any edit.
+#  Never hand-edit sigdict_generated.h, signals.ts, the canonical form, or
+#  the committed test vectors (CLAUDE.md: "schema/ is generated from, never
+#  edited alongside, its outputs").
+#
+#  ------------------------------------------------------------------
+#  THE SCALING AND SOURCES BELOW ARE PROVISIONAL PLACEHOLDERS.
+#
+#  No 2014 STI has been captured. The signal *set* is the one MVP.md
+#  suggests, and the units and engineering meanings are real. But which
+#  frame or PID each signal comes from, whether the car supplies it
+#  passively at all, and the rates and ages that fit a measured polling
+#  budget are all invented. They come from
+#  schema/vehicle/subaru-wrx-sti-2014/, which is itself a placeholder.
+#
+#  Do not read a decoded value from this dictionary as a statement about
+#  a real car. MVP-PLAN.md step 2's vehicle half replaces the profile and
+#  then this file; only then does `provisional` become false.
+#  ------------------------------------------------------------------
+#
+#  Rules that are not style preferences:
+#
+#  * Slots are append-only. Never renumbered, never reused. Changing a
+#    signal's name, unit, type or source is a RENAME: retire the old slot,
+#    leave it tombstoned here forever, and append a new one (invariant 7,
+#    enforced by tools/check_slots.py).
+#  * Layouts reference signals by NAME, never by slot index (invariant 8).
+#    A name is never reused either, not even from a retired slot.
+#  * max_age_ms is per signal and freshness is evaluated per acquisition
+#    group, never per frame (invariant 2). 65535 is the stale sentinel and
+#    is not a legal value.
+#  * Signals are listed in ascending slot order so a renumbering is
+#    obvious in a diff.
+#  * US-ASCII only. The canonical serialization is hashed and
+#    re-implemented in C and TypeScript.
+# =====================================================================
+format: obduck/signal-dictionary/v1
+
+dictionary:
+  name: obduck_mvp
+  revision: 1
+  topic_id: 1
+  topic_name: powertrain
+  vehicle_profile: subaru-wrx-sti-2014
+  provisional: true
+  provisional_reason: >-
+    No vehicle capture exists. Frame ids, bit offsets, PID availability, rates
+    and max_age values are placeholders from schema/vehicle/subaru-wrx-sti-2014,
+    which is itself a placeholder. Replaced by MVP-PLAN.md step 2, vehicle half.
+
+# One group per acquisition EVENT, not per topic and not per frame. Two
+# signals that arrive in the same CAN frame share an age; two signals from
+# different frames do not, even when both are passive.
+acquisition_groups:
+  - name: passive_engine
+    rate_hz: 50
+    note: >-
+      PLACEHOLDER rate. One assumed passive engine frame, so its signals are
+      sampled at the same instant and share one age.
+  - name: passive_vehicle
+    rate_hz: 20
+    note: >-
+      PLACEHOLDER rate. A separate assumed passive frame, therefore a separate
+      acquisition event and a separate age.
+  - name: polled_obd
+    rate_hz: 5
+    note: >-
+      PLACEHOLDER rate. Request/response PIDs served round robin, so a polled
+      signal can be a whole poll cycle older than the frame that carries it.
+      That is why acquisition groups exist at all (docs/14-wire-format.md).
+
+signals:
+  - slot: 0
+    name: engine_rpm
+    unit: rpm
+    type: f32
+    group: passive_engine
+    max_age_ms: 200
+    log_hz: 50
+    source: {kind: dbc_signal, message: ENGINE_DATA, signal: EngineSpeed}
+    description: Crankshaft speed.
+
+  - slot: 1
+    name: vehicle_speed
+    unit: kph
+    type: f32
+    group: passive_vehicle
+    max_age_ms: 200
+    log_hz: 20
+    source: {kind: dbc_signal, message: VEHICLE_DATA, signal: VehicleSpeed}
+    description: Road speed as reported by the vehicle, not a wheel-speed average.
+
+  - slot: 2
+    name: throttle_pct
+    unit: pct
+    type: f32
+    group: passive_engine
+    max_age_ms: 200
+    log_hz: 50
+    source: {kind: dbc_signal, message: ENGINE_DATA, signal: ThrottlePosition}
+    description: Throttle plate position, percent of full open.
+
+  - slot: 3
+    name: coolant_c
+    unit: degC
+    type: f32
+    group: polled_obd
+    max_age_ms: 2000
+    log_hz: 2
+    source: {kind: obd_pid, mode: 0x01, pid: 0x05}
+    description: Engine coolant temperature.
+
+  - slot: 4
+    name: intake_air_c
+    unit: degC
+    type: f32
+    group: polled_obd
+    max_age_ms: 2000
+    log_hz: 2
+    source: {kind: obd_pid, mode: 0x01, pid: 0x0f}
+    description: Intake air temperature.
+
+  - slot: 5
+    name: map_kpa
+    unit: kPa
+    type: f32
+    group: polled_obd
+    max_age_ms: 1500
+    log_hz: 20
+    source: {kind: obd_pid, mode: 0x01, pid: 0x0b}
+    description: >-
+      Intake manifold ABSOLUTE pressure. Absolute, not gauge pressure: a boost
+      gauge subtracts ambient in the layout. Naming this map_kpa and meaning
+      gauge pressure later would be exactly the silent-wrong-units failure
+      invariant 1 exists to prevent. max_age_ms must stay above the poll cycle
+      or this signal is permanently stale; at the PLACEHOLDER 200 ms x 5 PID
+      cycle that is about 1 s. The real number needs the measured polling
+      budget, and a fast boost gauge probably needs this signal passively.
+
+  - slot: 6
+    name: control_module_voltage_v
+    unit: V
+    type: f32
+    group: polled_obd
+    max_age_ms: 2000
+    log_hz: 2
+    source: {kind: obd_pid, mode: 0x01, pid: 0x42}
+    description: >-
+      Control module supply voltage, OBD-II service 01 PID 0x42 (D-061). This is
+      the ECU's own supply rail, not battery voltage: standard OBD-II defines no
+      battery-voltage PID, and 0x42 sits downstream of wiring and load, so it
+      diverges under cranking and charging. The name says what is measured
+      because invariant 7 makes it permanent. If the step-2 capture finds a true
+      battery voltage among the Subaru SSM parameters it is a NEW appended slot,
+      never a rename of this one. Whether 0x42 is good enough to drive a voltage
+      gauge is still open and is a step-2 question.
+
+  - slot: 7
+    name: mil_on
+    unit: bool
+    type: bool
+    group: polled_obd
+    max_age_ms: 5000
+    log_hz: 1
+    source: {kind: obd_pid, mode: 0x01, pid: 0x01, bit: 7}
+    description: >-
+      Malfunction indicator lamp. The one visible status bit MVP.md asks for.
+      Carried as 0.0 or 1.0 wherever the transport is float-only.

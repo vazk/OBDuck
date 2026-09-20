@@ -1,0 +1,311 @@
+// OBDuck MVP Console USB product protocol payloads.
+//
+// `docs/17-mvp-usb-protocol.md` is normative. This file holds only the protobuf
+// payloads that travel inside the frozen record envelope; the envelope itself -
+// COBS delimiter, the 16-byte `UsbHeader`, CRC-16/CCITT-FALSE - is byte layout,
+// not protobuf, and is specified in that document.
+//
+// Protobuf is the payload encoding, not the record delimiter. A payload never
+// carries its own length, message type, request id or flags: those live in the
+// header, and duplicating them would create two answers to one question.
+//
+// Scope: the message families gate G2 implements - the stable envelope,
+// discovery/status, the provisioning transaction and live telemetry. The frozen
+// registry in `UsbMessageType` lists every type in the document because types
+// are never reinterpreted within a major version and a registry with holes
+// invites reuse. Command payloads (`ExecuteCommand`, step 7) and log payloads
+// (step 8) are deliberately absent: `ExecuteCommand` carries the shared command
+// schema already defined in `control.proto`, and defining either family before
+// its implementation exists is the "cheap to add" reasoning `rollout/README.md`
+// rejects.
+//
+// Rules that are not style preferences:
+//
+//   * Never renumber or repurpose a field. Ever. Add a new one
+//     (docs/09-versioning.md).
+//   * Every `bytes`, `string` and repeated field is bounded in usb.options, so
+//     decoding allocates nothing. tools/check_proto_options.py fails the build
+//     if a field is added without a bound.
+//   * Status vocabulary, CAN modes, device roles and `StatusReport` are
+//     imported from control.proto rather than redefined. One operation has one
+//     result vocabulary on both planes (docs/17-mvp-usb-protocol.md).
+
+syntax = "proto3";
+
+package obduck.usb;
+
+import "control.proto";
+
+// ---------------------------------------------------------------------------
+// The frozen message registry
+// ---------------------------------------------------------------------------
+
+// The `message_type` field of `UsbHeader`. Values are permanent and are the
+// registry table in docs/17-mvp-usb-protocol.md section Message registry.
+//
+// A type that is registered here but not implemented by a build is answered
+// `UNSUPPORTED`, exactly as an unregistered type is. Fail closed: a receiver
+// never treats a type it cannot execute as a success.
+enum UsbMessageType {
+    USB_MESSAGE_TYPE_UNSPECIFIED = 0;
+
+    USB_MESSAGE_TYPE_HELLO = 1;                    // 0x0001
+    USB_MESSAGE_TYPE_GET_STATUS = 2;               // 0x0002
+
+    USB_MESSAGE_TYPE_BEGIN_PROVISION = 16;         // 0x0010
+    USB_MESSAGE_TYPE_WRITE_PROVISION_CHUNK = 17;   // 0x0011
+    USB_MESSAGE_TYPE_GET_PROVISION_STATUS = 18;    // 0x0012
+    USB_MESSAGE_TYPE_COMMIT_PROVISION = 19;        // 0x0013
+    USB_MESSAGE_TYPE_ABORT_PROVISION = 20;         // 0x0014
+
+    USB_MESSAGE_TYPE_SUBSCRIBE_TELEMETRY = 32;     // 0x0020
+    USB_MESSAGE_TYPE_UNSUBSCRIBE_TELEMETRY = 33;   // 0x0021
+    USB_MESSAGE_TYPE_TELEMETRY_EVENT = 34;         // 0x0022
+    USB_MESSAGE_TYPE_IDENTIFY_GAUGE = 35;          // 0x0023
+
+    USB_MESSAGE_TYPE_LIST_LOGS = 48;               // 0x0030, step 8
+    USB_MESSAGE_TYPE_OPEN_LOG = 49;                // 0x0031, step 8
+    USB_MESSAGE_TYPE_READ_LOG_CHUNK = 50;          // 0x0032, step 8
+    USB_MESSAGE_TYPE_CLOSE_LOG = 51;               // 0x0033, step 8
+
+    USB_MESSAGE_TYPE_GET_CAN_MODE = 64;            // 0x0040, Hub only
+    USB_MESSAGE_TYPE_SET_CAN_MODE = 65;            // 0x0041, Hub-local USB only
+    USB_MESSAGE_TYPE_SET_DIAGNOSTIC_POLLER = 66;   // 0x0042, Hub-local USB only
+
+    USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80;         // 0x0050, step 7
+}
+
+// ---------------------------------------------------------------------------
+// The response preamble
+// ---------------------------------------------------------------------------
+
+// docs/17-mvp-usb-protocol.md section Request, response, and event rules: every
+// response payload begins semantically with status, detail and an optional
+// bounded diagnostic string. Logic never branches on `human_detail`.
+//
+// It is field 1 of every response message in this file so a Console can read
+// the outcome of a response whose remaining fields it does not understand.
+message ResponseStatus {
+    obduck.ctl.StatusCode status = 1;
+    uint32 detail_code = 2;
+    string human_detail = 3;
+}
+
+// ---------------------------------------------------------------------------
+// 0x0001 Hello - bootstrap-stable across protocol majors
+// ---------------------------------------------------------------------------
+
+// Whether the device holds an active project, and whether a provisioning
+// transaction survived the last disconnect.
+enum ProvisioningState {
+    PROVISIONING_STATE_UNSPECIFIED = 0;
+    PROVISIONING_STATE_FACTORY = 1;             // no active project
+    PROVISIONING_STATE_PROVISIONED = 2;         // active project, no staging
+    PROVISIONING_STATE_PENDING_TRANSACTION = 3; // staging holds an unfinished transaction
+}
+
+// The device's supported product-protocol range. Reported even when the
+// Console's major is unsupported - that is the whole reason the envelope is
+// frozen across majors.
+message ProtocolRange {
+    uint32 min_major = 1;
+    uint32 max_major = 2;
+    uint32 max_minor = 3;   // highest minor of max_major
+}
+
+// Size and capability limits. The Console must not exceed an advertised limit;
+// a device rejects one that is exceeded rather than truncating.
+message SizeLimits {
+    uint32 max_record_payload = 1;      // 2048 in protocol major 1
+    uint32 max_provision_chunk = 2;     // at most 1024 data bytes
+    uint32 max_bundle_bytes = 3;        // the device's staging slot capacity
+    uint32 max_pipelined_requests = 4;  // one when omitted
+    uint32 max_telemetry_signals = 5;   // per TelemetryEvent
+}
+
+message HelloRequest {
+    uint32 console_protocol_major = 1;
+    uint32 console_protocol_minor = 2;
+    string console_version = 3;
+}
+
+message HelloResponse {
+    ResponseStatus status = 1;
+    obduck.ctl.DeviceRole device_kind = 2;
+    string hardware_revision = 3;
+    string firmware_version = 4;
+    ProtocolRange supported = 5;
+    ProvisioningState provisioning_state = 6;
+    bytes factory_wifi_mac = 7;         // 6 bytes, the factory identity a project binds to
+    bytes device_id = 8;                // 16 bytes; empty when no stable id is assigned
+    bytes project_id = 9;               // 16 bytes; empty when no project is active
+    uint32 project_revision = 10;
+    SizeLimits limits = 11;
+    bytes pending_transaction_id = 12;  // 16 bytes; empty when staging is clean
+}
+
+// ---------------------------------------------------------------------------
+// 0x0002 GetStatus - the harmless bootstrap operation
+// ---------------------------------------------------------------------------
+
+// Requires no known boot nonce and returns the current one, which is what lets
+// a Console bootstrap `ExecuteCommand` in step 7.
+message GetStatusRequest {
+}
+
+message GetStatusResponse {
+    ResponseStatus status = 1;
+    obduck.ctl.StatusReport report = 2;         // the authoritative state, shared with the ctl plane
+    bool telemetry_subscription_active = 3;
+    bool log_read_session_active = 4;
+    ProvisioningState provisioning_state = 5;
+    bytes pending_transaction_id = 6;           // 16 bytes; empty when staging is clean
+}
+
+// ---------------------------------------------------------------------------
+// 0x0010 .. 0x0014 the provisioning transaction
+// ---------------------------------------------------------------------------
+
+// Names the bundle a transaction will carry. The device rejects a wrong target,
+// a rollback revision, an incompatible format or a size above its advertised
+// maximum *before* writing any byte to staging.
+//
+// `sha256` covers the exact transferred bytes, not a canonicalization of them.
+message BundleManifest {
+    uint32 bundle_format_version = 1;
+    bytes target_device_id = 2;     // 16 bytes
+    string target_hardware = 3;
+    bytes project_id = 4;           // 16 bytes
+    uint32 project_revision = 5;
+    uint64 encoded_size = 6;
+    uint64 decoded_size_limit = 7;
+    bytes sha256 = 8;               // 32 bytes
+}
+
+message BeginProvisionRequest {
+    bytes transaction_id = 1;       // 16 random bytes chosen by the Console
+    BundleManifest manifest = 2;
+    // MVP has one staging slot. Replacing a *different* pending transaction is
+    // an explicitly confirmed operation, never an implicit consequence of
+    // beginning a new one.
+    bool replace_pending = 3;
+}
+
+message BeginProvisionResponse {
+    ResponseStatus status = 1;
+    bytes transaction_id = 2;       // 16 bytes, echoed
+    uint32 next_offset = 3;         // nonzero when an identical transaction resumed
+    uint32 max_chunk_bytes = 4;
+    bool resumed = 5;
+}
+
+message WriteProvisionChunkRequest {
+    bytes transaction_id = 1;       // 16 bytes
+    uint32 offset = 2;              // MVP accepts contiguous chunks only
+    bytes data = 3;                 // at most 1024 bytes
+}
+
+message WriteProvisionChunkResponse {
+    ResponseStatus status = 1;
+    uint32 next_offset = 2;
+    bool duplicate_accepted = 3;    // an identical rewrite of the previous chunk
+}
+
+message GetProvisionStatusRequest {
+    bytes transaction_id = 1;       // 16 bytes
+}
+
+message GetProvisionStatusResponse {
+    ResponseStatus status = 1;
+    bool transaction_active = 2;
+    bytes transaction_id = 3;       // 16 bytes; empty when staging is clean
+    bytes manifest_sha256 = 4;      // 32 bytes, the manifest's declared whole-object hash
+    uint32 next_offset = 5;
+    uint64 declared_size = 6;
+}
+
+message CommitProvisionRequest {
+    bytes transaction_id = 1;       // 16 bytes
+    bytes sha256 = 2;               // 32 bytes, repeated so commit cannot rely on staged state alone
+    uint64 encoded_size = 3;
+}
+
+message CommitProvisionResponse {
+    ResponseStatus status = 1;
+    uint32 activated_project_revision = 2;
+    bool reboot_required = 3;
+    // Commit of the already-active transaction/revision is idempotent, and the
+    // Console needs to distinguish "applied now" from "was already applied".
+    bool already_active = 4;
+}
+
+message AbortProvisionRequest {
+    bytes transaction_id = 1;       // 16 bytes
+}
+
+message AbortProvisionResponse {
+    ResponseStatus status = 1;
+    bool staging_cleared = 2;       // false when the named transaction was not the staged one
+}
+
+// ---------------------------------------------------------------------------
+// 0x0020 .. 0x0022 live telemetry
+// ---------------------------------------------------------------------------
+
+message SubscribeTelemetryRequest {
+    uint32 requested_hz = 1;
+    // The dictionary the Console is prepared to decode. A device whose active
+    // dictionary differs refuses rather than sending values the Console would
+    // render under the wrong units (invariant 1). Empty means "whatever is
+    // active", which only a Console that has just read `GetStatus` may send.
+    bytes expected_dictionary_sha256 = 2;   // 32 bytes or empty
+}
+
+message SubscribeTelemetryResponse {
+    ResponseStatus status = 1;
+    uint32 granted_hz = 2;                  // at most the requested rate; never more
+    bytes dictionary_sha256 = 3;            // 32 bytes, the full identity of what will be sent
+    uint32 max_signals_per_event = 4;
+}
+
+message UnsubscribeTelemetryRequest {
+}
+
+message UnsubscribeTelemetryResponse {
+    ResponseStatus status = 1;
+    bool was_subscribed = 2;                // idempotent: unsubscribing twice is not an error
+}
+
+// One decoded value. `valid` false means the acquisition failed or the signal
+// is absent from this sample; a consumer renders no-data, never a stale number.
+message TelemetrySignal {
+    uint32 slot = 1;
+    float value = 2;
+    uint32 acquisition_group = 3;
+    bool valid = 4;
+}
+
+// Freshness is per acquisition group, never per frame (invariant 2).
+message AcquisitionAge {
+    uint32 acquisition_group = 1;
+    uint32 age_ms = 2;
+    bool stale = 3;                 // the group exceeded its declared max_age_ms
+}
+
+// 0x0022, an event: `request_id` in the header is zero.
+//
+// Carries the *full* dictionary SHA-256, not a session-bound short id: this is
+// a Console view over a reliable link, not the RT packet format, and invariant
+// 1 says a consumer must be able to prove which dictionary decodes a value.
+//
+// Backpressure drops intermediate events rather than blocking acquisition. The
+// next event is current state, so `dropped_since_last` is diagnostic - a
+// consumer never tries to recover a dropped event, and there is no replay.
+message TelemetryEvent {
+    bytes dictionary_sha256 = 1;            // 32 bytes
+    uint64 monotonic_us = 2;                // device acquisition time base
+    repeated TelemetrySignal signals = 3;
+    repeated AcquisitionAge ages = 4;
+    uint32 dropped_since_last = 5;
+    uint32 sequence = 6;                    // wraps; gaps are expected and are not an error
+}

@@ -1,8 +1,15 @@
-# Canonical wire format
+# Canonical wire format and profile gates
 
-**This document is normative.** Where it disagrees with any other document, this one wins. Nothing in
-the transport should be implemented before this is agreed, and every field below must be
-covered by a committed test vector.
+**This document is normative for fields marked frozen and for a profile once that profile is
+accepted.** Where a frozen byte-level rule disagrees with another document, this one wins.
+Candidate encodings and conditional profiles are not silently made mandatory by appearing
+here; they must pass their stated spike/trigger and then receive committed test vectors.
+
+The MVP protocol spike still decides whether RT is nanopb or the fixed-layout candidate
+below. Until that result is recorded, the RT tables are the optimized fallback specification,
+not authorization to skip the nanopb measurement. CTL object semantics, beacon framing, the
+16-slot topic bound, the dictionary's canonical serialization, and the stable
+bootstrap/version requirements apply regardless of which RT body encoding wins.
 
 It exists because the earlier sketches were internally inconsistent in ways that would have
 shipped: a header labelled 16 bytes whose fields summed to 14, a nonce specified as
@@ -17,12 +24,31 @@ and a 16-bit schema identifier presented as sufficient when it isn't.
 - Offsets are byte offsets from the start of the named structure.
 - Reserved fields are zero on transmit and **ignored** on receive.
 - `u8`/`u16`/`u32`/`u48` denote unsigned integers of that width.
+- `project_id` and stable device IDs are **16 random bytes**. They are serialized as those
+  bytes in network order and displayed as lowercase hex only at UI boundaries; no UUID
+  mixed-endian conversion is permitted.
+
+## Pre-project provisioning boundary
+
+The RT/CTL framing below begins only after a device has project identity, addressing, and
+keys. Any provisioning trust profile therefore uses a separate, versioned bootstrap
+protocol. V1's private-fleet wireless flow is specified semantically in
+[`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md).
+
+The implementation spike must freeze this bootstrap envelope and committed test vectors
+before firmware work starts. At minimum, the envelope needs an immutable magic/version
+prefix, message type, random session ID, sequence/replay rule, bounded payload length, and
+an unambiguous mapping of PAKE messages onto ESP-NOW packets. PAKE-protected configuration
+data is opaque to B. Do not reuse `NetHeader` with zero/fake project addresses, and do not
+invent byte offsets until the `protocomm_security2` transport spike establishes the actual
+payload constraints. A later certificate/Noise enrollment profile gets its own bootstrap
+message types/versioning; it does not reinterpret V1 PAKE frames.
 
 ## Frame anatomy
 
 ```
 +---------------------+------------------------------+-----------+
-| NetHeader  11 B     | ciphertext                   | tag 16 B  |
+| NetHeader  12 B     | ciphertext                   | tag 16 B  |
 | cleartext, = AAD    | plane header + payload       | Poly1305  |
 +---------------------+------------------------------+-----------+
 ```
@@ -35,12 +61,12 @@ Everything after it is encrypted.
 
 | Off | Size | Field | Notes |
 |---|---|---|---|
-| 0 | u8 | `magic` | `0xA7` — **frozen forever** |
-| 1 | u8 | `major` | protocol major — **frozen forever** |
-| 2 | u8 | `minor` | protocol minor |
+| 0 | u8 | `magic` | `0xA7` — value **frozen forever** |
+| 1 | u8 | `major` | protocol major — **`1`**. Offset and meaning frozen forever; the value changes only when the frame stops being parseable by an older receiver |
+| 2 | u8 | `minor` | protocol minor — **`0`**. Offset and meaning frozen forever; increments for backward-compatible additions within a major |
 | 3 | u8 | `dst` | logical address; `0x00` = broadcast |
 | 4 | u8 | `src` | logical address of sender |
-| 5 | u8 | `plane` | `0x01` = RT, `0x02` = CTL |
+| 5 | u8 | `plane` | `0x01` = RT, `0x02` = CTL, `0x03` = beacon |
 | 6 | u16 | `epoch` | sender's boot/key epoch |
 | 8 | u32 | `counter` | monotonic per `(src, epoch)` |
 
@@ -51,14 +77,34 @@ An earlier draft put only the *minor* version in the clear header and said the m
 have to parse a join exchange whose format may be exactly what differs between them.
 
 So `magic`, `major` and `minor` occupy fixed offsets and **their meaning never changes across
-any protocol version, ever.** A receiver reads three bytes, and:
+any protocol version, ever.**
+
+**The values are `magic = 0xA7`, `major = 1`, `minor = 0`.** Stating them is not bookkeeping;
+it is the mechanism. A prefix whose value is undefined cannot detect a mismatch, and two
+independent implementations of this document could each pick a different major and then
+correctly refuse to speak to each other, both behaving exactly as specified. Nothing is
+deployed yet, so if the protocol bench's RT selection changes the frame body before the first
+release, `major` becomes `2` at no cost — cheap now, expensive once a fleet exists.
+
+A receiver reads three bytes, and:
 
 - `magic` wrong → not ours, drop silently.
 - `major` differs → **incompatible.** Report which versions, refuse, parse nothing further.
   No handshake is attempted, because no handshake format can be assumed.
 - `major` matches → the rest of this specification applies for that major.
+- `minor` **higher** than the receiver knows → **accept the frame** and ignore what it does
+  not understand. A minor difference is never a reason to refuse.
+- `minor` lower than the receiver knows → accept; the sender merely omits later additions.
 
-Everything else in the frame, including the handshake, may change freely between majors.
+`minor` increments for **backward-compatible additions within a major** — a new optional
+field, a new enumerated value, a new beacon kind. That is the entire distinction between the
+two numbers: a major change means an older receiver can no longer parse the frame, a minor
+change means it still can, and the accept-higher-minor rule is what makes the second case
+worth having. A receiver that refused on an unknown minor would turn every compatible
+addition into a fleet-wide flag day and collapse the two numbers back into one.
+
+Both rules are durable invariants, not MVP behaviour. Everything else in the frame, including
+the handshake, may change freely between majors.
 
 ### Nonce construction
 
@@ -69,8 +115,8 @@ nonce[12] = src (1 B) || epoch (2 B) || counter (4 B) || 0x00 × 5
 ChaCha20-Poly1305 with a 12-byte nonce. Uniqueness — which is the only property that
 matters — holds because `(src, epoch, counter)` never repeats:
 
-- **`counter`** increments on every frame sent by this device in this epoch. Never resets
-  within an epoch.
+- **`counter`** increments on every protected application frame sent by this device in this
+  epoch, across RT, CTL, and beacon planes. It never resets within an epoch.
 - **`epoch`** is persisted in NVS and incremented **before** the first transmission after
   every boot, and again whenever `counter` would exceed `0xFFFF0000`. Persisting it *before*
   first transmit is what makes a crash-and-reboot safe.
@@ -82,11 +128,127 @@ matters — holds because `(src, epoch, counter)` never repeats:
 receivers to reconstruct an implicit counter, which cannot be done on a lossy broadcast link
 — a receiver that misses frames loses sync and every subsequent frame fails authentication.
 
-**Replay protection:** receivers keep, per `src`, the highest `(epoch, counter)` seen plus a
-64-bit sliding bitmap below it. Lower epoch → reject. Same epoch, counter already seen or
-below the window → reject.
+**Replay protection (durable invariant):** receivers keep, per `src`, the highest
+`(epoch, counter)` seen plus a 64-bit sliding bitmap below it.
 
-## RT plane
+- **Lower epoch** → reject.
+- **Same epoch**, counter already seen or below the window → reject. Otherwise accept and
+  record the counter in the bitmap.
+- **Higher epoch** → **accept**, once the frame authenticates, and **reset the window to that
+  epoch with the counter bitmap cleared.** No bound is placed on how far the epoch may
+  advance, and no separate re-proof is required first.
+
+Accepting the advance *is* the mechanism working, not an edge case in it. A higher epoch
+means the sender rebooted, and telling a reboot apart from a replayed recording is the entire
+reason the receiver tracks epoch at all — the epoch costs a flash write per boot and two
+bytes per frame to buy exactly that distinction. Rejecting the advance would keep the cost
+and discard the benefit, and would produce a system in which a Hub is never heard again after
+a power cycle: a failure that presents as an intermittent field fault rather than as a
+specification violation.
+
+A bound on the advance was considered and rejected. The threshold would have to be chosen
+without field data, and it creates a certain failure in exchange for a speculative one — a
+Gauge left unpowered while the Hub boots daily returns more epochs ahead than any sensible
+bound and goes permanently deaf. The residual risk is an enrolled device deliberately
+advancing its epoch to deafen a peer, and that risk is already bounded elsewhere: on `rt` an
+enrolled device can forge telemetry outright, which is strictly worse and is the documented
+insider limitation, while on `ctl` the pair key is held only by the two endpoints.
+
+### `epoch` and `boot_nonce` are independent
+
+They close different replay windows and MUST NOT be derived from each other:
+
+- `epoch` is the persisted `u16` transport nonce epoch above. It changes before the first
+  protected transmission after every sender boot. Together with `src` and `counter`, it
+  prevents AEAD nonce reuse.
+- `boot_nonce` is a fresh **16-byte random command-target identity** generated on every boot
+  before that target accepts state-changing commands. It is not persisted. In MVP the Hub is
+  the command target. It publishes the value in `StatusBeacon` and pairwise `GetStatus`.
+
+A state-changing command to the Hub carries the current `boot_nonce`; a mismatch is rejected
+before request-ID lookup or mutation. The duplicate-result cache is scoped to
+`(sender_id, boot_nonce, request_id)` and is cleared at boot. `GetStatus` is the deliberate
+bootstrap exception: it is harmless, MAY carry sixteen zero bytes when the caller does not
+yet know the current value, and returns the authoritative nonce over pairwise CTL. No other
+command accepts the zero/wildcard value. If secure random generation fails, the target
+reports a fault and accepts no state-changing command.
+
+The distinction matters because the header epoch belongs to the **sender**. A command sender
+can remain powered while the Hub reboots, so the sender's epoch says nothing about whether
+the command names the current Hub boot.
+
+For MVP/V1, only the Console has Hub runtime/logging command authority. MVP carries those
+commands over direct product USB; V1 may carry an end-to-end Console/A command envelope
+through B. A Gauge's valid pairwise key authorizes non-mutating status and peer proof only,
+not a Hub state change. A future standalone Controller derived from B requires its own
+explicit controller credential and permission.
+
+## Beacon plane — fixed MVP framing
+
+Beacon packets use `plane = 0x03`, `dst = 0x00`, the normal `NetHeader`, the sender's common
+epoch/counter sequence, and application ChaCha20-Poly1305 under the project broadcast key.
+They are lossy group-authenticated broadcasts: no ACK, retry, fragmentation, or action may be
+triggered by them. As with RT, an enrolled device holding the group key can forge one.
+
+The first encrypted byte is `beacon_kind`:
+
+| Value | Meaning |
+|---|---|
+| `0x01` | `ProjectBeacon` |
+| `0x02` | `StatusBeacon` |
+
+Unknown kinds are ignored after successful authentication. Both bodies below are fixed and
+independent of the nanopb-versus-fixed RT decision.
+
+### `ProjectBeacon` — 76-byte plaintext body
+
+| Off | Size | Field | Notes |
+|---|---:|---|---|
+| 0 | u8 | `beacon_kind` | `0x01` |
+| 1 | u8 | `flags` | zero in MVP |
+| 2 | u16 | `reserved` | zero on transmit |
+| 4 | 16 B | `project_id` | Must equal the provisioned project |
+| 20 | 16 B | `hub_device_id` | Must equal the provisioned Hub stable ID |
+| 36 | u32 | `project_revision` | Configuration/roster revision |
+| 40 | 32 B | `signal_dictionary_sha256` | Full dictionary identity — SHA-256 over `obduck/sigdict-canonical/v1` |
+| 72 | u8 | `espnow_channel` | Sanity check; receiver is already on this channel |
+| 73 | 3 B | `reserved` | zero on transmit |
+
+The Hub sends this once immediately after enabling ESP-NOW or activating a project revision,
+then every **1000 ms** while the project is active, including while RT streaming is stopped.
+
+The Gauge obtains the candidate Hub radio MAC only from ESP-NOW receive metadata, never from
+a self-declared body field. After authentication it requires exact project and provisioned
+Hub IDs. A lower revision is stale and dropped; a higher revision or unexpected dictionary
+hash marks the Gauge out of sync and requests reprovisioning rather than rendering data under
+the wrong contract. With the expected revision and hash, it may temporarily install that
+observed MAC with the derived LMK. It commits or replaces the peer binding only after a
+pairwise application-authenticated `GetStatus` response proves possession of the A/C
+directional key. A pending candidate never evicts an already verified peer before that proof.
+Therefore the group beacon discovers a candidate; it is not by itself proof that the sender
+is the Hub.
+
+### `StatusBeacon` — 32-byte plaintext body
+
+| Off | Size | Field | Notes |
+|---|---:|---|---|
+| 0 | u8 | `beacon_kind` | `0x02` |
+| 1 | u8 | `can_mode` | Modes from `15-can-modes.md` |
+| 2 | u16 | `status_flags` | Bit 0 streaming; bit 1 logging; bit 2 storage fault; bit 3 configuration fault; remaining bits zero |
+| 4 | u32 | `project_revision` | Active project revision |
+| 8 | u32 | `state_revision` | Increments after every successful state mutation |
+| 12 | 16 B | `boot_nonce` | Current Hub command-target boot identity |
+| 28 | u16 | `last_error` | Stable error-code registry; zero means none |
+| 30 | u16 | `reserved` | zero on transmit |
+
+The Hub sends this once immediately after boot identity is ready, every **1000 ms**, and once
+after a visible state change, rate-limited to at most five immediate beacons per second. It
+continues while RT streaming is stopped. The beacon supports quick UI state and command
+freshness, but pairwise `GetStatus` is authoritative when an enrolled-insider forgery must be
+excluded. A beacon never changes receiver state beyond freshness/UI indications and candidate
+peer discovery.
+
+## RT plane — fixed-layout candidate
 
 Encrypted body of an `rt` frame:
 
@@ -102,11 +264,26 @@ Then `n_groups` × acquisition group:
 | Off | Size | Field | Notes |
 |---|---|---|---|
 | 0 | u16 | `age_ms` | age of this group's samples relative to `t_us`; `0xFFFF` = stale/unknown |
-| 2 | u32 | `present` | bitmap of which of the topic's 32 slots are in this group |
-| 6 | — | `f32[popcount(present)]` | values in ascending slot order |
+| 2 | u16 | `present` | bitmap of which of the topic's 16 slots are in this group |
+| 4 | — | `f32[popcount(present)]` | values in ascending slot order |
 
-A 32-signal, single-group frame: 12 + 9 + 6 + 128 + 16 = **171 bytes**. Three groups:
-**183 bytes**. Both inside the 250-byte ESP-NOW v1 broadcast budget.
+### A topic carries at most 16 slots
+
+**16 is a durable invariant and applies under either RT candidate**, which is why `present`
+is a `u16` rather than a `u32`. The number is a static-allocation bound — the compile-time
+array size that keeps the RT path free of `malloc` — not an encoding limit; either encoding
+could carry either width, and fixing one number is what makes the protocol bench a
+measurement rather than a formality. At 32 slots the nanopb candidate would fail the bench's
+own ≤ 180-byte gate before it ran; at 16 both candidates are measured on the same payload
+shape.
+
+A topic is a grouping, not a ceiling on how many signals the system carries: a dictionary may
+hold several topics. The bound also closes an invariant-7 trap — slots are append-only and
+never reused, so a dictionary grown past 16 could not later be repaired by renumbering.
+
+A 16-signal, single-group frame: 12 + 9 + 4 + 64 + 16 = **105 bytes**. Three groups carrying
+the same 16 signals add two more group headers: **113 bytes**. Both are well inside the
+250-byte ESP-NOW v1 broadcast budget.
 
 ### Why acquisition groups
 
@@ -117,7 +294,7 @@ all with `t_us` would silently misalign lambda against RPM in exactly the analys
 exists to do.
 
 So signals are grouped by acquisition event, and each group carries its own age. Costs
-6 bytes per group.
+4 bytes per group.
 
 **This also fixes freshness.** "No frame in 500 ms → no data" is insufficient: frames can
 keep flowing while one signal goes stale because its PID stopped responding. Freshness is
@@ -132,9 +309,10 @@ negligible, and the consequence is a dictionary change that fails to trigger a r
 does not rescue it: a tripwire that fails to trip is the whole problem.
 
 Two fixes. The obvious one is a 64-bit identifier in every frame; 8 bytes is affordable.
-**The better one, and what this spec adopts:**
+**The fixed-layout candidate uses:**
 
-- The dictionary's true identity is the **full SHA-256 of its canonical serialization.**
+- The dictionary's true identity is the **full SHA-256 of its canonical serialization** — the
+  frozen `obduck/sigdict-canonical/v1` form specified below.
 - At join, device A assigns a **1-byte `dict_id`**, unique within `(src, epoch)`, and binds
   it to that full hash in the authenticated `JoinAccept`.
 - RT frames carry only `dict_id`. **There is no collision risk at all** — A assigns the
@@ -147,6 +325,47 @@ One byte instead of eight, and the collision is eliminated rather than made impr
 
 **The full hash travels everywhere it is cheap:** the join handshake, the `ctl` dictionary
 push, and every run log header.
+
+### The dictionary hash is over `obduck/sigdict-canonical/v1` — frozen
+
+A hash is an identity only if every implementation hashes the same bytes. `signals.yaml` is
+the dictionary's *source*, not its identity, and YAML cannot supply one: it has no canonical
+form by design, since quoting style, key order, block versus flow, number formatting and
+anchors are all legal variations that change the bytes. Two conforming serializers would
+therefore compute two different hashes for the same dictionary, each conclude it held a
+dictionary the other did not, and refuse to interoperate under invariant 1 — the silent
+mismatch this whole section exists to prevent, arriving through the identity instead of
+through the frame.
+
+**The canonical serialization is `obduck/sigdict-canonical/v1`** (durable invariant: a later
+form takes a new name, it never redefines this one):
+
+- The **format name is the first line**, so a consumer knows which form it holds before
+  parsing anything else.
+- Every other line is `key=value`, sorted into one fixed total order — groups by name, slots
+  by ascending zero-padded index — in US-ASCII, with LF endings, no trailing whitespace, and
+  exactly one final newline.
+- Numbers are canonical decimal text. No float formatting is involved anywhere, because float
+  formatting is where independent implementations diverge first.
+- Documentation-only content — `description`, `note`, comments, source layout — is excluded.
+  Editing a comment must not change a dictionary's identity and force a re-handshake.
+- Retired slots **are** serialized. A tombstone says "never interpret this index", which is
+  part of the contract invariant 7 protects.
+
+**The canonical text is itself the stored artifact**, not a transient form produced on the way
+to a hash. The bytes stored are the bytes hashed, so a stored copy verifies directly and the
+question of whether it round-trips to the same identity never arises. That is what makes
+invariant 11 hold without ambiguity.
+
+Canonical YAML and RFC 8785 JSON canonicalization were both considered and rejected: the
+first means specifying a YAML subset and writing a conforming serializer per language, the
+second adds a second format to reason about along with ECMAScript number-formatting edge
+cases. Neither buys anything at this scale.
+
+A generated example is
+[`../schema/generated/sigdict_canonical_v1.txt`](../schema/generated/sigdict_canonical_v1.txt),
+and the byte-exact identity vector is
+[`../schema/testvectors/sigdict_identity_v1.json`](../schema/testvectors/sigdict_identity_v1.json).
 
 ### Time
 
@@ -187,13 +406,49 @@ ECU programming session. The correct rule:
 - Resume-from-offset remains, but resuming is an operator-visible decision for anything that
   writes to a vehicle, not an automatic reflex.
 
+### One typed object-transfer protocol
+
+Dictionary files, display bundles, logs, firmware and ECU packages use the same stream
+mechanism. The `OPEN` payload is a nanopb manifest with at least:
+
+```proto
+message ObjectManifest {
+  bytes      object_id          = 1;  // stable content identity
+  ObjectType object_type        = 2;
+  bytes      target_device_id   = 3;
+  string     target_hw          = 4;
+  uint32     format_version     = 5;
+  uint64     encoded_size       = 6;
+  uint64     decoded_size_limit = 7;
+  bytes      sha256             = 8;  // exactly 32 bytes
+}
+```
+
+Nanopb `.options` gives every `bytes` and `string` field a fixed `max_size`; decoding this
+manifest performs no dynamic allocation.
+
+The receiver rejects an unsupported type, wrong target, incompatible hardware/format, or
+size beyond its declared limit before accepting data. Chunks go to inactive staging. `CLOSE`
+can commit only after the exact encoded length and SHA-256 verify; otherwise the transfer
+fails and the previous object remains active. Activation is atomic.
+
+Display bundles are declarative data only. They may contain layouts, images, fonts, palettes
+and gauge-style parameters, but no scripts, bytecode, native modules or downloadable shaders.
+Decoders validate pixel dimensions and decoded size before allocation.
+
+ECU packages add a target ECU identity and an ECU-image-key signature over the canonical
+manifest and content hash. B transports the object but cannot authorize it. A accepts an ECU
+package only in `MAINTENANCE_RX`; successful staging does not change A's CAN mode.
+
 ## Is there a standard we should use instead?
 
 Partly yes, and the part that matters most is the part I was most likely to get wrong.
 
 | Layer | Verdict |
 |---|---|
-| **Handshake + pairwise secure channel** | **Adopt [Noise Protocol Framework](https://noiseprotocol.org/) (`Noise_XX` or `Noise_IK`).** `noise-c` is a portable MIT-licensed implementation. |
+| V1 provisioning authentication | Evaluate ESP-IDF `protocomm_security2` (SRP6a + AES-GCM) over a custom ESP-NOW transport; otherwise use a maintained PAKE. |
+| V1 runtime pairwise channel | Provision an independent random root secret per peer edge and derive purpose/direction-separated application keys plus any native ESP-NOW LMK. |
+| Conditional public/multi-owner join | Use a certificate-backed reviewed Noise handshake when that trust profile is triggered; do not burden V1 with it. |
 | Control messages | Keep nanopb. Already standard. |
 | Byte-stream framing | Keep COBS. Already standard. |
 | Bulk transfer / OTA | Consider `espressif/esp-now`'s OTA transport before writing ARQ. |
@@ -201,41 +456,127 @@ Partly yes, and the part that matters most is the part I was most likely to get 
 | Vehicle signal definitions | **Adopt DBC** — see `06`/D-021. |
 | CoAP block-wise, QUIC | Rejected. Impedance mismatch costs more than it saves. |
 
-### Exactly how much of Noise we use
+### MVP/V1 private-fleet pairwise key separation — frozen
 
-**Noise handshake only. We do not use Noise transport messages.** An earlier draft said both,
-which would have meant two AEAD layers managing the same nonces — incoherent, and it would
-have made the claim "Noise solves nonce management" false while we continued to manage those
-nonces ourselves.
+Certificates and Noise are deferred for the private V1 fleet. Provisioning assigns one
+independent 32-byte random **pair root** to each A/B, A/C, or B/C edge. Implementations must
+not use that root directly for packets or reuse it on another edge.
 
+The derivation is RFC 5869 HKDF-SHA-256, with extract and independently labelled expand
+operations. Inputs have fixed sizes:
+
+| Input | Size |
+|---|---:|
+| `pair_root` / IKM | 32 B |
+| `project_id` | 16 B |
+| `low_id`, `high_id` | 16 B each |
+
+`low_id` and `high_id` are the two stable device IDs sorted by unsigned lexicographic byte
+order. Equal IDs are invalid. All labels below are the exact case-sensitive ASCII bytes
+shown, followed by one `0x00` delimiter. `||` means byte concatenation.
+
+```text
+salt = SHA-256(
+    ASCII("OBDuck/pair-root/salt/v1") || 0x00 ||
+    project_id || low_id || high_id
+)
+
+prk = HKDF-Extract-SHA256(salt, pair_root)
+
+ctl(sender, receiver) = HKDF-Expand-SHA256(
+    prk,
+    ASCII("OBDuck/pair-root/ctl/v1") || 0x00 || sender_id || receiver_id,
+    32
+)
+
+espnow_lmk = HKDF-Expand-SHA256(
+    prk,
+    ASCII("OBDuck/pair-root/espnow-lmk/v1") || 0x00 || low_id || high_id,
+    16
+)
+
+join_proof(prover, verifier) = HKDF-Expand-SHA256(
+    prk,
+    ASCII("OBDuck/pair-root/join-proof/v1") || 0x00 || prover_id || verifier_id,
+    32
+)
 ```
-Noise_XX / Noise_IK handshake   ->  authenticated, forward-secret key agreement
-                                ->  Split() exports two session keys
-                                        |
-                                        v
-        those keys feed THE SAME transport construction specified above
-        (ChaCha20-Poly1305, explicit epoch + counter in the NetHeader)
-```
 
-So there is **one** transport construction in the system. `rt` uses it with the group key;
-`ctl` uses it with Noise-derived per-session keys. One nonce rule, one replay window, one set
-of test vectors.
+Thus the derived values are:
 
-**Why not Noise transport mode:** its nonce is an implicit per-message counter that assumes
-in-order delivery. Over a lossy datagram link a dropped `ctl` fragment desynchronises it —
-the identical failure that made our own implicit counter wrong. **WireGuard, which is built
-on `Noise_IK`, does exactly what we are doing here**: it uses the Noise handshake and then
-carries an explicit 64-bit counter in every data packet. This is the established pattern for
-Noise over datagrams, not a deviation from it.
+- 32-byte application CTL key low→high;
+- 32-byte application CTL key high→low;
+- one 16-byte native ESP-NOW LMK shared by that peer edge;
+- 32-byte join/key-possession proof keys in either required direction.
 
-**What Noise still buys us**, and it is the part most likely to be got wrong by hand: proof
-of possession of the certified private key, transcript binding, forward secrecy, correct
-key separation between directions, and a formally analysed handshake instead of one
-assembled from primitives.
+Never slice one large output into these purposes, omit Extract, substitute a zero salt, or
+use a human-readable UUID representation. Directional labels prevent reflection; project and
+canonical peer context prevent cross-project/edge reuse. This construction follows RFC 5869;
+its `info` parameter is specifically intended to bind output keys to protocol context.
 
-The group-keyed `rt` broadcast sits outside Noise's model entirely — Noise is pairwise. Its
-insider limitation is documented rather than papered over; see
-[`05-security.md`](05-security.md).
+#### Frozen KDF vector 1
+
+Full machine-readable values live in
+[`../schema/testvectors/pair_root_kdf_v1.json`](../schema/testvectors/pair_root_kdf_v1.json).
+
+| Value | Hex |
+|---|---|
+| `pair_root` | `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f` |
+| `project_id` | `00112233445566778899aabbccddeeff` |
+| `low_id` | `102132435465768798a9babcbddcedfe` |
+| `high_id` | `2031425364758697a8b9cadbecfd0e1f` |
+| `salt` | `00e43bd2317c12213b9ad5b86a38412ec090a23000a19c09b31f461ba4c4d1b5` |
+| `prk` | `1a93a36437b242db1d5670a2464deaa14b72df010061ffe39f25ee3917e3cf5a` |
+| CTL low→high | `a4489e6dbbb4f775a3a13e5c3c149a47ae6a30d94bc223fb7e004bbea4cb43b6` |
+| CTL high→low | `86e57a2632fde976591e18ecc564df39f9ff1b533a175c186e3c9defc5be06c4` |
+| ESP-NOW LMK | `42a195bbab9a1fe8be6728043509113c` |
+| Join proof low→high | `a8cd57518a58428447178988b8730188fbefb3c0ebd74f83a72feda00e40d73a` |
+| Join proof high→low | `f4699c84e96febd2e36201e03d3aa6b55e400b6591d16a0dc0bb4fd94c27e6e9` |
+
+Application `ctl` then uses the same explicit `(src, epoch, counter)` nonce and replay rules
+as the transport above. Native ESP-NOW encryption is defence in depth and link delivery; it
+does not replace application authentication or permission checks.
+
+This has no forward secrecy: compromise of a pair root exposes recordings for that pair.
+That is an accepted V1 private-fleet tradeoff. A certificate/Noise design can return when a
+real third-party or multi-owner requirement justifies its cost.
+
+### Conditional public/multi-owner session profile
+
+If the triggers in [`05-security.md`](05-security.md) are met, a certificate-backed Noise
+handshake replaces provisioned pair roots for session establishment. Use Noise for the
+handshake and key split, then feed its direction-separated outputs into this document's
+datagram transport with explicit transmitted counters. Do not use Noise transport messages
+with implicit counters on lossy ESP-NOW.
+
+This profile adds proof of certified-key possession, transcript binding, and forward secrecy.
+It reuses `NetHeader`, RT/CTL bodies, replay windows, object transfer, and permissions. Exact
+pattern choice (`IK`, `XX`, or another reviewed pattern), certificate encoding, revocation,
+and vectors are intentionally not frozen until the profile has a real owner-transfer or
+third-party enrollment requirement.
+
+### V1 administrator and per-device management envelopes
+
+Two nested end-to-end channels can travel inside an ordinary B relay/transport message:
+
+- Electron↔A roster envelopes derive AEAD keys from `project_admin_key` and bind a fresh
+  one-use A challenge, A boot identity, current/next project revisions, transaction ID, and
+  expiry.
+- Electron↔A runtime-control envelopes use a separate purpose-derived key from
+  `project_admin_key` and bind the Console identity, A boot nonce, project/state revision,
+  request ID, desired state, and deadline. This is the V1 path by which B relays a command
+  without gaining the ability to create one.
+- Electron↔C secret configuration/repair envelopes derive AEAD keys from that C's unique
+  `device_management_root` and bind project revision, target device ID, transaction ID,
+  expiry, and configuration hash.
+
+B sees routing metadata and ciphertext only. In particular, A/C pair roots must never occur
+in B-readable payload. As with pair-root derivation, the exact KDF labels, nonce fields,
+canonical serialization, maximum plaintext size, and byte-exact vectors remain a normative
+gate before implementation.
+
+The group-keyed `rt` broadcast is separate from pairwise control. Its insider limitation is
+documented rather than papered over; see [`05-security.md`](05-security.md).
 
 ## Test vectors are part of the specification
 
@@ -244,13 +585,36 @@ insider limitation is documented rather than papered over; see
 1. **Nonce construction** — `(src, epoch, counter)` → 12-byte nonce, including epoch
    rollover and counter-exhaustion cases.
 2. **AEAD** — fixed key, nonce, AAD and plaintext → exact expected ciphertext and tag.
-3. **RT encode/decode** — a multi-group frame with sparse `present` bitmaps, byte-exact.
+3. **Selected RT encode/decode** — nanopb golden messages if the spike passes; otherwise a
+   fixed-layout multi-group frame with sparse `present` bitmaps, byte-exact.
 4. **Endianness and float** — a frame containing `+0.0`, `-0.0`, NaN, ±Inf, denormals, and
    values near `f32` precision boundaries.
-5. **48-bit time** — values across the 32-bit boundary, proving the old wrap is gone.
+5. **Time width** — values across the 32-bit boundary using the representation selected by
+   the RT spike; the fixed fallback uses `u48`.
 6. **Replay window** — ordered, reordered, duplicate, and stale-epoch sequences with
-   expected accept/reject verdicts.
+   expected accept/reject verdicts, plus an epoch advance: accepted, window reset, and a
+   counter already seen under the previous epoch accepted again under the new one.
+7. **Pair-root KDF** — fixed project/device IDs and root → exact directional `ctl`, LMK,
+   and join-proof keys, including reversed sender/receiver cases.
+8. **Beacon bodies** — byte-exact `ProjectBeacon` and `StatusBeacon` bodies and protected
+   packets, including wrong project/revision, reserved-bit handling, and candidate MAC binding
+   to receive metadata rather than an untrusted body field.
+9. **Command authority and boot identity** — zero-nonce `GetStatus` accepted; an authenticated
+   Gauge mutation rejected even with the current nonce; an authorized Console zero-nonce
+   mutation rejected; its current-nonce mutation accepted; its stale nonce rejected after
+   target reboot; and duplicate-result cache behavior within and across boot identities.
+10. **Administrator/control envelopes** — an A challenge plus roster mutation, and a Console
+   runtime command plus target boot nonce → exact ciphertext/tag and accept/reject results for
+   replay, wrong authority, wrong boot, wrong revision, expiry/deadline, and mutation.
+11. **Device-management envelope** — fixed C management root and manager-peer patch → exact
+   ciphertext/tag plus wrong-device, wrong-project, stale-revision, and replay failures.
+12. **Provisioning bootstrap** — byte-exact discovery and PAKE fragment envelopes, boundary
+    lengths, reordering/duplicate behavior, timeout, and unsupported major version.
 
-**The C and TypeScript implementations must both pass the same vectors.** That is the only
-thing that reliably keeps firmware and the Electron app from drifting apart — more reliable
-than shared codegen, which guarantees the same *structure* but not the same *interpretation*.
+Every production endpoint that implements a format must pass that format's vectors. For MVP
+radio classes 1–8, the endpoints are Hub/Gauge firmware: run the host-built firmware tests and
+the two-board bench; do not add an otherwise unused Console radio implementation. For class 9
+and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass because
+they are the actual command/USB endpoints. V1 similarly requires TypeScript for the
+Console-originated envelope classes 10–12. This endpoint rule catches interpretation drift
+without creating test-only production protocol stacks.

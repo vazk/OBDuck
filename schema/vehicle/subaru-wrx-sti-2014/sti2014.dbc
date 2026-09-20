@@ -1,0 +1,30 @@
+VERSION "OBDuck PLACEHOLDER profile - 2014 Subaru WRX STI"
+
+NS_ :
+
+BS_:
+
+BU_: HUB ECU TRANS
+
+// =====================================================================
+// PLACEHOLDER. NOT MEASURED. NOT THE CAR.
+//
+// Every frame id, bit offset, scale and offset below is invented so the
+// toolchain and the host replay fixture have something to run against.
+// None of it came from a 2014 STI.
+//
+// MVP-PLAN.md step 2's vehicle half replaces this file with a DBC built
+// from a real passive capture taken through a known-good USB-CAN adapter.
+// Until then, no value decoded through this file means anything about a
+// real vehicle. See provenance.yaml.
+// =====================================================================
+
+BO_ 320 ENGINE_DATA: 8 ECU
+ SG_ EngineSpeed : 0|16@1+ (0.25,0) [0|16383.75] "rpm" HUB
+ SG_ ThrottlePosition : 16|8@1+ (0.5,0) [0|127.5] "pct" HUB
+
+BO_ 322 VEHICLE_DATA: 8 TRANS
+ SG_ VehicleSpeed : 7|16@0+ (0.0625,0) [0|4095] "kph" HUB
+
+CM_ BO_ 320 "PLACEHOLDER passive powertrain frame, Intel bit order.";
+CM_ BO_ 322 "PLACEHOLDER passive vehicle frame, Motorola bit order, so the reader exercises both.";

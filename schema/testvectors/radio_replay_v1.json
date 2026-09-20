@@ -1,0 +1,550 @@
+{
+  "spec": "OBDuck radio replay window v1",
+  "wire_format_class": 6,
+  "reference": "docs/14-wire-format.md section 'Replay protection'",
+  "rules": [
+    "State is kept per src: the highest (epoch, counter) seen plus a 64-bit sliding bitmap below it.",
+    "A lower epoch is rejected.",
+    "A higher epoch is accepted and restarts the window, because that sender's counter space is new.",
+    "Within an epoch, a counter already seen or more than 64 below the highest is rejected.",
+    "A rejected frame never updates the window.",
+    "The window is updated only after the frame authenticates.",
+    "A higher epoch is accepted once the frame authenticates, and the receiver resets its window to that epoch with the counter bitmap cleared.",
+    "No bound is placed on how far the epoch may advance, and no separate re-proof is required first.",
+    "Because the window is cleared, a counter already seen under the previous epoch is accepted again under the new one."
+  ],
+  "window_bits": 64,
+  "sequences": [
+    {
+      "name": "ordered_frames_are_all_accepted",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 0,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 1,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 2,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 3,
+          "expected": "ACCEPT"
+        }
+      ]
+    },
+    {
+      "name": "an_exact_duplicate_is_rejected",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 10,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 10,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 1,
+          "counter": 11,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 11,
+          "expected": "REJECT_DUPLICATE"
+        }
+      ]
+    },
+    {
+      "name": "reordered_frames_inside_the_window_are_accepted_once_each",
+      "src_hex": "01",
+      "note": "rt is a lossy broadcast that arrives out of order. A strict monotonic rule would drop legitimate frames.",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 100,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 98,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 99,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 98,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 1,
+          "counter": 99,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 1,
+          "counter": 101,
+          "expected": "ACCEPT"
+        }
+      ]
+    },
+    {
+      "name": "the_window_edge_is_inclusive_at_sixty_four_and_closed_beyond_it",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 1000,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 936,
+          "expected": "ACCEPT",
+          "note": "1000 - 64: the oldest counter the window can still prove."
+        },
+        {
+          "epoch": 1,
+          "counter": 936,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 1,
+          "counter": 935,
+          "expected": "REJECT_BELOW_WINDOW",
+          "note": "65 below the highest. The window can no longer prove it was not seen, so it fails closed."
+        },
+        {
+          "epoch": 1,
+          "counter": 0,
+          "expected": "REJECT_BELOW_WINDOW"
+        }
+      ]
+    },
+    {
+      "name": "a_jump_past_the_window_clears_what_it_can_no_longer_represent",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 10,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 11,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 200,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 137,
+          "expected": "ACCEPT",
+          "note": "200 - 63, still inside the window after the jump."
+        },
+        {
+          "epoch": 1,
+          "counter": 136,
+          "expected": "ACCEPT",
+          "note": "200 - 64, the edge."
+        },
+        {
+          "epoch": 1,
+          "counter": 135,
+          "expected": "REJECT_BELOW_WINDOW"
+        },
+        {
+          "epoch": 1,
+          "counter": 11,
+          "expected": "REJECT_BELOW_WINDOW"
+        }
+      ]
+    },
+    {
+      "name": "a_shift_of_exactly_sixty_four_keeps_only_the_previous_highest",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 500,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 499,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 564,
+          "expected": "ACCEPT",
+          "note": "Exactly 64 above the previous highest."
+        },
+        {
+          "epoch": 1,
+          "counter": 500,
+          "expected": "REJECT_DUPLICATE",
+          "note": "Still representable, at the far edge of the window."
+        },
+        {
+          "epoch": 1,
+          "counter": 499,
+          "expected": "REJECT_BELOW_WINDOW",
+          "note": "Pushed out of the window entirely, so it fails closed rather than being re-accepted."
+        }
+      ]
+    },
+    {
+      "name": "a_lower_epoch_is_always_a_replay",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 5,
+          "counter": 10,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 4,
+          "counter": 999999,
+          "expected": "REJECT_STALE_EPOCH",
+          "note": "A huge counter does not rescue a stale epoch."
+        },
+        {
+          "epoch": 4,
+          "counter": 0,
+          "expected": "REJECT_STALE_EPOCH"
+        },
+        {
+          "epoch": 5,
+          "counter": 11,
+          "expected": "ACCEPT"
+        }
+      ]
+    },
+    {
+      "name": "a_higher_epoch_restarts_the_counter_space",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 5,
+          "counter": 4000,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 6,
+          "counter": 0,
+          "expected": "ACCEPT",
+          "note": "The sender rebooted. Counter 0 is new, not a replay."
+        },
+        {
+          "epoch": 6,
+          "counter": 0,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 5,
+          "counter": 4001,
+          "expected": "REJECT_STALE_EPOCH"
+        }
+      ]
+    },
+    {
+      "name": "a_rejected_frame_never_moves_the_window",
+      "src_hex": "01",
+      "note": "Otherwise a forged frame would push the window past every legitimate frame still in flight.",
+      "steps": [
+        {
+          "epoch": 2,
+          "counter": 50,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 4000000,
+          "expected": "REJECT_STALE_EPOCH"
+        },
+        {
+          "epoch": 2,
+          "counter": 50,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 2,
+          "counter": 51,
+          "expected": "ACCEPT"
+        }
+      ]
+    },
+    {
+      "name": "each_sender_has_its_own_window",
+      "multi_sender": true,
+      "steps": [
+        {
+          "src_hex": "01",
+          "epoch": 1,
+          "counter": 100,
+          "expected": "ACCEPT"
+        },
+        {
+          "src_hex": "20",
+          "epoch": 1,
+          "counter": 1,
+          "expected": "ACCEPT",
+          "note": "A low counter from a different sender is not a replay."
+        },
+        {
+          "src_hex": "20",
+          "epoch": 1,
+          "counter": 1,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "src_hex": "01",
+          "epoch": 1,
+          "counter": 101,
+          "expected": "ACCEPT"
+        },
+        {
+          "src_hex": "21",
+          "epoch": 9,
+          "counter": 0,
+          "expected": "ACCEPT"
+        }
+      ]
+    },
+    {
+      "name": "the_counter_and_epoch_limits_are_ordinary_values_to_a_receiver",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 65535,
+          "counter": 4294901760,
+          "expected": "ACCEPT",
+          "note": "The last nonce a sender can issue."
+        },
+        {
+          "epoch": 65535,
+          "counter": 4294901760,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 65534,
+          "counter": 4294901760,
+          "expected": "REJECT_STALE_EPOCH"
+        }
+      ]
+    },
+    {
+      "name": "an_epoch_advance_clears_the_bitmap_so_old_counters_are_new_again",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 5,
+          "counter": 100,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 5,
+          "counter": 99,
+          "expected": "ACCEPT",
+          "note": "Recorded in the bitmap below the highest."
+        },
+        {
+          "epoch": 5,
+          "counter": 98,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 5,
+          "counter": 98,
+          "expected": "REJECT_DUPLICATE"
+        },
+        {
+          "epoch": 6,
+          "counter": 98,
+          "expected": "ACCEPT",
+          "note": "The same counter the previous epoch rejected as a duplicate. The sender rebooted, so its counter space is new and the bitmap is cleared."
+        },
+        {
+          "epoch": 6,
+          "counter": 99,
+          "expected": "ACCEPT",
+          "note": "Also already seen under epoch 5, and also new here."
+        },
+        {
+          "epoch": 6,
+          "counter": 98,
+          "expected": "REJECT_DUPLICATE",
+          "note": "Within the new epoch the ordinary rules resume immediately."
+        },
+        {
+          "epoch": 5,
+          "counter": 200,
+          "expected": "REJECT_STALE_EPOCH",
+          "note": "The window moved to epoch 6 and never moves back."
+        }
+      ]
+    },
+    {
+      "name": "the_epoch_may_advance_by_any_distance_with_no_bound",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 1,
+          "counter": 5000,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 65535,
+          "counter": 0,
+          "expected": "ACCEPT",
+          "note": "65534 epochs ahead. A Gauge left unpowered while the Hub boots daily returns this far behind, and any bound would make it permanently deaf."
+        },
+        {
+          "epoch": 65535,
+          "counter": 1,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 1,
+          "counter": 5001,
+          "expected": "REJECT_STALE_EPOCH",
+          "note": "Accepting the advance is not the same as forgetting it."
+        }
+      ]
+    },
+    {
+      "name": "the_first_frame_of_a_higher_epoch_is_accepted_with_no_re_proof_first",
+      "src_hex": "20",
+      "steps": [
+        {
+          "epoch": 9,
+          "counter": 77,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 10,
+          "counter": 4294901760,
+          "expected": "ACCEPT",
+          "note": "The very first frame at the new epoch, and at the sender's largest issuable counter. No handshake, probe or intermediate frame is required before it."
+        },
+        {
+          "epoch": 10,
+          "counter": 4294901759,
+          "expected": "ACCEPT",
+          "note": "One below the new highest: the fresh window covers it."
+        },
+        {
+          "epoch": 10,
+          "counter": 4294901696,
+          "expected": "ACCEPT",
+          "note": "Exactly 64 below, the far edge of the fresh window."
+        },
+        {
+          "epoch": 10,
+          "counter": 4294901695,
+          "expected": "REJECT_BELOW_WINDOW",
+          "note": "65 below. The reset gives a new epoch a whole window, not an unbounded memory."
+        }
+      ]
+    },
+    {
+      "name": "a_counter_the_old_window_could_not_represent_is_accepted_after_the_advance",
+      "src_hex": "01",
+      "steps": [
+        {
+          "epoch": 3,
+          "counter": 100000,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 3,
+          "counter": 0,
+          "expected": "REJECT_BELOW_WINDOW",
+          "note": "Far below the highest, so the window can no longer prove it was not seen."
+        },
+        {
+          "epoch": 4,
+          "counter": 0,
+          "expected": "ACCEPT",
+          "note": "The identical value, now under the rebooted sender's new epoch. This is the frame a Hub sends first after a power cycle."
+        },
+        {
+          "epoch": 4,
+          "counter": 100000,
+          "expected": "ACCEPT"
+        },
+        {
+          "epoch": 3,
+          "counter": 100001,
+          "expected": "REJECT_STALE_EPOCH"
+        }
+      ]
+    },
+    {
+      "name": "one_sender_advancing_its_epoch_does_not_disturb_another",
+      "multi_sender": true,
+      "steps": [
+        {
+          "src_hex": "01",
+          "epoch": 2,
+          "counter": 10,
+          "expected": "ACCEPT"
+        },
+        {
+          "src_hex": "20",
+          "epoch": 2,
+          "counter": 10,
+          "expected": "ACCEPT"
+        },
+        {
+          "src_hex": "01",
+          "epoch": 900,
+          "counter": 0,
+          "expected": "ACCEPT",
+          "note": "Only 0x01's window resets."
+        },
+        {
+          "src_hex": "20",
+          "epoch": 2,
+          "counter": 10,
+          "expected": "REJECT_DUPLICATE",
+          "note": "0x20's window still remembers its own epoch 2."
+        },
+        {
+          "src_hex": "20",
+          "epoch": 2,
+          "counter": 11,
+          "expected": "ACCEPT"
+        },
+        {
+          "src_hex": "01",
+          "epoch": 2,
+          "counter": 11,
+          "expected": "REJECT_STALE_EPOCH",
+          "note": "The same (epoch, counter) 0x20 just accepted is stale for 0x01."
+        }
+      ]
+    }
+  ]
+}

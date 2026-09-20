@@ -1,5 +1,19 @@
 # Security and provisioning
 
+## Scope
+
+The threat model and safety rules in this document are system-wide. The concrete identity
+and join mechanisms are **trust profiles**:
+
+- **Private fleet (MVP/V1):** symmetric pair roots, an Electron/A project-administration
+  key, USB or displayed-code PAKE provisioning, and a revisioned roster.
+- **Public/multi-owner extension:** per-device public-key identity, certificates/revocation,
+  and a Noise-based join. This is not implemented in MVP/V1, but remains the intended
+  expansion when third-party devices, ownership transfer, or remote enrollment require it.
+
+The profile may change without weakening the invariants: B's transport role is not authority,
+A enforces permissions, `rt` is advisory, and ECU-image authorization remains separate.
+
 ## Threat model (state it, or you'll build the wrong thing)
 
 What we are actually defending against, in priority order:
@@ -25,66 +39,69 @@ trivially jammable and there is nothing to be done about it.
   broadcast telemetry cannot use it at all — and the encrypted-peer ceiling (17 max,
   default 7) caps your fleet. Use it for unicast as defence in depth; do not rely on it.
 
-## Device identity
+## Private-fleet device identity (MVP/V1)
 
-Each device gets a **per-device keypair generated on first boot**, never leaving the chip.
+V1 is a private symmetric-key fleet. Electron assigns a stable random device ID; MAC
+addresses and user-visible labels are attributes, not identity or authorization. Each pair
+of peers gets an independent random key, and A holds the active roster.
 
-- X25519 for key agreement, Ed25519 for signatures (libsodium is available as an ESP-IDF
-  component; mbedTLS also ships with IDF and ESP32-S3 has hardware AES/SHA acceleration).
-- Private key in NVS **with flash encryption enabled**. Without flash encryption this is
-  theatre — anyone with a SOIC clip reads it out.
-- **Enable Secure Boot v2 and flash encryption on production units.** This is the single
-  highest-leverage security step and it is a one-way eFuse burn, so decide *before* you
-  build twenty boards. Keep a separate "development" build config with them off.
-- Optional upgrade: ESP32-S3's **HMAC peripheral** can use an eFuse key that software can
-  never read, only invoke. Deriving device secrets through it means even a full firmware
-  compromise doesn't leak the root secret.
+The V1 project has a `project_admin_key` held only by Electron and device A. Electron derives
+separate purpose keys from it for roster operations and runtime-control envelopes, keeping
+both authenticated end to end even when B carries the bytes. A roster mutation binds a fresh
+one-use A challenge, boot identity, project revision, transaction ID, and expiry. A runtime
+command binds Console identity, A boot nonce, project/state revision, request ID, desired
+state, and deadline. B cannot read newly assigned A/device roots, authorize a member, create a
+runtime command, or replay an old mutation; it receives only the pairwise roots needed for its
+own links.
+Each C also has a unique `device_management_root` shared only with Electron. It protects
+secret-bearing configuration and repair patches carried through B, including the A/C root
+when A is connected after C.
 
-> **SUPERSEDED IN PART (D-013).** This document describes device B as the network owner.
-> The refined model splits that role: the **owner** is an offline signing key held by the
-> desktop tooling, and the **manager** is **device A**. USB commissioning below is unchanged
-> and remains the mechanism. See [`11-addressing-and-roles.md`](11-addressing-and-roles.md)
-> for the join flow, the roster, and the advertised-vs-granted capability distinction.
+- Store persistent keys in protected NVS with flash encryption enabled.
+- Enable Secure Boot v2 and flash encryption on production units. These are one-way eFuse
+  decisions, so keep distinct development and production configurations.
+- A production design may use the ESP32-S3 HMAC peripheral/eFuse-backed derivation so root
+  material is not directly readable by application software.
+- Public-key device certificates, CRLs, and multi-owner delegation are deferred until a
+  public or third-party device ecosystem makes them necessary.
 
-## Provisioning — the join ceremony
+A future standalone B may take custody of the project-administrator service only through an
+explicit credential-transfer ceremony. Being type B or holding the A/B transport root does
+not grant that authority.
+
+## Private-fleet provisioning — the join ceremony
 
 The security of the whole system reduces to: *how does a device prove it is allowed in?*
 
-**Recommendation: physical possession over USB.** Device B (the laptop bridge) is the
-network owner. To enrol any device, you plug it into the laptop with a USB-C cable and the
-Electron app writes the network credentials over USB.
+MVP uses direct USB provisioning. V1 device C may omit exposed USB and uses the wireless
+ceremony in [`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md):
 
-Why this is the right answer here:
-- **Zero RF attack surface during enrolment.** There is no over-the-air window for a
-  nearby attacker to race or MITM. Most provisioning vulnerabilities live in that window.
-- The authorisation gesture — plugging in a cable — is unambiguous, requires physical
-  access, and needs no UI on the device being enrolled (important for device A, which has
-  no screen or buttons).
-- It's less code than any over-the-air scheme.
-- Device A is provisioned on the bench before it goes in the car; a type-C display is
-  provisioned when you first set it up. Neither needs field re-enrolment often.
+1. A five-second press on C opens a two-minute window on a fixed commissioning channel.
+2. C shows a fresh random eight-digit code and allows at most three failed attempts.
+3. B reports the nearby candidate to Electron and forwards opaque frames.
+4. Electron and C use the entered code in an end-to-end PAKE. The code is neither sent in
+   plaintext nor used as a project key.
+5. Electron stages pending records on A and B, commits C atomically, and A activates the
+   member only after C proves possession of its A-to-C key.
 
-The flow:
+The implementation spike first evaluates ESP-IDF `protocomm_security2` (SRP6a + AES-GCM)
+over a custom ESP-NOW transport. Do not substitute a custom PIN/HMAC or PIN/ECDH exchange:
+a PAKE is specifically required to prevent a captured transcript from becoming an offline
+code oracle.
 
-```
-1. New device boots unprovisioned, enumerates as USB CDC.
-2. Electron app reads device_id + public key, shows the user: "Enrol <device_id>, type C?"
-3. User confirms in the app.
-4. App writes: network_id, group_key (for rt AEAD), owner_pubkey, role, and a
-   membership certificate = Sign(owner_privkey, device_pubkey || role || network_id || not_after).
-5. Device stores these in encrypted NVS and reboots provisioned.
-```
+The displayed code, PAKE keys, and `project_admin_key` are never B credentials. Proximity
+and RSSI only improve candidate selection. A forged beacon may create UI noise but cannot
+complete PAKE.
 
-**If you later want over-the-air enrolment** (you probably will, for convenience), the
-fallback should be: a physical button held on the joining device puts it in a 60-second
-pairing window; ECDH over ESP-NOW; and the resulting short authentication string (6 digits
-derived from the shared secret) must be **compared and confirmed on both the Electron app
-and the device** — on a type-C display you can show the digits, and for device A you'd need
-a button-press confirm. This is the SAS/numeric-comparison pattern from Bluetooth pairing,
-and it is what actually defeats an active MITM. Espressif's `espressif/esp-now` component
-implements ECDH + AES128-CCM provisioning and is worth reading as a starting point — but
-note its default flow trusts whoever is in the pairing window, which is exactly the gap the
-numeric comparison closes.
+Device A retains USB-C and normally receives the initial project image directly. If C
+devices are prepared before A, they remain in an explicit waiting state until A receives
+the complete roster and confirms their join proofs. Wireless A provisioning is optional and
+requires a physical button plus a trusted per-unit code/QR; a button alone is insufficient.
+
+Provisioned C devices expose repair for their current project. Re-homing needs a distinct
+factory-reset gesture. Removing a member deletes its pairwise keys and rotates the broadcast
+group key. Hidden UART/boot/debug fixture pads remain available even when the consumer USB
+connector is absent.
 
 ## Cryptography on the wire
 
@@ -93,7 +110,7 @@ numeric comparison closes.
 **Any device holding the `rt` group key can forge a valid broadcast.** AEAD gives integrity
 against *outsiders*; it says nothing about which insider sent a packet. So a compromised
 display can fabricate believable gauge data and send it directly to another display, and
-signed grants enforced by device A cannot prevent it — A is not in the path.
+roster permissions enforced by device A cannot prevent it — A is not in the path.
 
 Making device A the sole publisher (D-019) is right and is done, but **it does not fix
 this** — displays still hold the key.
@@ -130,7 +147,8 @@ Link-layer encryption is unavailable for broadcast, so do it at the app layer:
 
 - **ChaCha20-Poly1305** (or AES-128-GCM — the S3 has an AES accelerator, but ChaCha20 is
   fast enough at these rates and has no timing-attack footguns).
-- Key: the **group key**, distributed at provisioning, rotated on membership change.
+- Private-fleet key: the **group key**, delivered only after activation and rotated when a
+  member is removed.
 - **Nonce = `src (1 B) || epoch (2 B) || counter (4 B) || zeros (5 B)`**, with epoch and
   counter **transmitted** in the NetHeader and authenticated as AAD. Never random, never
   reused. See [`14-wire-format.md`](14-wire-format.md), which is normative — an implicit
@@ -139,30 +157,67 @@ Link-layer encryption is unavailable for broadcast, so do it at the app layer:
   and drop anything old or already-seen.
 - 16 B tag on a 144 B frame is 11% overhead. Acceptable.
 
-### Control unicast (`ctl`)
+### Private-fleet control unicast (`ctl`)
 
-- Per-peer session key from ECDH between the two devices' long-term keys, plus ephemerals,
-  established on first contact and cached. Forward secrecy is cheap here.
-- Same AEAD, per-session nonce counters.
-- Optionally *also* enable ESP-NOW's native LMK encryption for this traffic. Belt and
-  braces, and it's a config flag.
+- MVP/V1 uses independent pair roots installed by provisioning. The frozen RFC 5869
+  HKDF-SHA-256 construction in [`14-wire-format.md`](14-wire-format.md) binds project ID,
+  canonical peer IDs, purpose, and direction and derives CTL, native LMK, and join-proof
+  keys. Runtime freshness comes from transmitted epoch/counter state; the root derivation
+  itself is stable for the life of that project edge.
+- Use AEAD with transmitted replay state. Never treat delivery success or a peer MAC as
+  authentication.
+- Enable ESP-NOW's native per-peer LMK encryption where peer limits allow it, as defence in
+  depth rather than as the only application authorization check.
+- A/B, A/C, and B/C edges never reuse one pair's key for another pair.
 
-### Membership and revocation
+The persisted transport `epoch` and random per-target `boot_nonce` are independent. The
+first prevents sender nonce reuse; the second rejects a command captured before its target
+rebooted. `GetStatus` is the harmless bootstrap query that returns the current boot nonce;
+every state-changing command must already carry it.
 
-Every device presents its membership certificate on first contact; peers verify it against
-the owner's public key. A short `not_after` (say 1 year) plus a revocation list pushed over
-`ctl` gives you a way to kick out a lost device. Without this, "revocation" means
-re-provisioning every device by hand.
+Command freshness is not command authority. In MVP/V1 the Console is the only principal
+allowed to mutate Hub runtime/logging state. A valid A/C pairwise key allows a Gauge to prove
+its peer and query status, but the Hub still rejects every Gauge-originated mutation. In V1,
+B may relay an end-to-end authenticated Console command but cannot originate one with its
+ordinary Bridge credential.
+
+### Private-fleet membership and revocation
+
+Device A's revisioned roster is the V1 membership authority. Electron authenticates roster
+transactions with `project_admin_key`; B can transport but cannot create them. A new member
+remains pending until it proves its assigned pairwise key. Removing it deletes pairwise
+material from A and B and rotates the application broadcast key for remaining displays.
+
+This intentionally optimizes for one private owner. Certificates, expiry, and signed CRLs
+return only if multi-owner or third-party enrollment becomes a real requirement.
+
+### Conditional public/multi-owner trust profile
+
+When one device must move between owners, independently built devices must join without
+pre-shared project roots, or enrollment must happen remotely, add a separate profile:
+
+- a stable per-device signing/key-agreement identity generated on the device;
+- an owner/project certificate carrying stable ID and permissions, but no logical address;
+- certificate expiry and signed revocation;
+- a reviewed Noise handshake for proof of possession, transcript binding, forward secrecy,
+  and directional session keys;
+- logical addresses assigned/leased by A at join rather than treated as identity.
+
+That profile reuses the same RT/CTL application semantics, permissions, object staging, and
+device IDs. It is a conditional extension—not a requirement to burden the V1 private fleet,
+and not something V1's symmetric profile permanently rules out.
 
 ## Phase 2: authorising an ECU flash
 
 This is the one place where a security failure has physical consequences, so it gets its
 own rules:
 
-1. **The ECU image must be signed by the owner key**, end to end, laptop → device A.
-   Device A verifies the signature itself. It does not trust "device B told me to".
-2. **A physical write-enable on device A** (jumper/button) that firmware cannot override.
-   Read-only is the power-on default, always.
+1. **The ECU image must be signed by the separate ECU-image key**, end to end, laptop →
+   device A. Device A verifies the signature itself. It does not trust "device B told me to".
+2. **A guarded `PROGRAM_ENABLE` switch on device A.** Firmware requires a fresh OFF-to-ON
+   transition after the current package is staged and refuses programming if A booted with
+   the switch on. This is operator consent, not a hardware security boundary; `TX_ENABLE`
+   remains the electrical transmit gate.
 3. **Interlocks**: refuse a programming session unless vehicle speed is 0 and battery
    voltage is above a threshold (a flash that browns out mid-write is how ECUs die).
 4. **Archive before write**: device A reads back and uploads the existing image, and the
@@ -171,16 +226,34 @@ own rules:
    one-click flashing.
 6. **Replay protection on the command itself** — a signed flash authorisation includes a
    nonce from device A and an expiry, so a captured one cannot be replayed later.
+7. **Staging is not programming** — B may place A in `MAINTENANCE_RX` and deliver one typed
+   package, but A stays listen-only until every signature, switch and vehicle interlock passes.
 
 ## Checklist
 
+System-wide:
+
 - [ ] Secure Boot v2 + flash encryption enabled on production units
-- [ ] Per-device keypair, generated on device, never transmitted
 - [ ] No shared secret compiled into firmware
-- [ ] Group key rotated on membership change
 - [ ] AEAD nonces are counters, persisted across reboot, never reused
 - [ ] Replay window on every receiver
-- [ ] Membership certificates with expiry + a revocation path
-- [ ] Physical write-enable gates all CAN TX
+- [ ] `TX_ENABLE` physically gates CAN TX; `PROGRAM_ENABLE` requires a fresh physical action
 - [ ] ECU images verified by signature on device A, not on the host
 - [ ] Threat model documented and reviewed once real hardware exists
+
+MVP/V1 private-fleet profile:
+
+- [ ] Independent random key for every provisioned peer edge
+- [ ] `project_admin_key` stored only by Electron and A; V1 B can relay but cannot authorize
+      roster changes or originate runtime commands
+- [ ] Every authenticated Gauge mutation is rejected; A/C keys authorize status/peer proof only
+- [ ] Group key rotated when a member is removed
+- [ ] PAKE provisioning has a physical window, fresh code, attempt limit, and no offline
+      code oracle
+- [ ] Roster changes use staged commit, join proof, revision checks, expiry, and recovery
+
+Conditional public/multi-owner profile, when triggered:
+
+- [ ] Per-device private keys generated and protected on-device
+- [ ] Certificate expiry, revocation, ownership transfer, and recovery are specified
+- [ ] Noise handshake and address-lease vectors interoperate across C and TypeScript

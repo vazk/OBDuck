@@ -1,0 +1,138 @@
+# =====================================================================
+# Diagnostic companion to sti2014.dbc - the request/response half of the
+# VehicleProfile.
+#
+# PARTLY PLACEHOLDER. Read this before trusting anything below.
+#
+#   REAL       the PID numbers and their transforms. These are standard
+#              OBD-II service 01 definitions (SAE J1979); the arithmetic
+#              is not invented and will not change when the car is
+#              captured.
+#   PLACEHOLDER whether a 2014 STI answers each of them, how fast it
+#              answers, the request/response CAN ids actually in use, and
+#              the poll cycle that fits the measured budget. MVP-PLAN.md
+#              step 2 requires the polling budget to be *measured*, not
+#              assumed. It has not been measured.
+#
+# Scale factors are exact rationals (scale_num / scale_den) so a PID such
+# as throttle position (100/255) carries no rounding into the profile.
+# =====================================================================
+format: obduck/diagnostic-companion/v1
+provisional: true
+note: >-
+  PID availability, cadence and the diagnostic ids are unmeasured. Replace after
+  the step-2 capture.
+
+# PLACEHOLDER: assumed 500 kbit/s OBD bus. Confirm on the car.
+bus_bitrate: 500000
+
+# PLACEHOLDER: functional request id and the first ECU response id.
+request_id: "7DF"
+response_id: "7E8"
+
+# PLACEHOLDER: the whole point of the measured polling budget is to replace
+# this number with one the car can actually sustain.
+poll_cycle_ms: 200
+
+pids:
+  - mode: 0x01
+    pid: 0x01
+    name: monitor_status_mil
+    transform: bit
+    byte_index: 0
+    bit_index: 7
+    unit: bool
+    note: "Service 01 PID 01 byte A bit 7 is the MIL. REAL definition."
+
+  - mode: 0x01
+    pid: 0x05
+    name: engine_coolant_temperature
+    transform: linear
+    width: 1
+    signed: false
+    scale_num: 1
+    scale_den: 1
+    offset: -40
+    unit: degC
+    note: "A - 40. REAL definition."
+
+  - mode: 0x01
+    pid: 0x0b
+    name: intake_manifold_absolute_pressure
+    transform: linear
+    width: 1
+    signed: false
+    scale_num: 1
+    scale_den: 1
+    offset: 0
+    unit: kPa
+    note: "A, absolute kPa. REAL definition."
+
+  - mode: 0x01
+    pid: 0x0c
+    name: engine_rpm
+    transform: linear
+    width: 2
+    signed: false
+    scale_num: 1
+    scale_den: 4
+    offset: 0
+    unit: rpm
+    note: >-
+      ((A*256)+B)/4. REAL definition. Declared as the fallback if the passive
+      frame in sti2014.dbc turns out not to exist; the dictionary currently
+      takes RPM passively.
+
+  - mode: 0x01
+    pid: 0x0d
+    name: vehicle_speed
+    transform: linear
+    width: 1
+    signed: false
+    scale_num: 1
+    scale_den: 1
+    offset: 0
+    unit: kph
+    note: "A. REAL definition. Fallback for the passive frame."
+
+  - mode: 0x01
+    pid: 0x0f
+    name: intake_air_temperature
+    transform: linear
+    width: 1
+    signed: false
+    scale_num: 1
+    scale_den: 1
+    offset: -40
+    unit: degC
+    note: "A - 40. REAL definition."
+
+  - mode: 0x01
+    pid: 0x11
+    name: throttle_position
+    transform: linear
+    width: 1
+    signed: false
+    scale_num: 100
+    scale_den: 255
+    offset: 0
+    unit: pct
+    note: "A*100/255. REAL definition. Fallback for the passive frame."
+
+  - mode: 0x01
+    pid: 0x42
+    name: control_module_voltage
+    transform: linear
+    width: 2
+    signed: false
+    scale_num: 1
+    scale_den: 1000
+    offset: 0
+    unit: V
+    note: >-
+      ((A*256)+B)/1000. REAL definition. This is the control module supply rail,
+      not a battery sense line, and it is not a stand-in for one: D-061 names the
+      dictionary slot control_module_voltage_v for exactly that reason. A true
+      battery voltage found later among the SSM parameters is a new appended
+      slot. Whether this signal is good enough to drive a voltage gauge is still
+      a step-2 question.

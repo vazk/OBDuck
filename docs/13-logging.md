@@ -1,7 +1,12 @@
 # Run logging
 
-> Revised by D-016: **decoded signals only, no always-on raw CAN.** That changes the storage
-> budget by roughly 10x and makes retrieval via device B viable after all.
+## Scope
+
+The durable product behavior is **explicitly commanded logging**. In MVP/V1 only the Console
+may start, stop, or mark a log. The Hub logs selected decoded signals only while a Console
+`StartLog` request is active. Raw CAN through A's USB tooling is the development path. A
+rolling/dumpable raw buffer is a conditional later diagnostic feature, not background work
+that MVP/V1 must carry.
 
 ## What gets logged
 
@@ -18,17 +23,19 @@ being polled is not in the log, and *cannot be recovered later* — that run is 
 CAN you could always go back and re-decode with a better dictionary.
 
 That matters most during phase 1, which is precisely when you're still discovering what your
-car puts on the bus. The cheap mitigation is below.
+car puts on the bus. During MVP discovery, capture raw traffic through A's USB CAN tooling;
+the conditional embedded-capture option is below.
 
-### Raw capture on demand
+### Conditional raw capture on demand
 
-Keep the capability, drop the cost: **a rolling raw-CAN ring buffer in PSRAM**, always
-capturing, never written to storage unless asked.
+If later reverse-engineering use demonstrates the need, add a **bounded raw-CAN ring buffer
+in PSRAM** or an explicit “capture the next N minutes” command. Do not allocate or fill it in
+normal MVP/V1 operation merely because the end system could use it later.
 
 ```
-CAN RX  ->  rolling PSRAM ring, fixed SIZE  ->  window length depends on bus load
+explicit raw mode -> CAN RX -> rolling PSRAM ring, fixed SIZE
                     |
-                    +--> marker / command  ->  dump the window to storage
+                    +--> Console marker / command  ->  dump the window to storage
                     +--> otherwise          ->  overwritten, costs nothing
 ```
 
@@ -45,18 +52,18 @@ A fixed "60 seconds" would be ~23 MB on CAN-FD — **more than device A's entire
 Firmware measures actual bus load, derives the window, and reports it; capturing CAN-FD or
 dual-bus with a useful window wants 16 MB PSRAM.
 
-Black-box style. You're driving, something odd happens, you long-press a display, and the
-preceding minute of raw bus traffic is saved for SavvyCAN. All the reverse-engineering value
-for ~2.4 MB of RAM you already have and zero steady-state storage.
+The eventual black-box use case is saving the preceding window when something odd happens,
+but it should enter a rollout only after that workflow is worth the RAM, validation, and
+driver-distraction implications.
 
-Also worth a bounded "capture raw for the next N minutes" mode for deliberate
-reverse-engineering sessions.
+For deliberate reverse-engineering sessions, direct USB CAN capture remains simpler and is
+already available.
 
 ## Storage budget
 
 | | Rate | Per hour |
 |---|---|---|
-| Raw CAN (rejected as always-on) | ~40 kB/s | ~150 MB |
+| Raw classic CAN (conditional capture only) | ~40 kB/s | ~150 MB |
 | Decoded, naive — every signal at topic rate | ~8.8 kB/s | ~32 MB |
 | **Decoded, per-signal rates** | **~4 kB/s** | **~12–15 MB** |
 
@@ -90,8 +97,8 @@ every ~55 min against ~100k erase cycles is on the order of a decade of continuo
    limitation, and a track day is 4–6 sessions.
 2. **It's nearly free.** A slot is cents; SDMMC costs GPIOs device A has spare.
 3. **Removability.** Pull a card, hand it to someone, swap a fresh one in.
-4. **The raw-capture dumps land somewhere.** A 60-second raw window is ~2.4 MB — a few of
-   those would eat the whole flash partition.
+4. **Conditional raw-capture dumps need space if that feature is later enabled.** A
+   60-second classic-CAN window is ~2.4 MB.
 
 **If you want to simplify the board**, flash-only is a defensible v1 and the logging code
 doesn't care which it writes to. Keep the abstraction so the decision is reversible.
@@ -99,8 +106,9 @@ doesn't care which it writes to. Keep the abstraction so the decision is reversi
 ### If you do fit it: SDMMC, not SPI
 
 On ESP32-S3 the SDMMC host routes through the **GPIO matrix**, so any GPIO works for any SD
-signal — no IO_MUX constraint. And SPI2 is already committed to the MCP2518FD, which must
-never be starved. Power the card from a switchable rail so it's genuinely off in sleep.
+signal—no IO_MUX constraint. It also leaves SPI available and avoids contention on the
+conditional CAN-FD A variant. Power the card from a switchable rail so it is genuinely off
+in sleep.
 
 ### Add an RTC regardless
 
@@ -125,8 +133,9 @@ loses power mid-write can corrupt the file, the FAT, or its own internal mapping
 
 ### The sleep-ordering constraint
 
-D-002's power architecture has the TCAN1043's INH pin gating the buck, so the system is
-genuinely unpowered when the vehicle sleeps. **That cut must not race the log close:**
+The current V1 power candidate uses the TCAN1043's INH pin to gate the buck, so that A
+variant is genuinely unpowered when the vehicle sleeps. Other A variants need an equivalent
+explicit shutdown contract. **The power cut must not race the log close:**
 
 ```
 bus goes quiet  ->  A notices  ->  close log, flush, sync  ->  only then permit sleep
@@ -160,23 +169,36 @@ Run {
     proto_version, fw_version, vehicle_id
     log_rates          per-signal rates in force for this run
     markers[]          timestamped annotations
-    raw_captures[]     any raw windows dumped during the run
+    raw_captures[]     optional; present only if conditional raw capture is enabled
 }
 ```
 
-- **Auto start/stop** on engine state or first bus activity, so you never forget to record.
+- **Explicit start/stop only.** Engine state or first bus activity may be displayed as a
+  suggestion, but it never starts a run without a Console command. Record the Console identity
+  and the stop reason. A later Controller derived from B must have its own explicit credential
+  before it can become a requester.
 - **Store the dictionary itself, not just its hash.** A hash identifies data you still have;
   it does not preserve data you have lost. Each run header carries the full SHA-256 **and**
-  the run directory contains the dictionary's canonical serialization in content-addressed
-  storage (`dicts/<sha256>.yaml`, shared across runs that used it). The same applies to the
+  the run directory contains the dictionary's canonical serialization — the frozen
+  `obduck/sigdict-canonical/v1` text artifact — in content-addressed storage
+  (`dicts/<sha256>.txt`, shared across runs that used it). The same applies to the
   `VehicleProfile` in force.
+
+  **The stored bytes are exactly the bytes that were hashed.** The canonical text *is* the
+  artifact, not a rendering of some other file: `signals.yaml` is its source, never its
+  identity. That is what makes invariant 11 hold without argument — re-hash
+  `dicts/<sha256>.txt` and either you get the file's own name back or the file is damaged.
+  There is no serialize-and-compare step in which a stored dictionary could acquire a
+  different identity — a YAML-shaped store invites exactly that, because YAML has no
+  canonical form and quoting, key order and number formatting are all free to move.
+  `schema/generated/sigdict_canonical_v1.txt` is a real example of the format.
 
   With decoded-only logging the dictionary *is* the only key to the data. A log replayed
   under a different dictionary decodes to silently wrong values — invariant 1, deferred by
   months. Refuse to decode a log whose dictionary is missing.
-- **Markers.** A long-press on a display stamps "something happened here", and doubles as
-  the raw-capture trigger. The `InputEvent` path already exists. Costs nothing, worth a lot
-  during testing.
+- **Markers.** The Console adds an explicit timestamped marker. Gauges do not control logging
+  and cannot add markers. If the conditional raw-buffer feature is later enabled, a Console
+  marker may also request a dump; MVP/V1 markers do not imply that raw capture is running.
 
 ## Retrieval — your original plan works
 
@@ -187,11 +209,10 @@ against it on numbers that no longer apply:
 |---|---|---|
 | **ESP-NOW via device B** | **~4 min** | **~80 s** |
 | USB from device A | ~12 s | ~4 s |
-| On-demand Wi-Fi from device A | ~4 s | ~2 s |
+| Conditional on-demand Wi-Fi/IP | ~4 s | ~2 s |
 
-**Device B as the everyday path is the right default now.** It's the convenient one — you're
-sitting in the car, the laptop is on the passenger seat, and four minutes in the background
-is nothing.
+**V1 uses device B as the everyday retrieval path.** It is convenient when the laptop is in
+the car, and a few minutes in the background is acceptable.
 
 Still worth having, in rough order of value:
 
@@ -201,12 +222,13 @@ Still worth having, in rough order of value:
   `examples/peripherals/usb/device/tusb_msc` doing exactly this over SDMMC. Gate it on
   vehicle-stationary and logging-stopped, since the host owning the filesystem while
   firmware writes to it is its own corruption path.
-- **On-demand Wi-Fi** — no longer justified by logging. Its case is now **phase 2 alone**,
-  where a 2–8 MB ECU image is 40–160 s over ESP-NOW versus seconds over TCP. Open question
-  Q7 goes back to being decided by phase 2, not by this.
+- **On-demand Wi-Fi/IP** remains a conditional end-system transport, not a logging feature.
+  Add it only if a measured ECU/firmware/asset/log transfer through B or USB is unacceptable;
+  it is not present in MVP/V1 and never becomes the telemetry path.
 
-Device B also owns: browsing the run index, live logging status, card free space and health,
-and dropping a marker remotely.
+In V1, Electron provides run-index browsing, live status, storage health, and remote markers
+through B. A later standalone B may host that UI; the transport role alone does not own the
+data or policy.
 
 ## Consequences elsewhere
 

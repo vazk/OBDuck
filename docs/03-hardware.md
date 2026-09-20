@@ -1,5 +1,13 @@
 # Hardware
 
+## Scope
+
+This document covers the hardware family, not one universal BOM. Device A has a supervised
+MVP prototype, an automotive classic-CAN V1 product, and a conditional CAN-FD variant for a
+future vehicle that requires it. Parts included in one variant are not mandatory in all
+others. Device D and a wired display link are conditional extensions, not current-rollout
+hardware.
+
 ## ESP32-S3 peripheral budget
 
 What you actually have per chip (relevant subset):
@@ -27,7 +35,7 @@ Two consequences worth internalising:
   A type-C display cannot simultaneously be a USB device to the laptop and a USB host to
   the next display in the chain — which is one reason the chain should not use USB.
 
-## Device A — OBD-II bridge
+## Device A — Hub
 
 ```
 OBD-II DA-15 (J1962)
@@ -53,18 +61,33 @@ crank, jump start, reverse battery), **CISPR 25** (EMI), **ISO 10605** (ESD), pl
 and wake-storm behaviour. TI's [TIDA-00699](https://www.ti.com/tool/TIDA-00699) shows the
 scope of what qualification actually involves.
 
-**CAN controller (decided, D-001).** **MCP2518FD on SPI2** is the primary channel —
-classic CAN *and* CAN FD. The internal TWAI is wired to a second transceiver as a spare
-or second-bus channel. This eliminates R-01 outright and costs about $3.
+### Device A hardware variants
 
-**CAN transceiver (decided, D-002): TCAN1043-Q1.** The MCP2518FD is a *controller*; it
-still needs a transceiver, so yes — a TCAN10xx-class part is required.
+| Variant | CAN controller/transceiver | Purpose |
+|---|---|---|
+| MVP prototype | ESP32-S3-MINI Nano S3-N16R8 internal TWAI + SN65HVD230 | Supervised 2014 STI bring-up only; not an always-powered automotive product. |
+| V1 classic-CAN product | Internal TWAI + automotive-qualified, wake-capable transceiver/power design; TCAN1043-Q1 is the current candidate | Durable installed 2014 STI product without an external CAN controller. |
+| Conditional CAN-FD A | MCP2518FD (or selected equivalent) + appropriate FD-capable automotive transceiver | Added for a named target whose bus requires CAN FD or a second CAN channel. |
+| Conditional legacy-diagnostic A | Target-specific K-line, J1850, or OEM electrical interface plus its protocol driver | Added only for a named older vehicle; a `VehicleProfile` alone cannot supply a missing physical layer. |
 
-Note what this rules out: **SN65HVD230/232 is classic-CAN only (~1 Mbit/s)** and cannot
-be used on an FD-capable design, despite being the part in most ESP32 CAN reference
-designs including RejsaCAN. Don't copy that choice across.
+D-001/D-002 record the FD-capable direction and automotive power reasoning; D-035 scopes
+that hardware to the conditional variant rather than every A revision. The V1 PCB should
+not pay the SPI, GPIO, driver, and validation cost merely as insurance.
 
-TCAN1043-Q1 over the cheaper 8-pin TCAN1044V here for one reason: **the INH output**.
+SLCAN applies only to CAN-capable A variants. A later non-CAN diagnostic variant still uses
+the Console product protocol for configuration and decoded data, but needs a transport-aware
+PC tooling path selected for that named vehicle rather than pretending the link is CAN.
+
+The **SN65HVD230/232 is prototype-only**: it is classic-CAN-only, lacks the desired
+automotive wake/power behavior, and is not accepted for a permanently installed product.
+It must not be copied into the FD variant.
+
+The selected MVP controller is the **ESP32-S3-MINI Nano development board, S3-N16R8**
+(16 MB flash, 8 MB PSRAM). Record its exact vendor/revision, schematic, GPIO labels, USB
+wiring, strapping-pin state, and PSRAM mode in the MVP pin-budget artifact before wiring the
+CAN gate or SD breakout; similar “Nano” boards are not assumed pin-compatible.
+
+TCAN1043-Q1 remains attractive for the automotive V1/FD designs because of **INH**:
 
 ```
 CAN bus ──> TCAN1043 ──INH──> buck EN
@@ -84,19 +107,24 @@ worth the 14-pin package and two extra GPIOs.
 Regardless of part:
 
 - **No 120 Ω termination on the dongle** (R-10). If your dev board has one, cut it.
-- Add a "silent/listen-only" capability — both TWAI and the MCP2518FD have listen-only
-  modes; use it as the power-on default so the device physically cannot disturb the bus
-  before you mean it to.
+- Add a "silent/listen-only" capability — both TWAI and the conditional MCP2518FD have
+  listen-only modes; use it as the power-on default so the device physically cannot disturb
+  the bus before you mean it to.
 
-**Write-enable.** A physical jumper or momentary button that gates TX. Firmware boots
-read-only, always. Phase 2 flashing additionally requires a host-signed authorisation.
+**Write controls.** `TX_ENABLE` electrically gates TXD and is the only hardware boundary
+that can make A unable to transmit. The separate `PROGRAM_ENABLE` control is a guarded
+physical switch sensed by firmware. Programming requires a fresh OFF-to-ON transition for
+the current staged package; booting with it on grants nothing. Firmware boots read-only,
+always, and phase-2 flashing additionally requires an ECU-image-key authorisation verified
+on A. See [`15-can-modes.md`](15-can-modes.md).
 
 **Storage and clock (D-015).** Run logging lives here, so device A also carries:
 
 - **microSD on SDMMC 4-bit.** On ESP32-S3 the SDMMC host routes through the GPIO matrix, so
-  any GPIO works — no IO_MUX constraint. Not SD-over-SPI: SPI2 belongs to the MCP2518FD.
-  Power it from a switchable rail so it's genuinely off in sleep. Recommended but, since
-  D-016 dropped always-on raw logging, no longer arithmetically forced — internal flash
+  any GPIO works — no IO_MUX constraint. It also avoids contention with an MCP2518FD on the
+  conditional FD board. Power it from a switchable rail so it's genuinely off in sleep.
+  Recommended but, since D-016 dropped always-on raw logging, no longer arithmetically
+  forced—internal flash
   holds ~55 minutes. Fit it for history and for raw-capture dumps.
 - **PCF85063 RTC + coin cell**, so logs carry wall-clock time across power cycles.
 - **Holdup capacitance on 5 V plus an input-voltage sense line.** A car cuts power abruptly;
@@ -105,7 +133,7 @@ read-only, always. Phase 2 flashing additionally requires a host-signed authoris
 - For production, consider soldered **eMMC** instead of a card slot — no connector to
   vibrate loose, wider temperature range, controlled part quality.
 
-## GPIO budget for device A — do this before PCB design
+## GPIO budget for the CAN-FD-capable A variant
 
 First pass, to be confirmed against the schematic:
 
@@ -125,10 +153,16 @@ A WROOM-1 with octal PSRAM leaves roughly **31 usable GPIOs** (GPIO33–37 go to
 strapping-pin constraints on GPIO0/3/45/46. Feasible but tight. **The second CAN channel is
 the first thing to cut** if pins run short.
 
-## Device B — USB host link
+The V1 classic-CAN board omits MCP2518FD and the second CAN channel, so it must get its own
+smaller pin table before schematic capture rather than inheriting this worst-case budget.
 
-Simplest board in the system: any ESP32-S3 module with native USB broken out
-(ESP32-S3-DevKitC-1, or a bare WROOM-1 + USB-C).
+## Device B — Bridge
+
+The MVP/V1 development hardware reuses the **ESP32-S3-MINI Nano S3-N16R8** selected for
+device A. B does not populate A's CAN transceiver, TX gate, SD, or vehicle-power wiring; the
+shared board choice reduces bring-up and lets the second board serve as the protocol-bench
+peer before B enters the product rollout. A later production B may use a smaller custom PCB
+without changing its software role.
 
 **USB class choice.** Start with **CDC-ACM** via TinyUSB: driverless on Windows 10+,
 macOS and Linux, and `node-serialport` in Electron talks to it with no native module
@@ -136,37 +170,39 @@ headaches. If you later need more throughput or want to avoid CDC's flow-control
 add a **vendor interface with MS OS 2.0 descriptors** so Windows binds WinUSB automatically
 and use WebUSB/libusb — but do not start there.
 
-**SLCAN/GVRET belongs on device A, not here.** Device B has no CAN hardware and never
-touches a vehicle bus. Device A speaks SLCAN (LAWICEL) and GVRET over *its own* USB-C port,
-which is what buys you SavvyCAN, `can-utils` via `slcand`, and python-can. `ESP32RET` is a
-working reference implementation of GVRET on ESP32. Note this requires CAN **mode 2**
-(unrestricted transmit) — see [`15-can-modes.md`](15-can-modes.md).
+**SLCAN belongs on device A, not here.** Device B has no CAN hardware and never touches a
+vehicle bus. Device A speaks LAWICEL SLCAN over a dedicated logical USB-CDC interface on its
+own USB-C port, which buys Linux `slcand`/`can-utils`, python-can, and compatible SavvyCAN
+setups. The Console's COBS-framed product protocol remains a separate logical interface;
+neither protocol is multiplexed inside the other. Raw CAN transmit requires CAN **mode 2**
+(unrestricted transmit)—see [`15-can-modes.md`](15-can-modes.md). GVRET is deferred unless a
+measured SavvyCAN-platform or throughput need justifies a second CAN-tool protocol.
 
-**Provisioning role (revised, D-013).** Device B *issues* membership certificates on behalf
-of the owner key; the **owner** is an offline signing key and the **manager** is device A.
-The physical act of plugging a new
-device into the laptop over USB *is* the authorisation gesture (see `05-security.md`).
+**V1 control and object-transfer role.** Device B is a courier for the Console, not an
+independent authority. It opens encrypted pairwise `ctl` streams directly to A or C. Display
+bundles go B→C without routing through A; later ECU packages go B→A for staging, but B cannot
+authorize a vehicle write. In V1 it also scans the fixed commissioning channel and forwards
+opaque PAKE traffic between Electron and a C in physical provisioning mode; it never receives
+the displayed code or project administration key. See
+[`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md).
 
-## Device C — AMOLED display
+The end-system direction permits a later standalone B with a display and storage. It may
+host project-administrator credentials only after an explicit transfer; that does not add
+CAN hardware or make authority inherent in the B board.
 
-> **DECIDED (D-006): Waveshare ESP32-S3-Touch-AMOLED-1.43** for prototype and production.
-> Driver is **SH8601** with **FT3168** touch (not CO5300/CST820 — that pairing is on other
-> Waveshare AMOLED variants; verify by reading the panel ID at bringup). Board notes, pinout
+## Device C — Gauge
+
+> **Current MVP/V1 reference (D-006): Waveshare ESP32-S3-Touch-AMOLED-1.43.**
+> The selected board is definitively **SH8601** with **FT3168** touch. Board notes, pinout
 > caveats and the graphics budget are in [`10-display-ui.md`](10-display-ui.md).
 
-**Panel/board options** (all 466×466 round, QSPI, PSRAM on board) — kept for reference:
+This selects the current display implementation, not an eternal end-system vendor lock. A
+later C revision may change module/panel if it preserves the display contract, performance,
+recovery path, and environmental requirements.
 
-| Board | Panel driver | Touch | Notes |
-|---|---|---|---|
-| Waveshare ESP32-S3-Touch-AMOLED-1.43 | CO5300 | CST820 | IMU on board |
-| Waveshare ESP32-S3-Touch-AMOLED-1.75 | CO5300 | CST9217 | Dual mic |
-| Waveshare ESP32-S3-Touch-AMOLED-1.32 | CO5300 | CST820 | Smallest |
-| LilyGO T-Display-S3-AMOLED-1.43/1.75 | SH8601 | — | Battery connector |
-| LilyGO T-Display-S3 AMOLED (1.91") | RM67162 | — | 536×240 rectangular |
-
-Pick **one** driver family and stick to it — CO5300 and SH8601 are similar but not
-identical, and supporting both doubles your panel-bringup work for no benefit. The
-Waveshare CO5300 boards have the better-maintained ESP-IDF/BSP path today.
+MVP/V1 supports this one panel/touch combination. Do not add runtime controller detection or
+drivers for similarly named boards; a different module is a later C hardware variant with
+its own board-support component and qualification.
 
 **Graphics budget.** 466 × 466 × 2 B = **434 KB** per full frame. Plan:
 - PSRAM framebuffer(s), DMA transfers, LVGL 9 with partial/dirty-rect refresh.
@@ -175,9 +211,26 @@ Waveshare CO5300 boards have the better-maintained ESP-IDF/BSP path today.
 - Design gauges as small dirty regions from the start (R-08).
 - Implement pixel-shift anti-burn-in before you have 100 hours on a panel, not after.
 
-**No data connector (D-022).** Displays subscribe over ESP-NOW independently — no wired bus,
-no head node, no position discovery. They need power only. The wired design below is retained
-as the option if RF testing ever justifies a fallback; see
+**Asset staging.** Backgrounds, layouts, palettes and gauge styles arrive from B as typed
+display bundles over pairwise `ctl`. Store them in an inactive flash data partition or SD
+slot, enforce encoded and decoded size limits, verify the whole-object hash, then switch the
+active bundle atomically. A failed transfer must leave the previous UI usable.
+
+**V1 provisioning and recovery.** A production display may omit a user-accessible USB-C
+connector. It needs a recessed, debounced provisioning button and uses the display for a
+fresh one-time code and visible countdown. The button must be operable without opening the
+powered enclosure but difficult to trigger accidentally. A separate long held-at-boot
+gesture performs factory re-home; ordinary provision/repair mode must never erase project
+keys.
+
+Omitting the connector does not mean omitting factory access. Retain concealed fixture/pogo
+pads for power, ground, UART TX/RX, EN, BOOT, and preferably JTAG. Signed OTA with rollback
+is the normal field-recovery path; these pads are for manufacture, bring-up, and last-resort
+recovery.
+
+**Default direct-radio variant (D-022).** Displays subscribe over ESP-NOW independently—no
+wired bus, head node, or position discovery in MVP/V1. They need power only. The wired design
+below is retained as the option if RF testing ever justifies a fallback; see
 [`archive/06-daisy-chain.md`](archive/06-daisy-chain.md), and note the POS bug recorded there.
 Five conductors, *if revisited*:
 
@@ -189,27 +242,35 @@ Five conductors, *if revisited*:
   5  POS         daisy-chained (OUT of node k -> IN of node k+1), for position discovery
 ```
 
-Each display needs a **TCAN1044V** (8-pin, VIO drives 3.3 V logic directly, 8 Mbit/s,
-±58 V) on its otherwise-idle internal TWAI. No INH needed — displays aren't parasitically
-powered.
+If the wired fallback is ever activated, each display variant would add a **TCAN1044V**
+(8-pin, VIO drives 3.3 V logic directly, 8 Mbit/s, ±58 V) on its otherwise-idle internal
+TWAI. The normal ESP-NOW C hardware does not fit this transceiver.
 
 **Power: distribute 12 V, not 5 V.** Eight AMOLED displays at ~250 mA each is ~2 A at 5 V
-— too much to push down a chained cable, and the voltage drop will bite you at the far
+— too much to push through a shared harness, and the voltage drop will bite you at the far
 end. At 12 V the same load is ~1 A total and each node bucks locally. This is the single
 most likely source of "it works on the bench, it's flaky in the car".
 
-Fit **termination (120 Ω) at the two physical ends of the display bus only** — the
-opposite of the rule for device A, which taps an already-terminated vehicle bus.
+For that conditional wired variant, fit **termination (120 Ω) at the two physical ends of
+the display bus only**—the opposite of device A, which taps an already-terminated vehicle
+bus.
 
-## Device D — TPMS (phase 2)
+## Optional future device D — TPMS service tool
 
 CC1101 (sub-GHz transceiver, SPI, does 315 *and* 433 MHz, TX-capable) is the usual choice
 over an SX127x for TPMS because the modulation formats are simple OOK/FSK and CC1101's
 raw-mode is well documented. Port decoders from `rtl_433` for the sensor families you
 care about.
 
-For *programming* sensors you additionally need a **125 kHz LF activation coil** and a
-driver — this is a separate, significant sub-project. Scope "read" first.
+Passive capture works only while a sensor is transmitting. A reliable per-wheel service
+workflow may therefore add a **125 kHz LF trigger coil** and driver to wake the nearby
+sensor. That is activation, not permission to modify the sensor or vehicle.
+
+The tool sends a bounded observation—sensor ID, protocol, capture confidence, and optional
+wheel label—to the Console through B, or stages it at A. The Console asks the operator to
+confirm the mapping; A alone performs the car-specific diagnostic operation that registers
+the IDs in the ECU. D has no raw-CAN or ECU-write permission. This remains unscheduled and
+is not a prerequisite for ECU work.
 
 ## Bench setup you will want regardless
 
@@ -217,5 +278,5 @@ driver — this is a separate, significant sub-project. Scope "read" first.
   your own car. An ECU + ignition switch + 12 V supply on a board is a weekend and saves
   you months.
 - A **USB power meter** or, better, a bench supply with µA resolution, for R-04.
-- A **logic analyser** for the chain link and QSPI bringup.
+- A **logic analyser** for CAN/SPI/QSPI bring-up and any later wired display-link experiment.
 - `SavvyCAN` + a known-good USB CAN adapter as a reference to check your device A against.

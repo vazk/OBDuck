@@ -1,0 +1,1064 @@
+// Dispatcher authority and the provisioning transaction.
+//
+// The authority half is the reason gate G2 exists as a gate rather than a task: D-048 says a
+// Gauge cannot mutate Hub state and docs/17-mvp-usb-protocol.md says the CAN-mode and poller
+// surfaces are reachable only over a directly attached USB interface. Those are safety
+// boundaries on a device wired to a moving car, so they are driven from the shared vector
+// file that the Console runs too, not from assertions written twice.
+
+#include "obduck/usb_protocol/dispatcher.hpp"
+#include "obduck/usb_protocol/framing.hpp"
+#include "obduck/usb_protocol/messages.hpp"
+
+#include "usb_test_support.hpp"
+
+#include "obduck_test.hpp"
+
+#include <string>
+#include <vector>
+
+using namespace obduck::usb_protocol;  // NOLINT: a test of one component's whole surface
+
+using obduck::usb_protocol::test_support::feed_stream;
+using obduck::usb_protocol::test_support::hex_bytes;
+using obduck::vectors::JsonValue;
+using obduck::vectors::load_vector;
+
+namespace {
+
+constexpr std::size_t STAGING_CAPACITY = 4096;
+
+// A deterministic stand-in for SHA-256. What is under test is that the dispatcher refuses a
+// commit whose whole-object digest does not match the manifest, not the strength of the
+// hash; production injects the real one through the same interface.
+class TestDigest : public Digest {
+public:
+    void reset() override {
+        for (std::size_t index = 0; index < 4; ++index) {
+            lanes_[index] = 0x243f6a8885a308d3ull ^ (index * 0x9e3779b97f4a7c15ull);
+        }
+        position_ = 0;
+    }
+
+    void update(const uint8_t* data, std::size_t length) override {
+        for (std::size_t index = 0; index < length; ++index) {
+            uint64_t& lane = lanes_[position_ % 4];
+            lane ^= static_cast<uint64_t>(data[index]) + (position_ * 31u);
+            lane *= 1099511628211ull;
+            lane ^= lane >> 29;
+            ++position_;
+        }
+    }
+
+    void finish(uint8_t* out_32) override {
+        for (std::size_t lane_index = 0; lane_index < 4; ++lane_index) {
+            for (std::size_t byte_index = 0; byte_index < 8; ++byte_index) {
+                out_32[lane_index * 8 + byte_index] =
+                    static_cast<uint8_t>((lanes_[lane_index] >> (byte_index * 8)) & 0xff);
+            }
+        }
+    }
+
+private:
+    uint64_t lanes_[4] = {};
+    std::size_t position_ = 0;
+};
+
+struct Answer {
+    bool has_record = false;
+    uint16_t message_type = 0;
+    uint32_t request_id = 0;
+    uint16_t flags = 0;
+    uint8_t major = 0;
+    uint32_t status = 0;
+    uint32_t detail = 0;
+    std::vector<uint8_t> payload;
+};
+
+// One complete exchange: encode a request, push it through a real receiver byte by byte,
+// dispatch it, then decode the reply the same way. Nothing here shortcuts the framing,
+// because an authority rule that only holds when the caller is polite is not a rule.
+Answer exchange(Dispatcher& dispatcher, uint16_t message_type, uint32_t request_id,
+                const std::vector<uint8_t>& payload, const PeerContext& peer,
+                uint8_t major = PROTOCOL_MAJOR, uint16_t flags = FLAG_REQUEST,
+                uint8_t minor = PROTOCOL_MINOR) {
+    UsbHeader header;
+    header.major = major;
+    header.minor = minor;
+    header.message_type = message_type;
+    header.flags = flags;
+    header.request_id = request_id;
+    header.payload_length = static_cast<uint32_t>(payload.size());
+
+    std::vector<uint8_t> wire(MAX_WIRE_RECORD_SIZE, 0);
+    const std::size_t written =
+        encode_record(header, payload.empty() ? nullptr : payload.data(), payload.size(),
+                      wire.data(), wire.size());
+    wire.resize(written);
+
+    RecordReceiver receiver;
+    ReceiveOutcome final_outcome;
+    for (const uint8_t byte : wire) {
+        const ReceiveOutcome outcome = receiver.push(byte);
+        if (outcome.status != ReceiveStatus::NEED_MORE) {
+            final_outcome = outcome;
+        }
+    }
+
+    const Dispatcher::Reply reply = dispatcher.handle(final_outcome, peer);
+    Answer answer;
+    if (!reply.has_record) {
+        return answer;
+    }
+
+    RecordReceiver reply_receiver;
+    const std::vector<uint8_t> reply_wire(reply.record, reply.record + reply.record_length);
+    const auto fed = feed_stream(reply_receiver, reply_wire);
+    if (fed.records.size() != 1) {
+        return answer;
+    }
+    const ValidationResult& validation = fed.outcomes.at(0).validation;
+
+    answer.has_record = true;
+    answer.message_type = validation.header.message_type;
+    answer.request_id = validation.header.request_id;
+    answer.flags = validation.header.flags;
+    answer.major = validation.header.major;
+    answer.payload.assign(validation.payload, validation.payload + validation.payload_length);
+
+    ResponseStatus preamble;
+    if (decode_response_preamble(answer.payload.data(), answer.payload.size(), preamble)) {
+        answer.status = preamble.status;
+        answer.detail = preamble.detail_code;
+    }
+    return answer;
+}
+
+DeviceState make_hub_state() {
+    DeviceState state;
+    state.kind = DEVICE_ROLE_HUB;
+    state.hardware_revision.assign("rev-b");
+    state.firmware_version.assign("0.1.0+test");
+    const uint8_t mac[6] = {0x7c, 0xdf, 0xa1, 0x01, 0x02, 0x03};
+    state.factory_wifi_mac.assign(mac, sizeof(mac));
+    uint8_t device_id[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        device_id[index] = static_cast<uint8_t>(0x10 + index);
+    }
+    state.device_id.assign(device_id, sizeof(device_id));
+    uint8_t dictionary[32];
+    for (std::size_t index = 0; index < 32; ++index) {
+        dictionary[index] = static_cast<uint8_t>((index * 7 + 3) & 0xff);
+    }
+    state.dictionary_sha256.assign(dictionary, sizeof(dictionary));
+    state.project_revision = 0;
+    state.max_telemetry_hz = 50;
+    return state;
+}
+
+PeerContext console_peer() {
+    PeerContext peer;
+    peer.role = PeerRole::CONSOLE;
+    peer.transport_authenticated = true;
+    return peer;
+}
+
+std::vector<uint8_t> encode_payload_hello() {
+    HelloRequest request;
+    request.console_protocol_major = PROTOCOL_MAJOR;
+    request.console_version.assign("0.1.0");
+    uint8_t buffer[MAX_HELLO_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_hello_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+std::vector<uint8_t> bundle_bytes(std::size_t length) {
+    std::vector<uint8_t> bundle(length, 0);
+    for (std::size_t index = 0; index < length; ++index) {
+        bundle[index] = static_cast<uint8_t>((index * 13 + 7) & 0xff);
+    }
+    return bundle;
+}
+
+void digest_of(const std::vector<uint8_t>& data, uint8_t* out_32) {
+    TestDigest digest;
+    digest.reset();
+    digest.update(data.empty() ? nullptr : data.data(), data.size());
+    digest.finish(out_32);
+}
+
+TransactionId make_transaction_id(uint8_t seed) {
+    uint8_t bytes[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        bytes[index] = static_cast<uint8_t>(seed + index);
+    }
+    TransactionId id;
+    id.assign(bytes, sizeof(bytes));
+    return id;
+}
+
+BundleManifest make_manifest(const DeviceState& device, const std::vector<uint8_t>& bundle,
+                             uint32_t revision) {
+    BundleManifest manifest;
+    manifest.bundle_format_version = SUPPORTED_BUNDLE_FORMAT_VERSION;
+    manifest.target_device_id = device.device_id;
+    manifest.target_hardware.assign("esp32s3-hub-rev-b");
+    uint8_t project[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        project[index] = static_cast<uint8_t>(0xa0 + index);
+    }
+    manifest.project_id.assign(project, sizeof(project));
+    manifest.project_revision = revision;
+    manifest.encoded_size = bundle.size();
+    manifest.decoded_size_limit = bundle.size();
+    uint8_t sha[32];
+    digest_of(bundle, sha);
+    manifest.sha256.assign(sha, sizeof(sha));
+    return manifest;
+}
+
+std::vector<uint8_t> encode_begin(const TransactionId& transaction,
+                                  const BundleManifest& manifest, bool replace_pending) {
+    BeginProvisionRequest request;
+    request.transaction_id = transaction;
+    request.has_manifest = true;
+    request.manifest = manifest;
+    request.replace_pending = replace_pending;
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_begin_provision_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+std::vector<uint8_t> encode_chunk(const TransactionId& transaction, uint32_t offset,
+                                  const uint8_t* data, std::size_t data_length) {
+    WriteProvisionChunkRequest request;
+    request.transaction_id = transaction;
+    request.offset = offset;
+    request.data.assign(data, data_length);
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_write_provision_chunk_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+std::vector<uint8_t> encode_commit(const TransactionId& transaction,
+                                   const BundleManifest& manifest, bool corrupt_hash) {
+    CommitProvisionRequest request;
+    request.transaction_id = transaction;
+    request.sha256 = manifest.sha256;
+    if (corrupt_hash) {
+        uint8_t bytes[32];
+        for (std::size_t index = 0; index < 32; ++index) {
+            bytes[index] = manifest.sha256.data()[index];
+        }
+        bytes[0] = static_cast<uint8_t>(bytes[0] ^ 0x01);
+        request.sha256.assign(bytes, sizeof(bytes));
+    }
+    request.encoded_size = manifest.encoded_size;
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_commit_provision_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+PeerRole role_from_name(const std::string& name) {
+    if (name == "console") {
+        return PeerRole::CONSOLE;
+    }
+    if (name == "gauge") {
+        return PeerRole::GAUGE;
+    }
+    if (name == "bridge") {
+        return PeerRole::BRIDGE;
+    }
+    return PeerRole::UNKNOWN;
+}
+
+// One dispatcher plus the objects it borrows, so a test does not have to keep four
+// locals alive in the right order.
+class Fixture {
+public:
+    explicit Fixture(TransportOrigin origin = TransportOrigin::LOCAL_USB,
+                     uint32_t kind = DEVICE_ROLE_HUB) {
+        DispatcherConfig config;
+        config.origin = origin;
+        config.device = make_hub_state();
+        config.device.kind = kind;
+        config.staging = &staging_;
+        config.digest = &digest_;
+        dispatcher_ = new Dispatcher(config);
+    }
+
+    ~Fixture() {
+        delete dispatcher_;
+    }
+
+    Fixture(const Fixture&) = delete;
+    Fixture& operator=(const Fixture&) = delete;
+
+    Dispatcher& dispatcher() {
+        return *dispatcher_;
+    }
+
+    MemoryStagingStore<STAGING_CAPACITY>& staging() {
+        return staging_;
+    }
+
+    void complete_hello() {
+        exchange(*dispatcher_, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+    }
+
+private:
+    MemoryStagingStore<STAGING_CAPACITY> staging_;
+    TestDigest digest_;
+    Dispatcher* dispatcher_ = nullptr;
+};
+
+}  // namespace
+
+// --- the shared authority corpus --------------------------------------------
+
+OBDUCK_TEST(the_registry_properties_match_the_shared_vector_file) {
+    const JsonValue types = load_vector("usb_authority_v1.json").at("types");
+    OBDUCK_CHECK(types.size() > 0);
+
+    for (std::size_t index = 0; index < types.size(); ++index) {
+        const JsonValue& entry = types.at(index);
+        const std::string name = entry.at("name").as_string();
+        const uint16_t message_type = static_cast<uint16_t>(entry.at("message_type").as_uint64());
+
+        OBDUCK_CHECK_EQ(name + " registered", name + (is_registered_type(message_type)
+                                                          ? " registered"
+                                                          : " unregistered"));
+        OBDUCK_CHECK_EQ(name + ":local_usb_only=" +
+                            (is_local_usb_only(message_type) ? "true" : "false"),
+                        name + ":local_usb_only=" +
+                            (entry.at("local_usb_only").as_boolean() ? "true" : "false"));
+        OBDUCK_CHECK_EQ(name + ":mutates=" +
+                            (mutates_hub_state(message_type) ? "true" : "false"),
+                        name + ":mutates=" +
+                            (entry.at("mutates_hub_state").as_boolean() ? "true" : "false"));
+        OBDUCK_CHECK_EQ(name + ":hub_only=" + (is_hub_only(message_type) ? "true" : "false"),
+                        name + ":hub_only=" +
+                            (entry.at("hub_only").as_boolean() ? "true" : "false"));
+        OBDUCK_CHECK_EQ(name + ":g2=" +
+                            (is_implemented_in_g2(message_type) ? "true" : "false"),
+                        name + ":g2=" +
+                            (entry.at("implemented_in_g2").as_boolean() ? "true" : "false"));
+    }
+}
+
+OBDUCK_TEST(every_authority_check_in_the_shared_corpus_is_answered_as_specified) {
+    const JsonValue checks = load_vector("usb_authority_v1.json").at("checks");
+    OBDUCK_CHECK(checks.size() > 0);
+
+    for (std::size_t index = 0; index < checks.size(); ++index) {
+        const JsonValue& entry = checks.at(index);
+        const std::string name = entry.at("name").as_string();
+        const TransportOrigin origin = entry.at("origin").as_string() == "radio"
+                                           ? TransportOrigin::RADIO
+                                           : TransportOrigin::LOCAL_USB;
+
+        Fixture fixture(origin);
+        fixture.complete_hello();
+
+        const uint32_t revision_before = fixture.dispatcher().device().project_revision;
+        const uint32_t state_before = fixture.dispatcher().device().state_revision;
+        const bool staging_before = fixture.dispatcher().staging_active();
+        const bool subscribed_before = fixture.dispatcher().telemetry_subscribed();
+
+        PeerContext peer;
+        peer.role = role_from_name(entry.at("peer_role").as_string());
+        peer.transport_authenticated = entry.at("transport_authenticated").as_boolean();
+
+        const Answer answer =
+            exchange(fixture.dispatcher(),
+                     static_cast<uint16_t>(entry.at("message_type").as_uint64()), 42, {}, peer);
+
+        OBDUCK_CHECK_EQ(name + (answer.has_record ? " answered" : " was silent"),
+                        name + " answered");
+        OBDUCK_CHECK_EQ(name + ":status=" + std::to_string(answer.status),
+                        name + ":status=" +
+                            std::to_string(entry.at("expect").at("status").as_uint64()));
+        OBDUCK_CHECK_EQ(name + ":detail=" + std::to_string(answer.detail),
+                        name + ":detail=" +
+                            std::to_string(entry.at("expect").at("detail_code").as_uint64()));
+
+        if (!entry.at("expect").at("state_changed").as_boolean()) {
+            OBDUCK_CHECK_EQ(name + " revision unchanged",
+                            name + (fixture.dispatcher().device().project_revision ==
+                                            revision_before
+                                        ? " revision unchanged"
+                                        : " revision CHANGED"));
+            OBDUCK_CHECK_EQ(name + " state unchanged",
+                            name + (fixture.dispatcher().device().state_revision == state_before
+                                        ? " state unchanged"
+                                        : " state CHANGED"));
+            OBDUCK_CHECK_EQ(name + " staging unchanged",
+                            name + (fixture.dispatcher().staging_active() == staging_before
+                                        ? " staging unchanged"
+                                        : " staging CHANGED"));
+            OBDUCK_CHECK_EQ(name + " subscription unchanged",
+                            name +
+                                (fixture.dispatcher().telemetry_subscribed() ==
+                                         subscribed_before
+                                     ? " subscription unchanged"
+                                     : " subscription CHANGED"));
+        }
+    }
+}
+
+OBDUCK_TEST(an_authenticated_gauge_is_refused_every_hub_mutation_in_the_registry) {
+    // D-048 stated as a sweep rather than a list, so a type added to the registry later
+    // cannot quietly become reachable from a Gauge.
+    const JsonValue types = load_vector("usb_authority_v1.json").at("types");
+
+    for (std::size_t index = 0; index < types.size(); ++index) {
+        const JsonValue& entry = types.at(index);
+        if (!entry.at("mutates_hub_state").as_boolean()) {
+            continue;
+        }
+        const std::string name = entry.at("name").as_string();
+        const uint16_t message_type =
+            static_cast<uint16_t>(entry.at("message_type").as_uint64());
+
+        for (const TransportOrigin origin :
+             {TransportOrigin::LOCAL_USB, TransportOrigin::RADIO}) {
+            Fixture fixture(origin);
+            fixture.complete_hello();
+
+            PeerContext gauge;
+            gauge.role = PeerRole::GAUGE;
+            gauge.transport_authenticated = true;  // valid pairwise key, and still refused
+
+            const Answer answer =
+                exchange(fixture.dispatcher(), message_type, 77, {}, gauge);
+            OBDUCK_CHECK_EQ(name + ":status=" + std::to_string(answer.status),
+                            name + ":status=" +
+                                std::to_string(
+                                    static_cast<uint32_t>(StatusCode::PERMISSION_DENIED)));
+            OBDUCK_CHECK_EQ(name + " staging untouched",
+                            name + (fixture.dispatcher().staging_active()
+                                        ? " staging TOUCHED"
+                                        : " staging untouched"));
+        }
+    }
+}
+
+// --- Hello negotiation -------------------------------------------------------
+
+OBDUCK_TEST(hello_reports_identity_limits_and_the_supported_protocol_range) {
+    Fixture fixture;
+    const Answer answer = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::HELLO), 1,
+                                   encode_payload_hello(), console_peer());
+    OBDUCK_CHECK(answer.has_record);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.flags), static_cast<uint64_t>(FLAG_RESPONSE));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.request_id), static_cast<uint64_t>(1));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+
+    HelloResponse response;
+    OBDUCK_CHECK(decode_hello_response(answer.payload.data(), answer.payload.size(), response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.device_kind),
+                    static_cast<uint64_t>(DEVICE_ROLE_HUB));
+    OBDUCK_CHECK(response.has_supported);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.supported.max_major),
+                    static_cast<uint64_t>(PROTOCOL_MAJOR));
+    OBDUCK_CHECK(response.has_limits);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.limits.max_record_payload),
+                    static_cast<uint64_t>(MAX_PAYLOAD_SIZE));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.limits.max_provision_chunk),
+                    static_cast<uint64_t>(MAX_PROVISION_CHUNK_BYTES));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.provisioning_state),
+                    static_cast<uint64_t>(PROVISIONING_STATE_FACTORY));
+    OBDUCK_CHECK(fixture.dispatcher().hello_completed());
+}
+
+OBDUCK_TEST(a_newer_minor_is_accepted_and_its_unknown_payload_fields_are_ignored) {
+    Fixture fixture;
+    // Same major, a minor the device has never heard of, and field 99 from a future revision
+    // appended to the payload. Tag (99 << 3) | VARINT is a two-byte varint.
+    std::vector<uint8_t> payload = encode_payload_hello();
+    payload.push_back(0x98);
+    payload.push_back(0x06);
+    payload.push_back(0x7f);
+
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::HELLO), 2, payload,
+                 console_peer(), PROTOCOL_MAJOR, FLAG_REQUEST, 9);
+    OBDUCK_CHECK(answer.has_record);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    // The device answers with its own minor, which is how a Console learns the ceiling.
+    HelloResponse response;
+    OBDUCK_CHECK(decode_hello_response(answer.payload.data(), answer.payload.size(), response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.supported.max_minor),
+                    static_cast<uint64_t>(PROTOCOL_MINOR));
+}
+
+OBDUCK_TEST(an_unsupported_major_earns_a_hello_reply_and_nothing_else) {
+    Fixture fixture;
+    const Answer hello = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::HELLO), 5, {},
+                                  console_peer(), 2);
+    OBDUCK_CHECK(hello.has_record);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(hello.status),
+                    static_cast<uint64_t>(StatusCode::UNSUPPORTED_MAJOR));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(hello.major), static_cast<uint64_t>(PROTOCOL_MAJOR));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(hello.message_type),
+                    static_cast<uint64_t>(MessageType::HELLO));
+
+    HelloResponse response;
+    OBDUCK_CHECK(decode_hello_response(hello.payload.data(), hello.payload.size(), response));
+    OBDUCK_CHECK(response.has_supported);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.supported.max_major),
+                    static_cast<uint64_t>(PROTOCOL_MAJOR));
+    // The record was never processed, so the negotiation gate did not open.
+    OBDUCK_CHECK(!fixture.dispatcher().hello_completed());
+
+    // Any other type under that major is discarded with no reply at all.
+    const Answer other = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::GET_STATUS), 6, {},
+                                  console_peer(), 2);
+    OBDUCK_CHECK(!other.has_record);
+}
+
+OBDUCK_TEST(get_status_is_the_bootstrap_operation_and_needs_no_hello_first) {
+    Fixture fixture;
+    const Answer answer = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::GET_STATUS), 3, {},
+                                   console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+
+    GetStatusResponse response;
+    OBDUCK_CHECK(
+        decode_get_status_response(answer.payload.data(), answer.payload.size(), response));
+    OBDUCK_CHECK(response.has_report);
+    OBDUCK_CHECK(!response.telemetry_subscription_active);
+}
+
+OBDUCK_TEST(a_state_changing_request_before_hello_is_refused) {
+    Fixture fixture;
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY),
+                 4, {}, console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::WRONG_STATE));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail),
+                    static_cast<uint64_t>(DetailCode::HELLO_REQUIRED));
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+}
+
+// --- request identity --------------------------------------------------------
+
+OBDUCK_TEST(a_retry_with_an_identical_payload_returns_the_recorded_result) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(64);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 1);
+    const std::vector<uint8_t> payload = encode_begin(transaction, manifest, false);
+
+    const Answer first = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 10,
+                                  payload, console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(first.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+
+    const Answer retry = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 10,
+                                  payload, console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(retry.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(obduck::vectors::hex_from_bytes(retry.payload),
+                    obduck::vectors::hex_from_bytes(first.payload));
+}
+
+OBDUCK_TEST(a_reused_request_id_with_a_different_payload_is_a_conflict) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(64);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 1);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 11,
+             encode_begin(make_transaction_id(0x30), manifest, false), console_peer());
+
+    const Answer conflict =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 11,
+                 encode_begin(make_transaction_id(0x60), manifest, true), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(conflict.status),
+                    static_cast<uint64_t>(StatusCode::REQUEST_ID_CONFLICT));
+    // And the conflicting request applied nothing.
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().staged_next_offset()),
+                    static_cast<uint64_t>(0));
+}
+
+// --- the provisioning transaction --------------------------------------------
+
+OBDUCK_TEST(a_bundle_provisions_through_begin_chunk_status_and_commit) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(2048);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 4);
+
+    const Answer begin = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 20,
+                                  encode_begin(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(begin.status), static_cast<uint64_t>(StatusCode::OK));
+
+    BeginProvisionResponse begin_response;
+    OBDUCK_CHECK(decode_begin_provision_response(begin.payload.data(), begin.payload.size(),
+                                                 begin_response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(begin_response.max_chunk_bytes),
+                    static_cast<uint64_t>(MAX_PROVISION_CHUNK_BYTES));
+    OBDUCK_CHECK(!begin_response.resumed);
+
+    uint32_t request_id = 21;
+    std::size_t offset = 0;
+    while (offset < bundle.size()) {
+        const std::size_t block = (bundle.size() - offset < MAX_PROVISION_CHUNK_BYTES)
+                                      ? (bundle.size() - offset)
+                                      : MAX_PROVISION_CHUNK_BYTES;
+        const Answer chunk = exchange(
+            fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+            request_id, encode_chunk(transaction, static_cast<uint32_t>(offset),
+                                     bundle.data() + offset, block),
+            console_peer());
+        OBDUCK_CHECK_EQ(static_cast<uint64_t>(chunk.status),
+                        static_cast<uint64_t>(StatusCode::OK));
+        offset += block;
+        ++request_id;
+    }
+
+    const Answer status =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_PROVISION_STATUS),
+                 30, {}, console_peer());
+    GetProvisionStatusResponse status_response;
+    OBDUCK_CHECK(decode_get_provision_status_response(
+        status.payload.data(), status.payload.size(), status_response));
+    OBDUCK_CHECK(status_response.transaction_active);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(status_response.next_offset),
+                    static_cast<uint64_t>(bundle.size()));
+    OBDUCK_CHECK(status_response.manifest_sha256.equals(manifest.sha256));
+
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+
+    const Answer commit = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 40,
+                                   encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+
+    CommitProvisionResponse commit_response;
+    OBDUCK_CHECK(decode_commit_provision_response(commit.payload.data(), commit.payload.size(),
+                                                  commit_response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit_response.activated_project_revision),
+                    static_cast<uint64_t>(4));
+    OBDUCK_CHECK(!commit_response.already_active);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(4));
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+
+    // Commit of the already-active transaction is idempotent, on a fresh request id so the
+    // result cache is not what is being measured.
+    const Answer again = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 41,
+                                  encode_commit(transaction, manifest, false), console_peer());
+    CommitProvisionResponse again_response;
+    OBDUCK_CHECK(decode_commit_provision_response(again.payload.data(), again.payload.size(),
+                                                  again_response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(again.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(again_response.already_active);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(4));
+}
+
+OBDUCK_TEST(a_duplicate_chunk_is_idempotent_and_a_conflicting_overlap_fails) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 1);
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 50,
+             encode_begin(transaction, manifest, false), console_peer());
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             51, encode_chunk(transaction, 0, bundle.data(), 128), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().staged_next_offset()),
+                    static_cast<uint64_t>(128));
+
+    // The same bytes at the same offset: the Console did not see the first answer.
+    const Answer duplicate = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 52,
+        encode_chunk(transaction, 0, bundle.data(), 128), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(duplicate.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    WriteProvisionChunkResponse duplicate_response;
+    OBDUCK_CHECK(decode_write_provision_chunk_response(
+        duplicate.payload.data(), duplicate.payload.size(), duplicate_response));
+    OBDUCK_CHECK(duplicate_response.duplicate_accepted);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(duplicate_response.next_offset),
+                    static_cast<uint64_t>(128));
+
+    // Different bytes at the same offset: two Consoles, or a corrupted retry. Refused.
+    std::vector<uint8_t> altered(bundle.begin(), bundle.begin() + 128);
+    altered[7] = static_cast<uint8_t>(altered[7] ^ 0xff);
+    const Answer conflict = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 53,
+        encode_chunk(transaction, 0, altered.data(), altered.size()), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(conflict.status),
+                    static_cast<uint64_t>(StatusCode::INTEGRITY_FAILED));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(conflict.detail),
+                    static_cast<uint64_t>(DetailCode::OVERLAP_CONFLICT));
+
+    // A gap is refused too: MVP accepts contiguous chunks only.
+    const Answer gap = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 54,
+        encode_chunk(transaction, 200, bundle.data() + 200, 56), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(gap.status),
+                    static_cast<uint64_t>(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(gap.detail),
+                    static_cast<uint64_t>(DetailCode::NON_CONTIGUOUS_CHUNK));
+}
+
+OBDUCK_TEST(begin_refuses_a_wrong_target_a_rollback_and_an_oversized_bundle) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(128);
+    const TransactionId transaction = make_transaction_id(0x30);
+
+    BundleManifest wrong_target = make_manifest(make_hub_state(), bundle, 1);
+    uint8_t other_device[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        other_device[index] = static_cast<uint8_t>(0xf0 - index);
+    }
+    wrong_target.target_device_id.assign(other_device, sizeof(other_device));
+    const Answer target = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 60,
+                                   encode_begin(transaction, wrong_target, false),
+                                   console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(target.status),
+                    static_cast<uint64_t>(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(target.detail),
+                    static_cast<uint64_t>(DetailCode::WRONG_TARGET));
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+
+    BundleManifest bad_format = make_manifest(make_hub_state(), bundle, 1);
+    bad_format.bundle_format_version = 99;
+    const Answer format = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 61,
+                                   encode_begin(transaction, bad_format, false),
+                                   console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(format.status),
+                    static_cast<uint64_t>(StatusCode::UNSUPPORTED));
+
+    BundleManifest too_big = make_manifest(make_hub_state(), bundle, 1);
+    too_big.encoded_size = STAGING_CAPACITY + 1;
+    const Answer space = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 62,
+                                  encode_begin(transaction, too_big, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(space.status),
+                    static_cast<uint64_t>(StatusCode::OUT_OF_SPACE));
+
+    // Provision revision 4, then offer revision 3.
+    const BundleManifest good = make_manifest(make_hub_state(), bundle, 4);
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 63,
+             encode_begin(transaction, good, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             64, encode_chunk(transaction, 0, bundle.data(), bundle.size()), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 65,
+             encode_commit(transaction, good, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(4));
+
+    const BundleManifest rollback = make_manifest(make_hub_state(), bundle, 3);
+    const Answer old_revision =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 66,
+                 encode_begin(make_transaction_id(0x70), rollback, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(old_revision.status),
+                    static_cast<uint64_t>(StatusCode::WRONG_STATE));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(old_revision.detail),
+                    static_cast<uint64_t>(DetailCode::ROLLBACK_REVISION));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(4));
+}
+
+OBDUCK_TEST(a_commit_whose_staged_bytes_do_not_match_the_manifest_hash_changes_nothing) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 70,
+             encode_begin(transaction, manifest, false), console_peer());
+
+    // Send the declared number of bytes, but not the declared bytes.
+    std::vector<uint8_t> corrupted = bundle;
+    corrupted[100] = static_cast<uint8_t>(corrupted[100] ^ 0x80);
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             71, encode_chunk(transaction, 0, corrupted.data(), corrupted.size()),
+             console_peer());
+
+    const Answer commit = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 72,
+                                   encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::INTEGRITY_FAILED));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+    OBDUCK_CHECK(fixture.dispatcher().device().project_id.empty());
+}
+
+OBDUCK_TEST(a_commit_naming_a_different_hash_than_the_manifest_is_refused) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(128);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 80,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             81, encode_chunk(transaction, 0, bundle.data(), bundle.size()), console_peer());
+
+    const Answer commit = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 82,
+                                   encode_commit(transaction, manifest, true), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+}
+
+OBDUCK_TEST(an_incomplete_bundle_cannot_be_committed) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 90,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             91, encode_chunk(transaction, 0, bundle.data(), 100), console_peer());
+
+    const Answer commit = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 92,
+                                   encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::WRONG_STATE));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.detail),
+                    static_cast<uint64_t>(DetailCode::INCOMPLETE_BUNDLE));
+}
+
+OBDUCK_TEST(cable_removal_before_commit_leaves_the_previous_configuration_active) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(512);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 6);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 100,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             101, encode_chunk(transaction, 0, bundle.data(), 256), console_peer());
+
+    // The cable comes out.
+    fixture.dispatcher().connection_reset();
+    OBDUCK_CHECK(!fixture.dispatcher().hello_completed());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+
+    // The Console reconnects and asks where it got to before resuming.
+    fixture.complete_hello();
+    const Answer status =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_PROVISION_STATUS),
+                 102, {}, console_peer());
+    GetProvisionStatusResponse status_response;
+    OBDUCK_CHECK(decode_get_provision_status_response(
+        status.payload.data(), status.payload.size(), status_response));
+    OBDUCK_CHECK(status_response.transaction_active);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(status_response.next_offset),
+                    static_cast<uint64_t>(256));
+    OBDUCK_CHECK(status_response.transaction_id.equals(transaction));
+
+    // Resuming the same transaction continues rather than restarting.
+    const Answer resume = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 103,
+                                   encode_begin(transaction, manifest, false), console_peer());
+    BeginProvisionResponse resume_response;
+    OBDUCK_CHECK(decode_begin_provision_response(resume.payload.data(), resume.payload.size(),
+                                                 resume_response));
+    OBDUCK_CHECK(resume_response.resumed);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(resume_response.next_offset),
+                    static_cast<uint64_t>(256));
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             104, encode_chunk(transaction, 256, bundle.data() + 256, 256), console_peer());
+    const Answer commit = exchange(fixture.dispatcher(),
+                                   static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 105,
+                                   encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(6));
+}
+
+OBDUCK_TEST(a_second_transaction_needs_explicit_confirmation_and_abort_clears_only_its_own) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(128);
+    const TransactionId first = make_transaction_id(0x30);
+    const TransactionId second = make_transaction_id(0x80);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 1);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 110,
+             encode_begin(first, manifest, false), console_peer());
+
+    const Answer busy = exchange(fixture.dispatcher(),
+                                 static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 111,
+                                 encode_begin(second, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(busy.status), static_cast<uint64_t>(StatusCode::BUSY));
+
+    // Aborting a transaction that is not the staged one must not clear the staged one.
+    const Answer wrong_abort =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::ABORT_PROVISION), 112,
+                 [&second]() {
+                     AbortProvisionRequest request;
+                     request.transaction_id = second;
+                     uint8_t buffer[64] = {};
+                     std::size_t length = 0;
+                     encode_abort_provision_request(request, buffer, sizeof(buffer), length);
+                     return std::vector<uint8_t>(buffer, buffer + length);
+                 }(),
+                 console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(wrong_abort.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    AbortProvisionResponse wrong_response;
+    OBDUCK_CHECK(decode_abort_provision_response(wrong_abort.payload.data(),
+                                                 wrong_abort.payload.size(), wrong_response));
+    OBDUCK_CHECK(!wrong_response.staging_cleared);
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+
+    // An explicitly confirmed replacement is accepted.
+    const Answer replaced = exchange(fixture.dispatcher(),
+                                     static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 113,
+                                     encode_begin(second, manifest, true), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(replaced.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().staged_next_offset()),
+                    static_cast<uint64_t>(0));
+}
+
+// --- telemetry subscription ---------------------------------------------------
+
+OBDUCK_TEST(subscribe_grants_at_most_the_requested_rate_and_names_the_dictionary) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    SubscribeTelemetryRequest request;
+    request.requested_hz = 200;  // above the device's 50 Hz ceiling
+    request.expected_dictionary_sha256 = make_hub_state().dictionary_sha256;
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_subscribe_telemetry_request(request, buffer, sizeof(buffer), length);
+
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY),
+                 120, std::vector<uint8_t>(buffer, buffer + length), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status), static_cast<uint64_t>(StatusCode::OK));
+
+    SubscribeTelemetryResponse response;
+    OBDUCK_CHECK(decode_subscribe_telemetry_response(answer.payload.data(),
+                                                     answer.payload.size(), response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.granted_hz), static_cast<uint64_t>(50));
+    OBDUCK_CHECK(response.dictionary_sha256.equals(make_hub_state().dictionary_sha256));
+    OBDUCK_CHECK(fixture.dispatcher().telemetry_subscribed());
+
+    const Answer off =
+        exchange(fixture.dispatcher(),
+                 static_cast<uint16_t>(MessageType::UNSUBSCRIBE_TELEMETRY), 121, {},
+                 console_peer());
+    UnsubscribeTelemetryResponse off_response;
+    OBDUCK_CHECK(decode_unsubscribe_telemetry_response(off.payload.data(), off.payload.size(),
+                                                       off_response));
+    OBDUCK_CHECK(off_response.was_subscribed);
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+
+    // Idempotent: unsubscribing again is not an error.
+    const Answer again =
+        exchange(fixture.dispatcher(),
+                 static_cast<uint16_t>(MessageType::UNSUBSCRIBE_TELEMETRY), 122, {},
+                 console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(again.status), static_cast<uint64_t>(StatusCode::OK));
+}
+
+OBDUCK_TEST(subscribe_refuses_a_console_that_expects_a_different_dictionary) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    SubscribeTelemetryRequest request;
+    request.requested_hz = 20;
+    uint8_t other[32];
+    for (std::size_t index = 0; index < 32; ++index) {
+        other[index] = static_cast<uint8_t>(0xff - index);
+    }
+    request.expected_dictionary_sha256.assign(other, sizeof(other));
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_subscribe_telemetry_request(request, buffer, sizeof(buffer), length);
+
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY),
+                 130, std::vector<uint8_t>(buffer, buffer + length), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::INTEGRITY_FAILED));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail),
+                    static_cast<uint64_t>(DetailCode::DICTIONARY_MISMATCH));
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+}
+
+OBDUCK_TEST(a_gauge_answers_unsupported_for_a_hub_only_type_rather_than_pretending) {
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_GAUGE);
+    fixture.complete_hello();
+
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_CAN_MODE), 140,
+                 {}, console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::UNSUPPORTED));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail),
+                    static_cast<uint64_t>(DetailCode::HUB_ONLY));
+}
+
+OBDUCK_TEST(a_response_or_event_arriving_at_a_device_is_dropped_without_a_reply) {
+    Fixture fixture;
+    fixture.complete_hello();
+    const Answer response_in =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_STATUS), 150, {},
+                 console_peer(), PROTOCOL_MAJOR, FLAG_RESPONSE);
+    OBDUCK_CHECK(!response_in.has_record);
+
+    const Answer event_in =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::TELEMETRY_EVENT), 0,
+                 {}, console_peer(), PROTOCOL_MAJOR, FLAG_EVENT);
+    OBDUCK_CHECK(!event_in.has_record);
+}

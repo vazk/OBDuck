@@ -1,0 +1,54 @@
+# Where this VehicleProfile came from, and what in it is real.
+#
+# Read this first. The profile is a PLACEHOLDER built so the schema
+# toolchain and the host replay fixture can run before the car has been
+# captured. It is not a description of a 2014 Subaru WRX STI.
+format: obduck/vehicle-provenance/v1
+profile_id: subaru-wrx-sti-2014
+provisional: true
+
+vehicle:
+  make: Subaru
+  model: WRX STI
+  year: 2014
+  bus: classic CAN
+  ecu_part_number: UNKNOWN
+
+measured:
+  - "Nothing. No capture has been taken from the vehicle."
+
+unmeasured:
+  - "Bus bitrate. 500 kbit/s is assumed in diagnostics.yaml, not confirmed."
+  - "ECU part number."
+  - "Which frames the car broadcasts passively, and at what cadence."
+  - "Frame ids, bit offsets, byte order, scale and offset in sti2014.dbc. All invented."
+  - "Which service-01 PIDs the ECU answers, and how fast."
+  - "The diagnostic polling budget. MVP-PLAN.md step 2 requires it measured, not assumed."
+  - "Whether any MVP signal needs multi-frame ISO-TP."
+  - "Whether control module voltage (PID 0x42) is good enough to drive a voltage gauge. It is
+     not a stand-in for battery voltage: D-061 names the slot control_module_voltage_v because
+     that is what 0x42 measures. If the capture finds a true battery voltage among the SSM
+     parameters it is a new appended slot, never a rename."
+
+captures:
+  - file: captures/synthetic_idle_v1.log
+    origin: generated
+    generator: tools/make_synthetic_capture.py
+    contains_vehicle_data: false
+    note: >-
+      Synthetic. Generated on the host from the placeholder profile so the replay
+      fixture has an input. Contains no recorded vehicle traffic, no VIN and no
+      identifiers of any kind. A real capture is a candump -l file dropped into
+      this same directory; nothing in the fixture changes.
+
+replaced_by: >-
+  MVP-PLAN.md step 2, vehicle half. Capture the OBD bus passively with a
+  known-good USB-CAN adapter, cross-check it against the Hub's own SLCAN
+  capture, build the DBC from what is actually on the bus, and measure the
+  polling budget. Then delete every PLACEHOLDER banner in this directory and
+  set provisional to false here, in diagnostics.yaml and in schema/signals.yaml.
+
+note: >-
+  CLAUDE.md forbids committing keys, VINs or vehicle logs. When the real capture
+  arrives, confirm it carries no VIN response (service 09 PID 02) before it is
+  committed.

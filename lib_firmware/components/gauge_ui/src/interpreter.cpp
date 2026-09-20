@@ -1,0 +1,236 @@
+#include "obduck/gauge_ui/interpreter.hpp"
+
+#include <cmath>
+#include <cstring>
+
+namespace obduck {
+namespace gauge_ui {
+namespace {
+
+// The single place a non-value is produced. Everything that is not WidgetState::VALUE goes
+// through here, so "a widget that is not showing a value carries no number" is one line
+// rather than a rule five branches have to remember.
+void write_no_value(WidgetRender& render, WidgetState state, uint16_t age_ms) {
+    render.state = state;
+    render.value = NAN;
+    render.age_ms = age_ms;
+}
+
+bool values_differ(float previous, float current, float epsilon) {
+    if (std::isnan(previous) != std::isnan(current)) {
+        return true;
+    }
+    if (std::isnan(previous) && std::isnan(current)) {
+        return false;
+    }
+    const float difference = std::fabs(previous - current);
+    if (epsilon <= 0.0f) {
+        return difference != 0.0f;
+    }
+    return difference >= epsilon;
+}
+
+}  // namespace
+
+const char* widget_state_name(WidgetState state) {
+    switch (state) {
+        case WidgetState::VALUE:
+            return "VALUE";
+        case WidgetState::NO_DATA:
+            return "NO_DATA";
+        case WidgetState::UNAVAILABLE:
+            return "UNAVAILABLE";
+        case WidgetState::BLOCKED:
+            return "BLOCKED";
+    }
+    return "UNKNOWN";
+}
+
+const char* screen_state_name(ScreenState state) {
+    switch (state) {
+        case ScreenState::OK:
+            return "OK";
+        case ScreenState::DEGRADED:
+            return "DEGRADED";
+        case ScreenState::DICTIONARY_UNKNOWN:
+            return "DICTIONARY_UNKNOWN";
+        case ScreenState::NO_SIGNAL:
+            return "NO_SIGNAL";
+    }
+    return "UNKNOWN";
+}
+
+std::size_t RenderPlan::dirty_count() const {
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < widget_count; index++) {
+        if (widgets[index].dirty) {
+            count++;
+        }
+    }
+    return count;
+}
+
+void LayoutInterpreter::set_view(const View& view) {
+    view_ = view;
+    invalidate();
+    resolve();
+}
+
+void LayoutInterpreter::set_dictionary(const SignalDictionary* dictionary) {
+    dictionary_ = dictionary;
+    invalidate();
+    resolve();
+}
+
+void LayoutInterpreter::set_pixel_shift(int8_t shift_x, int8_t shift_y) {
+    shift_x_ = shift_x;
+    shift_y_ = shift_y;
+}
+
+void LayoutInterpreter::invalidate() {
+    have_previous_ = false;
+}
+
+void LayoutInterpreter::resolve() {
+    for (std::size_t index = 0; index < MAX_WIDGETS_PER_VIEW; index++) {
+        resolved_slot_[index] = SLOT_INVALID;
+    }
+
+    // Invariant 1. Without a dictionary bound to an authenticated identity there is nothing
+    // to resolve against, and guessing is the failure this whole indirection exists to
+    // prevent.
+    if (dictionary_ == nullptr || !dictionary_->is_renderable()) {
+        return;
+    }
+
+    for (std::size_t index = 0; index < view_.widget_count; index++) {
+        const Widget& widget = view_.widgets[index];
+
+        // Invariant 8: by name, through the dictionary. A signal that did not exist when
+        // this firmware was built resolves here exactly like one that did, because nothing
+        // in this loop knows what the build-time dictionary contained.
+        const uint8_t slot = dictionary_->slot_for_name(widget.signal_name);
+        if (slot == SLOT_INVALID) {
+            continue;
+        }
+        const SignalDescriptor* descriptor = dictionary_->descriptor_for_slot(slot);
+        if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE) {
+            continue;
+        }
+
+        // A widget that declares the unit it was drawn for and gets a different one is a
+        // wrong-units gauge. Refuse it.
+        if (widget.expect_unit[0] != '\0' &&
+            std::strcmp(widget.expect_unit, descriptor->unit) != 0) {
+            continue;
+        }
+
+        resolved_slot_[index] = slot;
+    }
+}
+
+std::size_t LayoutInterpreter::resolved_widget_count() const {
+    std::size_t count = 0;
+    for (std::size_t index = 0; index < view_.widget_count; index++) {
+        if (resolved_slot_[index] != SLOT_INVALID) {
+            count++;
+        }
+    }
+    return count;
+}
+
+void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms,
+                                 RenderPlan& plan_out) {
+    plan_out = RenderPlan();
+    plan_out.widget_count = view_.widget_count;
+    plan_out.shift_x = shift_x_;
+    plan_out.shift_y = shift_y_;
+
+    const bool shift_moved =
+        !have_previous_ || previous_shift_x_ != shift_x_ || previous_shift_y_ != shift_y_;
+
+    const bool renderable = dictionary_ != nullptr && dictionary_->is_renderable();
+
+    // Anything that is not a live value makes the screen degraded, whether it is an
+    // unresolved name or a stale group. docs/09-versioning.md asks for a persistent badge
+    // when part of a view is not working, and "part of it is blank because the PID stopped
+    // answering" is exactly that from the driver's seat.
+    bool any_not_value = false;
+
+    for (std::size_t index = 0; index < view_.widget_count; index++) {
+        const Widget& widget = view_.widgets[index];
+        WidgetRender& render = plan_out.widgets[index];
+        render.label = widget.label;
+        render.decimals = widget.decimals;
+        render.unit = "";
+
+        if (!renderable) {
+            // Invariant 1, screen wide. No unit, no value, no last reading.
+            write_no_value(render, WidgetState::BLOCKED, AGE_MS_STALE_UNKNOWN);
+        } else {
+            const uint8_t slot = resolved_slot_[index];
+            if (slot == SLOT_INVALID) {
+                write_no_value(render, WidgetState::UNAVAILABLE, AGE_MS_STALE_UNKNOWN);
+            } else {
+                const SignalDescriptor* descriptor = dictionary_->descriptor_for_slot(slot);
+                // resolve() already proved this is an active slot; a null here would mean
+                // the dictionary changed without a re-resolve, which set_dictionary()
+                // makes impossible.
+                if (descriptor == nullptr) {
+                    write_no_value(render, WidgetState::UNAVAILABLE, AGE_MS_STALE_UNKNOWN);
+                } else {
+                    render.unit = descriptor->unit;
+                    const uint16_t age =
+                        snapshot.effective_age_ms(descriptor->group_index, now_ms);
+
+                    // INVARIANT 2. Per acquisition group, against this signal's own
+                    // declared max_age_ms. Not per frame.
+                    const bool stale = snapshot.group_is_stale(descriptor->group_index,
+                                                               descriptor->max_age_ms, now_ms);
+                    const bool have_value = snapshot.has_value_for_slot(slot);
+                    const float value = snapshot.value_for_slot(slot);
+
+                    if (stale || !have_value || std::isnan(value)) {
+                        write_no_value(render, WidgetState::NO_DATA, age);
+                    } else {
+                        render.state = WidgetState::VALUE;
+                        render.value = value;
+                        render.age_ms = age;
+                    }
+                }
+            }
+        }
+
+        if (render.state != WidgetState::VALUE) {
+            any_not_value = true;
+        }
+
+        const bool state_changed =
+            !have_previous_ || previous_state_[index] != render.state;
+        const bool value_changed =
+            !have_previous_ ||
+            values_differ(previous_value_[index], render.value, widget.dirty_epsilon);
+        render.dirty = shift_moved || state_changed || value_changed;
+
+        previous_state_[index] = render.state;
+        previous_value_[index] = render.value;
+    }
+
+    if (!renderable) {
+        plan_out.screen = ScreenState::DICTIONARY_UNKNOWN;
+    } else if (!snapshot.has_seen_frame() ||
+               snapshot.elapsed_since_frame_ms(now_ms) > frame_timeout_ms_) {
+        plan_out.screen = ScreenState::NO_SIGNAL;
+    } else if (any_not_value) {
+        plan_out.screen = ScreenState::DEGRADED;
+    } else {
+        plan_out.screen = ScreenState::OK;
+    }
+
+    previous_shift_x_ = shift_x_;
+    previous_shift_y_ = shift_y_;
+    have_previous_ = true;
+}
+
+}  // namespace gauge_ui
+}  // namespace obduck

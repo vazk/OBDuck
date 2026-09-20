@@ -1,0 +1,30 @@
+{
+  "format": "obduck/vendored-source/v1",
+  "note": "Records exactly which upstream files were vendored and their SHA-256. tools/vendor_nanopb.py --check verifies every hash offline, so a local edit to a vendored file is caught instead of quietly forking this copy from the pinned tag. Do not hand-edit; regenerate with tools/vendor_nanopb.py.",
+  "library": "nanopb",
+  "upstream": "https://github.com/nanopb/nanopb",
+  "tag": "nanopb-0.4.9.2",
+  "commit": "160d4f09e5fabb2b66aa2dea32d4f38ace2c4b3f",
+  "license": "Zlib",
+  "pin": "versions.json nanopb.git_tag",
+  "upstream_paths": {
+    "LICENSE.txt": "LICENSE.txt",
+    "include/pb.h": "pb.h",
+    "include/pb_common.h": "pb_common.h",
+    "include/pb_decode.h": "pb_decode.h",
+    "include/pb_encode.h": "pb_encode.h",
+    "src/pb_common.c": "pb_common.c",
+    "src/pb_decode.c": "pb_decode.c",
+    "src/pb_encode.c": "pb_encode.c"
+  },
+  "sha256": {
+    "LICENSE.txt": "e2f2fc8fe3faa7dcb09dbe995db48c6ec5c1f72705db915101e4a83fed44f66d",
+    "include/pb.h": "e0db84a27e0d41a2d2d347b8c879e30ceb856d36dc192cce0f1124f833c67bc2",
+    "include/pb_common.h": "6495a691aca68d6973f2274b5dd54b74fbb57f6b019c45fff255a857fe1abcfd",
+    "include/pb_decode.h": "fcac5f7680fe6e870157e4bcf34d5162bdd4fff0d7db3cad1122f2ad24a6da87",
+    "include/pb_encode.h": "9aa00fee4ff08adf0da16e33a55be08810ea657800a648dc78f82e89c60c10cf",
+    "src/pb_common.c": "8d2ec28baaaf2b7a5e90e4cb2fa9700d21cef7f826f051a637c30b7a1e6a0516",
+    "src/pb_decode.c": "f5b425beaa207251e531c8ce2c86c9b6867e2920ed59cc1b125332af0c147632",
+    "src/pb_encode.c": "debb0714dff8d1515b9724eae45531cad912f12028a0311fc3e2c694689e1fed"
+  }
+}

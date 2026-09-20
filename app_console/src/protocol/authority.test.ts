@@ -1,0 +1,165 @@
+// The Console's half of the authority boundary, driven from the same vector file the
+// firmware dispatcher is driven from.
+//
+// The firmware runs `checks` against its real dispatcher; the Console runs them against the
+// client guard that refuses to emit a local-USB-only type on a transport that is not local,
+// and against the shared table that says where the boundary is. A shared vector only one side
+// executes does not close a gate.
+
+import { describe, expect, it } from "vitest";
+
+import {
+    as_array,
+    boolean_field,
+    field_of,
+    load_vector,
+    number_field,
+    string_field
+} from "./vector_corpus";
+import {
+    expected_dispatch_refusal,
+    guard_outbound_request,
+    is_hub_only,
+    is_implemented_in_g2,
+    is_local_usb_only,
+    is_registered_type,
+    mutates_hub_state,
+    PEER_ROLE,
+    TRANSPORT_ORIGIN
+} from "./authority";
+import type { PeerRoleValue, TransportOriginValue } from "./authority";
+import { DETAIL_CODE, MESSAGE_TYPE, STATUS_CODE } from "./usb_constants";
+
+const file = load_vector("usb_authority_v1.json");
+const types = as_array(field_of(file, "types"));
+const checks = as_array(field_of(file, "checks"));
+
+const origin_from_name = (name: string): TransportOriginValue =>
+    name === "radio" ? TRANSPORT_ORIGIN.RADIO : TRANSPORT_ORIGIN.LOCAL_USB;
+
+const role_from_name = (name: string): PeerRoleValue => {
+    if (name === "gauge") {
+        return PEER_ROLE.GAUGE;
+    }
+    if (name === "bridge") {
+        return PEER_ROLE.BRIDGE;
+    }
+    if (name === "console") {
+        return PEER_ROLE.CONSOLE;
+    }
+    return PEER_ROLE.UNKNOWN;
+};
+
+describe("the frozen registry", () => {
+    it.each(types.map((entry) => [string_field(entry, "name"), entry] as const))(
+        "%s has the properties the shared vector file gives it",
+        (_name, entry) => {
+            const message_type = number_field(entry, "message_type");
+            expect(is_registered_type(message_type)).toBe(true);
+            expect(is_local_usb_only(message_type)).toBe(
+                boolean_field(entry, "local_usb_only")
+            );
+            expect(mutates_hub_state(message_type)).toBe(
+                boolean_field(entry, "mutates_hub_state")
+            );
+            expect(is_hub_only(message_type)).toBe(boolean_field(entry, "hub_only"));
+            expect(is_implemented_in_g2(message_type)).toBe(
+                boolean_field(entry, "implemented_in_g2")
+            );
+        }
+    );
+
+    it("lists exactly the types the Console knows about", () => {
+        const from_file = new Set(types.map((entry) => number_field(entry, "message_type")));
+        const from_code = new Set<number>(Object.values(MESSAGE_TYPE));
+        expect([...from_code].filter((value) => !from_file.has(value))).toStrictEqual([]);
+        expect([...from_file].filter((value) => !from_code.has(value))).toStrictEqual([]);
+    });
+
+    it("agrees with the file about every status and detail code", () => {
+        const status_codes = field_of(file, "status_codes");
+        for (const [name, value] of Object.entries(STATUS_CODE)) {
+            expect(number_field(status_codes, name), name).toBe(value);
+        }
+        const detail_codes = field_of(file, "detail_codes");
+        for (const [name, value] of Object.entries(DETAIL_CODE)) {
+            expect(number_field(detail_codes, name), name).toBe(value);
+        }
+    });
+});
+
+describe("the shared authority checks", () => {
+    it.each(checks.map((entry) => [string_field(entry, "name"), entry] as const))(
+        "%s is answered as specified",
+        (_name, entry) => {
+            const expectation = field_of(entry, "expect");
+            const result = expected_dispatch_refusal(
+                number_field(entry, "message_type"),
+                origin_from_name(string_field(entry, "origin")),
+                role_from_name(string_field(entry, "peer_role"))
+            );
+            expect(result.status).toBe(number_field(expectation, "status"));
+            expect(result.detail_code).toBe(number_field(expectation, "detail_code"));
+            // Every check in the corpus is a no-state-change case; a boundary that is only
+            // enforced when nothing happens would not be a boundary.
+            expect(boolean_field(expectation, "state_changed")).toBe(false);
+        }
+    );
+
+    it("does not let transport authentication buy a Gauge a mutation", () => {
+        // D-048 in one assertion: the function does not take an "authenticated" argument at
+        // all, so a valid pairwise key cannot be an input to the decision.
+        for (const entry of types) {
+            if (!boolean_field(entry, "mutates_hub_state")) {
+                continue;
+            }
+            const message_type = number_field(entry, "message_type");
+            for (const origin of [TRANSPORT_ORIGIN.LOCAL_USB, TRANSPORT_ORIGIN.RADIO]) {
+                const result = expected_dispatch_refusal(message_type, origin, PEER_ROLE.GAUGE);
+                expect(result.allowed, string_field(entry, "name")).toBe(false);
+                expect(result.status).toBe(STATUS_CODE.PERMISSION_DENIED);
+            }
+        }
+    });
+});
+
+describe("the outbound guard", () => {
+    it("refuses to emit a local-USB-only type on a radio transport", () => {
+        for (const entry of types) {
+            if (!boolean_field(entry, "local_usb_only")) {
+                continue;
+            }
+            const message_type = number_field(entry, "message_type");
+            const refused = guard_outbound_request(message_type, TRANSPORT_ORIGIN.RADIO);
+            expect(refused.allowed, string_field(entry, "name")).toBe(false);
+            expect(refused.detail_code).toBe(DETAIL_CODE.LOCAL_USB_ONLY);
+            expect(refused.reason.length).toBeGreaterThan(0);
+        }
+    });
+
+    it("allows the G2 families on a directly attached interface", () => {
+        for (const entry of types) {
+            if (!boolean_field(entry, "implemented_in_g2")) {
+                continue;
+            }
+            const message_type = number_field(entry, "message_type");
+            expect(
+                guard_outbound_request(message_type, TRANSPORT_ORIGIN.LOCAL_USB).allowed,
+                string_field(entry, "name")
+            ).toBe(true);
+        }
+    });
+
+    it("refuses a registered type this build does not implement", () => {
+        const refused = guard_outbound_request(MESSAGE_TYPE.LIST_LOGS, TRANSPORT_ORIGIN.LOCAL_USB);
+        expect(refused.allowed).toBe(false);
+        expect(refused.status).toBe(STATUS_CODE.UNSUPPORTED);
+        expect(refused.detail_code).toBe(DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD);
+    });
+
+    it("refuses a type that is not in the registry at all", () => {
+        const refused = guard_outbound_request(0x0999, TRANSPORT_ORIGIN.LOCAL_USB);
+        expect(refused.allowed).toBe(false);
+        expect(refused.detail_code).toBe(DETAIL_CODE.UNKNOWN_MESSAGE_TYPE);
+    });
+});

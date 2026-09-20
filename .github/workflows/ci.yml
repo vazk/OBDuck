@@ -1,0 +1,116 @@
+# OBDuck CI.
+#
+# Every job runs a documented `make` target from the repository root. CI does not get its
+# own private command set, because two sets drift and only one of them is the one anybody
+# runs by hand.
+#
+# Toolchain versions come from versions.json through tools/ci/read_pin.py. Do not write a
+# version number into this file.
+#
+# Jobs that cannot do their work say so: tools/ci/lib.sh prints SKIPPED, raises a warning
+# annotation and writes a block into the job summary. Read the summary before trusting a
+# green tick.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      # The only firmware code path that is genuinely verifiable without hardware:
+      # lib_firmware built with the host compiler and exercised against link_loopback.
+      - name: make host-test
+        run: make host-test
+
+  schema:
+    name: Schema validation and slot append-only check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned versions
+        id: pins
+        run: echo "python=$(python3 tools/ci/read_pin.py python.version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ steps.pins.outputs.python }}
+
+      - name: make schema-test
+        run: make schema-test
+
+      - name: make schema-validate
+        run: make schema-validate
+
+  console:
+    name: Console build and unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned versions
+        id: pins
+        run: echo "node=$(python3 tools/ci/read_pin.py node.version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.pins.outputs.node }}
+
+      - name: make console-build
+        run: make console-build
+
+      - name: make console-lint
+        run: make console-lint
+
+      - name: make console-test
+        run: make console-test
+
+  firmware-compile:
+    name: Firmware compile (ESP-IDF)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read pinned versions
+        id: pins
+        run: |
+          echo "idf=$(python3 tools/ci/read_pin.py esp_idf.version)" >> "$GITHUB_OUTPUT"
+          echo "target=$(python3 tools/ci/read_pin.py esp_idf.target)" >> "$GITHUB_OUTPUT"
+
+      - name: State what this job has and has not proven before
+        env:
+          PINNED_IDF: ${{ steps.pins.outputs.idf }}
+          PINNED_TARGET: ${{ steps.pins.outputs.target }}
+        run: |
+          echo "::warning title=Firmware build is unproven::fw_hub and fw_gauge were scaffolded on a machine with no ESP-IDF installed. Until this job has passed once, the ESP-IDF CMake files are written to spec and nothing more."
+          echo "### Firmware compile" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Building fw_hub and fw_gauge with ESP-IDF $PINNED_IDF for $PINNED_TARGET." >> "$GITHUB_STEP_SUMMARY"
+          echo "fw_bridge is documentation-only for MVP and is deliberately not built." >> "$GITHUB_STEP_SUMMARY"
+
+      # Runs tools/ci/build_firmware.sh inside the pinned espressif/idf image, so the same
+      # script serves CI and a developer with ESP-IDF installed locally. The script
+      # re-checks the running ESP-IDF against versions.json and fails CI on a mismatch.
+      - name: make firmware-build (inside the pinned ESP-IDF image)
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ steps.pins.outputs.idf }}
+          target: ${{ steps.pins.outputs.target }}
+          path: '.'
+          command: tools/ci/build_firmware.sh

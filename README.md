@@ -1,20 +1,40 @@
-# esp-obd2-ecosystem
+# OBDuck
 
-A family of ESP32-S3 devices for reading (and, later, writing) a vehicle's CAN bus,
+A family of ESP32-S3 devices for reading (and, later, writing) a vehicle's diagnostic bus,
 streaming telemetry over a secure ESP-NOW network, and rendering it on AMOLED gauge
-displays and a desktop application.
+displays and the desktop **Console** application.
 
 > **Status:** design phase. No firmware yet.
 > **New here? Read [PROJECT.md](PROJECT.md)** — what we're building, why, and the three phases.
 
+`PROJECT.md` describes the target capability architecture. [`rollout/`](rollout/README.md)
+defines the narrower MVP/V1/V2 delivery scope. A feature deferred from a release is not
+automatically removed from the eventual system.
+
 ## Devices
 
-| Type | Role |
-|---|---|
-| **A** | OBD-II bridge — CAN interface, the only publisher of vehicle telemetry, and the network manager |
-| **B** | USB host link — radio-to-USB tether for the Electron app (**no CAN hardware**); issues membership certificates; becomes a standalone controller in phase 3 |
-| **C** | AMOLED display — subscribes to telemetry; 2–8 units on a shared CAN bus; touch, multiple views |
-| **D** | TPMS receiver (phase 2) — 315/433 MHz |
+| Type | Name | Role |
+|---|---|---|
+| **A** | **Hub** (`fw_hub`) | The only vehicle-bus endpoint and legitimate telemetry publisher; classic-CAN first, with named CAN-FD or legacy-diagnostic variants later |
+| **B** | **Bridge** (`fw_bridge`) | V1 USB/radio courier; may later become a standalone controller through explicit administrator provisioning; no CAN hardware |
+| **C** | **Gauge** (`fw_gauge`) | AMOLED display — 2–8 independently powered direct ESP-NOW listeners; may query status but has no Hub runtime/logging command authority; wired fallback only if RF measurements require it |
+| **D** | TPMS Service Tool (`fw_tpms_tool`) | Optional future service-tool class; the first candidate reads TPMS sensor IDs for Console-approved ECU registration and is absent from the current rollout |
+
+## Software targets
+
+The repository name is the namespace. Target directories use a kind prefix plus a role:
+
+```text
+obduck/fw_hub
+obduck/fw_bridge
+obduck/fw_gauge
+obduck/fw_tpms_tool       # conditional future target
+obduck/app_console
+obduck/lib_firmware      # shared ESP-IDF components
+```
+
+Inside the `obduck` repository these are root directories (`fw_hub/`, `app_console/`, and so
+on); there is no redundant nested `obduck/obduck/` directory.
 
 ## Documents
 
@@ -32,26 +52,34 @@ displays and a desktop application.
 | [10 — Display UI & touch](docs/10-display-ui.md) | Board notes, graphics budget, views, interaction model |
 | [11 — Addressing & roles](docs/11-addressing-and-roles.md) | Logical addressing, the manager role, granted vs advertised capabilities |
 | [13 — Run logging](docs/13-logging.md) | SD on device A, power-loss survival, retrieval paths |
-| **[14 — Wire format](docs/14-wire-format.md)** | **Normative byte-level spec** — offsets, nonce construction, test vectors |
+| **[14 — Wire format](docs/14-wire-format.md)** | Frozen byte-level rules, candidate RT fallback, trust-profile gates, and test vectors |
 | [15 — CAN modes](docs/15-can-modes.md) | Device A's four modes and the TX gate |
+| [16 — V1 wireless provisioning](docs/16-v1-wireless-provisioning.md) | Displayed-code PAKE through B, staged roster commit, repair and recovery |
+| [17 — MVP USB product protocol](docs/17-mvp-usb-protocol.md) | Direct-USB framing, provisioning transactions, live data, logs, and local safety controls |
+| **[rollout/](rollout/README.md)** | **What is actually built in MVP, V1, and V2** |
+| [rollout/MVP-PLAN.md](rollout/MVP-PLAN.md) | Ordered MVP work packages, blocking spec gates, and who closes each open decision |
+| [rollout/MVP_diagrams.md](rollout/MVP_diagrams.md) | MVP topology, direct USB split, provisioning, discovery, telemetry, and command flows |
 | [archive/](docs/archive/) | Superseded analysis, kept for its reasoning |
 
 ## The short version
 
 Phase 1 is feasible and not close to the limits of the hardware — your telemetry rates are
 roughly 1% of what the links carry. The genuinely hard parts are the provisioning ceremony,
-key lifecycle, and managing four firmware targets against one evolving protocol.
+key lifecycle, and managing several firmware targets against one evolving protocol.
 
-Three decisions are worth making before any code:
+Three current-rollout decisions are worth making before any code. They do not prohibit the
+conditional end-system extensions listed in `PROJECT.md`:
 
-1. **MCP2518FD + TCAN1043-Q1 on device A** — CAN-FD capability so newer cars can never
-   block you, and the transceiver's INH pin gating the buck so the dongle doesn't drain
-   the battery. (Decided: D-001, D-002.)
-2. **Split the protocol into two planes** — a lossy broadcast real-time plane with a packed
-   fixed-layout frame, and a reliable unicast control plane using nanopb — both generated
-   from one schema shared with the Electron app.
-3. **Provision over USB, not over the air.** Plugging a device into the laptop *is* the
-   authorisation gesture; it removes the RF window where provisioning attacks live.
+1. **Build for the 2014 STI first.** MVP uses the ESP32 TWAI controller plus SN65HVD230;
+   V1 adds an automotive classic-CAN transceiver and qualified power design. A separate
+   CAN-FD-capable A variant remains available for a later named vehicle.
+2. **Split the protocol into two semantics**—lossy broadcast RT and reliable unicast CTL.
+   CTL uses nanopb. The MVP spike tries nanopb for RT first and adopts the generated
+   fixed-layout codec only if measured size/latency/allocation gates fail.
+3. **Keep MVP provisioning on USB; make V1 display provisioning deliberate and wireless.**
+   A hidden button opens a short window, C shows a one-time code, and Electron performs an
+   end-to-end PAKE through B. Device A retains USB-C. A certificate/Noise profile is a
+   conditional later extension for public, third-party, or multi-owner enrollment.
 
 Phase 2 targets a stock OEM ECU, so its difficulty is almost entirely about obtaining the
 `SecurityAccess` seed/key algorithm and checksum routines for your platform — not about the

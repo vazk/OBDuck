@@ -1,8 +1,12 @@
 # Protocol versioning and compatibility
 
-This is a first-class requirement, not a late addition: four device types, independent OTA
-streams, and an open-source protocol other people may implement. Mixed-version networks
-are the normal case, not the exception.
+This is a first-class requirement, not a late addition: A/B/C already create independent OTA
+streams, optional future service tools add more, and an open-source protocol may gain external
+implementations. Mixed-version networks are the normal case, not the exception.
+
+These compatibility rules are end-system rules. Specific fields used to carry a dictionary
+binding depend on the RT encoding selected by the MVP nanopb spike; do not treat the
+fixed-layout fallback's `dict_id` as mandatory before that decision.
 
 **The governing rule, and it is a safety rule:** a device must never render or act on data
 it cannot prove it understands. A gauge silently showing the wrong units is far worse than
@@ -16,7 +20,7 @@ reasons.
 | | What it describes | Changes when | Where it travels |
 |---|---|---|---|
 | **`proto_version`** | Wire framing, header layout, `ctl` message envelope | Rarely | Every frame header |
-| **`schema_hash`** | The signal dictionary: which signals exist, their slots, units, scaling | Often | Every `rt` frame (16-bit), `ctl` handshake (full 32-bit) |
+| **dictionary identity** | Full SHA-256 of the canonical signal dictionary | Often | Join/activation, `ctl` dictionary objects, and logs; RT carries either a full/truncated protobuf field proven safe by the spike or a session-bound `dict_id` in the fixed fallback |
 | **`fw_version`** | A specific device's build | Constantly | `DeviceInfo` on join |
 
 A new signal added to `signals.yaml` bumps `schema_hash` and nothing else. Restructuring
@@ -98,15 +102,16 @@ message DeviceInfo {
     string fw_version     = 3;   // semver + git describe
     string build_id       = 4;   // exact commit, for bug reports
     uint32 proto_version  = 5;   // (major << 16) | minor
-    uint32 schema_hash    = 6;   // full 32-bit
+    bytes  dictionary_sha256 = 6; // exactly 32 bytes; nanopb max_size fixed
     uint64 capabilities   = 7;   // feature bitmap
     string hw_rev         = 8;
 }
 ```
 
-Device B keeps the inventory and is responsible for **making mismatch visible** — a table
-of every device with its versions, and anything incompatible called out plainly with what
-to do about it. When B later grows its own display (phase 3), this view moves with it.
+The current administrator UI—Electron in MVP/V1—keeps the inventory and makes mismatch
+visible: every device, its versions, and concrete remediation. V1 B transports this data but
+does not own the policy. If a later standalone B is explicitly provisioned to host the
+administrator UI, the same view moves with it.
 
 ### Prefer capability flags over version comparison
 
@@ -131,37 +136,45 @@ Two non-negotiables, both safety:
 - **Stale data is its own failure mode.** No `rt` frame for N ms (suggest 500 ms) → the
   gauge shows a clear no-data state, never a frozen last value.
 
-## The dictionary identifier in the RT header
+## Dictionary identity in RT
 
-The dictionary's true identity is the **full SHA-256 of its canonical serialization**, which
-travels in the join handshake, the `ctl` dictionary push, and every run log header — along
-with the dictionary itself, stored content-addressed.
+The dictionary's true identity is the **full SHA-256 of its canonical serialization** —
+`obduck/sigdict-canonical/v1`, frozen in
+[`14-wire-format.md`](14-wire-format.md) — which travels in the join handshake, the `ctl`
+dictionary push, and every run log header, along with the dictionary itself, stored
+content-addressed.
 
-RT frames carry a **1-byte `dict_id`**, assigned by device A at join and bound to that full
-hash in the authenticated `JoinAccept`. Device A assigns the values and guarantees uniqueness
-within `(src, epoch)`, so **there is no collision at all**. A truncated hash would have left
-one: a collision means a changed dictionary silently fails to trigger a re-handshake, which
-is exactly the misinterpretation invariant 1 forbids — and "tripwire, not proof" does not
-rescue a tripwire that fails to trip.
+The canonical text is itself the stored artifact, so the bytes stored are exactly the bytes
+hashed. `signals.yaml` is the source and never the identity.
 
-A receiver seeing an unknown `dict_id` refuses to render and re-handshakes. One byte instead
-of eight, and the failure mode removed rather than made improbable.
+The MVP spike chooses the hot-path representation:
+
+- If nanopb RT passes, its schema/dictionary field and size are frozen from the measured
+  candidate, while the full SHA-256 remains the authoritative identity outside the hot path.
+- If nanopb fails and the fixed-layout fallback is selected, RT carries the **1-byte
+  session-bound `dict_id`** specified in [`14-wire-format.md`](14-wire-format.md). A assigns
+  it and binds it to the full hash in authenticated activation, eliminating hash collision
+  rather than merely making one improbable.
+
+In either case, an unknown or unbound identifier means do not render; fetch/reconcile or show
+an explicit incompatible/no-data state.
 
 ## OTA update ordering
 
-With four device types you need a defined order, or you'll brick a network by updating the
-wrong end first.
+With multiple device types you need a defined order, or you'll break a network by updating
+the wrong end first.
 
-**Rule: update consumers before producers.** Displays → device B → device A.
+**Rule: update consumers/relays before producers.** Displays → current B/service tools → A.
 
 Device A is the publisher of both telemetry and the schema. If A updates first and starts
 publishing a schema the displays' `ctl` handler can't negotiate, everything degrades at
 once. If displays update first, they simply carry on with the current schema until A
 catches up.
 
-Additional rules worth enforcing in the tooling:
-- **Device B refuses to push an image whose `proto_version` MAJOR differs from the rest of
-  the fleet**, unless you explicitly confirm a fleet-wide upgrade.
+Additional rules worth enforcing in the administrator tooling:
+- **The administrator UI refuses to push an image whose `proto_version` MAJOR differs from
+  the rest of the fleet**, unless you explicitly confirm a fleet-wide upgrade. Electron owns
+  this policy in MVP/V1; a future administrator-capable B may own it later.
 - **Never OTA device A while the vehicle is moving.** Same interlock as phase-2 flashing.
 - Keep a rollback slot and a "last known good" marker on every device. ESP-IDF's OTA
   rollback with `esp_ota_mark_app_valid_cancel_rollback()` does this; use it.

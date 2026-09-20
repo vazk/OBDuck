@@ -1,195 +1,241 @@
-# Addressing, roster and the manager role
+# Addressing, roster, and the manager role
 
-## Does ESP-NOW have IP addressing?
+## Scope
 
-**No.** ESP-NOW is a link-layer protocol built on 802.11 vendor-specific action frames. No
-IP, no DHCP, no routing, no ports, no sockets. The only address is the **6-byte MAC**, and
-"the network" is not a thing the radio knows about — it is just a shared Wi-Fi channel plus
-whatever agreement your application layer imposes on top.
+Stable device IDs, authenticated permissions, and A's runtime-manager role are end-system
+concepts. The address allocation and trust mechanism below are profile-specific:
 
-So there is nothing to assign `1.1.1.1` to. But the underlying instinct — short, stable,
-role-encoded addresses assigned by a manager — is right, and you get it by putting a
-**logical address in your own frame header**.
+- MVP/V1 private fleet uses project-assigned logical addresses and a symmetric roster.
+- A conditional public/multi-owner profile may use certificates and addresses leased by A
+  at join.
 
-## Three ways to address, and why one wins
+Neither logical addresses nor radio MACs are identity in either profile.
 
-### Option 1 — encode role/index in the MAC (`esp_wifi_set_mac`). Don't.
+## ESP-NOW addressing
 
-You *can* override the MAC and encode `role:index` into it (as a locally-administered
-address: set bit 0x02 of the first octet, clear the multicast bit; ESP-IDF also requires the
-STA and AP MACs to differ). It's tempting because ESP-NOW already addresses by MAC.
+ESP-NOW is a link-layer protocol over 802.11 vendor-specific action frames. It has no IP,
+DHCP, routing, ports, or sockets. The radio sends to a six-byte MAC address; the project's
+application protocol adds a one-byte logical source and destination.
 
-Reasons not to:
+These identifiers serve different purposes:
 
-- **Replacing a failed display becomes a reflash.** Address assignment belongs to
-  provisioning, not to the hardware image.
-- **You lose the factory-unique MAC** as an inventory and debugging handle. (The eFuse base
-  MAC is still readable via `esp_efuse_mac_get_default()`, but now it disagrees with what's
-  on the air, which is exactly the kind of thing that wastes an afternoon.)
-- **MACs are trivially spoofed**, and baking identity into one invites treating it as
-  identity. Identity is the keypair and the certificate; see below.
-- It costs 6 bytes in every frame where 1 would do.
-
-### Option 2 — logical address in your own header. ✅ Recommended.
-
-One byte, `dst` and `src`, in the frame header. Assigned by the manager at provisioning,
-stored in NVS, tracked in a roster.
-
-```
-0x00        broadcast / "any"
-0x01        device A — the manager (exactly one)
-0x10–0x1F   device B class   (host link, later the standalone controller)
-0x20–0x3F   device C class   (displays, up to 32)
-0x40–0x4F   device D class   (TPMS and future accessories)
-0xF0–0xFE   reserved / diagnostics
-0xFF        reserved
-```
-
-Range-per-role costs nothing and buys a lot: filtering is a compare-and-mask, a packet
-capture is readable at a glance, and "is this a display?" is answerable without the roster.
-This maps directly onto your `1.1.1.1 / 1.1.1.2 / 1.1.1.3+` idea, with the role boundaries
-made explicit.
-
-### Option 3 — addressed broadcast, and skip the peer table entirely
-
-This one is worth understanding because **it dissolves R-05's peer ceiling.**
-
-ESP-NOW's 20-peer / 17-encrypted limits apply to the **send** path — you must
-`esp_now_add_peer()` before you can unicast to a MAC. But:
-
-- Broadcast needs exactly **one** peer entry (`ff:ff:ff:ff:ff:ff`), regardless of how many
-  devices are listening.
-- **Receiving does not require the sender to be in your peer list.** The peer table governs
-  sending, not receiving.
-
-So if every frame carries a `dst` byte and receivers filter on it, you can address any
-number of devices with a single peer entry and zero peer management. At 8 displays plus
-device B plus future device D accessories you are otherwise uncomfortably close to a
-ceiling you cannot raise.
-
-**Recommendation: addressed broadcast is the default path for everything.** Add real
-unicast peers only for `ctl` bulk transfers where the link-layer ACK is worth having — a
-handful at a time, added and removed around the transfer. You get the peer table's benefits
-without living inside its limits.
-
-The tradeoff: every device's radio wakes for every frame. Irrelevant here — every device is
-mains- or vehicle-powered, and filtering a byte is free.
-
-## Frame header
-
-```c
-typedef struct __attribute__((packed)) {
-    uint8_t  magic;         // 0xA7
-    uint8_t  version;       // proto_version minor; major is negotiated on join
-    uint8_t  dst;           // logical address, 0x00 = broadcast
-    uint8_t  src;           // logical address of the sender
-    uint8_t  plane;         // RT | CTL
-    // ... plane-specific header follows
-} NetHeader;
-```
-
-Four bytes of addressing overhead on a 144-byte telemetry frame. Cheap.
-
-## Device A as manager — yes, with one split
-
-Your instinct is right: **device A should be the runtime manager.** It's the thing connected
-to the car, it's always present when the system matters, it's the data source, and it's the
-natural time base. Making the laptop the centre of the running system would have been wrong.
-
-But split one concept I had conflated:
-
-| | **Owner** (trust root) | **Manager** (runtime) |
+| Identifier | Purpose | Security meaning |
 |---|---|---|
-| Who | You, offline — key held by the laptop tooling | Device A |
-| Decides | *Which devices are allowed to exist* | *Which devices are on the network right now* |
-| Holds | The signing key | The group key, the roster, the address space |
-| Acts | Rarely — when you commission a device | Continuously |
-| Needs a UI | Yes | **No** |
+| Factory MAC | ESP-NOW delivery and inventory/debugging | None; it is spoofable. |
+| Stable device ID | Durable project identity used by layouts, inventory, and logs | Names a roster record; possession of a key authenticates it. |
+| Logical address | Compact routing field in the project frame header | None by itself; it is covered by message authentication. |
+| User label | `Boost left`, `Center`, and similar UI names | None. |
 
-**Why the split matters concretely: device A has no display and no buttons, and lives under
-the dash.** It cannot run any join ceremony that needs a human to confirm something. If A
-were also the trust root, enrolling a new display would mean crawling under the dashboard.
+Do not rewrite the factory MAC to encode role or position. A failed display should be
+replaceable without reflashing firmware, and a readable MAC pattern must not be mistaken for
+authentication.
 
-It doesn't have to be. If the joining device presents a **membership certificate signed by
-the owner key**, A just verifies the signature. No pairing window, no numeric comparison, no
-human present — and no MITM opportunity, because there is no ceremony to attack.
+## V1 logical address plan
 
-### Commissioning and join
+`dst` and `src` in the normal project header are one byte each:
 
-```
-Once:      owner keypair generated by the desktop tooling; back it up offline.
-
-Commission (over USB, on the bench — physical possession is the authorisation):
-   device generates its own keypair, exports the public key
-   tooling issues:  Cert { device_pubkeys, role, grants, network_id, not_after }
-                    NOTE: no address. Addresses are leased at join, so device A can
-                    resolve collisions and reassign without reissuing certificates.
-                    signed by the owner key
-   device stores: cert, owner_pubkey, network_id, channel hint
-
-Join (in the car, no human):
-   device  -> broadcast:  JoinRequest { cert, nonce }
-   A verifies the signature against owner_pubkey, checks not_after and the CRL
-   A       -> device:     JoinAccept { leased addr + expiry, group_key,
-                                       schema_hash, roster_version, time_base }
-   A       -> broadcast:  RosterUpdate
+```text
+0x00        broadcast / any
+0x01        device A — exactly one manager
+0x10–0x1F   device B class
+0x20–0x3F   device C class
+0x40–0x4F   reserved for future service tools
+0xF0–0xFE   diagnostics/reserved
+0xFF        invalid/reserved
 ```
 
-A then owns, continuously: the roster, address **leases**, the group key and its rotation,
-the schema, and the time base. That's the manager role, and it needs no UI.
+Electron assigns an unused address as part of a revisioned roster transaction. MVP/V1 does
+not need expiring address leases: the private fleet is small, A owns the roster, and
+replacement/removal already uses an explicit wizard. A may reassign an address in a later
+roster revision, so durable data always references stable device ID rather than logical
+address.
 
-**Addresses are leased, never certified.** The certificate carries stable identity — two
-distinct public keys (Ed25519 for signing, X25519 for key agreement), role, grants,
-network ID, expiry — and **no address**. The address arrives in `JoinAccept` with an expiry
-the device must renew; a device that vanishes frees its address. Signing an address into a
-certificate would stop device A resolving a collision or reassigning without reissuing the
-certificate. **Layouts and every other durable binding use the stable device ID, never the
-leased address.**
+The byte-level header is normative in [`14-wire-format.md`](14-wire-format.md). Wireless
+provisioning happens before a device has a logical address and therefore uses the separate
+bootstrap protocol in [`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md).
 
-**Revocation**: the owner signs a CRL; A distributes and enforces it. Without this,
-"revoking" a lost display means re-provisioning every device by hand.
+## Planned delivery patterns and V1 peer budget
 
-**Channel**: fix it at compile time (channel 1) and let A announce it. A device that boots
-and hears nothing scans for A's beacon. There is no AP and no association — "the network"
-is just `(channel, network_id, group key, roster)`, all of which A owns.
+- A sends `rt` as application-encrypted ESP-NOW broadcast. Every C listens directly and
+  filters/authenticates the project frame.
+- Commands and status use authenticated application-level `ctl`. Native ESP-NOW encrypted
+  unicast is enabled where useful as defence in depth.
+- B sends display bundles directly to the target C through their B/C pairwise relationship.
+- A receives future maintenance packages directly from B through their A/B relationship.
 
-## Capabilities: advertised vs granted
+Direct ESP-NOW reception by every C is the planned system topology. A wired multi-drop
+display link remains a link-layer fallback only if installed-car RF measurements fail; it
+would not change logical IDs, permissions, or the RT/CTL model.
 
-Your point about each device type having a capability list is right, but it needs splitting
-in two, and the distinction is load-bearing:
+The ESP-NOW peer table limits unicast, not reception of broadcast. For the V1 maximum, B is
+tested with nine encrypted peers: eight C devices plus A. A likewise needs at most B plus
+eight displays. Batch display updates are sequential, so only one bulk transfer competes
+with real-time traffic at a time.
 
-| | `capabilities` in `DeviceInfo` | `grants` in the certificate |
+## Who decides what in MVP/V1
+
+V1 deliberately separates user-facing administration from runtime management:
+
+| | Project administrator | Runtime manager |
 |---|---|---|
-| Means | "What I *can* do" | "What I am *allowed* to do" |
-| Source | The device says so | The owner signed it |
-| Used for | Feature negotiation (D-008) | **Authorization** |
-| Trustworthy | No | Yes |
+| Component | Electron project | Device A |
+| Decides | Desired membership, permissions, configuration, and operator-requested runtime/log state | Which staged members are active and applies authorized desired state |
+| Holds | `project_admin_key`, project database, project backup | `project_admin_key`, active roster, runtime keys and channel |
+| Acts | During an explicit wizard/operation | Continuously while the vehicle system runs |
+| UI | Yes | No |
 
-**A device advertising `CAP_CAN_WRITE` proves nothing.** Anyone can claim anything. The
-certificate must *grant* it, and device A must *enforce* it:
+Device B is neither one in V1. It transports Electron's end-to-end encrypted administrator
+or runtime-control envelope to A and keeps only the pairwise records needed for its own links.
+Possessing the A/B transport key authorizes neither a roster change nor a Hub state mutation.
 
+In a later standalone-controller deployment, B may host the project-administrator service
+after an explicit ownership/credential transfer. This moves the administrator endpoint; it
+does not make all type-B devices authorities or combine administration with A's manager role.
+
+The ECU-image signing key is separate again. Project administration may enroll a device;
+it must not authorize an ECU image or bypass the physical/programming interlocks.
+
+## MVP/V1 roster model
+
+A roster has a `project_id` and monotonically increasing `project_revision`. Each member
+record contains at least:
+
+- stable device ID;
+- device type and hardware/firmware compatibility information;
+- factory/current ESP-NOW MAC;
+- logical address;
+- explicit permissions;
+- pairwise key reference(s) required by that component;
+- expected configuration hash;
+- state: `PENDING`, `ACTIVE`, or `REVOKED`;
+- provisioning transaction ID and expiry while pending.
+
+Secrets are not copied into places that do not need them. For example, B gets B/C but not
+A/C roots; C gets its A/C and B/C roots but never `project_admin_key`; other displays do not
+get either pair root. Electron and each C also share a unique `device_management_root` so a
+secret-bearing repair/configuration patch can remain opaque while B transports it. B never
+receives that root.
+
+Roster mutations have these rules:
+
+1. Electron constructs the complete next revision.
+2. A supplies a fresh one-use challenge bound to its boot, current revision, and an expiry.
+3. The Electron-to-A envelope is encrypted and authenticated with an AEAD key derived from
+   `project_admin_key`. It binds the challenge, project ID, current/next revisions,
+   transaction ID, expiry, operation, and complete record/config data.
+4. A rejects stale, skipped, replayed, conflicting, or expired operations and consumes the
+   challenge after one attempt.
+5. A persists a new member as pending.
+6. The device proves possession of its assigned A/device key, bound to the transaction and a
+   fresh A boot nonce.
+7. Only then does A promote the record to active and return the current broadcast key over
+   the authenticated pairwise channel.
+
+This is an application-level authorization check. Native ESP-NOW success, a known MAC, a
+claimed role, or receipt through B is never enough.
+
+## MVP/V1 provisioning and normal join
+
+MVP devices receive their project image directly over USB. V1 C devices may use the
+displayed-code PAKE flow through B. The full flow, including C-first/A-last setup, atomic
+configuration slots, repair, re-home, and failure recovery, is in
+[`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md).
+
+After provisioning, an ordinary reboot is not a new ownership ceremony:
+
+1. C starts on its stored runtime channel.
+2. C sends an authenticated presence/join message with its stable device ID, logical
+   address, project revision, boot epoch, and nonce.
+3. A finds an active matching roster record and verifies the A/C key proof.
+4. A returns current dictionary binding, time base, configuration status, and any required
+   revision reconciliation.
+5. C renders telemetry only after the normal transport and dictionary checks succeed.
+
+If C presents a future/unknown revision or cannot authenticate, A does not silently replace
+its roster. The device enters a visible repair state.
+
+## Capabilities versus permissions
+
+The distinction is load-bearing:
+
+| | `capabilities` | `permissions` |
+|---|---|---|
+| Meaning | What the firmware says it can do | What the project allows this member to do |
+| Source | Device report | Electron-authorized A roster |
+| Use | Compatibility and feature negotiation | Authorization |
+| Trusted by itself | No | Yes, after message authentication and roster checks |
+
+Initial permissions should remain small:
+
+```text
+device C: SUBSCRIBE_RT | QUERY_HUB_STATUS | SEND_DISPLAY_EVENT
+device B: SUBSCRIBE_RT | RELAY_HOST_CTL | PUSH_DISPLAY_ASSET | STAGE_ECU_PACKAGE
+device D: REPORT_SERVICE_OBSERVATION
 ```
-cert.grants for a display:   SUBSCRIBE_RT
-cert.grants for device B:    SUBSCRIBE_RT | PUBLISH_CTL | CAN_WRITE_RAW | ECU_FLASH
-cert.grants for device D:    SUBSCRIBE_RT | PUBLISH_TPMS
-```
 
-A checks `grants` before honouring any request that writes to the vehicle. A display asking
-device A to transmit a CAN frame is refused on the grant, not on the role field it claims,
-and certainly not on its MAC.
+Neither C nor the ordinary B role has `CONTROL_RUNTIME` or `CONTROL_LOGGING`. The Console is
+the sole controller in MVP/V1: direct USB in MVP and an end-to-end authenticated command
+carried opaquely through B in V1. A later standalone Controller derived from B may receive a
+separate controller credential and those permissions explicitly; `RELAY_HOST_CTL` cannot be
+used to originate a command.
 
-This also gives you least privilege for free: a display compromised by a firmware bug still
-cannot ask A to touch the bus, because its certificate never permitted it. And it means
-phase-2 flashing authority is a property you *issue* to one device, not a property of being
-device B.
+`STAGE_ECU_PACKAGE` permits B to deliver the exact package declared by an already accepted,
+end-to-end authenticated Console request after A enters maintenance receive mode. It does not
+permit B to request that state transition, substitute another object, or authorize vehicle
+programming. A separately requires the ECU-image signature, vehicle interlocks, explicit
+Console confirmation, and fresh `PROGRAM_ENABLE` action.
 
-## What this changes elsewhere
+`REPORT_SERVICE_OBSERVATION` lets a service tool submit a bounded typed result, such as a
+TPMS sensor ID and capture metadata. It does not authorize D to publish telemetry, send raw
+CAN, or register the ID in an ECU; the Console confirms that operation and A executes it.
 
-- **`05-security.md`** described device B as network owner. Superseded: the **owner is the
-  offline signing key** (held by the desktop tooling), the **manager is device A**. USB
-  commissioning remains the enrolment mechanism, unchanged and still the strongest option.
-- **R-05's peer ceiling is no longer a constraint** on fleet size, thanks to addressed
-  broadcast.
-- **D-010 still holds** — device B keeps the `network_owner`-adjacent responsibilities that
-  need a UI (issuing certs, showing the inventory) and can take custody of the owner key in
-  phase 3 when it grows a display.
+Capabilities cannot add permissions. A display cannot mutate Hub state even if it advertises
+such a capability or holds a valid A/C pairwise transport key.
+
+## MVP/V1 channels
+
+The project stores one fixed runtime ESP-NOW channel selected by installed-car testing. V1
+also defines one fixed commissioning channel, initially channel 6 and configurable within
+the allowed regional set.
+
+The ESP32 has one radio. B explicitly leaves the runtime channel while it scans or relays a
+provisioning session, and Electron shows that laptop-to-project traffic is temporarily
+paused. A and existing displays remain on the runtime channel, so gauge telemetry continues.
+
+## MVP/V1 removal, revocation, and group-key rotation
+
+Removing a member is an explicit project revision:
+
+1. A marks the member revoked and deletes its pairwise material.
+2. B deletes any pairwise relationship it held for that member.
+3. Electron records the revocation and removes local operational credentials for it.
+4. A distributes a fresh application broadcast key individually to remaining authorized
+   displays, with an activation boundary and rollback/error reporting.
+5. The removed device can no longer decrypt future telemetry or authenticate unicast.
+
+Adding a member does not require group-key rotation because the new member did not know an
+old key. Re-homing the removed hardware requires its deliberate physical factory-reset
+gesture; changing a user-visible label or repairing the same project does not.
+
+## Conditional public/multi-owner profile
+
+The compact logical ranges remain useful, but allocation may change from project-assigned
+values to **leases issued by A at join**. Certificates carry stable device ID, public keys,
+permissions, project/owner scope, and validity; they do not carry a logical address. A can
+then resolve collisions or reuse expired addresses without changing durable layout bindings.
+
+The join uses a reviewed public-key handshake such as Noise to prove possession and derive
+session keys. A checks certificate validity and revocation before issuing a lease and the
+current runtime material. This profile is triggered by public third-party hardware,
+multi-owner transfer, remote enrollment, or a peer scale that makes pre-provisioned symmetric
+relationships inappropriate. It is not part of MVP/V1 and is not required merely because it
+is architecturally possible.
+
+## Security limitation
+
+Every active C knows the broadcast group key, so a compromised enrolled C can forge
+apparently valid `rt` traffic. The roster cannot prevent that because A is not on the receive
+path between attacker and another display. The invariant remains: `rt` is advisory only and
+never triggers actions. Commands additionally require an explicitly authorized controller
+identity; in MVP/V1 that is the Console, not C or ordinary B. See
+[`05-security.md`](05-security.md).

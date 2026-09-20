@@ -1,0 +1,153 @@
+#pragma once
+
+// The layout interpreter: layout + dictionary + snapshot -> a render plan.
+//
+// This is the whole of "what to draw", and none of it touches a panel. The device layer
+// below it takes a RenderPlan and pushes pixels; it makes no decisions. That split is what
+// lets MVP-PLAN.md step 3's three exit criteria be proved by unit tests on a laptop instead
+// of by looking at a screen.
+//
+// Where each invariant is enforced:
+//
+//   Invariant 1  A dictionary that is absent, unparsed, or never bound to an authenticated
+//                identity produces ScreenState::DICTIONARY_UNKNOWN and WidgetState::BLOCKED
+//                for every widget, with value NaN. Not a stale value, not a last value -
+//                nothing. A widget whose declared unit disagrees with the dictionary's unit
+//                is UNAVAILABLE for the same reason at widget scale.
+//
+//   Invariant 2  Freshness is asked of the SNAPSHOT, per acquisition group, against the
+//                signal's own declared max_age_ms. A stale widget is NO_DATA with value
+//                NaN. The screen-level frame timeout is a separate, additional badge and
+//                is deliberately not what makes a widget stale.
+//
+//   Invariant 8  resolve() maps widget.signal_name -> slot through the dictionary, at
+//                layout-load and dictionary-change time, exactly as docs/09-versioning.md
+//                describes. The resolved slot lives in the interpreter, never in the
+//                layout, so there is no way for a slot index to be authored by hand.
+//
+// Values only ever leave through WidgetRender::value, and every path that is not
+// WidgetState::VALUE writes NaN there. A rendering bug downstream therefore draws a blank
+// rather than a frozen number - the failure mode is the safe one by construction and not by
+// remembering to check state first.
+
+#include "obduck/gauge_ui/dictionary.hpp"
+#include "obduck/gauge_ui/layout.hpp"
+#include "obduck/gauge_ui/snapshot.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace obduck {
+namespace gauge_ui {
+
+// docs/09-versioning.md and docs/10-display-ui.md both suggest 500 ms for "no rt frame at
+// all". It drives a screen badge only.
+constexpr uint32_t DEFAULT_FRAME_TIMEOUT_MS = 500;
+
+enum class WidgetState : uint8_t {
+    // A fresh value in the dictionary's units.
+    VALUE = 0,
+    // The signal resolved but its acquisition group is stale, its value never arrived, or
+    // the value carried the NaN "acquisition failed" sentinel.
+    NO_DATA = 1,
+    // The running dictionary does not carry this name, carries it as a tombstone, or
+    // carries it in a unit the widget was not drawn for. The rest of the view still works
+    // (docs/09-versioning.md: degrade per widget, not per screen).
+    UNAVAILABLE = 2,
+    // No dictionary this Gauge may render from. Nothing is drawn from any signal.
+    BLOCKED = 3
+};
+
+const char* widget_state_name(WidgetState state);
+
+enum class ScreenState : uint8_t {
+    // Dictionary bound, every widget resolved, frames arriving.
+    OK = 0,
+    // Dictionary bound but at least one widget is unavailable. docs/09-versioning.md wants
+    // a persistent badge for this.
+    DEGRADED = 1,
+    // No renderable dictionary. Invariant 1.
+    DICTIONARY_UNKNOWN = 2,
+    // Nothing has arrived at all, or nothing for longer than the frame timeout.
+    NO_SIGNAL = 3
+};
+
+const char* screen_state_name(ScreenState state);
+
+struct WidgetRender {
+    WidgetState state = WidgetState::BLOCKED;
+    // NaN unless state == VALUE.
+    float value = 0.0f;
+    // The unit string comes from the DICTIONARY, never from the layout. A layout cannot
+    // relabel a signal into units it is not in.
+    const char* unit = "";
+    const char* label = "";
+    uint8_t decimals = 0;
+    // Effective age of this widget's acquisition group when the plan was evaluated.
+    uint16_t age_ms = AGE_MS_STALE_UNKNOWN;
+    // True when this widget differs from the previous plan by more than the layout's
+    // declared dirty_epsilon, or changed state. The device layer repaints exactly these.
+    bool dirty = true;
+};
+
+struct RenderPlan {
+    ScreenState screen = ScreenState::DICTIONARY_UNKNOWN;
+    uint8_t widget_count = 0;
+    WidgetRender widgets[MAX_WIDGETS_PER_VIEW];
+    // Burn-in pixel shift to apply to the whole view, from PixelShift. A change here makes
+    // every widget dirty, because everything moved.
+    int8_t shift_x = 0;
+    int8_t shift_y = 0;
+
+    std::size_t dirty_count() const;
+};
+
+class LayoutInterpreter {
+public:
+    LayoutInterpreter() = default;
+
+    // Installs the view and re-resolves it against the current dictionary.
+    void set_view(const View& view);
+
+    // Installs the dictionary and re-resolves. Passing nullptr - or a dictionary that is
+    // not renderable - is the invariant 1 state, not an error.
+    void set_dictionary(const SignalDictionary* dictionary);
+
+    void set_frame_timeout_ms(uint32_t timeout_ms) {
+        frame_timeout_ms_ = timeout_ms;
+    }
+
+    // Applies the burn-in offset carried into the next plan.
+    void set_pixel_shift(int8_t shift_x, int8_t shift_y);
+
+    // Name -> slot, through the dictionary. Called automatically by set_view and
+    // set_dictionary; exposed because a dictionary swap over `ctl` is the interesting case
+    // and a test should be able to name it.
+    void resolve();
+
+    // How many of the view's widgets resolved to an active slot in a compatible unit.
+    std::size_t resolved_widget_count() const;
+
+    void evaluate(const SignalSnapshot& snapshot, uint32_t now_ms, RenderPlan& plan_out);
+
+    // Forgets the previous plan, so the next evaluate() reports everything dirty. The
+    // device layer calls this after a full repaint for any other reason.
+    void invalidate();
+
+private:
+    const SignalDictionary* dictionary_ = nullptr;
+    View view_;
+    uint8_t resolved_slot_[MAX_WIDGETS_PER_VIEW] = {};
+    uint32_t frame_timeout_ms_ = DEFAULT_FRAME_TIMEOUT_MS;
+    int8_t shift_x_ = 0;
+    int8_t shift_y_ = 0;
+
+    bool have_previous_ = false;
+    WidgetState previous_state_[MAX_WIDGETS_PER_VIEW] = {};
+    float previous_value_[MAX_WIDGETS_PER_VIEW] = {};
+    int8_t previous_shift_x_ = 0;
+    int8_t previous_shift_y_ = 0;
+};
+
+}  // namespace gauge_ui
+}  // namespace obduck

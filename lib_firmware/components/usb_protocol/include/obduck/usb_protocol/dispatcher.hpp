@@ -1,0 +1,302 @@
+#pragma once
+
+// The receive-side dispatcher: who is allowed to ask for what, and the G2 message handlers.
+//
+// Two rules here are safety boundaries, not features:
+//
+//   * `SetCanMode`, `SetDiagnosticPoller` and `ExecuteCommand` are accepted only on a
+//     directly attached Console product USB interface. A dispatcher constructed for a
+//     radio-facing transport refuses them with PERMISSION_DENIED before decoding a payload
+//     and without touching any state (docs/17-mvp-usb-protocol.md § Local-only safety
+//     surfaces).
+//   * A Gauge is refused every Hub mutation even when its transport authentication is valid
+//     (D-048, invariant 6). Authority comes from the authenticated policy, never from having
+//     completed a handshake.
+//
+// Both are checked before the payload is parsed, so a refusal cannot depend on the contents
+// of a message the caller was not allowed to send.
+//
+// The dispatcher owns no crypto and no storage. The whole-object digest and the staging slot
+// are injected, which keeps this component host-testable and stops a protocol object from
+// growing a flash driver.
+
+#include "obduck/usb_protocol/framing.hpp"
+#include "obduck/usb_protocol/message_types.hpp"
+#include "obduck/usb_protocol/messages.hpp"
+#include "obduck/usb_protocol/telemetry.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace obduck {
+namespace usb_protocol {
+
+enum class TransportOrigin : uint8_t {
+    LOCAL_USB = 0,   // the directly attached Console product CDC interface
+    RADIO = 1        // any dispatcher reachable over ESP-NOW, directly or through a Bridge
+};
+
+enum class PeerRole : uint8_t {
+    UNKNOWN = 0,
+    CONSOLE = 1,
+    GAUGE = 2,
+    BRIDGE = 3
+};
+
+// `detail_code` in the response preamble. docs/17-mvp-usb-protocol.md freezes the top-level
+// status codes and says a detail code exists; it does not enumerate them, so this registry is
+// ours. It is pinned by schema/testvectors/usb_authority_v1.json so the Console and the
+// firmware cannot drift. Logic may branch on these; it never branches on `human_detail`.
+enum class DetailCode : uint32_t {
+    NONE = 0,
+    LOCAL_USB_ONLY = 1,
+    GAUGE_MAY_NOT_MUTATE = 2,
+    HUB_ONLY = 3,
+    NOT_IMPLEMENTED_IN_THIS_BUILD = 4,
+    HELLO_REQUIRED = 5,
+    MALFORMED_PAYLOAD = 6,
+    WRONG_TARGET = 7,
+    UNSUPPORTED_BUNDLE_FORMAT = 8,
+    ROLLBACK_REVISION = 9,
+    BUNDLE_TOO_LARGE = 10,
+    TRANSACTION_BUSY = 11,
+    NO_TRANSACTION = 12,
+    TRANSACTION_MISMATCH = 13,
+    NON_CONTIGUOUS_CHUNK = 14,
+    OVERLAP_CONFLICT = 15,
+    INCOMPLETE_BUNDLE = 16,
+    DIGEST_MISMATCH = 17,
+    DECLARED_SIZE_MISMATCH = 18,
+    DICTIONARY_MISMATCH = 19,
+    RATE_REQUIRED = 20,
+    INVALID_IDENTIFIER = 21,
+    UNKNOWN_MESSAGE_TYPE = 22
+};
+
+// The bundle format this build understands.
+constexpr uint32_t SUPPORTED_BUNDLE_FORMAT_VERSION = 1;
+
+struct PeerContext {
+    PeerRole role = PeerRole::UNKNOWN;
+    // True when the link layer proved the peer holds the pairwise key. It is deliberately
+    // NOT an authorization input for a mutation: see D-048.
+    bool transport_authenticated = false;
+};
+
+// A whole-object digest over the staged bundle. Production supplies SHA-256; the host tests
+// supply a deterministic stand-in, because what is under test is that the dispatcher refuses
+// a commit whose digest does not match, not the strength of the hash.
+class Digest {
+public:
+    virtual ~Digest() = default;
+    virtual void reset() = 0;
+    virtual void update(const uint8_t* data, std::size_t length) = 0;
+    virtual void finish(uint8_t* out_32) = 0;
+};
+
+// The inactive staging slot. Firmware backs this with flash; the host tests back it with
+// memory. Either way the active configuration is untouched until commit succeeds
+// (invariant 14).
+class StagingStore {
+public:
+    virtual ~StagingStore() = default;
+    virtual std::size_t capacity() const = 0;
+    virtual void clear() = 0;
+    virtual bool write(std::size_t offset, const uint8_t* data, std::size_t length) = 0;
+    virtual bool read(std::size_t offset, uint8_t* out, std::size_t length) const = 0;
+};
+
+// A fixed-size in-memory staging slot for host tests and bring-up.
+template <std::size_t CAPACITY>
+class MemoryStagingStore : public StagingStore {
+public:
+    std::size_t capacity() const override {
+        return CAPACITY;
+    }
+
+    void clear() override {
+        for (std::size_t index = 0; index < CAPACITY; ++index) {
+            bytes_[index] = 0;
+        }
+    }
+
+    bool write(std::size_t offset, const uint8_t* data, std::size_t length) override {
+        if (offset > CAPACITY || length > CAPACITY - offset) {
+            return false;
+        }
+        for (std::size_t index = 0; index < length; ++index) {
+            bytes_[offset + index] = data[index];
+        }
+        return true;
+    }
+
+    bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (offset > CAPACITY || length > CAPACITY - offset) {
+            return false;
+        }
+        for (std::size_t index = 0; index < length; ++index) {
+            out[index] = bytes_[offset + index];
+        }
+        return true;
+    }
+
+private:
+    uint8_t bytes_[CAPACITY] = {};
+};
+
+// What this device is and what it currently holds.
+struct DeviceState {
+    uint32_t kind = DEVICE_ROLE_HUB;
+    HardwareRevision hardware_revision;
+    VersionString firmware_version;
+    MacAddress factory_wifi_mac;
+    DeviceId device_id;
+    ProjectId project_id;
+    uint32_t project_revision = 0;
+    Sha256 dictionary_sha256;
+    BootNonce boot_nonce;
+    uint32_t max_telemetry_hz = 50;
+    bool streaming = false;
+    bool logging = false;
+    bool configuration_fault = false;
+    bool storage_fault = false;
+    uint32_t state_revision = 0;
+    uint64_t uptime_us = 0;
+    // Simulates the device running out of room for a bundle larger than its slot. Set from
+    // the staging store's capacity at construction.
+    uint32_t max_bundle_bytes = 0;
+};
+
+struct DispatcherConfig {
+    TransportOrigin origin = TransportOrigin::LOCAL_USB;
+    DeviceState device;
+    StagingStore* staging = nullptr;
+    Digest* digest = nullptr;
+};
+
+// Bounded idempotency cache. docs/17-mvp-usb-protocol.md: during one USB connection the
+// device caches the bounded most-recent result for state-changing requests and returns it
+// without applying the operation again; a reused request ID with a different payload returns
+// REQUEST_ID_CONFLICT.
+constexpr std::size_t REQUEST_CACHE_ENTRIES = 4;
+constexpr std::size_t MAX_CACHED_RESPONSE_BYTES = 256;
+
+class Dispatcher {
+public:
+    struct Reply {
+        bool has_record = false;
+        const uint8_t* record = nullptr;   // complete wire record including the delimiter
+        std::size_t record_length = 0;
+        // Diagnostics for tests and logs; never sent on the wire.
+        uint32_t status = 0;
+        uint16_t message_type = 0;
+    };
+
+    explicit Dispatcher(const DispatcherConfig& config);
+
+    // The single entry point. Takes the receiver's outcome so the one case the specification
+    // singles out — a valid Hello request under an unsupported major — is handled where the
+    // record was rejected rather than by a caller that has to remember to.
+    Reply handle(const ReceiveOutcome& outcome, const PeerContext& peer);
+
+    // A new USB connection. Clears the negotiation gate, the idempotency cache and any
+    // telemetry subscription. Staging is NOT cleared: provisioning transaction IDs are what
+    // provide persistence across reconnects.
+    void connection_reset();
+
+    bool hello_completed() const {
+        return hello_completed_;
+    }
+
+    bool telemetry_subscribed() const {
+        return telemetry_subscribed_;
+    }
+
+    uint32_t granted_hz() const {
+        return granted_hz_;
+    }
+
+    bool staging_active() const {
+        return staging_active_;
+    }
+
+    uint32_t staged_next_offset() const {
+        return staged_next_offset_;
+    }
+
+    const DeviceState& device() const {
+        return device_;
+    }
+
+    TelemetryPublisher& telemetry() {
+        return telemetry_;
+    }
+
+    // Builds an event record for the next pending telemetry event. Returns 0 when nothing is
+    // pending or no subscription is active.
+    std::size_t build_telemetry_event_record(uint8_t* out, std::size_t capacity);
+
+private:
+    Reply make_reply(uint16_t message_type, uint32_t request_id, const uint8_t* payload,
+                     std::size_t payload_length);
+    Reply make_status_reply(uint16_t message_type, uint32_t request_id, StatusCode status,
+                            uint32_t detail_code);
+    Reply version_mismatch_reply(uint32_t request_id);
+
+    Reply handle_hello(const ValidationResult& validation);
+    Reply handle_get_status(const ValidationResult& validation);
+    Reply handle_begin_provision(const ValidationResult& validation);
+    Reply handle_write_chunk(const ValidationResult& validation);
+    Reply handle_provision_status(const ValidationResult& validation);
+    Reply handle_commit_provision(const ValidationResult& validation);
+    Reply handle_abort_provision(const ValidationResult& validation);
+    Reply handle_subscribe(const ValidationResult& validation);
+    Reply handle_unsubscribe(const ValidationResult& validation);
+
+    bool cache_lookup(uint32_t request_id, uint16_t message_type, uint64_t fingerprint,
+                      bool& conflict_out, Reply& reply_out);
+    void cache_store(uint32_t request_id, uint16_t message_type, uint64_t fingerprint,
+                     const uint8_t* record, std::size_t record_length);
+
+    bool staged_digest_matches(const Sha256& expected, std::size_t length);
+
+    struct CacheEntry {
+        bool used = false;
+        uint32_t request_id = 0;
+        uint16_t message_type = 0;
+        uint64_t fingerprint = 0;
+        uint8_t record[MAX_CACHED_RESPONSE_BYTES] = {};
+        std::size_t record_length = 0;
+    };
+
+    TransportOrigin origin_;
+    DeviceState device_;
+    StagingStore* staging_ = nullptr;
+    Digest* digest_ = nullptr;
+
+    bool hello_completed_ = false;
+    bool telemetry_subscribed_ = false;
+    uint32_t granted_hz_ = 0;
+
+    bool staging_active_ = false;
+    TransactionId staged_transaction_id_;
+    BundleManifest staged_manifest_;
+    uint32_t staged_next_offset_ = 0;
+    uint32_t last_chunk_offset_ = 0;
+    uint32_t last_chunk_length_ = 0;
+    // The transaction whose commit already activated, so a repeat commit is idempotent
+    // rather than a second activation.
+    bool has_committed_transaction_ = false;
+    TransactionId committed_transaction_id_;
+
+    TelemetryPublisher telemetry_;
+    uint32_t telemetry_sequence_ = 0;
+
+    CacheEntry cache_[REQUEST_CACHE_ENTRIES];
+    std::size_t cache_next_ = 0;
+
+    uint8_t reply_record_[MAX_WIRE_RECORD_SIZE] = {};
+};
+
+}  // namespace usb_protocol
+}  // namespace obduck

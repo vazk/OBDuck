@@ -1,0 +1,51 @@
+# Fixture: a small, VALID dictionary used as the baseline for the
+# slot append-only check. baseline.lock.json is its registry.
+#
+# The files beside it are deliberately broken in one specific way each.
+# tools/tests/test_slots.py asserts that tools/check_slots.py rejects every
+# one of them, and accepts legal_append.yaml. A check nobody has watched fail
+# is not a check.
+format: obduck/signal-dictionary/v1
+
+dictionary:
+  name: fixture_baseline
+  revision: 1
+  topic_id: 1
+  topic_name: powertrain
+  vehicle_profile: subaru-wrx-sti-2014
+  provisional: true
+  provisional_reason: Test fixture. Never a real dictionary.
+
+acquisition_groups:
+  - name: passive_engine
+    rate_hz: 50
+  - name: polled_obd
+    rate_hz: 5
+
+signals:
+  - slot: 0
+    name: engine_rpm
+    unit: rpm
+    type: f32
+    group: passive_engine
+    max_age_ms: 200
+    log_hz: 50
+    source: {kind: dbc_signal, message: ENGINE_DATA, signal: EngineSpeed}
+
+  - slot: 1
+    name: coolant_c
+    unit: degC
+    type: f32
+    group: polled_obd
+    max_age_ms: 2000
+    log_hz: 2
+    source: {kind: obd_pid, mode: 0x01, pid: 0x05}
+
+  - slot: 2
+    name: mil_on
+    unit: bool
+    type: bool
+    group: polled_obd
+    max_age_ms: 5000
+    log_hz: 1
+    source: {kind: obd_pid, mode: 0x01, pid: 0x01, bit: 7}

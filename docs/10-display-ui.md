@@ -1,13 +1,15 @@
 # Display UI, touch and views
 
-Target board (prototype and likely production): **Waveshare ESP32-S3-Touch-AMOLED-1.43**
-— 466×466 round AMOLED, QSPI, 16 MB flash, 8 MB PSRAM, touch, IMU, RTC, SD slot.
+Current MVP/V1 reference board: **Waveshare ESP32-S3-Touch-AMOLED-1.43**—466×466 round
+AMOLED, QSPI, 16 MB flash, 8 MB PSRAM, touch, IMU, RTC, and SD slot. The UI/data contract is
+the end-system concern; this exact vendor module is a release implementation and may be
+replaced by a compatible later C revision.
 
 ## Board notes
 
 | | |
 |---|---|
-| Panel driver | **SH8601** per the Waveshare wiki (some Waveshare AMOLED variants use CO5300 — **verify on your board by reading the panel ID at bringup**, don't trust the docs) |
+| Panel driver | **SH8601** |
 | Touch | **FT3168**, I2C |
 | Driver component | `waveshare/esp_lcd_sh8601` on the ESP Component Registry; also `waveshareteam/Waveshare-ESP32-components` on GitHub |
 | PSRAM | 8 MB — enough for framebuffers, but see the buffer strategy below |
@@ -26,6 +28,9 @@ fallback, if ever revisited, would want three (`TWAI_TX`, `TWAI_RX`, `POS`), whi
 comfortably — but avoid the strapping pins
 (GPIO0, GPIO3, GPIO45, GPIO46) for anything that's driven at boot, and GPIO5 is the battery
 ADC.
+
+The controller identities are fixed for this rollout; bring-up reads the SH8601 ID as a
+hardware self-test, not as a mechanism for selecting between multiple panel drivers.
 
 ## Graphics budget
 
@@ -56,9 +61,15 @@ message DisplayConfig {
 }
 ```
 
-Views are pushed over `ctl` and cached in NVS (or on SD), so a display comes up correct
-with no network. Switching between them is local and instant — **never round-trip a view
-change through device A.**
+Views are part of a typed display bundle pushed directly from B over encrypted `ctl` and
+cached in a flash data partition or on SD, so a display comes up correct with no network.
+Small scalar settings may remain in NVS. The bundle may also carry backgrounds, palettes,
+fonts and gauge-style parameters. C stages it in an inactive slot, checks compatibility,
+encoded/decoded size limits and SHA-256, then activates it atomically. It contains
+declarative data only—no scripts or executable extensions.
+
+Switching between already-installed views is local and instant—**never round-trip a local
+view change through device A.**
 
 ### Interaction model
 
@@ -82,8 +93,8 @@ a 3-display pod showing "engine / drivetrain / temps" pages wants ganged; eight 
 each dedicated to one signal wants independent. **Default to independent** — it's the less
 surprising behaviour — and make ganged opt-in per display.
 
-When ganged, the switch propagates on the display CAN bus as a broadcast, not via device A.
-Displays coordinate among themselves; A doesn't need to know views exist.
+When ganged, the initiating display sends an authenticated `ctl` event and the configured
+peers apply the same view index. This is an action and therefore never travels on `rt`.
 
 ### Input events upstream
 
@@ -99,9 +110,10 @@ message InputEvent {
 }
 ```
 
-Most events are handled locally and never leave the device. Send upstream only what the
-rest of the system needs to know: view changes (for the app's live mirror), and any widget
-that triggers an action (acknowledge an alert, zero a peak-hold, trigger a log marker).
+Most events are handled locally and never leave the device. A display event may leave C only
+for display-scoped behavior such as an app live mirror or an explicitly configured peer-view
+change. Acknowledge-display and peak-hold actions remain local. A Gauge never turns an input
+event into a Hub stream/log/plan mutation or log marker; those controls belong to the Console.
 
 ### LVGL wiring
 

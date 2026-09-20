@@ -92,6 +92,10 @@ display** (~1 A total at 12 V, and voltage drop stops mattering).
 
 ## D-005 — Desktop app: dev tool first, product later, open source
 
+> **Historical note:** D-025 supersedes the first bullet's device assignment, and D-038
+> selects SLCAN alone for the current implementation. SLCAN runs on device A, which has the
+> CAN interface; device B has no vehicle-bus hardware.
+
 - **Build SLCAN (LAWICEL) and GVRET on device B before anything bespoke.** That buys
   SavvyCAN, `can-utils` via `slcand`, and python-can immediately — which is what you'll
   actually use to learn what your car puts on the bus.
@@ -791,3 +795,599 @@ What actually defends against a compromised host is cryptographic: the flash aut
 signed by the separate **ECU-image key** and verified on device A itself. `PROGRAM_ENABLE` is
 defence in depth on top of that, not the thing doing the work. Invariant 5 reworded to say
 which boundary is hardware and which is not.
+
+## D-032 — Device B sends typed display assets directly to device C in V1
+
+Device B is a transport peer, not an authority. In V1, Electron may use B to send layouts,
+background images, palettes, gauge-style parameters, and other bounded display assets
+directly to a target C over encrypted pairwise `ctl`; the transfer does not route through A.
+
+All large objects use one bounded object-transfer service: typed manifest, explicit target
+and compatibility, declared encoded/decoded sizes, whole-object SHA-256, resumable chunks,
+inactive staging, and atomic activation. A failed or interrupted transfer leaves the old
+object active. Display bundles contain data only — no scripts, bytecode, native modules, or
+downloadable shaders — and format decoders enforce size limits before allocation.
+
+Bulk transfer is rate-capped so it does not starve `rt`. Device A does not stop telemetry for
+a display-asset update; C continues rendering the previous verified bundle until commit.
+Batch delivery is sequential. Each C has distinct A↔C and B↔C secure relationships; when
+native ESP-NOW LMKs are enabled, each edge uses a different LMK. B is configured and tested
+for nine encrypted peers (eight C devices plus A).
+
+## D-033 — ECU packages use an explicit maintenance-transfer state and a guarded switch
+
+For ECU work, B may send A a critical `BeginMaintenanceTransfer` request. On acceptance, A
+stops telemetry and logging cleanly, enters `MAINTENANCE_RX`, keeps authenticated `ctl` and
+status alive, and receives exactly the declared ECU package through the same bounded object
+transfer used in V1. It stages and verifies the package before any vehicle write is possible.
+
+This is not a fifth CAN mode and does not enable CAN transmission. Programming additionally
+requires the existing D-031 controls: signed ECU authorization verified on A, archive first,
+vehicle stationary, acceptable battery voltage, explicit host confirmation, and physical
+operator consent.
+
+`PROGRAM_ENABLE` becomes a guarded physical switch on A. Firmware requires a fresh OFF-to-ON
+transition for the current package and refuses to program if A booted with the switch already
+on. This makes leaving the switch on incapable of pre-authorizing a later operation. D-031's
+security distinction remains: the switch is firmware-sensed operator consent; `TX_ENABLE`
+is the electrical transmit boundary, and the ECU-image signature defends against a
+compromised B or host.
+
+## D-034 — V1 displays use displayed-code PAKE provisioning through device B
+
+For MVP/V1, this supersedes D-010/D-018/D-029's certificate, USB-only, and Noise join
+choices. Those designs remain possible for a later public/multi-owner ecosystem; they are
+not part of the private V1 fleet.
+
+V1 device C may omit its user-accessible USB-C connector. A recessed physical button opens
+a two-minute provisioning window on a fixed commissioning channel; C displays a fresh
+random eight-digit code and permits at most three failed attempts. Electron discovers the
+candidate through B and uses the entered code in an end-to-end password-authenticated key
+exchange (PAKE) with C. B relays opaque frames and does not learn the code or PAKE session
+keys. RSSI is candidate-sorting information, never authentication.
+
+The first implementation spike evaluates ESP-IDF `protocomm_security2` (SRP6a + AES-GCM)
+over a custom ESP-NOW transport. If it cannot be used cleanly, choose another maintained,
+reviewed PAKE implementation; do not invent a PIN/HMAC or PIN/ECDH handshake.
+
+Provisioning is a staged transaction. Electron encrypts and authenticates a pending roster
+delta to A with a `project_admin_key` held only by Electron and A, bound to a fresh one-use A
+challenge. It stages B's own peer record and sends C its project configuration through the
+PAKE channel. C atomically activates an inactive configuration slot and then proves
+possession of a join key derived from its A-to-C root. A promotes the pending roster member
+only after that proof and supplies the telemetry broadcast key in `JoinAccepted`. The
+displayed code is never sent to A and is erased with the PAKE state after the session.
+
+Device A retains USB-C in V1 and is normally provisioned directly. The wizard may provision
+C devices first; they receive a partial project and a unique Electron/C management root, then
+remain visibly waiting until A receives the full initial roster. After A's real identity is
+known, Electron sends each C its A peer record as nested end-to-end ciphertext that B cannot
+read. An optional wireless A flow needs a physical button plus a trusted per-unit code/QR
+because A has no display.
+
+A provisioned C can open repair mode for its current project. Re-homing requires a separate
+deliberate factory-reset gesture. Removing a member rotates the application broadcast key.
+Although C may lose exposed USB, it retains concealed UART, EN/BOOT, power, ground, and
+preferably JTAG fixture pads for manufacturing and last-resort recovery. The full protocol,
+failure semantics, and acceptance tests are in `16-v1-wireless-provisioning.md`.
+
+## D-035 — Release choices do not redefine the end-system architecture
+
+The project has two independent planning axes that previous edits mixed together:
+
+- **Capability phases** in `PROJECT.md`: phase 1 observes, phase 2 reads/writes ECUs, and
+  phase 3 tunes. These describe the intended system as it grows.
+- **Delivery stages** in `rollout/`: MVP, V1, and optional V2. These choose the smallest
+  implementation needed for a particular release and vehicle.
+
+A release omission means **not built in that release**, not **rejected from the end system**.
+Current-state documents must label statements as one of: durable system invariant,
+stage-specific implementation, or conditional extension. Only an explicit architectural
+decision or non-goal removes a capability permanently.
+
+This corrects the scope of several earlier decisions without rewriting their history:
+
+- D-001/D-002 describe the CAN-FD-capable A variant and automotive power intent. They no
+  longer require the 2014 STI MVP/V1 board to carry MCP2518FD. MVP uses TWAI+SN65HVD230;
+  V1 uses classic CAN with automotive power/transceiver parts; an FD-capable A variant is
+  added when a named vehicle requires it.
+- D-006 selects the Waveshare display as the current MVP/V1 reference. It does not require
+  every later C product to keep that exact module, connector set, or PCB; compatible custom
+  hardware may replace it after the display and recovery requirements are preserved.
+- D-004's wired display bus is not the default topology after D-022. Direct ESP-NOW on every
+  C is the planned system topology; multi-drop CAN remains a conditional fallback if
+  installed-car RF measurements justify it.
+- V1 B is an unprivileged USB/radio courier. D-010's later standalone-controller direction
+  remains valid: a future B may host the project-administrator service and UI if explicitly
+  provisioned for that authority. Authority is never inherent in the device-B role. D-034's
+  statement that it superseded D-010 was a mistaken reference; it does not.
+- D-034's symmetric PAKE/roster scheme is the V1 private-fleet trust profile. Certificates,
+  CRLs, address leases, and a Noise-based join remain a conditional public/multi-owner trust
+  profile. They are not V1 requirements and are not deleted from the extensibility model.
+- D-024's “permanent local subscriber” describes where logging executes, not an instruction
+  to log continuously. The logger joins the sampling plan only for an explicitly requested
+  run; raw capture is also explicit and conditional.
+- The MVP tries nanopb for RT as well as CTL. The packed RT layout in D-018/D-028/D-029 and
+  `14-wire-format.md` is the optimized fallback, not a reason to skip that measurement. The
+  stable bootstrap/version requirement survives either body encoding.
+- No Wi-Fi/IP path is built in MVP or V1. An on-demand bulk link remains a conditional later
+  transport if measured object-transfer time requires it; it is never the always-on
+  telemetry path.
+- TPMS/device D is absent from the current MVP/V1/V2 rollout. It remains an optional future
+  accessory, not a requirement of phase 2 and not a permanently rejected device type.
+
+The following are durable unless another decision explicitly changes them: A is the only
+vehicle-bus endpoint and legitimate `rt` publisher; C devices receive `rt` directly over
+ESP-NOW in the planned topology; consequential actions use authenticated `ctl`; logging is
+explicitly commanded; received objects are bounded, verified, staged, and atomically
+activated; and ECU writes retain the physical, cryptographic, and vehicle-state interlocks.
+
+## D-036 — Fix the selected MVP board identities
+
+The MVP device-A controller is the **ESP32-S3-MINI Nano development board, S3-N16R8**
+(16 MB flash, 8 MB PSRAM). Its exact vendor/revision and pinout must be captured before the
+MVP CAN gate and SD wiring are frozen; similarly named Nano boards are not assumed compatible.
+
+The selected Waveshare ESP32-S3-Touch-AMOLED-1.43 display uses the **SH8601** panel controller
+and **FT3168** touch controller. Current-state documents must not present CO5300/CST variants
+as alternative identities for this selected board. MVP/V1 supports one display BSP; a later
+module is a separate C hardware variant, not a controller autodetection requirement.
+
+## D-037 — Vehicle profiles are inputs; reuse the Nano board for B; isolate the protocol bench
+
+The **2014 Subaru WRX STI is the primary reference vehicle**, but its CAN and diagnostic
+knowledge is supplied as a versioned `VehicleProfile`, not compiled throughout the common
+firmware. The project starts a growing database with this profile. A new vehicle should be a
+data addition unless it needs a transport, checksum, bus generation, or acquisition behavior
+the existing engines do not implement.
+
+The V1 device-B prototype uses the same **ESP32-S3-MINI Nano S3-N16R8** development board as
+the MVP device-A prototype. It omits A's CAN and vehicle-power peripherals. This is a
+development/BOM convenience, not a requirement that later production A and B PCBs be equal.
+
+Nanopb/ESP-NOW evaluation is a separate two-node software milestone before the product
+vertical slice. One Nano runs the device-A-side candidate and the second runs a bidirectional
+test peer using the future device-B hardware. The bench covers protected broadcast RT, pairwise
+unicast CTL, commands and results in both directions, stream start/stop, data echo, replay and
+foreign-project rejection, reset/counter behavior, timing, allocation, and packet-size gates.
+The second node is test equipment and does not add B to the MVP product topology. Two nodes
+are sufficient for the protocol decision; the later three-to-eight-Gauge RF test remains a
+separate MVP acceptance test.
+
+## D-038 — Implement SLCAN; keep raw-CAN and Console USB protocols separate
+
+Device A implements **LAWICEL SLCAN** as the first and only currently selected generic
+USB-to-CAN protocol. It runs on its own logical USB-CDC interface. The Console uses the
+separate COBS-framed product protocol for provisioning, configuration, decoded telemetry,
+logs, and object transfer; neither protocol is tunneled or multiplexed inside the other.
+
+Device B has no CAN hardware and does not implement SLCAN. GVRET is deferred rather than
+implemented in parallel. Add it only if SLCAN fails a measured SavvyCAN host-platform or
+throughput requirement. SLCAN receive works in the appropriate passive mode; arbitrary raw
+transmit additionally requires device A's unrestricted CAN mode and physical TX gate.
+
+## D-039 — Device D is a service-tool class; the first tool discovers TPMS IDs
+
+Rename the optional D role from **accessory** to **service tool**. Its first concrete form is
+a TPMS tool used temporarily near the wheels, not a permanently installed telemetry source.
+It decodes sensor IDs and sends bounded typed observations to the Console through B, or to A
+for staging. It never publishes `rt`, sends raw CAN, or registers an ID in the ECU itself.
+
+The Console presents the observations, lets the operator confirm the wheel mapping, and asks
+A to perform the vehicle-specific ECU registration under A's normal CAN-mode and physical
+interlock rules. Passive RF capture is the smallest scope. A 125 kHz LF circuit may later be
+added to trigger a nearby sensor for reliable per-wheel capture; triggering a sensor is not
+the same as programming the sensor. The whole tool remains outside the current rollout.
+
+## D-040 — The product family may support older non-CAN diagnostic buses through A variants
+
+The 2014 STI remains the classic-CAN reference and does not inherit speculative legacy
+hardware. The end-system vehicle model is nevertheless broader than CAN: a named older
+target may receive an A variant for K-line, J1850, or an OEM diagnostic interface.
+
+Vehicle knowledge remains declarative where possible, but the boundary is explicit. A
+`VehicleProfile` can select a supported transport and provide addresses, timing, requests,
+and decoding rules. It cannot supply a missing electrical transceiver or protocol engine.
+SLCAN is therefore the generic tooling interface for CAN-capable A variants only; the
+Console product protocol remains available across vehicle-interface variants.
+
+## D-041 — Name the user application Console
+
+The user-facing PC/laptop application is the **Console**. Electron is its initial desktop
+implementation technology, not its product role or permanent platform identity. Documentation
+may say “Console (Electron)” where the implementation detail matters. Do not call it
+Workbench or `main_console`.
+
+## D-042 — Use the repository as namespace and prefix targets by software kind
+
+The working project/repository name is **OBDuck**, written `obduck` in paths. Components use
+`obduck/<kind>_<target>` rather than repeating the project name in a hyphenated artifact:
+
+```text
+obduck/fw_hub
+obduck/fw_bridge
+obduck/fw_gauge
+obduck/fw_tpms_tool
+obduck/app_console
+obduck/lib_firmware
+```
+
+`fw_`, `app_`, and `lib_` identify the intended software/platform kind; the suffix identifies
+the role. Within the monorepo these are root directories such as `fw_hub/`—there is no nested
+`obduck/obduck/` directory. Shared schemas remain in `schema/`, and hardware, tools, docs,
+and rollout plans keep their descriptive top-level directories.
+
+## D-043 — Device type names: Hub, Bridge, Gauge
+
+D-042 named the firmware targets `fw_hub`, `fw_bridge`, and `fw_gauge` but never stated which
+device type each one serves. The repository then drifted: `README.md` called device A the Hub
+while `PROJECT.md`, `03-hardware.md`, `12-system-overview.md`, and `rollout/README.md` called
+device A the Bridge. `fw_bridge/` therefore read as device A in four documents and device B in
+two, which is exactly the ambiguity a kind-plus-role naming scheme exists to prevent.
+
+The mapping is:
+
+| Type | Name | Firmware target |
+|---|---|---|
+| **A** | **Hub** | `fw_hub/` |
+| **B** | **Bridge** | `fw_bridge/` |
+| **C** | **Gauge** | `fw_gauge/` |
+| **D** | TPMS Service Tool *(conditional)* | `fw_tpms_tool/` |
+
+"Hub" fits device A because it is the single point every other device depends on — the sole
+vehicle-bus endpoint, the sole legitimate `rt` publisher, and the network manager. "Bridge"
+fits device B because bridging one transport to another is its entire job: ESP-NOW to USB,
+with no CAN hardware and no inherent authority. Reserving "Bridge" for B also stops the word
+from describing both the device that talks to the car and the device that talks to the laptop.
+
+Use the type letter and the name interchangeably (device A, the Hub). Do not call device A a
+bridge in running prose. `docs/archive/` keeps its original wording.
+
+## D-044 — Freeze the MVP/V1 pair-root KDF before transport implementation
+
+Pair roots use RFC 5869 HKDF-SHA-256 exactly as specified in `14-wire-format.md`. Project and
+stable device IDs are 16 raw random bytes; the pair root is 32 bytes. The canonical peer IDs
+are sorted by unsigned lexicographic byte order. A SHA-256 salt binds the exact OBDuck v1
+label, project ID, and both canonical peer IDs. Independent HKDF-Expand labels derive 32-byte
+directional CTL keys, the 16-byte native ESP-NOW LMK, and 32-byte directional join-proof
+keys. Do not slice one combined output or use textual UUID forms.
+
+The byte-exact known-answer vector is committed at
+`schema/testvectors/pair_root_kdf_v1.json`. Protocol-bench transport code may not precede
+this contract and must pass the vector in C; the Console must pass it in TypeScript.
+
+## D-045 — Transport epoch and command boot nonce remain independent
+
+The persisted `u16 epoch` prevents AEAD nonce reuse by the **sender** and participates in the
+wire nonce with source and counter. The non-persisted 16-byte random `boot_nonce` identifies
+the current boot of a **command target** and prevents commands captured before a Hub reboot
+from being applied afterwards. Neither value is derived from the other.
+
+State-changing commands must match the target's current `boot_nonce` before request-ID cache
+lookup or mutation. `GetStatus` is the sole bootstrap exception: it is harmless, may use an
+all-zero unknown nonce, and returns the current nonce over pairwise authenticated CTL. The
+duplicate-result cache is scoped by sender, boot nonce, and request ID and is cleared at boot.
+
+## D-046 — Add a group-authenticated beacon plane with two fixed MVP bodies
+
+Runtime framing adds `plane = 0x03` for lossy project beacons and status beacons. Both use the
+normal authenticated `NetHeader`, the Hub's single cross-plane epoch/counter sequence, and
+ChaCha20-Poly1305 under the project broadcast key. Both continue at 1 Hz while RT streaming
+is stopped.
+
+`ProjectBeacon` carries the 16-byte project and Hub IDs, project revision, full dictionary
+hash, and channel. A Gauge obtains the candidate Hub MAC from ESP-NOW receive metadata, then
+commits that peer only after pairwise `GetStatus` proves the A/C key. `StatusBeacon` carries
+CAN mode, bounded state flags, project/state revisions, Hub boot nonce, and last error. A
+beacon is advisory and group-authenticated, not sender-authenticated against another enrolled
+device; it cannot itself trigger an action.
+
+## D-047 — Freeze a separate MVP Console USB product protocol
+
+The MVP product USB interface is specified in `17-mvp-usb-protocol.md`. It uses a fixed
+16-byte header, bounded protobuf payloads, CRC-16/CCITT-FALSE, COBS, and a zero delimiter.
+The decoded record is capped at 2066 bytes and provisioning chunks at 1024 data bytes.
+Provisioning uses an inactive resumable transaction and atomic commit; power loss before
+commit leaves the old configuration active.
+
+The Hub exposes this product protocol and LAWICEL SLCAN as separate logical CDC interfaces.
+CAN mode and diagnostic-poller controls are direct-USB-only and have no radio forwarding
+surface. The Console is a focused project/provisioning/live-view/log tool; SavvyCAN,
+`can-utils`, and python-can remain the generic raw-CAN workbench.
+
+## D-048 — Gauges do not control Hub runtime state
+
+Device C is a Gauge, not a controller. In MVP and V1 it has no permission to start or stop
+streaming or logging, select a telemetry plan, add a log marker, change a CAN mode, enable a
+poller, or perform any other Hub state mutation. Hub firmware rejects such a request from a
+Gauge even when its pairwise transport authentication is valid.
+
+The Console is the sole runtime-command authority in MVP/V1. MVP reaches A directly over the
+Console product USB interface. In V1, B may relay a Console command, but the command remains
+authenticated end to end between Console and A; the ordinary Bridge credential cannot create
+one. A future standalone Controller derived from B may receive an explicit controller
+credential and runtime permissions. Being device B or implementing the Bridge transport
+never grants that authority by itself.
+
+The A/C pairwise channel remains useful for non-mutating `GetStatus`, Hub-key possession and
+peer-binding proof, status reconciliation, acknowledgements, and explicitly display-scoped
+events. None of those operations grants C control over Hub runtime state. This supersedes the
+command-authority portion of D-037's protocol-bench description; the bench must prove that an
+authenticated Gauge/test peer is still refused a Hub mutation.
+
+## D-049 — Provisioned Hubs start RT automatically; streaming overrides are boot-scoped
+
+Standalone Gauges must work when no Console or Bridge is present. After a normal boot with a
+valid active project, vehicle profile, dictionary, and telemetry plan, the Hub therefore
+starts the RT publisher automatically once its safe acquisition path is ready. This is local
+Hub startup policy, not a command issued by a Gauge.
+
+Console `SetStreaming` changes the desired streaming state for the current Hub boot only. It
+is deliberately not persisted: after a reboot the Hub returns to the safe automatic-start
+policy instead of leaving every Gauge dark because a laptop stopped a previous session.
+Configuration or safety faults may keep RT stopped and must be reported in status. The Hub's
+CAN transmit mode remains independently governed by D-036; automatic RT startup never
+enables vehicle-bus transmission. Logging never starts automatically and remains an explicit
+Console operation in MVP/V1.
+
+## D-050 — An ordinary Bridge cannot originate a maintenance transition
+
+The Bridge transport role never authorizes a Hub state change. In the optional ECU-package
+flow, the Console creates the end-to-end authenticated `BeginMaintenanceTransfer` request and
+an ordinary B only relays it. After A accepts the manifest and enters `MAINTENANCE_RX`, B may
+deliver the matching declared object under its bounded staging permission; that permission
+cannot enter maintenance mode, select a different object, or authorize vehicle transmission.
+
+A later standalone Controller derived from B may originate the request only after receiving
+a distinct controller credential and permission. This supersedes D-032's statement that B
+may send the critical maintenance request; D-032's direct B-to-C display-asset path remains
+current.
+
+## D-051 — The Console is an MVP application; protocol gates follow actual endpoints
+
+The Electron Console is one of the three MVP applications, alongside Hub and Gauge firmware.
+Its first complete slice includes project creation, protected secret storage, direct-USB
+device discovery and provisioning, and decoded live telemetry. Later MVP steps add Hub
+commands and log management to that same application.
+
+Cross-language testing is required where firmware and Console are both endpoints. G2
+therefore requires the firmware C/C++ and Console TypeScript implementations of the product
+USB protocol to pass the same framing, message, transaction, and command-semantic corpus.
+G1 covers the ESP-NOW radio protocol whose MVP endpoints are Hub and Gauge firmware; it uses
+committed known-answer vectors, host-built firmware tests, and the two-board bench. It does
+not require production Console TypeScript to implement radio packet protection, replay
+windows, beacons, or the RT codec merely to act as a second test implementation.
+
+## D-052 — Stage MVP USB conformance by the feature that consumes it
+
+D-047 freezes one MVP product USB protocol, but its entire registry does not become a
+waterfall prerequisite for the first Console screen. G2, before step 6, covers the stable
+record envelope, version/request rules, device discovery/status, provisioning transactions,
+and decoded live-telemetry messages. Firmware C/C++ and Console TypeScript pass that shared
+subset plus parser fuzzing.
+
+Step 7 adds and verifies `ExecuteCommand`, command-authority/boot-identity vector class 9,
+idempotent retry, and Gauge denial. Step 8 adds and verifies the log index/open/read/close
+family and resume/hash behavior. The complete protocol remains specified up front; executable
+feature behavior closes when its implementation exists. This refines D-051's scheduling of
+the cross-language command corpus without changing its endpoint rule.
+
+## D-053 — Protocol major is 1 and minor is 0
+
+`14-wire-format.md` froze the byte offsets of `magic`, `major` and `minor`, and froze the
+comparison rule — a differing major means incompatible, refuse, parse nothing further — but
+never stated what `major` is. The only number in the repository was `protocol_major = 1`
+inside `rollout/MVP.md`'s candidate RT message, which is not normative.
+
+That gap defeats the mechanism it belongs to. Two independent implementations of a document
+that calls itself frozen could each choose a different major and then correctly refuse to
+speak to each other, both behaving exactly as specified. The bootstrap prefix exists so a
+version mismatch is detectable without a handshake; it cannot do that while the value is
+undefined.
+
+**Protocol major is `1`. Protocol minor is `0`.** Both are stated normatively in
+`14-wire-format.md`.
+
+`minor` also gains the semantics it lacked: it increments for backward-compatible additions
+within a major, and a receiver that sees a higher minor than it knows **accepts the frame**
+and ignores fields it does not understand. A minor difference is never a reason to refuse.
+
+Nothing is deployed, so if step 4's RT selection changes the frame body before the first
+release, major becomes 2 at no cost. That is cheap now and expensive after a fleet exists.
+
+## D-054 — A higher epoch is accepted and resets the replay window
+
+The replay rule specified only two cases: lower epoch rejects, and same epoch with a counter
+already seen or below the window rejects. It never said what a **higher** epoch does.
+
+Since `epoch` is the sender's persisted boot counter, a higher epoch means the peer rebooted.
+Leaving it unspecified invites an implementer to reject it as unexpected, which would produce
+a system where a Hub is never heard again after a power cycle — the exact scenario the epoch
+mechanism exists to handle. The failure would present as an intermittent field fault rather
+than a specification violation.
+
+**A frame whose epoch is higher than any seen from that sender is accepted if it
+authenticates, and the receiver resets its replay window to that epoch with the counter
+bitmap cleared.** No bound is placed on how far the epoch may advance, and no re-proof is
+required first.
+
+Accepting the higher epoch *is* the mechanism working, not an edge case in it. The epoch
+costs a flash write per boot and two bytes per frame specifically to make "new boot"
+distinguishable from "replayed recording"; rejecting the advance would keep the cost and
+discard the benefit.
+
+The residual risk is an enrolled device deliberately advancing the epoch to deafen a peer. A
+bound was considered and rejected: the threshold would be chosen without field data, and it
+creates a certain failure — a Gauge left unpowered while the Hub boots daily returns more
+epochs ahead than any sensible bound and goes permanently deaf. On `rt` the risk is already
+inside the insider limitation `PROJECT.md` documents plainly, where an enrolled device can
+forge telemetry outright, which is strictly worse. On `ctl` the pair key is held only by the
+two endpoints.
+
+## D-055 — RT topics carry at most 16 slots under either candidate
+
+The two RT candidates disagreed on topic width. The fixed-layout candidate used a `u32`
+`present` bitmap, giving 32 slots. The nanopb candidate set `max_count: 16`. A 17-signal topic
+was therefore legal under one and impossible under the other, and nobody authoring
+`signals.yaml` could know their budget.
+
+This was never a real conflict. The 16 is a static-allocation bound — the compile-time array
+size nanopb needs to keep the RT path free of `malloc` — not an encoding limit. Either
+candidate could carry either width. Two documents simply chose different numbers and nothing
+reconciled them.
+
+**A topic carries at most 16 slots. `present` narrows from `u32` to `u16`.**
+
+The size arithmetic decides it. Using `MVP.md`'s own figures, a 16-slot nanopb message is
+roughly 132 bytes of protobuf body and about 160 bytes on the wire — comfortable. A 32-slot
+message is roughly 221 bytes of body, which **fails the protocol bench's own ≤ 180-byte
+gate**, and about 249 bytes complete against a 250-byte ESP-NOW ceiling. At 32 slots the
+nanopb candidate would be disqualified before the bench ran, turning step 4 from a measurement
+into a formality.
+
+At 16 slots the fixed-layout frame is 12 + 9 + 4 + 64 + 16 = **105 bytes** for a single
+acquisition group, and both candidates are measured on the same payload shape.
+
+A topic is a grouping, not a limit on how many signals the system carries; a dictionary may
+hold several topics. This also closes an invariant-7 trap: slots are append-only and never
+reused, so a dictionary grown past 16 while nanopb was later selected could not have been
+repaired by renumbering.
+
+## D-056 — Freeze `obduck/sigdict-canonical/v1` as the dictionary's canonical serialization
+
+`14-wire-format.md` identifies a signal dictionary by "the full SHA-256 of its canonical
+serialization" and `13-logging.md` stores that artifact, but **no document defined what the
+canonical serialization is.** Since the hash is the dictionary's identity, two implementations
+that serialize differently compute different hashes for the same dictionary, conclude they
+hold different dictionaries, and refuse to interoperate under invariant 1.
+
+**The canonical form is `obduck/sigdict-canonical/v1`:** sorted `key=value` lines, LF endings,
+ASCII, with the format name as the first line. The canonical text is itself the stored
+artifact.
+
+Canonical YAML was rejected. YAML has no canonical form by design — quoting style, key order,
+block versus flow, number formatting and anchors are all legal variations that change the
+bytes — so adopting it would mean specifying a YAML subset and writing a conforming serializer
+per language, then proving byte-equality between them. Standard libraries do not agree by
+default. RFC 8785 JSON canonicalization was also considered and rejected as adding a second
+format to reason about, with ECMAScript number-formatting edge cases, for no gain at this
+scale.
+
+Storing the canonical text directly is what makes invariant 11 hold without ambiguity: the
+bytes stored are exactly the bytes hashed, so there is no question of whether a stored file
+round-trips to the same identity. `13-logging.md` is corrected from `dicts/<sha256>.yaml` to
+the canonical text artifact.
+
+## D-057 — mbedTLS is the crypto backend on both host and device
+
+The transport needs SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305. The
+implementation places these behind a thin interface with a selectable backend, so this
+decision is a backend choice rather than a rewrite.
+
+**mbedTLS is the backend on the host build and on the device build.** One implementation, so
+host tests exercise the code that ships.
+
+The usual argument for mbedTLS here — that the ESP32-S3 accelerates SHA-256 — turns out to be
+nearly irrelevant. The operation running continuously is ChaCha20-Poly1305 at up to 60 Hz, and
+the S3 has no ChaCha engine, so the hot path is software under any choice. The accelerated
+SHA-256 serves HMAC and HKDF, which run at provisioning and join, not per frame.
+
+That leaves correctness assurance, where a split backend is the weak option: the code tested
+on the laptop would not be the code in the car, and known-answer vectors catch functional
+divergence but not timing behaviour, stack usage, or a compiler-specific defect on the other
+side. mbedTLS additionally ships with ESP-IDF, so the firmware gains no new dependency and no
+registry assumption to be wrong about — a live concern, since `07-libraries.md`'s claim that
+nanopb was available on the Espressif component registry proved false.
+
+The cost is stated plainly: the host build gains a dependency, so W0's property that host
+tests build offline from a clean checkout must be preserved by vendoring mbedTLS or by a
+documented install step. libsodium was considered — `07-libraries.md` previously preferred it
+for its misuse-resistant API — but it adds a dependency on the device as well, obtained the
+same way the nanopb assumption failed.
+
+## D-058 — The Console baseline is Node 22.12 and Electron 41
+
+Node 20 caps Electron at 39.x, which carries two high-severity advisories in `extract-zip`, a
+transitive dependency of `@electron/get`. The exposure is narrow — install-time only, used to
+unpack the Electron release archive, absent from the shipped application and unreachable at
+runtime — but `npm audit --audit-level=high` fails on it and no `overrides` remedy exists.
+
+**The baseline is Node ≥ 22.12 and Electron ≥ 41.7.2**, recorded in `versions.json`,
+`app_console/package.json` engines, and the CI setup step.
+
+The deciding factor is timing rather than severity. `app_console` is scaffolding with no UI,
+so a two-major Electron jump costs almost nothing today and steadily more with every week of
+interface work. V1's packaging and notarisation work pushes toward a current Electron anyway.
+Taking the jump now clears the finding outright rather than carrying an exception with a
+review date that will be forgotten.
+
+Developers must install Node 22 locally; the environment skill records this.
+
+## D-059 — Vendor the nanopb runtime; pin the generator with pip
+
+`07-libraries.md` stated that nanopb is available as an Espressif component-registry package,
+and that claim was the stated reason it was cheap to adopt. It is not published under
+`nanopb/nanopb` or `espressif/nanopb`, and the pinned `0.4.9.2` tag ships no
+`idf_component.yml`. That document is corrected.
+
+**The nanopb runtime is vendored into `lib_firmware` at the pinned version, and the Python
+generator is installed with pip at that same version.** Generated `.pb.c`/`.pb.h` are
+committed, and CI re-runs generation with a check step, exactly as `gen_schema.py` outputs
+already work.
+
+The runtime is three `.c` files and their headers and is designed to be dropped into a
+project, so vendoring is proportionate rather than heavy-handed. It keeps host and device
+compiling byte-identical code, needs no network at build time, and preserves offline
+clean-checkout builds. nanopb is firmware-only; the Console uses `ts-proto`.
+
+An `idf_component.yml` git reference was rejected because it feeds only the ESP-IDF build,
+leaving host tests needing a second mechanism for the same library — and `CLAUDE.md` requires
+protocol code to build and run on the host. A git submodule was rejected as disproportionate
+friction on every clone and CI checkout for three C files.
+
+## D-060 — Step 5 provisions real keys; there is no development-key build flavour
+
+`MVP.md`'s delivery order puts the radio fan-out at step 5 and the provisioning wizard at step
+6, so step 5 needs encryption keys before the thing that creates them exists. `MVP-PLAN.md`
+answered this with a development-key build flavour, mitigated by a claim that CI would refuse
+to release it — a claim no release workflow implemented.
+
+**There is no development-key build flavour. Step 5 obtains real randomly generated keys
+through the USB provisioning transaction already implemented in both endpoints, driven by a
+command-line tool rather than the Console wizard.**
+
+This removes the hazard instead of containing it. No key material enters the source tree, so
+there is nothing to grep for, no flavour to block, and no exception to remember. The firmware
+reads keys from storage exactly as it will in production, so step 5 stops exercising a code
+path that ships to nobody. The tool is early step-6 work rather than scaffolding to discard.
+
+What made the original approach dangerous was not the hardcoded keys themselves but the
+silence of the failure: a board still running the step-5 build would keep working perfectly on
+keys published in the repository history, with nothing to indicate it. That is what
+`12-system-overview.md` § 7 means by retrofitting identity onto a working network.
+
+Step 5's mitigation paragraph in `MVP-PLAN.md` is deleted rather than weakened, and step 7's
+exit criterion about development key material is replaced by the absence of any such material.
+
+## D-061 — The MVP voltage signal is control module voltage, PID `0x42`
+
+`MVP.md` suggested "battery voltage" in the initial signal set. Standard OBD-II defines no
+battery-voltage PID. The nearest is PID `0x42`, control module voltage — the ECU's own supply
+rail, which tracks battery voltage loosely but sits downstream of wiring and load and diverges
+under cranking and charging.
+
+**The slot is `control_module_voltage_v`, sourced from OBD-II PID `0x42`.** `MVP.md`'s prose
+is corrected to match.
+
+Naming matters more than sourcing here because invariant 7 makes it permanent: slots are
+append-only and never reused, and changing a signal's unit or meaning is a rename rather than
+an edit. A placeholder named `battery_voltage_v` that later proves to measure the ECU rail
+cannot be quietly corrected — repairing it means tombstoning the slot forever. An accurate
+name costs nothing today.
+
+If the vehicle capture in step 2 finds a true battery voltage among the Subaru SSM parameters,
+it is added as a **new** appended slot. That is cheap and requires no tombstone.
+
+The signal also earns its place for a reason unrelated to gauges: it changes slowly, so
+pairing a roughly 1 Hz signal with 50 Hz engine speed is what exercises the per-acquisition-
+group freshness machinery invariant 2 depends on.

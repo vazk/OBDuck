@@ -1,8 +1,13 @@
 # Library and prior-art survey
 
 Rule of thumb applied throughout: **reuse anything that is a solved standard (CAN, ISO-TP,
-protobuf, LVGL, USB), write anything that is specific to this system's shape (the RT frame
-codec, the pub/sub session layer, the chain protocol).**
+protobuf, LVGL, USB); write only what is specific to this system's shape
+(telemetry-plan/session logic, project lifecycle, and an optimized RT codec only if the
+nanopb spike proves one necessary).**
+
+Status is scoped: ✅ means use in the applicable accepted profile, 🧪 means evaluate in the
+named rollout spike, and ⏭️ means a conditional end-system extension—not a dependency to add
+to MVP/V1 pre-emptively.
 
 ## Framework
 
@@ -16,11 +21,11 @@ codec, the pub/sub session layer, the chain protocol).**
 |---|---|---|
 | `driver/twai.h` (IDF) | Native CAN 2.0 driver, alerts, listen-only mode | ✅ yes |
 | IDF 5.5+ `esp_driver_twai` node API | Newer, cleaner TWAI API | ✅ prefer if on 5.5+ |
-| `acan2517FD` / `MCP_CAN_FD` | MCP2518FD driver (CAN-FD over SPI) | ✅ if you take the FD path (R-01) |
+| `acan2517FD` / `MCP_CAN_FD` | MCP2518FD driver (CAN-FD over SPI) | ⏭️ conditional CAN-FD A variant only |
 | `isotp-c` (lishen2) | ISO 15765-2 segmentation, small and portable | ✅ port it |
 | `bri3d/esp32-isotp-ble-bridge` | Working ESP32 ISO-TP implementation used for real VW flashing | ✅ read it — closest prior art to your phase 2 |
 | `bri3d/VW_Flash` | Full UDS flashing toolchain: security access, compression, checksums, RSA bypass | 📖 reference for what phase 2 actually involves |
-| `collin80/ESP32RET` | GVRET protocol on ESP32, SavvyCAN-compatible, has LAWICEL/SLCAN mode | ✅ crib the GVRET framing for **device A** |
+| `collin80/ESP32RET` | ESP32 CAN-tool reference with LAWICEL/SLCAN mode | 📖 reference only; implement the selected SLCAN surface, not GVRET |
 | `meatpi/WiCAN` | Open-source ESP32 OBD dongle: ELM327 emulation, SocketCAN over TCP | 📖 reference for the dongle product shape |
 | `MagnusThome/RejsaCAN-ESP32` | ESP32(-S3) OBD-powered CAN board with auto-shutdown | 📖 **hardware** reference, esp. the power path |
 | `iDoka/awesome-canbus` | Curated index of everything above | 📖 start here when stuck |
@@ -32,39 +37,79 @@ you Linux `slcand` + `can-utils` (`candump`, `cansniffer`, `cangen`), python-can
 SavvyCAN. You will spend a lot of phase 1 figuring out *what your car actually puts on the
 bus*, and these tools are far better at that than anything you'll write.
 
+Keep this raw-CAN CDC interface separate from the Console's COBS-framed product protocol.
+GVRET is not implemented unless SLCAN later fails a measured host-platform or throughput
+requirement.
+
 ## Serialization
 
 | Thing | Verdict |
 |---|---|
-| **nanopb** | ✅ Control plane. Static allocation, no malloc, ESP component registry package, `.proto` shared with the Electron app via `ts-proto`. |
+| **nanopb** | ✅ Control plane; 🧪 MVP RT candidate. Static allocation, no malloc, and the same `.proto` the Console consumes through `ts-proto`. Keep it for RT if the size/latency spike passes. |
 | TinyCBOR | Fine alternative if you dislike codegen; self-describing costs bytes. Not needed if you have nanopb. |
 | MessagePack (`cmp`) | Same tradeoff as CBOR. No reason to prefer it here. |
 | FlatBuffers / Cap'n Proto | Zero-copy is attractive but the C tooling is heavy for this scale. Skip. |
-| **Hand-written packed RT frame** | ✅ Real-time plane. ~150 lines, generated from `signals.yaml`. See [`12-system-overview.md`](12-system-overview.md) §6 for why, [`14-wire-format.md`](14-wire-format.md) for the bytes. |
+| **Hand-written packed RT frame** | ⏭️ Optimized fallback only if nanopb fails the measured RT gates. If selected, generate it from the schema and use the candidate in [`14-wire-format.md`](14-wire-format.md). |
+
+**How nanopb is integrated: the runtime is vendored into `lib_firmware` at the pinned tag,
+and the generator is installed with pip at that same version** (both pins in
+`versions.json`). It is **not** an Espressif component-registry package — it is published
+under neither `nanopb/nanopb` nor `espressif/nanopb`, and the pinned tag ships no
+`idf_component.yml` — so nothing here may assume a registry fetch.
+
+What makes it cheap to adopt is the runtime's shape, not a package manager: **three `.c`
+files and their headers, written to be dropped into a project.** Vendoring keeps the host and
+device builds compiling byte-identical code, needs no network at build time, and preserves
+the offline clean-checkout build W0 requires. Generated `.pb.c`/`.pb.h` are committed and CI
+re-runs generation as a check step, exactly like the other `gen_schema.py` outputs. An
+`idf_component.yml` git reference was rejected because it feeds only the ESP-IDF build,
+leaving host tests needing a second mechanism for the same library.
+
+**nanopb is firmware-only.** The Console reads the same `.proto` through `ts-proto` and never
+links the C runtime.
 
 ## Wireless
 
 | Thing | Verdict |
 |---|---|
 | ESP-NOW (IDF built-in) | ✅ The link layer. Know its limits (R-05). |
-| **`espressif/esp-now` component** | ✅ **Read this before writing anything.** ECDH + AES128-CCM security, group provisioning, multi-device OTA over ESP-NOW, debug transport. Either adopt it or lift its ideas; don't reinvent blind. |
+| **`espressif/esp-now` component** | ✅ **Evaluate before writing transport code.** Reuse tested peer, security, OTA, and debug pieces where they fit. V1 provisioning still requires the displayed-code PAKE and Electron/C trust boundary defined in `16-v1-wireless-provisioning.md`. |
+| ESP-IDF `protocomm_security2` | 🧪 First V1 provisioning spike: test SRP6a + AES-GCM over a custom ESP-NOW transport. Adopt if it can be cleanly separated from the standard provisioning transports. |
 | ESP-MESH-Lite | ❌ Solves routing/tree topology you don't have. |
 | ESP-WIFI-MESH | ❌ Far too heavy. |
 | BLE | 🤔 Worth considering as a *second* path for a phone app later. Not needed for phase 1. |
 
 ## Crypto
 
+The transport needs four primitives and nothing else: **SHA-256, HMAC-SHA256, HKDF-SHA256 and
+ChaCha20-Poly1305**, the set [`14-wire-format.md`](14-wire-format.md) names. They sit behind
+the thin backend interface in `lib_firmware`'s `crypto` component, so picking a provider is a
+backend selection, not a rewrite.
+
 | Thing | Verdict |
 |---|---|
-| **Noise Protocol Framework** (`noise-c`, MIT) | ✅ **Adopt for the join handshake and all pairwise `ctl` sessions (D-018).** Gives proof of possession, transcript binding, forward secrecy and correct nonce handling by construction. WireGuard uses `Noise_IK`. Hand-rolling this layer is where projects of this kind get broken. |
+| **mbedTLS** | ✅ The selected backend for all four primitives, on **both** the device build and the host build. Ships with ESP-IDF, so firmware gains no new dependency and no registry assumption to be wrong about; it is also the path to the S3's DS/HMAC peripheral integration. |
+| libsodium | ❌ Considered and rejected. Its misuse-resistant API is a genuine advantage — hard to reuse a nonce, hard to skip a tag check — and it also carries X25519 and Ed25519 if a later trust profile needs them. It loses on assurance: it is a second dependency on the *device* as well as the host, acquired from the component registry, which is the route that proved wrong for nanopb, and the surface it guards here is one AEAD call and one HKDF call behind an interface this repo owns. |
+| **Noise Protocol Framework** (`noise-c`, MIT) | ⏭️ Deferred for MVP/V1. The private fleet uses provisioned pair roots and explicit key derivation. Reconsider Noise with certificates when multi-owner or third-party enrollment is real. |
+| ESP32-S3 **HMAC peripheral + eFuse key block** | ✅ A key software can never read. The best available answer for device identity on this silicon, and unaffected by the backend choice above. |
 
+**One backend on both sides, because assurance is what is actually at stake.** A split
+backend means the code tested on the laptop is not the code that ships in the car.
+Known-answer vectors catch functional divergence, but not timing behaviour, stack usage, or a
+compiler-specific defect on the side nobody exercised.
 
-- **libsodium** — available as an IDF component; gives you X25519, Ed25519,
-  ChaCha20-Poly1305 with a hard-to-misuse API. Preferred.
-- **mbedTLS** — ships with IDF, backed by the S3's hardware AES/SHA/HMAC/DS peripherals.
-  Use for AES-GCM if you want the accelerator, and for the DS/HMAC peripheral integration.
-- ESP32-S3 **HMAC peripheral + eFuse key block** — key that software can never read. The
-  best available answer for device identity on this silicon.
+**The hardware-acceleration argument is close to irrelevant here.** The S3 accelerates
+SHA-256, but the operation running continuously is **ChaCha20-Poly1305 at up to 60 Hz, and
+the S3 has no ChaCha engine** — that hot path is software under any backend. The SHA
+accelerator serves HMAC and HKDF, which run at provisioning and join, not per frame. AES-GCM
+would reach the AES accelerator, but ChaCha20 is chosen on timing-footgun grounds
+([`05-security.md`](05-security.md)), and that choice is upstream of this one.
+
+**The cost, stated plainly: the host build takes on a third-party dependency.** W0's property
+that host tests build offline from a clean checkout is not optional, so it must be preserved
+by vendoring mbedTLS or by a documented install step. The host-side version pin is in
+`versions.json`; the device-side copy comes from the pinned ESP-IDF and is not a second
+dependency to track.
 
 ## Display
 
@@ -74,7 +119,7 @@ bus*, and these tools are far better at that than anything you'll write.
 | `esp_lcd` + `esp_lcd_panel_io_spi` (QSPI mode) | ✅ The panel transport. IDF-native, DMA. |
 | **`waveshare/esp_lcd_sh8601`** | ✅ The driver for the chosen board (D-006). Also `waveshareteam/Waveshare-ESP32-components` on GitHub, and `maucke/esp_lcd_sh8601` as an alternative fork. |
 | `Xinyuan-LilyGO/T-Display-S3-AMOLED-1.43-1.75` | 📖 Board support + examples if you go LilyGO/SH8601. |
-| Waveshare ESP32-S3-Touch-AMOLED wiki/demos | 📖 Board support if you go Waveshare/CO5300. |
+| Waveshare ESP32-S3-Touch-AMOLED-1.43 wiki/demos | 📖 Pinout and board-support reference; the selected unit is SH8601 + FT3168. |
 | `moononournation/Arduino_GFX` | 🤔 Broad AMOLED controller support, but Arduino-flavoured. Useful for quick bringup, not for the final IDF build. |
 | **`esp-bsp`** (Espressif board support packages) | ✅ Check whether your exact board is in here first — it saves the entire panel bringup. |
 | **Squareline Studio / EEZ Studio** | 🤔 GUI designers that emit LVGL code. Tempting for gauge layouts; be careful, generated UI code is hard to keep in sync with a data-driven layout system. |
@@ -89,22 +134,25 @@ bus*, and these tools are far better at that than anything you'll write.
 | `uPlot` / `ECharts` | ✅ For live telemetry plots — `uPlot` in particular handles 60 Hz streaming charts without melting. |
 | SavvyCAN | 📖 Don't rebuild it. Support its protocol and use it. |
 
-## TPMS (phase 2)
+## Optional future TPMS service tool
 
 - **`rtl_433`** — has decoders for many TPMS sensor families (Schrader, Citroen, Ford,
   Toyota, Renault…). Port the relevant ones; the modulation and framing details are the
-  hard-won part.
+  hard-won part. Use it to identify sensors; ECU registration remains a Console-confirmed
+  command executed by A. Do not add it unless the TPMS tool returns to a rollout.
 - **CC1101** driver + raw/async mode for 315/433 MHz RX (and TX for programming).
 - LF 125 kHz activation coil for sensor programming — no library will help; this is
   hardware plus per-brand reverse engineering.
 
 ## What you should write yourself
 
-1. The **RT frame codec** and signal-dictionary generator (`tools/gen_schema.py`).
-2. The **session/pub-sub layer** (subscriptions, rate arbitration, schema negotiation).
+1. The **signal-dictionary generator** (`tools/gen_schema.py`) and, only if the nanopb spike
+   fails, the optimized RT codec.
+2. The **telemetry-plan and session layer** (stored plan, automatic RT startup, bounded
+   Console-authorized runtime commands, rate arbitration, schema negotiation).
 3. The **`ctl` ARQ transport** — unless `espressif/esp-now`'s OTA transport fits, in which
    case extend that.
-4. The **chain protocol** (enumeration, forwarding discipline, hot-plug).
+4. A **wired display-link protocol** only if RF testing activates that fallback.
 5. The **provisioning ceremony** and key lifecycle.
 6. The **gauge rendering layer** on top of LVGL (a data-driven layout interpreter, so
    layouts are data pushed from the laptop, not code compiled into the display).

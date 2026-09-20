@@ -1,0 +1,154 @@
+{
+  "spec": "OBDuck beacon plane v1",
+  "wire_format_class": 8,
+  "reference": "docs/14-wire-format.md section 'Beacon plane - fixed MVP framing'; D-046",
+  "plane_hex": "03",
+  "semantics": [
+    "Beacons are lossy group-authenticated broadcasts: no ACK, retry, fragmentation, or action may be triggered by them.",
+    "An enrolled device holding the group key can forge one, so a beacon is never proof of sender identity.",
+    "A ProjectBeacon supplies a CANDIDATE Hub MAC, taken from ESP-NOW receive metadata and never from a body field. The binding is committed only after a pairwise GetStatus response proves possession of the A/C directional key.",
+    "A pending candidate never evicts an already verified peer.",
+    "Unknown beacon kinds are ignored AFTER successful authentication.",
+    "Reserved fields are zero on transmit and ignored on receive."
+  ],
+  "cadence": {
+    "project_beacon_period_ms": 1000,
+    "project_beacon_immediate": "once immediately after enabling ESP-NOW or activating a project revision",
+    "status_beacon_period_ms": 1000,
+    "status_beacon_immediate": "once immediately after boot identity is ready, and once after a visible state change",
+    "status_beacon_immediate_max_per_second": 5,
+    "continues_while_streaming_stopped": true
+  },
+  "kinds": {
+    "project_beacon_hex": "01",
+    "status_beacon_hex": "02"
+  },
+  "key_material_warning": "The broadcast key below is test-only.",
+  "broadcast_key_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+  "project_beacon": {
+    "body_bytes": 76,
+    "fields": {
+      "beacon_kind_hex": "01",
+      "flags": 0,
+      "reserved_u16": 0,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "hub_device_id_hex": "102132435465768798a9babcbddcedfe",
+      "project_revision": 7,
+      "signal_dictionary_sha256_hex": "4514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad1",
+      "espnow_channel": 6,
+      "reserved_3_hex": "000000"
+    },
+    "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+    "protected": {
+      "header_hex": "a70100000103030011000000",
+      "nonce_hex": "010300110000000000000000",
+      "frame_hex": "a701000001030300110000009324de168040bd0cabad1afedd8bf6097d38d318de5c2c4f3c54677e905ed39b9facc45ff873618780593741ac7c8d07fb034eb07b29f772b8aa287db6e4112e778b304ab56deb79f0c7934457a07d1894fa78fcca04e405bc45e0d4",
+      "frame_length": 104
+    }
+  },
+  "status_beacon": {
+    "body_bytes": 32,
+    "fields": {
+      "beacon_kind_hex": "02",
+      "can_mode": 1,
+      "status_flags": 3,
+      "status_flags_note": "bit 0 streaming, bit 1 logging, bit 2 storage fault, bit 3 configuration fault; remaining bits zero",
+      "project_revision": 7,
+      "state_revision": 12,
+      "boot_nonce_hex": "8f2c1d4e5a6b7c8d9e0f1a2b3c4d5e6f",
+      "last_error": 0,
+      "reserved_u16": 0
+    },
+    "body_hex": "02010300070000000c0000008f2c1d4e5a6b7c8d9e0f1a2b3c4d5e6f00000000",
+    "protected": {
+      "header_hex": "a70100000103030012000000",
+      "nonce_hex": "010300120000000000000000",
+      "frame_hex": "a70100000103030012000000943a1a525356cf09a75c8bb682cd0a4996e3ff31f87d8fb5c0e1e3b0bcfc5280aeb253c19058ea95fdaa140b5a7fdd73",
+      "frame_length": 60
+    }
+  },
+  "reserved_bits_are_ignored_on_receive": {
+    "note": "A future minor may define these bits. A current receiver must decode the beacon normally rather than reject it.",
+    "body_hex": "0100efbe00112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106aabbcc",
+    "frame_hex": "a7010000010303001300000037bb7e6f077d3f077d24a2b3db4b285a154bbc8cc4b47a20e9964352c9b92b97defdf51b51a758929a8c9ff7b182cdc174ecd9fc0a6c26ce7da576250903787ca48ab40a21ec40bae0bce47f974b9c7b381367d3dadf4030c562a9a7",
+    "expected_decode": "OK",
+    "expected_verdict": "CANDIDATE_HUB"
+  },
+  "expectation": {
+    "project_id_hex": "00112233445566778899aabbccddeeff",
+    "hub_device_id_hex": "102132435465768798a9babcbddcedfe",
+    "project_revision": 7,
+    "signal_dictionary_sha256_hex": "4514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad1",
+    "espnow_channel": 6
+  },
+  "project_beacon_verdicts": [
+    {
+      "name": "the_expected_project_revision_and_dictionary_make_the_sender_a_candidate",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "expected": "CANDIDATE_HUB"
+    },
+    {
+      "name": "a_foreign_project_is_dropped",
+      "body_hex": "01000000ffeeddccbbaa99887766554433221100102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "expected": "FOREIGN_PROJECT"
+    },
+    {
+      "name": "a_beacon_from_a_device_that_is_not_the_provisioned_hub_is_dropped",
+      "body_hex": "0100000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "expected": "NOT_THE_PROVISIONED_HUB"
+    },
+    {
+      "name": "a_lower_revision_is_stale_and_is_dropped",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe060000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "expected": "STALE_REVISION"
+    },
+    {
+      "name": "a_higher_revision_means_this_gauge_is_out_of_sync",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe080000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "expected": "OUT_OF_SYNC",
+      "note": "Request reprovisioning rather than render data under the wrong contract (invariant 1)."
+    },
+    {
+      "name": "an_unexpected_dictionary_hash_means_this_gauge_is_out_of_sync",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe07000000000000000000000000000000000000000000000000000000000000000000000106000000",
+      "expected": "OUT_OF_SYNC"
+    },
+    {
+      "name": "a_beacon_announcing_another_channel_fails_the_sanity_check",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad10b000000",
+      "expected": "WRONG_CHANNEL"
+    }
+  ],
+  "decode_failures": [
+    {
+      "name": "a_body_one_byte_short_is_refused",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad1060000",
+      "kind": "project",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "a_status_body_one_byte_short_is_refused",
+      "body_hex": "02010300070000000c0000008f2c1d4e5a6b7c8d9e0f1a2b3c4d5e6f000000",
+      "kind": "status",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "a_project_body_decoded_as_a_status_beacon_is_refused",
+      "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "kind": "status",
+      "expected": "WRONG_KIND"
+    },
+    {
+      "name": "an_empty_body_has_no_kind",
+      "body_hex": "",
+      "kind": "project",
+      "expected": "TOO_SHORT"
+    },
+    {
+      "name": "an_unknown_kind_is_ignored_rather_than_guessed_at",
+      "body_hex": "7f00000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe070000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
+      "kind": "project",
+      "expected": "WRONG_KIND"
+    }
+  ]
+}

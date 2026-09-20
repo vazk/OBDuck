@@ -1,0 +1,338 @@
+{
+  "spec": "OBDuck MVP Console USB dispatcher authority v1",
+  "source": "docs/17-mvp-usb-protocol.md Local-only safety surfaces; D-047; D-048",
+  "note": "`types` is the frozen registry with the properties a dispatcher enforces. `checks` are dispatcher outcomes: firmware runs them against its real dispatcher, and the Console runs them against the client guard that refuses to emit a local-USB-only type on a transport that is not local. Neither endpoint may carry its own copy of this table.",
+  "status_codes": {
+    "OK": 0,
+    "INVALID_ARGUMENT": 1,
+    "UNSUPPORTED": 2,
+    "WRONG_STATE": 3,
+    "PERMISSION_DENIED": 4,
+    "BUSY": 5,
+    "NOT_FOUND": 6,
+    "INTEGRITY_FAILED": 7,
+    "OUT_OF_SPACE": 8,
+    "REQUEST_ID_CONFLICT": 9,
+    "UNSUPPORTED_MAJOR": 10,
+    "INTERNAL_ERROR": 11
+  },
+  "detail_codes": {
+    "NONE": 0,
+    "LOCAL_USB_ONLY": 1,
+    "GAUGE_MAY_NOT_MUTATE": 2,
+    "HUB_ONLY": 3,
+    "NOT_IMPLEMENTED_IN_THIS_BUILD": 4,
+    "HELLO_REQUIRED": 5,
+    "MALFORMED_PAYLOAD": 6,
+    "WRONG_TARGET": 7,
+    "UNSUPPORTED_BUNDLE_FORMAT": 8,
+    "ROLLBACK_REVISION": 9,
+    "BUNDLE_TOO_LARGE": 10,
+    "TRANSACTION_BUSY": 11,
+    "NO_TRANSACTION": 12,
+    "TRANSACTION_MISMATCH": 13,
+    "NON_CONTIGUOUS_CHUNK": 14,
+    "OVERLAP_CONFLICT": 15,
+    "INCOMPLETE_BUNDLE": 16,
+    "DIGEST_MISMATCH": 17,
+    "DECLARED_SIZE_MISMATCH": 18,
+    "DICTIONARY_MISMATCH": 19,
+    "RATE_REQUIRED": 20,
+    "INVALID_IDENTIFIER": 21,
+    "UNKNOWN_MESSAGE_TYPE": 22
+  },
+  "types": [
+    {
+      "message_type": 1,
+      "name": "Hello",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 2,
+      "name": "GetStatus",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 16,
+      "name": "BeginProvision",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 17,
+      "name": "WriteProvisionChunk",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 18,
+      "name": "GetProvisionStatus",
+      "local_usb_only": true,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 19,
+      "name": "CommitProvision",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 20,
+      "name": "AbortProvision",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 32,
+      "name": "SubscribeTelemetry",
+      "local_usb_only": false,
+      "mutates_hub_state": true,
+      "hub_only": true,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 33,
+      "name": "UnsubscribeTelemetry",
+      "local_usb_only": false,
+      "mutates_hub_state": true,
+      "hub_only": true,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 34,
+      "name": "TelemetryEvent",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": true
+    },
+    {
+      "message_type": 35,
+      "name": "IdentifyGauge",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 48,
+      "name": "ListLogs",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 49,
+      "name": "OpenLog",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 50,
+      "name": "ReadLogChunk",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 51,
+      "name": "CloseLog",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 64,
+      "name": "GetCanMode",
+      "local_usb_only": false,
+      "mutates_hub_state": false,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 65,
+      "name": "SetCanMode",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 66,
+      "name": "SetDiagnosticPoller",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": true,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 80,
+      "name": "ExecuteCommand",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": true,
+      "implemented_in_g2": false
+    }
+  ],
+  "checks": [
+    {
+      "name": "set_can_mode_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 65,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      },
+      "note": "There is no radio message that tunnels or aliases SetCanMode. A Console credential does not create one."
+    },
+    {
+      "name": "set_diagnostic_poller_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 66,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "execute_command_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 80,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      },
+      "note": "In MVP ExecuteCommand exists only on the directly attached Console product USB dispatcher. Implemented in step 7; the boundary holds now."
+    },
+    {
+      "name": "set_can_mode_refused_for_authenticated_gauge_on_radio",
+      "origin": "radio",
+      "peer_role": "gauge",
+      "transport_authenticated": true,
+      "message_type": 65,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "set_can_mode_refused_for_authenticated_gauge_over_usb",
+      "origin": "local_usb",
+      "peer_role": "gauge",
+      "transport_authenticated": true,
+      "message_type": 65,
+      "expect": {
+        "status": 4,
+        "detail_code": 2,
+        "state_changed": false
+      },
+      "note": "D-048: a Gauge is refused a Hub mutation even where the transport itself is the local one."
+    },
+    {
+      "name": "subscribe_telemetry_refused_for_authenticated_gauge",
+      "origin": "radio",
+      "peer_role": "gauge",
+      "transport_authenticated": true,
+      "message_type": 32,
+      "expect": {
+        "status": 4,
+        "detail_code": 2,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "commit_provision_refused_for_authenticated_gauge",
+      "origin": "local_usb",
+      "peer_role": "gauge",
+      "transport_authenticated": true,
+      "message_type": 19,
+      "expect": {
+        "status": 4,
+        "detail_code": 2,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "provisioning_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 16,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      },
+      "note": "MVP authorizes secret provisioning through direct physical USB possession. V1 wireless provisioning is a separate protocol, not a radio alias of these types."
+    },
+    {
+      "name": "get_status_allowed_for_authenticated_gauge",
+      "origin": "radio",
+      "peer_role": "gauge",
+      "transport_authenticated": true,
+      "message_type": 2,
+      "expect": {
+        "status": 0,
+        "detail_code": 0,
+        "state_changed": false
+      },
+      "note": "A Gauge may query pairwise status for peer verification. That is the whole of what D-048 leaves it."
+    },
+    {
+      "name": "unregistered_type_is_unsupported",
+      "origin": "local_usb",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 2457,
+      "expect": {
+        "status": 2,
+        "detail_code": 22,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "registered_but_unimplemented_type_is_unsupported",
+      "origin": "local_usb",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 48,
+      "expect": {
+        "status": 2,
+        "detail_code": 4,
+        "state_changed": false
+      },
+      "note": "ListLogs is in the frozen registry and closes in step 8. A receiver never treats a type it cannot execute as a success."
+    }
+  ]
+}

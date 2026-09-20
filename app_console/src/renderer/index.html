@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
+        <title>OBDuck Console</title>
+        <link rel="stylesheet" href="renderer.css" />
+    </head>
+    <body>
+        <h1>OBDuck Console</h1>
+        <p class="subtitle">W0 foundations. No project model, provisioning or telemetry yet.</p>
+
+        <h2>Host</h2>
+        <p id="host_versions">…</p>
+
+        <h2>Protected secret store</h2>
+        <p id="secret_store_status">…</p>
+
+        <h2>Attached serial devices</h2>
+        <p id="device_summary">…</p>
+        <div id="device_list"></div>
+
+        <script src="renderer.js"></script>
+    </body>
+</html>

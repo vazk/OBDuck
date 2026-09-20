@@ -1,0 +1,17 @@
+# Host Python dependencies for the schema toolchain.
+#
+#     python3 -m pip install -r tools/requirements.txt
+#
+# THE PIN OF RECORD BELONGS IN versions.json. That file says it is the single
+# source of truth for versions and that no version may be duplicated into a
+# script or a document, and it is right. It has no Python-package section yet,
+# and pip needs a file, so this is the stopgap: whoever owns versions.json
+# should add the package there and either generate this file from it or delete
+# it. Recorded in rollout/MVP-PLAN-implementation-notes.md.
+#
+# Everything else the toolchain uses is in the standard library. protoc is a
+# separate native tool, pinned in versions.json at 29.0:
+# tools/check_proto_options.py reads its descriptor output rather than depending
+# on the protobuf Python package, and nanopb itself is not required to run any
+# check in this directory.
+PyYAML==6.0.3

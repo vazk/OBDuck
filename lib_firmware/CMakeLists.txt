@@ -1,0 +1,51 @@
+# Host build root for lib_firmware.
+#
+# This is NOT an ESP-IDF project. It builds the same component sources with the host
+# compiler so protocol and transport code can be unit-tested on a laptop, which CLAUDE.md
+# requires: "Do not write protocol logic that can only be tested on hardware."
+#
+# Run it through the root Makefile: `make host-test`.
+
+cmake_minimum_required(VERSION 3.20)
+project(obduck_lib_firmware_host LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Debug CACHE STRING "" FORCE)
+endif()
+
+include(cmake/obduck_host.cmake)
+
+enable_testing()
+
+add_subdirectory(host/test_support)
+
+# Components, listed explicitly. There is no glob: a new component is not in the host build
+# until someone adds a line here, and that line is the reminder to add its host tests too.
+add_subdirectory(components/link)
+add_subdirectory(components/link_loopback)
+
+# Host-test support for the committed schema/testvectors/ corpus. Listed first among the
+# components that use it, because their test executables link it.
+add_subdirectory(components/vectors)
+
+# The frozen MVP radio wire format (docs/14-wire-format.md, D-044 through D-046).
+add_subdirectory(components/crypto)
+add_subdirectory(components/pair_keys)
+add_subdirectory(components/wire)
+add_subdirectory(components/beacon)
+add_subdirectory(components/boot_identity)
+
+# The frozen MVP Console USB product protocol (docs/17-mvp-usb-protocol.md, D-047, D-048).
+add_subdirectory(components/usb_protocol)
+
+# The vendored nanopb runtime and the generated .pb sources (D-059).
+add_subdirectory(components/nanopb)
+
+# The Gauge's runtime dictionary, layout interpreter, freshness evaluation, burn-in policy
+# and simulated signal source (MVP-PLAN.md step 3). Everything that decides WHAT to draw;
+# nothing that draws. Listed after `wire` and `crypto`, which it links.
+add_subdirectory(components/gauge_ui)

@@ -1,0 +1,2150 @@
+# MVP implementation notes
+
+Running log of what has actually been built against [`MVP-PLAN.md`](MVP-PLAN.md). One entry
+per work area. `MVP-PLAN.md` says what *should* happen; this file says what *did*, what was
+skipped and why, and what needs a human.
+
+**This file is append-and-amend, not a design document.** It does not decide anything. A
+decision belongs in [`../docs/00-decisions.md`](../docs/00-decisions.md) as a `D-nnn`, and a
+scope change belongs in `MVP-PLAN.md`. If an implementer wants to change the design, they
+record the need here and stop.
+
+---
+
+## Environment — verified 2026-09-20
+
+| Tool | State | Consequence |
+|---|---|---|
+| clang 15.0.0, CMake 3.24.1 | present | Host C/C++ builds and tests are real and verifiable |
+| Node 22.23.2, npm 10.9.8 | present | Console builds and tests are real and verifiable. Installed for D-058; Node 20.20.2 is still on the machine under `nvm` and no longer satisfies `app_console`'s engines |
+| Python 3.12.8 | present | Generator and vector tooling verifiable |
+| protoc 29.0 | present | nanopb generator itself not yet confirmed |
+| **ESP-IDF** | **ABSENT** — no `idf.py`, no `IDF_PATH`, no `~/esp` | **No firmware target build has been compiled or run.** ESP-IDF CMake files are written to spec and are *unverified* |
+
+> **The single most important constraint on this session.** Everything claimed as "passing"
+> below is host-built and host-run. Anything requiring ESP-IDF, a board, or the vehicle is
+> written-but-unverified and is labelled as such. This aligns with `CLAUDE.md`'s rule that
+> protocol and transport code must build and run on the host against `link_loopback` — the
+> verifiable half is also the half that matters most — but it means **no claim here should be
+> read as "works on hardware".**
+
+## Committed test vectors — independently verified 2026-09-20
+
+Both pre-existing vectors were recomputed from the specifications by an independent
+implementation before any code was written against them. This matters because every
+downstream implementation inherits these values; a wrong vector would have been copied into
+firmware and the Console and looked correct in CI.
+
+| Vector | Spec | Result |
+|---|---|---|
+| [`pair_root_kdf_v1.json`](../schema/testvectors/pair_root_kdf_v1.json) | `14-wire-format.md` § *pairwise key separation — frozen* (D-044) | **All 7 expected values reproduce exactly** — salt, PRK, both CTL directions, LMK, both join-proof directions |
+| [`usb_framing_v1.json`](../schema/testvectors/usb_framing_v1.json) | `17-mvp-usb-protocol.md` § *Record framing — frozen v1* (D-047) | **All values reproduce exactly** — CRC-16/CCITT-FALSE `0x7e01`, 18-byte decoded record, COBS wire form, and COBS round-trip |
+
+---
+
+<!-- SECTION:build-foundations -->
+## W0 — Build foundations — 2026-09-20
+
+Covers the W0 *Remaining* list except the host-OS/serial/secret-store item, which belongs to
+Console foundations below.
+
+### Done
+
+**Toolchain pinned in one machine-readable place.** [`../versions.json`](../versions.json) is
+the only file in the repository that names a toolchain version. `tools/ci/read_pin.py` reads
+it, the root `Makefile` and `.github/workflows/ci.yml` both go through that, and nothing
+duplicates a number. Every value below was checked against the upstream release index on
+2026-09-20 — meaning the version *exists*, not that it was installed here.
+
+| Pin | Value | Why this one |
+|---|---|---|
+| ESP-IDF | `v5.5.5` | Newest 5.x patch; `docs/07-libraries.md` requires 5.x and prefers the `esp_driver_twai` node API that arrives in 5.5. The `espressif/idf:v5.5.5` image exists |
+| nanopb | `0.4.9.2` (git tag `nanopb-0.4.9.2`) | Latest release. See *Needs attention* — there is no ESP component-registry package |
+| protobuf generator | `grpcio-tools==1.68.0`, `protobuf==5.29.0`, protoc `29.0` | `grpcio-tools==1.68.0` is the exact pin in nanopb 0.4.9.2's own `extra/requirements.txt`, and protoc 29.0 is what is installed here |
+| `ts-proto` | `2.12.4` | npm `dist-tags.latest` |
+| Python | `3.12.8` | Installed and used here |
+| Node | `20.20.2` | Installed and used here; satisfies `app_console`'s engines range |
+| `espressif/esp-now` | **not adopted**, candidate `2.4.0` recorded | `PROTOCOL-BENCH.md` asks for it to be pinned *if* adopted. Adopting it means setting `adopted: true` here first |
+
+**`lib_firmware` builds and its tests run on the host.** `components/link` defines the link
+interface — `Address`, `Frame`, `Status`, `Link` — carrying opaque bytes and nothing else.
+`components/link_loopback` is an in-memory implementation with explicit delivery: frames
+queue on `send()` and cross the wire only on `pump()`, so a test controls timing and a
+failure reproduces. The harness in `host/test_support/` is dependency-free, so a clean
+checkout builds its tests offline.
+
+```
+make host-test
+```
+
+```
+== Configure (cmake version 3.24.1) ==
+== Build ==
+== CTest ==
+1/2 Test #1: link_test ........................   Passed    0.01 sec
+2/2 Test #2: link_loopback_test ...............   Passed    0.01 sec
+100% tests passed, 0 tests failed out of 2
+```
+
+Two executables, 17 cases (5 + 12). They cover unicast addressing, broadcast fan-out to every
+peer but the sender, delivery ordering, a full 250-byte payload surviving byte for byte,
+rejection of oversized/empty/null payloads, `UNKNOWN_PEER` for an unattached address,
+`QUEUE_FULL` instead of a silent drop, endpoint detach, and a frame sent from inside a
+receive handler landing in the *next* pump rather than looping.
+
+`a_caller_holding_only_the_link_interface_can_publish` is invariant 9 in executable form: it
+never names `LoopbackLink` after construction, so nothing in it can depend on which link is
+underneath.
+
+**The harness was proved able to fail.** A rig that cannot report a failure proves nothing, so
+three deliberately wrong assertions were compiled against the built libraries in a scratch
+directory: two failed as expected, the pass reported `pass`, file/line and actual-vs-expected
+printed, exit code 1. Nothing from that check is in the repository.
+
+**Component convention defined and documented** in
+[`../lib_firmware/README.md`](../lib_firmware/README.md), for the two agents adding radio
+wire format and USB protocol components next. The load-bearing part is that one
+`CMakeLists.txt` serves both builds — `idf_component_register(...)` then `return()`, host
+build below — so the ESP-IDF source list and the host source list are the same list and
+cannot drift. Public headers under `include/obduck/<component>/`, one namespace per component
+nested in `obduck`, host target `obduck_<component>`, and a new component is added to
+`lib_firmware/CMakeLists.txt` by hand because a component with no host test is exactly what
+`CLAUDE.md` forbids.
+
+**`fw_hub` and `fw_gauge` scaffolded** as ESP-IDF applications with `main/` holding `app_main`
+and nothing else. Both point `EXTRA_COMPONENT_DIRS` at `lib_firmware/components` and set
+`COMPONENTS main`, which limits the build to `main`'s dependency closure so `link_loopback`
+never reaches product firmware. Both `app_main` bodies call into the `link` component, which
+is what W0's exit criterion actually asks to be proved. `fw_bridge` was not touched.
+
+**Root command surface.** `make help` lists every documented command; CI invokes the same
+targets rather than its own copies.
+
+| Command | State |
+|---|---|
+| `make host-test` | Real. Passes |
+| `make schema-validate` | Real. Passes — runs `tools/check_slots.py` then `tools/gen_schema.py --check` |
+| `make slot-check` | Real. Passes |
+| `make console-build` / `console-lint` / `console-test` | Real. All pass (48 Console tests) |
+| `make firmware-build` | Reports `SKIPPED` with a reason and builds nothing — no ESP-IDF here |
+| `make versions` | Prints every pin |
+| `make ci` | Runs all of the above in CI order. Exit 0, with the firmware skip visible |
+
+**CI skeleton** in [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml): `host-tests`
+(matrix `ubuntu-latest` + `macos-latest`), `schema`, `console`, `firmware-compile`. The
+firmware job runs `tools/ci/build_firmware.sh` inside the pinned `espressif/idf` image via
+`espressif/esp-idf-ci-action@v1`, and that script re-reads `versions.json` and **fails CI** if
+the running ESP-IDF is not the pinned one, so the pin cannot be bypassed by editing the
+workflow alone.
+
+Skips are loud by construction. `tools/ci/lib.sh` prints `SKIPPED: <reason>`, raises a
+`::warning::` annotation, and writes a block into the GitHub job summary. The firmware job
+additionally emits a standing warning that these CMake files have never been compiled. A
+green tick on this workflow means nothing until its job summary is read.
+
+### Skipped
+
+| Not done | Reason |
+|---|---|
+| `fw_bridge` scaffold | `MVP.md` lists "no device B" as an explicit non-goal; the directory exists to settle naming |
+| `fw_tpms_tool/` | Device D is not in the rollout. Creating it is the "cheap to add" reasoning the scope rule rejects |
+| Any wire-format, USB-protocol, AEAD, nanopb or `.proto` code | Not W0. G1, G2 and the following wave own it |
+| `link_espnow`, `link_usb` | Not W0 |
+| Loss/latency/reorder injection in `link_loopback` | No test needs it yet. It should be added by whoever writes the test that does, measured against `PROTOCOL-BENCH.md` numbers rather than invented |
+| npm dependency caching in the `console` CI job | `actions/setup-node`'s cache fails the job when the lockfile path is missing. A false red is worse than a slower job |
+| A root `README.md` pointer to `make help` | Out of the paths this work package owns. See *Needs attention* |
+
+One deletion worth recording: a `tools/ci/check_slots.py` stub was written and then removed.
+The real `tools/check_slots.py` landed from the schema work package while this was in
+progress, so `tools/ci/slot_check.sh` now delegates to it. The wrapper still refuses to be
+quietly green — if `schema/signals.yaml` exists and `tools/check_slots.py` does not, it fails
+and says invariant 7 is unenforced.
+
+### Unverified
+
+**Everything requiring ESP-IDF.** No firmware target has been configured, compiled, linked or
+flashed. Written to spec and never executed:
+
+- `fw_hub/CMakeLists.txt`, `fw_gauge/CMakeLists.txt`, both `main/CMakeLists.txt`, both
+  `sdkconfig.defaults`, both `app_main` bodies.
+- The `if(ESP_PLATFORM) ... return()` dual-build split in both component `CMakeLists.txt`
+  files. The host half runs; the ESP-IDF half has never been parsed by ESP-IDF.
+- `set(COMPONENTS main)` actually excluding `link_loopback` from the image.
+- That the `link` component compiles for `esp32s3` with IDF 5.5.5's toolchain.
+- `tools/ci/build_firmware.sh` past its ESP-IDF-absent branch, including the version-mismatch
+  check and both `idf.py build` invocations.
+
+**The entire GitHub workflow.** There is no git remote on this repository, so no run has ever
+happened. The `espressif/esp-idf-ci-action@v1` input names (`esp_idf_version`, `target`,
+`path`, `command`) are written from its documented API and not confirmed by execution. Expect
+the first push to need a fix.
+
+**Pin interoperability.** Each version was confirmed to exist. No two of them have been
+installed together and no generator has been run: nanopb 0.4.9.2 against protoc 29.0, and
+`ts-proto` 2.12.4 against the same `.proto` files, are both untested here.
+
+### Needs attention
+
+1. **CMake on this machine is an x86_64 binary** (`/usr/local/bin/cmake`) on an arm64 Mac, so
+   the host build and its tests run under Rosetta. They pass, but "verified on Apple silicon"
+   is not strictly what happened. Installing an arm64 CMake removes the ambiguity; the CI
+   `macos-latest` leg builds natively and covers it in the meantime.
+2. **ESP-IDF 6.0 and 6.1 exist.** `v5.5.5` was pinned because `docs/07-libraries.md` and
+   `CLAUDE.md` both say 5.x. Moving to 6.x is a decision with a `D-nnn`, not a silent bump —
+   but somebody should decide before the bench locks numbers to a line that is already one
+   major behind.
+3. **nanopb is not on the Espressif component registry** and its 0.4.9.2 tag ships no
+   `idf_component.yml`, so how it enters the build (git submodule, `idf_component.yml` git
+   ref, or vendored) is undecided. Whoever adds the first `.proto` decides it and records it
+   in `versions.json`.
+4. **`ts-proto` is pinned in `versions.json` but is not yet in `app_console`'s dependencies.**
+   When G2 adds it, it must go in at exactly `2.12.4` or the two pins disagree. The general
+   boundary: `versions.json` owns versions shared across languages; `app_console` owns its own
+   npm tree through `package-lock.json`.
+5. **`espressif/esp-idf-ci-action@v1` is a moving tag.** The ESP-IDF version itself comes from
+   `versions.json`, so the toolchain is pinned, but the action wrapping it is not. Pin it to a
+   commit SHA if that matters.
+6. **No git remote.** CI cannot run and the `firmware-compile` job cannot be proven until one
+   exists and something is pushed.
+7. **Step 5 needs a build-system guarantee that does not exist yet.** `MVP-PLAN.md` step 5
+   promises "CI refuses to tag or release that flavour" for the development-key build. That is
+   a release job, there is no release workflow, and this is a safety claim the plan makes
+   about CI. It belongs in `.github/workflows/` before step 5 starts, not after.
+8. **`make console-build` runs `npm ci` inside `app_console`.** That populates `node_modules/`
+   (gitignored). Expected, but worth knowing before someone is surprised by a dirty-looking
+   tree.
+
+### Problems
+
+1. **W0's exit criterion cannot be met on this machine, and the plan does not say what to do
+   about that.** `MVP-PLAN.md` W0 *Exit* requires "both MVP firmware applications compile
+   against one trivial shared component". ESP-IDF is not installed and installing it was not
+   in scope, so W0 is **not closed** — it is closed for everything except firmware compilation,
+   which is blocked on a toolchain install plus a CI run. The plan should either name the
+   install as a W0 task or state that CI is where the criterion closes.
+2. **`docs/07-libraries.md` claims nanopb has an "ESP component registry package".** Queries
+   for `nanopb/nanopb` and `espressif/nanopb` on `components.espressif.com` both return
+   not-found, and nanopb's own `nanopb-0.4.9.2` tag has no `idf_component.yml`. The sentence
+   is either wrong or refers to something that has moved. It is load-bearing, because it is
+   the stated reason nanopb is cheap to adopt.
+3. **`fw_hub/README.md` cites work packages that do not exist.** It says the Hub is "Built
+   across W1–W3, W8, W10 and W11 of `MVP-PLAN.md`". `MVP-PLAN.md` has W0, steps 1–9, and gates
+   G1/G2 — there is no step 10 or 11. `fw_gauge/README.md` has the same `W`-prefixed style
+   ("W3 ... and W5") but happens to land on steps that exist. Left unchanged rather than
+   guessed at: which steps actually build the Hub is a scope statement, not a typo fix.
+4. **`MVP-PLAN.md` W0 *Done* is now stale.** It states that "`hardware/` and `tools/` remain
+   empty until their first W0/step artifacts". `tools/` now holds the schema generator, the
+   slot checker and `tools/ci/`. Minor, but this paragraph is the first thing a new
+   implementer reads.
+
+<!-- END:build-foundations -->
+
+<!-- SECTION:console-foundations -->
+## W0 — Console foundations — 2026-09-20
+
+`app_console` is a buildable, startable Electron + TypeScript application with a unit test
+runner and the two host adapters step 6 needs. Everything below was executed on this machine;
+nothing in this section is written-but-unrun unless it says so.
+
+### Done
+
+Scaffolded `app_console` as an Electron main/preload/renderer application compiled by plain
+`tsc` — no bundler. A bundler buys fast refresh for UI work that does not exist yet, and
+costs a second toolchain to keep pinned. `dist/` is cleaned before every build so a renamed
+source file cannot linger and be loaded.
+
+Two adapters, and a reserved empty `src/protocol/` with a README stating that the USB
+protocol agent owns it and that neither adapter may acquire protocol knowledge.
+
+| Command | Result |
+|---|---|
+| `npm ci` / `npm install` | 235 packages, ~30 s, no build step for the native module |
+| `npm run build` | clean + `tsc` + asset copy, no errors |
+| `npm run typecheck` | clean, sources and tests |
+| `npm run lint` | clean |
+| `npm test` | **48 tests in 3 files, all passing**, 0.2 s |
+| `npm start` | window opens and the process stays up; no stderr |
+| `npm run verify:host` | **all checks passed, exit 0** |
+
+The root wiring landed concurrently and fits without changes on either side:
+`make console-build`, `make console-lint` and `make console-test` all ran green here.
+`tools/ci/console.sh` looks for npm scripts named `build`, `test` and `lint` and uses
+`npm ci` when a lockfile is present — which it is, and committed.
+
+`verify:host` is the second test tier: it runs inside Electron and covers what a unit test
+structurally cannot. On this machine it reported Electron 39.8.10, Chromium 142, Node 22.22.1
+in-process, enumerated 2 serial ports into 2 device groups, round-tripped a 32-byte value
+through `safeStorage` and a reopened store file, confirmed the plaintext is absent from that
+file, and then started the real window offscreen and confirmed the preload bridge crossed the
+context-isolation boundary and IPC completed. It exits non-zero on any failure, so CI can run
+it as a gate where a desktop session exists.
+
+The lint rules encode the repository's binding naming style (`snake_case` functions and
+variables, `PascalCase` types, `UPPER_CASE` constants). Verified non-vacuous: a probe file
+with `badName`, `anotherBad` and `interface lowerType` produced three errors and was deleted.
+
+**Serial discovery.** `list_serial_ports` normalizes `node-serialport`'s records — lowercase
+hex USB ids, blank strings to null — and `group_ports_by_device` collects the ports of one
+physical device, keyed on the USB serial number when there is one and on bus location when
+there is not. `select_probe_candidates` returns a device's interfaces in a defined probe
+order. The step-6 phrase "without guessing serial-port order" is addressed structurally: a
+caller probes the interfaces of an identified device, never a position in a global list. A
+device with no USB serial number is flagged `has_stable_key: false` rather than silently
+treated as identifiable.
+
+**Protected secret store.** `SecretStore` maps an opaque reference to `safeStorage`
+ciphertext held in a file under the Console's application data directory — deliberately not
+next to a project file, so the project document can carry references only. Writes go through
+a temporary file and a rename. References are validated against a bounded charset. The
+encryption backend is an injected interface, which is what lets the store's logic be unit
+tested outside Electron. `SecretValue` keeps key bytes in a private field and redacts under
+`util.inspect` (so `console.log`), string interpolation and `JSON.stringify`; getting the
+bytes out requires `expose()`, one greppable token in review. Comparison is
+`timingSafeEqual`.
+
+### Decisions recorded
+
+Recorded in [`../app_console/README.md`](../app_console/README.md) § *Recorded decisions*,
+with the reasoning. See *Needs attention* about whether the host-OS choice needs a `D-nnn`.
+
+| Decision | Choice | Short reason |
+|---|---|---|
+| Primary MVP host OS | **macOS 14.3, darwin 23.3.0, arm64** | The developer's machine, and the only platform the Console has been run on. Linux and Windows best-effort until V1. No macOS-only code: the one platform-dependent function takes the platform as a parameter and is tested for all three |
+| Protected secret store | **Electron `safeStorage`** | Ships with Electron, so no native module to rebuild per Electron ABI — exactly the pain `docs/07-libraries.md` warns about. `keytar` was archived by its maintainers in 2023 and adds a native module plus libsecret on Linux. Revisit for V1 |
+| Serial library | **`node-serialport` 13.0.0** | As recommended. N-API bindings, so the prebuild loads in Electron with no rebuild — confirmed by running enumeration inside Electron |
+
+### Problems found
+
+**`.gitignore` silently swallowed the secret-store source directory.** The repository rule
+`secrets/` is a good rule — it is there so provisioning material can never be committed — but
+it matches any directory of that name anywhere, including source. `app_console/src/secrets/`
+was invisible to `git status` until this was noticed. Fixed by renaming the directory to
+`src/secret_store/`, not by weakening the ignore rule; a comment in `secret_store.ts` says
+why, so nobody renames it back. **Worth a wider check:** any other target that grows a
+`secrets/` source directory will hit the same trap without warning.
+
+**`node-serialport` never enumerates the macOS path you are supposed to open.**
+`@serialport/bindings-cpp` reads `kIODialinDeviceKey`, so every macOS port comes back as
+`/dev/tty.*` and the `/dev/cu.*` callout twin — which the kernel does publish, confirmed
+against `/dev` on this machine — is never listed. The first version of this adapter filtered
+dial-in paths out, which on macOS would have discarded every port including the Hub's.
+`SerialPortDescriptor` now carries both `path` (as reported) and `open_path` (what to open).
+Anything written against a list of paths from `SerialPort.list()` on macOS needs to know
+this.
+
+**`docs/17-mvp-usb-protocol.md` says interface descriptors must name the functions "so the
+Console does not guess from serial-port order". On macOS the Console cannot read them.**
+macOS supplies no `pnpId`, so `SerialPort.list()` exposes no interface number and no
+interface name string — only Linux (`-ifNN`) and Windows (`&MI_NN`) do. On the primary host
+OS the Hub's two CDC interfaces are therefore indistinguishable before opening them. The
+requirement is still right and interface descriptors should still be named for Linux, Windows
+and for anyone using a USB inspector, but **step 6 cannot satisfy it by reading descriptors
+through `node-serialport`.** It must probe each of an identified device's interfaces with
+`Hello` and identify by the response. This package provides the grouping and probe ordering
+that makes that possible; the probing itself is G2/step-6 work. If reading the descriptor
+strings is genuinely required, that needs `usb`/libusb, which reintroduces a native
+dependency and should be an explicit decision, not a quiet import.
+
+### Skipped
+
+| Not built | Why |
+|---|---|
+| Project document model, provisioning wizard, live telemetry view, layout editor | Steps 6–8. `rollout/README.md`'s scope rule — "useful later" is not a reason |
+| Any USB protocol code | Owned by the G2 agent. `src/protocol/` is reserved and empty |
+| `ts-proto` and `uPlot` | Their consumers are step 2 and step 6. `versions.json` pins `ts_proto` 2.12.4 and says it belongs in `app_console` devDependencies; it is **not** installed, because `schema/` holds no `.proto` yet and a generator with nothing to generate is the "cheap to add" reasoning the scope rule rejects. Whoever writes the first `.proto` adds it at that exact pin |
+| Packaging, code signing, notarisation, auto-update | `MVP-PLAN.md` § W0 says cross-platform packaging must not block the first working Console. There is no `electron-builder`/Forge config and no distributable |
+| Type-aware ESLint rules | Needs a project service wired across three tsconfigs and is slower. `npm run typecheck` already covers type errors |
+| A `LICENSE` file / `license` field | `D-007` discusses GPLv3 for the Electron app but leaves the question open and the repository has no `LICENSE`. Writing one into `package.json` would invent a decision. Field deliberately omitted |
+
+### Unverified
+
+- **Windows and Linux.** Not run, not compiled, not installed there. The `pnpId` parsing for
+  both, and `safeStorage`'s Linux keyring behaviour, are written to the documented behaviour
+  and covered by unit tests against fixtures — which proves the parser, not the platform.
+- **Enumeration against real OBDuck hardware.** The only devices attached to this machine
+  during verification were two Bluetooth serial ports. Enumeration itself ran for real; no
+  ESP32-S3 has been plugged in, so no Hub or Gauge has ever been grouped. The two-interface
+  Hub case exists only as a test fixture.
+- **`verify:host` in CI.** It needs a desktop session. On a Linux runner it needs `xvfb` and
+  a keyring, or it will fail on `safeStorage` — correctly, since there would be no OS
+  protection.
+
+### Needs attention
+
+**The host-OS choice may need a `D-nnn`.** `MVP-PLAN.md` § W0 exit asks for the primary MVP
+host OS to be "recorded", and I recorded it in `app_console/README.md`. But `CLAUDE.md` says a
+decision belongs in `docs/00-decisions.md`, and this one constrains packaging, CI runners and
+V1 notarisation work. A human should decide whether it is a decision or an implementation
+note. I did not write to `docs/` — not my path, and inventing a `D-nnn` unilaterally is
+exactly what the append-only log rule exists to prevent.
+
+**Node 20 caps the Console's Electron and Vitest versions, and carries an audit finding.**
+The bench has Node 20.20.2. Electron 40+ and Vitest 5 both require Node ≥ 22.12, so the pins
+are Electron 39.8.10 and Vitest 4.1.11. Electron 39 depends on `extract-zip`, which carries
+two **high**-severity advisories (`GHSA-jmr9-qjv8-65gv`, `GHSA-7pqw-9j4j-h8q3`), and
+`npm audit` reports them. Specifics, so this is not read as worse than it is: `extract-zip`
+is an **install-time, dev-only** dependency used by `@electron/get` to unpack the Electron
+release archive; it is not in the shipped application and not reachable at runtime. There is
+no patched `extract-zip` in the range Electron 39 accepts, so an `overrides` pin cannot fix
+it — the advisories are cleared by Electron ≥ 41.7.2, which needs Node ≥ 22.12. **Decision
+for a human: bump the repository's Node baseline to 22.12+, or accept a known `npm audit`
+finding.** Relevant to whoever wires CI, since `npm audit --audit-level=high` will fail
+today.
+
+**`versions.json` and the Console's npm pins need reconciling.** `versions.json` calls itself
+"the single source of truth" for pinned versions and says not to duplicate a version into a
+script or a document, but it carries no Electron, TypeScript, Vitest or ESLint pin. Those
+live in `app_console/package.json` and `package-lock.json`, which is where npm pins have to
+live — `npm ci` reads the lockfile, not a JSON file elsewhere in the tree. Both are exact
+pins, so nothing is unpinned; there are simply two registries of record. Someone should
+decide whether `versions.json` mirrors them for visibility (and accepts the drift risk) or
+explicitly states that npm-managed pins are out of its scope.
+
+**Electron version churn.** Electron ships a new major roughly every eight weeks and drops
+support for old ones quickly. Pinning is right, but this pin has a shelf life measured in
+months, and the Node-baseline question above will come back each time it is bumped.
+
+**Native module, one dependency deep.** `node-serialport` is the only native dependency and
+its N-API prebuild loaded in Electron with no rebuild, which is the good outcome
+`docs/07-libraries.md` asks for. It stops being the good outcome the moment anything is added
+that needs `electron-rebuild`. Keep the count at one if possible.
+
+**Packaging and notarisation are untouched and are not free.** A signed, notarised macOS
+build needs an Apple Developer account, a Developer ID certificate, and a notarisation step
+in CI. None of that exists. It is correctly deferred, but it is lead-time work, not a switch
+to flip late.
+
+**The secret store's threat model should be revisited at V1.** `safeStorage` protects against
+a project file being copied off the machine. It does not protect against code running as the
+signed-in user, which can ask the same Keychain entry to decrypt. That is consistent with
+MVP, where `docs/17-mvp-usb-protocol.md` already calls an MVP device a development unit whose
+flash is not extraction-resistant. It stops being consistent when V1 adds flash encryption
+and Secure Boot.
+
+<!-- END:console-foundations -->
+
+<!-- SECTION:schema-toolchain -->
+## Step 2 — Schema toolchain — 2026-09-20 *(toolchain half done; vehicle half not started)*
+
+Step 2 has two halves. This is the software half: the generator, the dictionary identity, the
+slot rule, the vector corpus and the host replay fixture. The vehicle half — a real capture, a
+real DBC, a measured polling budget, the ECU part number — needs the car and has not happened.
+**Everything in `schema/vehicle/` and every scaling number in `schema/signals.yaml` is a
+placeholder.** Read *Provisional versus real* below before trusting any decoded value.
+
+### Done
+
+| Artifact | What it is |
+|---|---|
+| [`../tools/gen_schema.py`](../tools/gen_schema.py) | The generator. `signals.yaml` → `sigdict_generated.h`, `signals.ts`, the canonical serialization, and two vector files. `--check` compares the committed outputs against a fresh generation and fails if any is stale; `--update-lock` is the only writer of the slot registry |
+| [`../schema/signals.yaml`](../schema/signals.yaml) | The `SignalDictionary`: the eight MVP signals, three of them passive and five polled, in three acquisition groups. Single source of truth |
+| [`../schema/control.proto`](../schema/control.proto) + [`.options`](../schema/control.options) | `ctl` messages: `CtlEnvelope`, `ObjectManifest`, `DeviceInfo`, the seven-command MVP set, `CommandResult`, `StatusReport`, `LogStatus`. Every `bytes` and `string` field bounded |
+| [`../schema/generated/`](../schema/generated) | `sigdict_generated.h`, `signals.ts`, `sigdict_canonical_v1.txt`. Generated, committed, never hand-edited |
+| `../schema/slots.lock.json` | The append-only slot registry. A new file at the `schema/` root — see *Needs attention* |
+| [`../tools/check_slots.py`](../tools/check_slots.py) | The invariant-7 CI check |
+| [`../tools/check_proto_options.py`](../tools/check_proto_options.py) | Fails if any protobuf field can allocate at decode time |
+| [`../tools/run_vectors.py`](../tools/run_vectors.py) | The host endpoint runner for the two step-2 vector formats |
+| [`../tools/replay_capture.py`](../tools/replay_capture.py) | The host CAN replay fixture |
+| [`../tools/make_synthetic_capture.py`](../tools/make_synthetic_capture.py) | Generates the synthetic capture, so no vehicle log is ever committed |
+| [`../tools/run_tests.py`](../tools/run_tests.py) | 123 host tests |
+| `../schema/vehicle/subaru-wrx-sti-2014/` | PLACEHOLDER profile: DBC, diagnostic companion, provenance, one synthetic capture |
+
+**Commands, and what they actually printed.**
+
+```
+$ python3 tools/gen_schema.py --check
+gen_schema: up to date; dictionary sha256 cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53
+
+$ shasum -a 256 schema/generated/sigdict_canonical_v1.txt
+cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53  schema/generated/sigdict_canonical_v1.txt
+
+$ python3 tools/check_slots.py
+check_slots: OK - 8 slot(s) in the registry; signals.yaml has 8 active and 0 tombstoned; registry history not compared (no committed copy)
+
+$ python3 tools/check_proto_options.py
+check_proto_options: OK - control.proto: 63 field(s), 22 bounded, accepted by libprotoc 29.0
+
+$ python3 tools/run_vectors.py
+run_vectors: OK - 53 checks passed
+
+$ python3 tools/run_vectors.py --vectors tools/testdata/invalid_vectors
+run_vectors: FAIL - 50 passed, 3 failed
+    identity/sha256: computed cd494d90...c53, vector says cd494d90...c50
+    decode/coolant_c: decoded 87.0, vector expects 88.0
+    decode/negative/short_dbc_frame: expected a rejection, got decoded
+    [exit 1]
+
+$ python3 tools/run_tests.py
+Ran 123 tests in 3.1s
+OK
+
+$ bash tools/ci/schema_validate.sh
+== tools/check_slots.py ==     check_slots: OK - ...
+== gen_schema.py --check ==    gen_schema: up to date; ...
+```
+
+The last one matters: `tools/ci/schema_validate.sh` and `tools/ci/slot_check.sh` were written
+by the CI work in parallel with this, against a stated contract. The contract is met — CI calls
+`python3 tools/gen_schema.py --check` and `python3 tools/check_slots.py` and both now exist with
+those interfaces.
+
+**Dictionary identity.** The full SHA-256 of the canonical serialization, as
+`14-wire-format.md` requires. The canonicalization itself had to be *invented*, because no
+document defines it — see *Problems*. It is `obduck/sigdict-canonical/v1`: US-ASCII, LF, one
+`key=value` per line, slots zero padded and ascending, numbers as canonical decimal text
+produced by string normalisation rather than by float formatting (so `0.250`, `+0.25` and
+`0.25` are one value in every language), free-text `description` and `note` excluded. **The
+canonical text is itself the artifact that is hashed and stored**, which is what makes
+invariant 11 hold: the bytes in a run directory are exactly the bytes the hash covers.
+Stability is tested two ways — the same input hashes identically across independent loads, and
+`shasum` agrees with the generator — and four things that must move the identity (unit, source,
+`max_age_ms`, an added signal) are tested to move it.
+
+**Slot append-only.** `tools/check_slots.py` compares `signals.yaml` against
+`schema/slots.lock.json`, the registry of every slot index ever issued. `name`, `unit`, `type`
+and `source` are the identity fields: changing any of them is a rename, so the check refuses
+it and tells you to retire and append. `group`, `max_age_ms` and `log_hz` are sampling policy
+and may be edited in place — they still move the dictionary hash, because the identity is the
+full content. Names are never reused either, not even a retired one, because layouts bind by
+name (invariant 8). The check also compares the committed registry against `git show HEAD:` so
+a violation cannot be laundered by regenerating the registry in the same commit.
+
+Seven deliberately broken fixtures in `tools/testdata/slots/` prove it, each breaking exactly
+one rule, plus two that must pass:
+
+| Fixture | Verdict |
+|---|---|
+| `renumbered.yaml`, `reused_slot.yaml`, `unit_changed.yaml`, `meaning_changed.yaml`, `name_reused.yaml` | rejected against `baseline.lock.json` |
+| `unretired.yaml`, `deleted_tombstone.yaml` | rejected against `tombstoned.lock.json` |
+| `legal_append.yaml`, `tombstoned.yaml` | accepted |
+
+`meaning_changed.yaml` is the one worth reading: same name, same unit, a source repointed from
+the coolant PID to the intake-air PID. That is the silent-wrong-data failure invariant 1
+exists to prevent, and nothing but the `source` field in the registry catches it.
+
+**A deliberately invalid vector fails the runner** — the step-2 exit criterion.
+`tools/testdata/invalid_vectors/` holds corrupted copies of both committed vector files and
+`tools/run_vectors.py` rejects them, as shown above. Each shipped vector file also carries a
+`negative` array whose cases must *fail* to decode; a runner that skips them is caught, which is
+the third failure in that output.
+
+**Host replay fixture.** `tools/replay_capture.py` plays a `candump -l` capture through
+profile decode into dictionary slots and prints engineering units grouped by acquisition group,
+each group carrying its own age. 616 synthetic frames, 600 decoded, 16 ignored, 0 errors. The
+seam for a real capture is the `--capture` argument and nothing else: `candump -l` is the format
+step 1 already produces, so a real recording drops into
+`schema/vehicle/subaru-wrx-sti-2014/captures/` and the same command prints the same shape.
+
+The fixture earned its keep immediately. Three findings from running it, not from reading:
+
+- A first draft put all three passive signals in one acquisition group. They arrive in two
+  different frames, so they are two acquisition events and must be two groups. Corrected.
+- `map_kpa` had `max_age_ms: 500` inside a poll cycle that makes any polled signal about 1 s
+  old, so it rendered stale in every single sample. Corrected to 1500, with the real answer
+  deferred to the measured polling budget.
+- The polled group sits at age ~900 ms while the passive groups sit at 10–50 ms in the same
+  sample. That is exactly why freshness is per group and not per frame, and it is now a test:
+  hold one group stale, keep the others updating, and only the stale group's widgets go dark.
+
+**Generated output is verified by the toolchains that consume it**, not just eyeballed.
+`sigdict_generated.h` compiles clean under `clang -std=c11 -Wall -Wextra -Werror` and
+`clang++ -std=c++17`, and the probe resolves `map_kpa` to slot 5 and an unknown name to
+`SLOT_INVALID`. `signals.ts` type-checks under `tsc --strict` (TypeScript 5.9.3, borrowed
+read-only from `app_console/node_modules`). Both are skip-if-absent tests, not assumptions.
+**ESP-IDF is not installed, so no firmware build has been attempted** — the header is valid,
+warning-clean C, and that is all this proves.
+
+### Provisional versus real
+
+The single thing not to get wrong later. Nothing here has been near a car.
+
+| | Real | Placeholder |
+|---|---|---|
+| `sti2014.dbc` | nothing | **every frame id, bit offset, byte order, scale and offset is invented.** Two frames exist so the reader exercises Intel and Motorola bit order |
+| `diagnostics.yaml` | the PID numbers and their transforms are standard service-01 definitions (SAE J1979) and will not change when the car is captured | whether a 2014 STI answers any of them, how fast, the request/response ids, and the 200 ms poll cycle |
+| `signals.yaml` | the signal *set* (`MVP.md` § Vehicle scope), the names, the units, the engineering meanings | which source each signal comes from, every `max_age_ms`, every `log_hz`, both group rates |
+| `captures/synthetic_idle_v1.log` | the file format — a real `candump -l` drops in unchanged | the traffic. Generated by `tools/make_synthetic_capture.py`, deterministic, no vehicle data, no VIN, no identifiers. A test asserts no service-09 PID-02 response is present so a real capture cannot be committed carrying one |
+| `signal_decode_v1.json` | the decode arithmetic | the numbers it is applied to. The file says so in a `provisional` flag and a `provisional_note` |
+| The toolchain itself | all of it. The generator, identity, slot rule, vector runner and fixture are finished work that does not change when the car is captured | — |
+
+The provisional state is machine-visible, not just documented: `signals.yaml` carries
+`provisional: true` with a required reason, the header defines
+`OBDUCK_SIGDICT_PROVISIONAL 1`, `signals.ts` exports `SIGDICT_PROVISIONAL = true`, the
+decode vector sets `"provisional": true`, and `replay_capture.py` prints a banner. The flag is
+part of the canonical serialization, so **the dictionary hash changes the moment real data
+lands** and no consumer can keep a placeholder binding by accident.
+
+When the capture arrives: replace the DBC, correct `diagnostics.yaml`, fix the sources and
+rates in `signals.yaml`, set `provisional: false` in all three, run
+`python3 tools/gen_schema.py`, and commit the new hash. If a unit or meaning changes in the
+process, `check_slots.py` will stop you — that is the point. Retire and append.
+
+### Skipped
+
+- **No RT frame encoding.** `control.proto` deliberately contains no `TelemetryFrame`. Step 4's
+  bench chooses nanopb or the fixed layout and `MVP-PLAN.md` says only one survives; defining
+  one now would pre-empt it. A test asserts the name is absent.
+- **No `dict_id` assignment.** The 1-byte session-bound id is assigned by the Hub at join and
+  bound to the full hash in `JoinAccept`. Nothing in a host generator can produce it. The full
+  hash it binds to is generated, and the header carries both the bytes and the hex.
+- **Vector classes 1–12 of `14-wire-format.md` are not mine.** Step 2 owns the generator and the
+  vector *harness*; the radio classes belong to G1 and the firmware runner.
+- ~~**No nanopb generation was run.**~~ Done by the D-059 pass below: the runtime is vendored
+  in `lib_firmware/components/nanopb`, `control.pb.*` and `usb.pb.*` are generated and
+  committed, and `tools/gen_nanopb.py --check` is the staleness gate.
+- **No ISO-TP reassembly.** The host fixture decodes single-frame responses and raises an
+  explicit error on a first-frame PCI. No MVP signal needs multi-frame, and a half-written
+  reassembler is worse than a refusal.
+- **The DBC reader is a subset.** `BO_`/`SG_`, both bit orders, signed and unsigned, linear
+  scaling. Multiplexed signals, `SG_MUL_VAL_` and value tables raise rather than decode. A real
+  STI DBC may well use multiplexing; extend the reader then, and do not work around it in
+  callers.
+
+### Needs attention
+
+| What | Who |
+|---|---|
+| **The real capture and DBC.** Everything in *Provisional versus real* depends on it | Step 2, vehicle half |
+| **The measured polling budget.** `MVP-PLAN.md` says measure, do not assume. The placeholder is 200 ms per PID round robin, which makes any polled signal ~1 s old and forces `map_kpa`'s `max_age_ms` up to 1500 | Step 2, vehicle half |
+| **ECU part number and bus rate** — still `UNKNOWN` and *assumed 500 kbit/s* in `provenance.yaml` | Step 2, vehicle half |
+| **Is a polled MAP fast enough for a boost gauge?** At the placeholder cycle it is not. If the car does not broadcast manifold pressure passively, either the gauge is slow or the poll cycle prioritises it | Human decision, after the capture |
+| **Is PID 0x42 good enough to drive a voltage gauge?** The naming half is closed - D-061 makes the slot `control_module_voltage_v`, because that is what 0x42 measures. Whether it tracks the battery closely enough for a gauge is still unanswered, and a true battery voltage found among the SSM parameters is a new appended slot, never a rename | Human decision, after the capture |
+| ~~**`schema/slots.lock.json` must not be gitignored**~~ Closed. `.gitignore` now names the registry, `schema/generated/` and the vendored nanopb tree as committed on purpose, and `tools/tests/test_nanopb.py` runs `git check-ignore` over all three so a future rule fails a test instead of deleting a directory | Done |
+| **`versions.json` has no Python-package section.** `tools/requirements.txt` pins `PyYAML==6.0.3`, which duplicates a version outside the file that says it is the single source of truth. Add it there and generate or delete `requirements.txt` | Whoever owns `versions.json` |
+| **CI does not yet run `run_tests.py`, `run_vectors.py` or `check_proto_options.py`.** `tools/ci/schema_validate.sh` runs the slot check and `gen_schema --check` only. The other three are one line each | Whoever owns `tools/ci/` |
+| **`schema/README.md` does not mention `generated/` or `slots.lock.json`** and predates both. Not in this work's paths | Reviewer |
+| **`check_proto_options.py` checks every `.proto` in `schema/`.** When `usb.proto` lands it will require a `usb.options` with a bound on every `bytes`, `string` and repeated field, and will fail the build until it has one. That is the intent, not an accident | USB-protocol work |
+| **The git-history half of the slot check has never run against a real commit**, because nothing here is committed. Its comparison is unit-tested directly; the three lines of `git show HEAD:` plumbing are exercised only in the no-committed-copy path | Next commit |
+
+### Problems
+
+Found in the documents, not worked around silently.
+
+1. **No document defines the canonical serialization, yet two documents depend on its hash.**
+   `14-wire-format.md` and `09-versioning.md` both say the dictionary's identity is "the full
+   SHA-256 of its canonical serialization" and neither says what that serialization is. Without
+   a definition the identity is not reproducible, and `dict_id`, the run-log header and the
+   join handshake all bind to it. This work defines `obduck/sigdict-canonical/v1` and tags every
+   artifact with the name so a later change is visible rather than silent. **It needs a `D-nnn`
+   to freeze it**, and the rules it fixes are decisions someone should agree with rather than
+   inherit: what is excluded (free text), what is included (tombstones, the provisional flag),
+   and the number normalisation.
+
+2. **`13-logging.md` calls the stored canonical form `dicts/<sha256>.yaml`.** A canonical YAML
+   subset is a much harder thing to define than a line-oriented text file, and the choice is
+   load-bearing because the stored bytes are what the hash covers. This work emits
+   `sigdict_canonical_v1.txt`. Either that document's extension is loose shorthand, or the
+   canonicalization has to be YAML-shaped — decide it in the same `D-nnn`.
+
+3. **Is the vehicle profile's content hash part of the dictionary identity?** `PROJECT.md` says
+   the `SignalDictionary` is "derived from a profile plus a selection", which could be read
+   either way. This work includes the profile *id* and excludes its *hash*: a Gauge binds to the
+   wire contract, not to how the Hub obtained the bytes, and the profile hash already travels
+   separately in the project document and the run header. The safety hole that reading would
+   open — a scaling fix in the DBC changing meaning without moving the dictionary hash — is
+   closed by putting each signal's `source` inside the identity and treating a source change as
+   a rename. Worth confirming explicitly.
+
+4. **The two RT candidates disagree about topic width and nothing reconciles them.**
+   `14-wire-format.md`'s fixed layout has a 32-slot `present` bitmap; `MVP.md`'s nanopb
+   candidate caps a topic at 16 with `max_count: 16`. A dictionary of 17 signals is legal under
+   one and silently broken under the other, and the encoding is not chosen until step 4. The
+   generator hard-fails above 32 and warns above 16, naming both documents. Step 4 must close it.
+
+5. **`09-versioning.md`'s tombstone example contradicts its own argument.** It shows
+   `retired_in: "schema 0x4A2F"` — a 16-bit schema id — in the same repository whose wire format
+   spends a section explaining that a 16-bit dictionary hash collides and must not be used.
+   `retired_in` is free text here, so nothing depends on it, but the example teaches the wrong
+   habit.
+
+6. **`MVP.md` § Vehicle scope asks for "battery voltage"** and standard OBD-II has no such PID.
+   The nearest is 0x42, control module voltage. Recorded as a placeholder and listed above as a
+   decision, not silently substituted.
+
+<!-- END:schema-toolchain -->
+
+<!-- SECTION:g1-radio -->
+## G1 — Radio wire format — 2026-09-20
+
+The frozen MVP radio wire format from [`../docs/14-wire-format.md`](../docs/14-wire-format.md),
+implemented as host-buildable, host-tested C++ under `lib_firmware/components/`, with vector
+classes 1, 2, 6, 7 and 8 committed. Everything claimed here was built and run on this machine.
+**No part of it has been compiled by ESP-IDF or run on a board, and CI has never executed** —
+see *Gate status* and *Unverified*.
+
+### Done
+
+Six new components, following the convention in
+[`../lib_firmware/README.md`](../lib_firmware/README.md): one `CMakeLists.txt` serving both
+builds with a single source list, public headers under `include/obduck/<component>/`, one
+namespace per component, and a hand-added line in `lib_firmware/CMakeLists.txt`.
+
+| Component | What it owns | Depends on |
+|---|---|---|
+| [`crypto`](../lib_firmware/components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256, ChaCha20-Poly1305, constant-time compare, secure zero — behind one thin interface with a selectable backend | — |
+| [`pair_keys`](../lib_firmware/components/pair_keys) | D-044 pair-root derivation for one peer edge | `crypto` |
+| [`wire`](../lib_firmware/components/wire) | `NetHeader` and the version gate, nonce construction, the sender's epoch/counter sequence, replay windows, frame protect/open | `crypto`, `link` |
+| [`beacon`](../lib_firmware/components/beacon) | D-046 plane `0x03`: both fixed bodies, receive verdicts, peer binding, cadence and rate limit | `link` |
+| [`boot_identity`](../lib_firmware/components/boot_identity) | D-045 command-target `boot_nonce` and the duplicate-result cache | `crypto` |
+| [`vectors`](../lib_firmware/components/vectors) | Host-test support: reads the committed JSON so no test carries a copy of the expected bytes | — |
+
+**`NetHeader` and the bootstrap prefix.** Twelve bytes at the frozen offsets, little-endian
+throughout. `check_version_prefix()` takes a raw pointer and a length, reads bytes 0–2, and
+reads nothing else for any outcome — `NOT_OURS` drops silently, `INCOMPATIBLE_MAJOR` reports
+both versions and stops. The refusal path is explicit and `wire_header_test` proves it by
+passing a buffer that is *exactly three bytes long*, so any read past the prefix runs off the
+end, and by asserting that after `INCOMPATIBLE_MAJOR` the parsed `dst`, `src`, `plane`, `epoch`
+and `counter` are all still zero.
+
+**Nonce and epoch.** `src || epoch || counter || 0x00 × 5`. `NonceSequencer` loads the
+persisted epoch, increments it, and persists the new value *before* it will issue a single
+nonce; `EpochStore` is an interface so the persistence is exercised on the host. Two failures
+are terminal and a halted sequencer issues nothing ever again: `EPOCH_EXHAUSTED` (the device
+stops and demands a re-key rather than wrapping) and `PERSIST_FAILED` (transmitting would risk
+reusing an epoch after a reboot). The counter is one cross-plane sequence shared by `rt`, `ctl`
+and beacon, and a test asserts that.
+
+**AEAD.** ChaCha20-Poly1305 with the twelve header bytes *as received* used as associated data,
+and the nonce derived from the header, so a receiver is never told the nonce. `aead_open()`
+writes to the plaintext buffer only after the tag verifies.
+
+**Replay window.** Per `src`, highest `(epoch, counter)` plus a 64-bit bitmap. A rejected frame
+never updates the window. `check()` evaluates without recording and `check_and_update()`
+records, so a frame cannot move the window before its tag verifies. `ReplayTable` is indexed
+directly by the one-byte `src`: no eviction policy, no "table full" path, and no lookup a flood
+of forged source addresses can slow down.
+
+**Pair-root HKDF.** Reproduces all seven values in `pair_root_kdf_v1.json` exactly. The API is
+shaped against the four failures the specification names: no function returns more than one
+key, `begin()` always runs Extract, the salt is computed internally so a caller cannot
+substitute a zero one, and every ID is `std::array<uint8_t, 16>` so no textual UUID can reach
+it. The test also asserts the **label strings themselves**, not only the digests.
+
+**`boot_nonce`.** Validation in the specification's order: fault → the `GetStatus` zero-nonce
+exception → the nonce match → *then* the request-ID cache. `the_boot_nonce_is_checked_before_
+the_request_id_is_looked_up` sets up a cached entry for the request ID and requires
+`REJECT_STALE_BOOT_NONCE`, so an implementation that looked the ID up first fails.
+`the_boot_nonce_is_not_derived_from_the_transport_epoch` drives a `NonceSequencer` and a
+`CommandTarget` together: the sender reboots three times and the target identity does not move;
+the target reboots and the sender's epoch does not move.
+
+**Beacons.** Both bodies byte-exact at 76 and 32 bytes. `ProjectBeacon` has **no MAC member** —
+the candidate Hub MAC reaches `HubPeerBinding` only as a parameter the caller sourced from link
+receive metadata, so there is nothing in the body to accidentally trust. A pending candidate
+returns `KEEP_VERIFIED_PEER` and never evicts a verified peer; only
+`confirm_with_pairwise_proof()` commits or replaces a binding. `BeaconScheduler` is pure logic
+over a caller-supplied 64-bit monotonic millisecond clock, with no timers and no streaming
+input at all — which is the structural form of "continues while RT streaming is stopped".
+
+**Committed vectors** — new files, nothing existing was touched:
+
+| File | Class | Contents |
+|---|---|---|
+| [`radio_nonce_v1.json`](../schema/testvectors/radio_nonce_v1.json) | 1 | 8 nonce cases, 5 epoch-boot cases, plus counter-rollover and epoch-exhaustion sequences |
+| [`radio_aead_v1.json`](../schema/testvectors/radio_aead_v1.json) | 2 | 4 full frames (empty body, short body, the 222-byte maximum, unicast `ctl`) and 14 negative cases |
+| [`radio_replay_v1.json`](../schema/testvectors/radio_replay_v1.json) | 6 | 11 sequences, 51 steps with expected verdicts |
+| [`radio_beacon_v1.json`](../schema/testvectors/radio_beacon_v1.json) | 8 | Both bodies, both protected packets, 7 receive verdicts, 5 decode failures, reserved-bit case |
+| `pair_root_kdf_v1.json` | 7 | Already committed. Reproduces exactly; not modified |
+
+They were generated by a **separate implementation written from `14-wire-format.md`**, with
+ChaCha20-Poly1305 from Python's `cryptography` package rather than from this C++. Two
+independent readings of the specification agreeing is the point; a round trip through one
+implementation would not be. Every key in them is test-only filler.
+
+`radio_aead_v1.json` also carries the published **RFC 8439 §2.8.2** vector, and
+`crypto_test.cpp` runs FIPS 180-4, RFC 4231, RFC 5869 and RFC 8439 vectors before any OBDuck
+vector runs. Without those external anchors the whole corpus could be self-consistently wrong,
+since the same algorithms generated it.
+
+**Commands actually run.**
+
+```
+make host-test
+```
+
+```
+== Configure (cmake version 3.24.1) ==
+== Build ==
+== CTest ==
+ 1/16 Test  #1: link_test ........................   Passed    0.36 sec
+ 2/16 Test  #2: link_loopback_test ...............   Passed    0.35 sec
+ 3/16 Test  #3: vectors_test .....................   Passed    0.38 sec
+ 4/16 Test  #4: crypto_test ......................   Passed    0.36 sec
+ 5/16 Test  #5: pair_keys_test ...................   Passed    0.36 sec
+ 6/16 Test  #6: wire_header_test .................   Passed    0.40 sec
+ 7/16 Test  #7: wire_nonce_test ..................   Passed    0.38 sec
+ 8/16 Test  #8: wire_replay_test .................   Passed    0.49 sec
+ 9/16 Test  #9: wire_frame_test ..................   Passed    0.39 sec
+10/16 Test #10: beacon_test ......................   Passed    0.37 sec
+11/16 Test #11: boot_identity_test ...............   Passed    0.37 sec
+12/16 Test #12: usb_framing_test .................   Passed    0.38 sec
+13/16 Test #13: usb_messages_test ................   Passed    0.40 sec
+14/16 Test #14: usb_dispatcher_test ..............   Passed    0.35 sec
+15/16 Test #15: usb_telemetry_test ...............   Passed    0.37 sec
+16/16 Test #16: usb_fuzz_test ....................   Passed    0.36 sec
+
+100% tests passed, 0 tests failed out of 16
+```
+
+Tests 12–16 are the G2 USB work package, which landed in the same tree while this ran; see its
+own section. **G1 adds nine executables and 98 cases** — `vectors_test` 7, `crypto_test` 11,
+`pair_keys_test` 9, `wire_header_test` 10, `wire_nonce_test` 12, `wire_replay_test` 10,
+`wire_frame_test` 10, `beacon_test` 17, `boot_identity_test` 12 — to the 17 that already
+existed. The build is `-Wall -Wextra -Wpedantic -Werror` and is clean.
+
+`make schema-validate` still passes and `python3 tools/run_vectors.py` still reports
+`run_vectors: OK - 53 checks passed`, so the four new files disturb nothing in `schema/`.
+
+**The suite was proved able to fail.** Fifteen deliberate defects were introduced one at a
+time into the *implementation* — not the tests — rebuilt and run:
+
+| Defect | Caught |
+|---|---|
+| Nonce serialized big-endian | yes |
+| Epoch incremented after first transmit instead of before | yes |
+| Replay bitmap shifted by 64 without the edge guard | yes |
+| A rejected replay still advances the window | yes |
+| An incompatible major accepted instead of refused | yes |
+| The `NetHeader` not passed as associated data | yes |
+| A KDF label loses its `0x00` delimiter | yes |
+| The ESP-NOW LMK sliced from the CTL label instead of its own | yes |
+| One SHA-256 round constant wrong | yes |
+| The Poly1305 tag comparison reduced to a prefix check | yes |
+| The request-ID cache consulted before the boot nonce | yes |
+| A state-changing command accepts the zero wildcard nonce | yes |
+| A pending beacon candidate evicts the verified peer | yes |
+| A higher project revision treated as current | yes |
+| The status-beacon rate limit removed | yes |
+
+15 introduced, 15 detected. Every file was restored, verified by content, and a from-scratch
+rebuild (`rm -rf build/host && make host-test`) passes. Nothing from that exercise is in the
+repository.
+
+One thing that exercise taught, worth knowing before anyone repeats it: restoring a file with
+`shutil.copy2` also restores its mtime, so `make` sees an *older* file and does not rebuild.
+The first "restored" run still failed because it was linking the broken object files. Always
+delete the build directory after a check like this rather than trusting an incremental build.
+
+**Cross-compiler check.** Configured and built with `g++-14` as well as Apple clang 15, because
+CI's `ubuntu-latest` leg uses GCC and `-Werror` makes a compiler-specific warning a failure.
+Clean build, every test passes.
+
+### Gate status
+
+**G1 is not closed.** `MVP-PLAN.md` says the gate closes when classes 1, 2 and 6–8 are
+committed **and the host-built firmware implementation passes them in CI**.
+
+| Half | State |
+|---|---|
+| Vectors committed under `schema/testvectors/` | **done** — classes 1, 2, 6, 7, 8 |
+| Host-built firmware implementation passes them | **done locally**, 11/11, on Apple clang 15 and GCC 14 |
+| Passes them **in CI** | **not demonstrated.** There is still no git remote, so no workflow run has ever happened |
+
+The remaining step is mechanical — `.github/workflows/ci.yml` already runs `make host-test`, so
+the new executables are picked up with no workflow change — but it is not done, and "it will
+work" is not a gate closing. This is the same blocker recorded under *Cross-cutting issues*, and
+G1 is now one of the things waiting on it.
+
+Everything else G1 asked for exists. Step 4 may not begin until CI has actually run these.
+
+### Decisions needed
+
+**1. The crypto backend needs a `D-nnn`.** This is the real one.
+
+[`../docs/07-libraries.md`](../docs/07-libraries.md) names two providers and prefers neither
+clearly enough to act on: libsodium is called "preferred" and is available as an IDF component,
+while mbedTLS ships with IDF and is backed by the S3's hardware AES/SHA/HMAC peripherals. No
+decision entry picks one, so this work did not pick one either.
+
+What was done instead: the primitives sit behind
+[`obduck/crypto/crypto.hpp`](../lib_firmware/components/crypto/include/obduck/crypto/crypto.hpp),
+selected by the CMake cache variable `OBDUCK_CRYPTO_BACKEND`, with one working backend
+(`portable`) so the tests actually run. `crypto_test.cpp` is written against the interface, so
+it proves whichever backend is linked, and `backend_name()` makes a test run state what it
+proved. Adding a backend is one `.cpp` and one branch in that component's `CMakeLists.txt`;
+nothing above the header changes. Same reasoning as invariant 9.
+
+**Recommendation: mbedTLS for the ESP-IDF build, keeping `portable` as the host default.**
+
+- It already ships with ESP-IDF, so it adds no dependency to pin in `versions.json` and no
+  component-registry question of the kind nanopb has turned out to be.
+- The S3 accelerates SHA-256, which is the expensive part of the pair-root KDF at join, and
+  gives the HMAC peripheral and eFuse key block a path in later. Neither candidate accelerates
+  ChaCha20-Poly1305 — the S3 has no ChaCha engine — so that cost is identical either way.
+- libsodium's hard-to-misuse API is a real advantage, but the misuse surface here is one
+  header wide and is already constrained by it.
+
+**The cost of that recommendation, stated plainly:** if the target links mbedTLS and the host
+links `portable`, the host tests do not exercise the code that ships. The mitigation is that
+every vector is a known-answer vector, so the mbedTLS backend must pass the *same*
+`crypto_test.cpp` and the *same* committed corpus, on the host if mbedTLS can be built there
+and on the target otherwise. That is a real task, not a formality, and it belongs in the
+decision entry.
+
+The alternative worth weighing: adopt libsodium for **both** builds and delete the portable
+backend. That gives one implementation everywhere, which is the strongest correctness argument
+available, and costs the "host tests build offline from a clean checkout" property that W0
+deliberately bought. I did not spend that property unilaterally.
+
+**2. Whether `14-wire-format.md` should state the current protocol major and minor.** See
+*Problems*, item 1. This build uses 1.0.
+
+### Skipped
+
+| Not done | Why |
+|---|---|
+| RT body encoding, and vector classes 3–5 | The step 4 bench chooses between nanopb and the fixed-layout candidate. `frame.hpp` carries an opaque body, and `radio_aead_v1.json` says in so many words that its body bytes are filler and not an `rt` layout |
+| `ctl` fragmentation, ARQ, `ObjectManifest`, staging | Not G1. The `ctl` plane appears here only as a `plane` value and a set of frames in the AEAD vectors |
+| Permission enforcement, and vector class 9 | Invariant 6 / D-048 — a Gauge refused a Hub mutation — is `MVP-PLAN.md` step 7. Pulling it into G1 would be inventing the authority model early. The seam is `CommandClass` plus the caller's own permission check, documented in `boot_identity/README.md` |
+| Administrator/device-management envelopes (classes 10–11), provisioning bootstrap (class 12) | V1, per the G1 staging table |
+| `link_espnow` | The components above are written against `link` and were exercised on the host. Nothing here needs a radio to be tested, which is the point |
+| Generating the vector files from a committed tool | `tools/` belongs to the schema work package and another agent was working in it concurrently. The generator was a scratch script; the JSON is committed and the C++ reads it, so the corpus is reproducible by inspection even though the script is not in the tree. Worth folding into `tools/gen_schema.py` or a sibling later |
+| Updating the *Components today* table in `lib_firmware/README.md`, and `schema/README.md` | Outside the paths this work package owns. Both are now stale — see *Problems*, item 7 |
+
+### Unverified
+
+- **Every ESP-IDF half.** The `if(ESP_PLATFORM) idf_component_register(...) return()` block in
+  all six new `CMakeLists.txt` files has never been parsed by ESP-IDF, because ESP-IDF is not
+  installed here. The `REQUIRES` lists (`crypto`, `link`) are written to the documented API and
+  are unverified. `components/vectors` registers with **no sources** so it contributes nothing
+  to a target build; that is also unverified.
+- **Anything on hardware.** No board has run a byte of this. The two-board bench in step 4 is
+  where the wire format is proved between two real endpoints; G1 proves it against itself and
+  against committed vectors, which is a different and weaker claim.
+- **Memory and timing on the target.** `ReplayTable` is a fixed 256 windows — about 4 KB of
+  static state — and `CommandTarget` holds a fixed 16-entry cache. Both are sized from the
+  address space and the command model, not measured. The AEAD cost per frame at 50 Hz has not
+  been measured on an S3; `PROTOCOL-BENCH.md` is where that number comes from.
+- **The portable backend's side-channel behaviour.** Constant time where it matters
+  (`constant_time_equal`, and the tag comparison inside `aead_open`), but nothing has been
+  analysed for power or timing leakage, and no third party has reviewed it.
+- **CI**, as above. No run has happened on this repository, ever.
+
+### Problems
+
+Defects and gaps found in the specifications while implementing them. None was resolved
+unilaterally in `docs/`.
+
+1. **`14-wire-format.md` freezes the offsets of `major` and `minor` but never states their
+   current values.** The document is emphatic that these two bytes decide compatibility before
+   anything else is parsed, and then does not say what this protocol's numbers are. The only
+   place in the repository that names one is `rollout/MVP.md`'s candidate `TelemetryFrame`
+   (`protocol_major = 1`), which is a message field in an encoding that may not even be
+   selected. This build uses **major 1, minor 0**, recorded in
+   `wire/include/obduck/wire/net_header.hpp`. The normative document should state the pair, and
+   state where a minor bump is recorded.
+
+2. **"whenever `counter` would exceed `0xFFFF0000`" is ambiguous by one.** Implemented as
+   `0xFFFF0000` being the largest *issuable* counter, so the epoch rolls when the next value
+   would be `0xFFFF0001`. The other reading makes `0xFFFEFFFF` the last. It changes one nonce
+   out of four billion and nothing about safety, but two implementations that disagree produce
+   different frames at the boundary and the vector would catch it as a failure with no stated
+   right answer. Worth one clarifying word.
+
+3. **The replay rule does not say what a *higher* epoch does.** It states "Lower epoch →
+   reject. Same epoch, counter already seen or below the window → reject" and stops. A higher
+   epoch is implemented as accept-and-restart-the-window, which is the only reading consistent
+   with an epoch changing on every sender boot — but it is an inference, and it is the case
+   that lets a rebooted Hub be heard again, so it deserves a sentence.
+
+4. **`GetStatus` with a wrong *non-zero* boot nonce is unspecified.** The document grants
+   `GetStatus` the all-zero wildcard "when the caller does not yet know the current value" and
+   says nothing about a caller that thinks it knows and is wrong. Implemented as
+   `REJECT_STALE_BOOT_NONCE` — fail closed, and the condition is worth surfacing. A reading that
+   accepts it is defensible too, since `GetStatus` is non-mutating.
+
+5. **`boot_nonce` is public within the project by construction, and the document does not say
+   so.** It is published in `StatusBeacon`, which is group-authenticated under the broadcast key
+   that every enrolled device holds. So every enrolled device learns the current value
+   immediately. That is fine for its actual job — it is a *freshness* token, not a secret — but
+   the wording "command-target identity" reads like a credential, and a later reader could
+   easily treat possession of it as evidence of anything. One sentence saying it is deliberately
+   not secret would close that off.
+
+6. **Vector class 8 asks for something a JSON vector cannot express.** It requires "candidate
+   MAC binding to receive metadata rather than an untrusted body field" — but the whole point is
+   that the MAC is *not in the body*, so there are no bytes to put in a vector file. It is
+   addressed structurally instead: `ProjectBeacon` has no MAC member, and `beacon_test` covers
+   the binding rules including the insider case. `radio_beacon_v1.json` records the requirement
+   in its `semantics` list so it is not silently dropped. The class-8 wording should say this is
+   a code-level property.
+
+7. **Two READMEs are now stale and are outside this package's paths.**
+   `lib_firmware/README.md` § *Components today* lists only `link` and `link_loopback`; there are
+   now eight components. `schema/README.md` describes the vector corpus without the four radio
+   files. Both are one-paragraph edits for whoever owns them.
+
+8. **`espnow_channel` in `ProjectBeacon` cannot fail in the way the table implies.** It is
+   described as a "sanity check; receiver is already on this channel" — and a receiver on
+   channel *N* can only receive a beacon on channel *N*, so a mismatch means the sender wrote
+   the wrong number, not that the receiver is on the wrong channel. Implemented as
+   `WRONG_CHANNEL`, evaluated last so it can never pre-empt the identity checks. Harmless, but
+   the field buys less than its description suggests.
+
+9. **`14-wire-format.md` § *Test vectors* numbers class 7 as pair-root KDF while `MVP-PLAN.md`
+   writes the G1 set as "1, 2, and 6–8".** Those agree — 1, 2, 6, 7, 8 — but only if the reader
+   notices that the already-committed KDF vector is the 7. `MVP-PLAN.md` says so elsewhere
+   ("The current KDF vector is the first of that corpus"), so this is a readability note, not a
+   contradiction. Recorded because the first thing this work package had to do was confirm it.
+
+<!-- END:g1-radio -->
+
+<!-- SECTION:g2-usb -->
+## G2 — USB product protocol — 2026-09-20 *(subset implemented and passing; gate not closed)*
+
+The frozen protocol in [`../docs/17-mvp-usb-protocol.md`](../docs/17-mvp-usb-protocol.md) now
+exists in both product-USB endpoints: `lib_firmware/components/usb_protocol` and
+`app_console/src/protocol`. Both run the same committed vector corpus, both fuzz, and the
+D-048 authority boundary is enforced and tested. Everything below was executed on this
+machine.
+
+### Done
+
+| Artifact | What it is |
+|---|---|
+| [`../schema/usb.proto`](../schema/usb.proto) + [`.options`](../schema/usb.options) | The G2 payloads and the frozen `UsbMessageType` registry. Imports `control.proto` for `StatusCode`, `CanMode`, `DeviceRole` and `StatusReport` rather than redefining them |
+| `../lib_firmware/components/usb_protocol/` | Framing, bounded protobuf codec, G2 messages, dispatcher, telemetry publisher. 59 host tests in five executables |
+| `../app_console/src/protocol/` | The same protocol as the Console client: framing, codec, messages, authority guard, telemetry sink, `UsbClient`. 145 tests |
+| `../schema/testvectors/usb_framing_cases_v1.json` | 7 complete records: the specification's own vector, empty payload, embedded zeros, 256 zero bytes, the 254-byte COBS run boundary, the 2048-byte maximum, and an event |
+| `../schema/testvectors/usb_framing_failures_v1.json` | 17 failure streams plus a resynchronisation case, each naming the **first** failing check |
+| `../schema/testvectors/usb_messages_v1.json` | 22 payload vectors encoded by `protoc`, 1 tolerance case, 8 rejection cases |
+| `../schema/testvectors/usb_authority_v1.json` | The frozen registry with its per-type properties, the status/detail code tables, and 11 dispatcher outcomes |
+
+**Commands, and what they actually printed.**
+
+```
+$ python3 tools/check_proto_options.py
+check_proto_options: OK - control.proto: 63 field(s), 22 bounded, accepted by libprotoc 29.0
+check_proto_options: OK - usb.proto: 92 field(s), 28 bounded, accepted by libprotoc 29.0
+
+$ make host-test
+12/16 Test #12: usb_framing_test .................   Passed    0.02 sec
+13/16 Test #13: usb_messages_test ................   Passed    0.05 sec
+14/16 Test #14: usb_dispatcher_test ..............   Passed    0.03 sec
+15/16 Test #15: usb_telemetry_test ...............   Passed    0.05 sec
+16/16 Test #16: usb_fuzz_test ....................   Passed   11.37 sec
+100% tests passed, 0 tests failed out of 16
+
+$ npm test        # in app_console
+Test Files  9 passed (9)
+     Tests  193 passed (193)      # 48 pre-existing plus 145 from src/protocol
+
+$ npm run lint && npm run typecheck
+(clean)
+
+$ make ci
+exit 0, with the ESP-IDF firmware job reporting SKIPPED
+```
+
+Per executable: `usb_framing_test` 15, `usb_messages_test` 9, `usb_dispatcher_test` 22,
+`usb_telemetry_test` 7, `usb_fuzz_test` 6. On the Console: `framing.test.ts` 45,
+`messages.test.ts` 38, `authority.test.ts` 37, `usb_client.test.ts` 18, `fuzz.test.ts` 4,
+`vector_corpus.test.ts` 3.
+
+**The vector corpus is shared, and both endpoints execute all of it.** The framing bytes were
+produced by an independent implementation of the specification; the protobuf bytes were
+produced by `protoc --encode`, never by either endpoint. Each payload case is checked in both
+directions — protoc's bytes must decode into the named fields *and* the decoded message must
+re-encode to protoc's bytes exactly, because round-tripping alone passes for a codec that is
+consistently wrong. Every case carries its `protoc_text`, so any value can be reproduced with
+one `protoc` command. The corpus's own presence and size are asserted, so a file that shrank
+to nothing could not make the loops vacuous.
+
+**Validation order is implemented as an order, and tested as one.** Decoded length, magic,
+supported major, flags/request-ID, declared payload length, maximum length, CRC. A record that
+fails several checks reports the earliest, which is what stops a peer speaking a different
+protocol from being reported as a cable fault. Three tests drive this directly, including
+bad-magic-plus-bad-flags-plus-bad-CRC and unsupported-major-plus-bad-flags.
+
+**Nothing in the firmware parse path allocates.** `usb_fuzz_test` replaces global
+`operator new` and requires a count of **zero** across 200 000 hostile streams and 120 000
+random payloads. The counter is itself tested — a deliberate `new int` inside the guard must
+register — because a zero-allocation claim measured by a counter that never fires is worthless.
+The Console's reader holds two fixed buffers and the fuzzer asserts their combined byte length
+is unchanged after the run.
+
+**The fuzzers feed hostile input, not valid input.** Nine mutation classes: bit flips,
+truncation, a delimiter injected mid-record, every delimiter stripped, a lying COBS code byte,
+appended noise, head splicing, a 2 000-byte run that never delimits, and uniform noise up to
+4 200 bytes. Seeded from the committed vectors with a deterministic PRNG so a failure
+reproduces from its seed. Both fuzzers assert the generator actually produced accepts *and*
+rejects, so a mutation set that silently degraded to "always rejected" would fail. The
+firmware fuzzer additionally builds and passes clean under sanitizers:
+
+```
+clang++ -std=c++17 -g -O1 -fsanitize=address,undefined -Ilib_firmware/components/usb_protocol/include -Ilib_firmware/components/vectors/include -Ilib_firmware/host/test_support -Ilib_firmware/components/usb_protocol/test -DOBDUCK_TESTVECTORS_DIR='"<repo>/schema/testvectors"' lib_firmware/components/usb_protocol/src/*.cpp lib_firmware/components/vectors/src/*.cpp lib_firmware/host/test_support/obduck_test_main.cpp lib_firmware/components/usb_protocol/test/usb_fuzz_test.cpp -o usb_fuzz_asan
+6 run, 0 failed
+```
+
+**The D-048 boundary is enforced before a payload is parsed and before any state is touched.**
+A dispatcher constructed for a radio transport refuses `SetCanMode`, `SetDiagnosticPoller`,
+`ExecuteCommand` and the whole provisioning family with `PERMISSION_DENIED`; an authenticated
+Gauge is refused every Hub mutation on *either* transport. `transport_authenticated` is
+deliberately not an input to that decision — in the Console the function does not even take
+the argument. Beyond the 11 corpus checks there is a sweep over every type the registry marks
+as mutating, so a type added later cannot quietly become reachable from a Gauge, and a
+20 000-iteration flood test asserts every single answer was `PERMISSION_DENIED` and that no
+state moved.
+
+**Telemetry backpressure is tested as a property of acquisition, not of a queue.** The same
+10 000 acquisitions are run under a reader that keeps up, one that reads every hundredth
+event, and one that never reads; the acquisition count is identical in all three and
+`delivered + dropped + pending == published` holds. The publisher holds one slot, so a stalled
+Console costs constant memory and constant producer time; `publish()` returns `void` and has no
+failure path, so there is no way for backpressure to reach the sampling side at all. The
+Console mirrors it: 100 events with no render produce 99 coalesced and the next event is
+sequence 100, and the device's own `dropped_since_last` is tracked separately from the
+Console's coalescing — they mean different things and an operator needs both.
+
+**The transaction is implemented end to end and every failure in the specification is tested:**
+begin/chunk/status/commit, duplicate chunk accepted idempotently with `next_offset` unchanged,
+conflicting overlap refused `INTEGRITY_FAILED`, non-contiguous chunk refused, wrong target,
+unsupported bundle format, rollback revision, oversized bundle, a second transaction refused
+`BUSY` without explicit `replace_pending`, abort that clears only its own staging, a commit
+whose staged bytes do not match the manifest, a commit naming a different hash, an incomplete
+bundle, cable removal mid-transfer followed by resume, and duplicate commit answering
+`already_active`. After every failure the test asserts the active project revision and project
+id are unchanged (invariant 14).
+
+**Both test suites were proved able to fail.** Nine deliberate breaks, each applied, observed,
+and reverted; nothing from them is in the repository.
+
+| Break | Caught by |
+|---|---|
+| CRC initial value `0xffff` → `0x0000` | 6 of 15 firmware framing tests, 17 of 45 Console framing tests |
+| CRC checked before magic | 3 firmware tests, including the ordering test by name |
+| `transport_authenticated` allowed to excuse a Gauge mutation | 2 firmware dispatcher tests, 4 Console authority tests |
+| One `new uint8_t[]` added to the record parse path | the firmware allocation assertion |
+| Telemetry publisher made to queue instead of drop | 5 firmware telemetry tests |
+| Console telemetry sink made to keep the first event | 2 Console client tests |
+| Console `read_bytes` made to truncate at the bound | 2 Console message tests |
+
+### Gate status — **G2 is not closed**
+
+The executable criteria in `MVP-PLAN.md` § Gate G2 *Exit* are met on the host:
+
+- the G2 subset of `17-mvp-usb-protocol.md` passes in firmware C/C++ **and** Console
+  TypeScript, against one shared corpus;
+- parser fuzzing passes, with zero allocation and clean under ASan/UBSan;
+- telemetry backpressure does not block acquisition, measured rather than asserted;
+- dispatcher tests prove `SetCanMode` and `SetDiagnosticPoller` cannot be reached over radio.
+
+Two things stop it closing, and neither is code in this work package.
+
+1. **`MVP-PLAN.md` says G2 "closes after step 5 supplies the real telemetry source."** Steps 3
+   to 5 have not happened. Every telemetry test here runs against a synthetic publisher and the
+   dictionary identity is the placeholder `signals.yaml` hash, which changes the moment a real
+   capture lands.
+2. **No ESP-IDF, so no firmware target has ever compiled this component.** The host half of
+   `components/usb_protocol/CMakeLists.txt` runs; the `idf_component_register(...)` half has
+   never been parsed by ESP-IDF. Nothing here should be read as "works on hardware".
+
+### Decisions needed
+
+1. **Detail codes need a home.** The specification freezes the eleven top-level status codes
+   and says a response preamble carries `detail_code`, but never enumerates or scopes them. Two
+   endpoints cannot produce an actionable refusal without agreeing, so a 23-value registry was
+   defined and pinned in `usb_authority_v1.json`, which both endpoints test against. It needs a
+   `D-nnn` or a section in `17-mvp-usb-protocol.md`; it should not stay an implementation
+   detail that happens to match.
+2. **`TelemetryEvent` width was chosen at 32 and needs confirming.** The specification does not
+   bound it. 32 is the widest topic any dictionary may legally contain
+   (`tools/gen_schema.py` hard-fails above that) and *not* the nanopb RT candidate's 16: a USB
+   event is a Console view over a reliable link and is not bound by the 250-byte ESP-NOW
+   budget that produced 16. The widest event in the corpus, at 32 signals and 8 groups,
+   encodes to 500 bytes, well inside the 2048-byte cap. This is adjacent to the open RT
+   topic-width question already recorded under *Cross-cutting issues*, and step 4 should close
+   both together.
+3. **Is the provisioning family local-USB-only?** The specification says so outright for
+   `SetCanMode`, `SetDiagnosticPoller` and `ExecuteCommand`, and says MVP "authorizes secret
+   provisioning through direct physical USB possession", but never states the provisioning
+   types as a local-only surface. Both endpoints treat them as local-only, on the grounds that
+   V1 wireless provisioning is a separate protocol in `16-v1-wireless-provisioning.md` rather
+   than a radio alias of these types. Confirm it or say the opposite; it is a safety surface
+   either way.
+4. **nanopb and ts-proto were not adopted, and the integration method is still open.**
+   `versions.json` records that nanopb 0.4.9.2 is not on the Espressif registry and ships no
+   `idf_component.yml`. Rather than decide that packaging question inside a protocol gate, both
+   endpoints use a small bounded hand-written codec whose output is checked byte for byte
+   against `protoc --encode`. The swap is therefore mechanical and already has a test. Somebody
+   still has to choose the integration method and record it in `versions.json`; nothing was
+   installed and no version pin was changed by this work.
+
+### Skipped
+
+| Not built | Why |
+|---|---|
+| `ExecuteCommand` (0x0050) payloads | Step 7. D-052 stages conformance by the feature that consumes it. The type is in the registry, is marked local-USB-only, and the dispatcher answers `UNSUPPORTED` for it |
+| `ListLogs`/`OpenLog`/`ReadLogChunk`/`CloseLog` (0x0030–0x0033) | Step 8, same reason |
+| `IdentifyGauge` (0x0023) | It sits in the telemetry block by number but is not telemetry, and the G2 list in `17-mvp-usb-protocol.md` does not name it. Registered and answered `UNSUPPORTED`; it belongs with the step-6 wizard that has a button for it |
+| `GetCanMode`/`SetCanMode`/`SetDiagnosticPoller` payloads | Not in the G2 families. The *authority* around them is implemented and tested, which is what the gate asks for |
+| Provisioning UI, project model, serial I/O | Step 6. `UsbClient` owns no I/O by design |
+| A radio transport for this protocol | G1 owns the radio. `TransportOrigin::RADIO` exists so the refusal can be tested, not because anything routes product records over ESP-NOW |
+| Generated nanopb/ts-proto code | See *Decisions needed* 4 |
+
+### Unverified
+
+- **Everything requiring ESP-IDF.** `components/usb_protocol/CMakeLists.txt`'s
+  `idf_component_register` branch has never been parsed. The component depends on nothing, so
+  it should compile for `esp32s3`, but "should" is the whole point of this list.
+- **Anything on real hardware.** No ESP32-S3 has been attached. The Hub's two CDC interfaces,
+  the `Hello` probe that distinguishes them, and the 2048-byte record over a real CDC endpoint
+  are all untested against a device.
+- **Staging metadata across a reboot.** The specification says MVP staging "persists until
+  commit, `AbortProvision`, or an explicitly confirmed `BeginProvision`". The `StagingStore`
+  seam covers the staged *bytes*; the transaction id, manifest and `next_offset` live in the
+  dispatcher and are lost if the object is destroyed. Disconnect and reconnect — which is what
+  the Console's resume path exercises — is tested and works, because `connection_reset()`
+  deliberately preserves staging. Surviving a power cycle needs a flash-backed implementation
+  of that interface plus its metadata, and that is firmware storage work, not protocol work.
+  What *is* guaranteed either way, and is tested: the active configuration never changes before
+  a successful commit.
+- **The digest is a stand-in in tests.** `Digest` is an injected interface; the host tests
+  supply a deterministic 32-byte function, not SHA-256. What is under test is that a commit
+  whose whole-object digest does not match the manifest is refused and changes nothing.
+  Production must inject the real SHA-256 — and when `components/crypto` exposes one, this is
+  where it plugs in.
+- **The 64-bit fields in the Console decoder top out at 2^53.** A varint above
+  `Number.MAX_SAFE_INTEGER` is a decode failure rather than a silently rounded number. Every
+  `uint64` in `usb.proto` is a byte count or a monotonic microsecond count and stays far below
+  that, but the two endpoints do not have identical numeric ranges and that is worth knowing
+  before somebody adds a 64-bit identifier.
+
+### Problems
+
+Found in the documents and the tooling, not worked around silently.
+
+1. **`tools/tests/test_generator.py` fails, and it is not a G2 defect alone.**
+   `python3 tools/run_tests.py` reports `108 passed, 1 failed`:
+   `test_one_edit_regenerates_c_typescript_and_vectors` asserts that *every* file in
+   `schema/testvectors/` changes when `signals.yaml` changes, with a hard-coded allowlist of
+   two files that are known not to. Five radio vectors and four USB vectors have since landed,
+   none of which `gen_schema.py` generates. The test fails on `radio_nonce_v1.json` first and
+   would fail on the USB files next. **The fix is to invert the rule**: assert that the vectors
+   the generator writes (`sigdict_identity_v1.json`, `signal_decode_v1.json`) changed and that
+   every other committed vector is byte-identical. That is strictly stronger and needs no
+   allowlist maintenance. Not fixed here: `tools/` is outside this work package's paths.
+   **`make ci` does not run `run_tests.py`, so CI is green while this is red** — which is
+   exactly how a test like this stays broken.
+
+2. **The specification requires interface descriptors the Console cannot read on its primary
+   host OS.** `17-mvp-usb-protocol.md` § Scope and authority: "Interface descriptors must name
+   the functions so the Console does not guess from serial-port order." On macOS
+   `node-serialport` exposes no `pnpId`, so no interface number and no interface name reach the
+   Console and the Hub's two CDC interfaces are indistinguishable before one is opened. The
+   requirement is right for Linux, Windows and anyone with a USB inspector, and the descriptors
+   should still be named — but the document states it as though it works everywhere, and it
+   does not. The Console identifies an interface by opening it and sending `Hello`, built on the
+   grouping and probe order in `app_console/src/serial/`. The W0 Console package found the
+   enumeration limitation first; this records the consequence for the protocol document. **The
+   sentence should say that descriptor naming is required of the device and that the Console
+   identifies an interface by probing, because a host OS may expose neither.**
+
+3. **The ordered validation and the unsupported-major reply contradict each other if read
+   literally.** § Record framing says the receiver "validates, in order: decoded length at
+   least 18, magic, supported major, flags/request-ID relationship, declared payload length,
+   maximum length, and CRC", and § Version behavior says that under an unsupported major the
+   device replies "if and only if the record is a structurally valid `Hello` request with a
+   valid CRC". An implementation that returns at the supported-major check — which is what "in
+   order" reads as — never learns whether the CRC is valid and so can never send that reply.
+   Both endpoints resolve it by recording the *first* failure and continuing to validate, so
+   the reported error is still `UNSUPPORTED_MAJOR` while the later checks have run. **The
+   document should say that the ordering governs which failure is reported, not where
+   validation stops.**
+
+4. **The maximum-length check is unreachable through a conforming receiver.** Check 6
+   (`payload_length` above 2048) can only fire when check 5 passed, which requires the record to
+   be at least 2067 bytes — and a receiver whose buffers are sized from the frozen 2075/2066
+   limits, as the same section requires, can never hold one. It is implemented and tested by
+   calling the validator directly, and the vector is marked `validate_only`. Not a defect, but
+   an implementer will look for a way to reach it and there is not one; the document could say
+   so.
+
+5. **`GetProvisionStatus` takes a transaction id and the specification does not say what to
+   answer when it names a transaction that is not staged.** § Transaction sequence step 4 says
+   it "returns the manifest hash and `next_offset`", and step 4's purpose is for the Console to
+   discover that its transaction is *not* the staged one. Echoing the request would defeat that,
+   so both endpoints report the staged transaction's identity regardless of what was asked, with
+   `transaction_active: false` when staging is clean. Worth stating explicitly.
+
+6. **`docs/17-mvp-usb-protocol.md` never bounds `TelemetryEvent`,** which is the one G2 message
+   whose size is not derivable from the document. See *Decisions needed* 2.
+
+7. **`make ci` still does not run `check_proto_options.py`.** It is the only thing that proves
+   every `bytes`, `string` and repeated field in `usb.proto` is bounded, which is the property
+   that keeps decoding allocation-free in firmware. It is one line in
+   `tools/ci/schema_validate.sh`, it was already raised by the step-2 work package, and
+   `usb.proto` makes it more consequential than it was.
+
+8. **The firmware fuzzer adds about 11 seconds to `make host-test`,** which is most of the
+   suite's 12-second runtime. It is worth it — it is the thing that would catch an allocation
+   or an out-of-bounds read — but if CI time becomes a problem the iteration counts are the
+   knob, and lowering them should be a deliberate choice rather than a quiet edit. A
+   sanitizer build is not a CTest target for the same reason; the command is above and belongs
+   in a nightly job rather than every push.
+
+9. **`components/usb_protocol`'s host tests depend on `components/vectors`,** which the G1 work
+   package added and registered in `lib_firmware/CMakeLists.txt` while this was in progress.
+   That is the right dependency — the alternative is a second JSON reader — but it means the USB
+   tests stop building if that component is renamed or restructured.
+
+<!-- END:g2-usb -->
+
+<!-- SECTION:console-node22 -->
+## D-058 applied — Console on Node 22 and Electron 41 — 2026-09-20
+
+The bump `versions.json` recorded as OUTSTANDING is now in `app_console/package.json`. Node
+22.23.2 (npm 10.9.8) was installed with `nvm install 22.23.2` — the exact pin, not `nvm
+install 22` — and everything below ran on it.
+
+| Field | Was | Now |
+|---|---|---|
+| `engines.node` | `^20.19.0 \|\| ^22.12.0 \|\| >=24` | `^22.12.0 \|\| >=24` |
+| `electron` | `39.8.10` | `41.10.7` |
+| `vitest` | `4.1.11` | `5.0.1` |
+
+`package-lock.json` was regenerated from a deleted `node_modules` and lockfile, and `npm ci`
+reinstalls from it cleanly. The tree shrank from 235 packages to 176.
+
+### The advisory is cleared, not suppressed
+
+| | `npm audit --audit-level=high` |
+|---|---|
+| Before | **2 high**, exit 1 — `extract-zip *` via `electron`, both advisories `GHSA-jmr9-qjv8-65gv` and `GHSA-7pqw-9j4j-h8q3`. npm's only offer was `--force` down to `electron@0.4.1` |
+| After | **0 vulnerabilities**, exit 0 — and `npm audit` with no threshold at all also reports 0 |
+
+Electron 41 depends on `@electron-internal/extract-zip` rather than the published
+`extract-zip`, which is what removes the transitive path. The threshold was not lowered and no
+`overrides` entry was added.
+
+### Verification
+
+| Command | Result |
+|---|---|
+| `npm ci` | clean, 176 packages, ~5 s, **no native rebuild step** |
+| `npm run build` | clean |
+| `npm run typecheck` | clean, sources and tests |
+| `npm run lint` | clean |
+| `npm test` | **193 passed in 9 files** on vitest 5.0.1. No test, config or source change was needed |
+| `npm run verify:host` | **1 check FAILED** — the `safeStorage` check. See below |
+
+Both gates were proved able to fail before being trusted. Changing `MAX_PAYLOAD_SIZE` from
+2048 to 2047 in `src/protocol/usb_constants.ts` turned 3 tests red and exited 1; a
+deliberately camelCase scratch file made `npm run lint` report the naming-convention rule and
+exit 1. Both were reverted, and the constants file was checksummed before and after to prove
+it came back byte-identical.
+
+### The `verify:host` failure is a Keychain authorization, not an Electron 41 defect
+
+`safeStorage` reported no protected backend, with
+`keychain_password_mac.mm:149 Keychain lookup failed: ... userCanceledErr (-128)`. The other
+three checks passed on Electron 41: serial enumeration found the same 2 ports in 2 device
+groups, and the window started with the preload bridge crossing context isolation and IPC
+completing.
+
+Isolated by A/B on the same machine, the same `dist/`, and minutes apart: **Electron 39.8.10
+passes the identical check; Electron 41.10.7 fails only this one.** The cause is that the
+prebuilt Electron binary is ad-hoc (linker) signed with no designated requirement, so the
+`Electron Safe Storage` login-keychain item — created 07:43Z today by the Electron 39 run —
+authorizes that binary's code hash alone. Chromium's line 149 is the branch taken when the
+item *is* found and access is refused; had it been absent, a new one would have been created
+silently. The Console's backend is behaving correctly by refusing rather than degrading.
+
+**This needs a human and was not done here:** clearing the stale `Electron Safe Storage` item
+from the login keychain lets Electron 41 create one it owns. Deleting a keychain item is the
+user's call, so `verify:host` is red until someone makes it. The trap is now documented in
+[`../app_console/README.md`](../app_console/README.md) § *Protected secret store*, because it
+will recur on every Electron upgrade until V1 ships a signed application.
+
+### `node-serialport` needed no rebuild
+
+The reason it was chosen. `@serialport/bindings-cpp@13.0.0` declares `napi_versions: [8]`;
+`npm ci` ran no `node-gyp` step and left no `build/` directory, and the same
+`prebuilds/darwin-x64+arm64/` binary enumerated ports inside both Electron majors — while
+Electron's in-process Node moved from 22.22.1 to 24.18.0. A two-major Electron bump is exactly
+the event that would have exposed an ABI-bound module, and nothing had to be reinstalled.
+
+### Left alone deliberately
+
+- `versions.json` — already correct; both its `node` and `electron` notes still say
+  `OUTSTANDING (later code pass)` about the `package.json` bump, which is now stale prose in a
+  file this work package does not own.
+- `eslint@9.39.5` now installs with a `no longer supported` deprecation warning. Out of D-058's
+  scope, and the README pins ESLint to 9.x because that is the major typescript-eslint 8
+  supports, so moving it is a separate decision.
+- `app_console/README.md` § *What exists now* still calls `src/protocol/` "Reserved and empty".
+  The G2 work package filled it; correcting that table belongs to whoever owns that entry.
+
+<!-- END:console-node22 -->
+
+<!-- SECTION:g1-d053-d055 -->
+## G1 follow-up — D-053, D-054 and D-055 applied to the radio code — 2026-09-20
+
+Three recorded decisions landed against `lib_firmware/components/wire/`. `docs/14-wire-format.md`
+was already rewritten to match them; this entry is the code catching up. Everything claimed
+here was built and run on this machine, with ESP-IDF v5.5.5 now installed, so the firmware
+compile below is real rather than written-but-unverified.
+
+### Done
+
+**D-055 — `present` narrows from `u32` to `u16`; a topic carries at most 16 slots.**
+
+The RT body encoding did not exist to narrow. The G1 entry above records it as deliberately
+skipped, because step 4's bench has not chosen between nanopb and the fixed layout, and
+`frame.hpp` carries an opaque body. But D-055's arithmetic is a claim about produced bytes —
+105 for a single-group 16-signal frame, 113 for three groups carrying the same 16 — and no
+code in the repository produced either number. So the fixed-layout body codec was written:
+
+| File | What it is |
+|---|---|
+| `components/wire/include/obduck/wire/rt.hpp` | Body header, acquisition group, the 16-slot `present` bitmap, encode and an in-place reader |
+| `components/wire/src/rt.cpp` | Implementation |
+| `components/wire/test/wire_rt_test.cpp` | 13 cases, byte-exact |
+
+`MAX_SLOTS_PER_TOPIC` is 16 and a `static_assert` ties it to the width of the bitmap field,
+so the two cannot drift: widening one without the other stops the build rather than producing
+a frame nobody can decode. Every loop over slots is bounded by that constant rather than by
+the storage type of the bitmap, which is the specific way a narrowing like this leaves a
+stale 32 behind.
+
+The sizes the document states are asserted against bytes the encoder actually produced,
+through a real `protect_frame()` rather than by repeating the arithmetic:
+
+```
+one group,    16 signals: body=77  frame=105
+three groups, 16 signals: body=85  frame=113
+```
+
+**No committed vector file was added for this layout.** Vector class 3 is *selected* RT
+encode/decode, and committing one before the bench runs would freeze its output. The
+byte-exact expectations live in the host test instead, and that choice is written into
+`components/wire/README.md` so the next reader does not have to infer it.
+
+**D-053 — protocol major 1, minor 0; a differing minor is accepted in either direction.**
+
+The values were already right. The *rule* had one executable case — a single header parsed
+with minor 9 — which a build with a minor ceiling would pass by accident. It now has four:
+
+- `this_build_speaks_the_major_and_minor_the_decision_log_froze` — the literal `0xA7`, `1`, `0`.
+- `every_minor_value_is_accepted_in_either_direction` — all 256 minors through
+  `check_version_prefix()` and `parse_net_header()`, each `OK`, with the rest of the header
+  parsed exactly as it would be for our own minor.
+- `no_minor_value_rescues_a_differing_major` — all 255 × 256 (major, minor) pairs with a
+  differing major, each `INCOMPATIBLE_MAJOR`.
+- `a_frame_from_a_higher_minor_opens_and_delivers_its_body` — end to end through
+  `open_frame()` for all 256 minors. The minor byte is inside the AAD, so this also proves a
+  frame authenticates with a minor the receiver has never seen; a receiver that normalised
+  the header before authenticating would fail the tag instead.
+
+A fifth, `a_frame_from_a_differing_major_is_refused_before_any_crypto_runs`, rewrites the
+major *after* sealing so the tag is valid for the original bytes. An implementation that
+authenticated first would answer `AUTH_FAILED` and hide the real reason.
+
+"Ignore unrecognised fields" also reaches the RT reader: bytes after the last declared group
+are reported by `trailing_bytes()` rather than refused, because that is where a
+backward-compatible addition within major 1 lands.
+
+**D-054 — a higher epoch is accepted and resets the replay window.**
+
+`ReplayWindow` already did the right thing; G1 flagged it as an inference and asked for a
+sentence in the normative document, which D-054 supplied. What was missing was the vector
+data. `schema/testvectors/radio_replay_v1.json` gains three rules and five sequences —
+11 sequences / 51 steps becomes 16 / 79:
+
+| Sequence | What it pins |
+|---|---|
+| `an_epoch_advance_clears_the_bitmap_so_old_counters_are_new_again` | A counter rejected as a duplicate under epoch 5 is accepted under epoch 6, and the ordinary rules resume immediately |
+| `the_epoch_may_advance_by_any_distance_with_no_bound` | A 65534-epoch jump is accepted |
+| `the_first_frame_of_a_higher_epoch_is_accepted_with_no_re_proof_first` | The first frame at the new epoch carries data, and the fresh window is a whole window and not an unbounded memory |
+| `a_counter_the_old_window_could_not_represent_is_accepted_after_the_advance` | `REJECT_BELOW_WINDOW` under the old epoch, `ACCEPT` under the new one — the frame a Hub sends first after a power cycle |
+| `one_sender_advancing_its_epoch_does_not_disturb_another` | The reset is per `src` |
+
+Five host cases go with them, including
+`an_epoch_advance_that_fails_to_authenticate_never_reaches_the_window`: a forged frame
+claiming epoch 60000 under a foreign key, opened and rejected, with the window proven
+unmoved. That condition — "accepted **if it authenticates**" — is the entire defence against
+the residual risk D-054 names, and the component keeps `check()` and `check_and_update()`
+separate precisely so the ordering is the caller's to get right.
+
+`the_committed_corpus_still_carries_the_epoch_advance_cases` walks the vector file and
+requires an advance, an unbounded one, and a counter reused under the new epoch to be
+present, so a corpus that quietly lost them fails rather than passing with nothing to say.
+
+### Commands actually run
+
+```
+make host-test
+```
+
+`100% tests passed, 0 tests failed out of 18`, from a clean `build/host`. The suite is now
+18 executables and 204 cases, up from 16 and 174; this work package adds `wire_rt_test` and
+23 cases (`wire_header_test` 10 -> 13, `wire_replay_test` 10 -> 15, `wire_frame_test`
+10 -> 12, `wire_rt_test` 13). The remaining executable and 7 cases are the concurrent nanopb
+work package. The build is `-Wall -Wextra -Wpedantic -Werror` and is clean.
+
+```
+. /Users/vazkus/esp/esp-idf/export.sh
+make firmware-build
+```
+
+ESP-IDF v5.5.5, target `esp32s3`, both `fw_hub` and `fw_gauge`. **This does not compile
+`wire`.** Both applications set `COMPONENTS main crypto` and their `main` requires only
+`link`, so `wire`, `beacon`, `boot_identity`, `usb_protocol` and `nanopb` are outside the
+dependency closure: their `CMakeLists.txt` is evaluated during ESP-IDF's requirements pass,
+and then nothing in them is compiled. `find build/fw_hub build/fw_gauge -name 'rt.cpp.obj'`
+returns nothing.
+
+So `make firmware-build` passing is not evidence that this work package builds for the
+target, and it was not treated as such. A throwaway ESP-IDF project was built instead, with
+`EXTRA_COMPONENT_DIRS` pointing at symlinks to `link`, `crypto`, `wire`, `beacon` and
+`boot_identity` only, and an `app_main` that encodes an RT body, protects a frame, parses it
+back and runs a replay window — so the components are compiled *and* linked into an image
+rather than merely compiled:
+
+```
+idf.py -C <scratch>/idfcheck -B <scratch>/idfcheck/build -DIDF_TARGET=esp32s3 build
+obduck_wire_idf_check.bin binary size 0x28e40 bytes. Smallest app partition is 0x100000 bytes.
+Project build complete.
+```
+
+Zero warnings from the xtensa GCC 14.2.0 toolchain. Nothing from that project is in the
+repository — see *Needs attention* item 3 for the durable fix.
+
+```
+make schema-test
+make console-test
+```
+
+Both unchanged by this work; neither reads `radio_*.json`.
+
+**The suite was proved able to fail.** Eleven defects were introduced one at a time into the
+*implementation* — never into a test — rebuilt and run:
+
+| Defect | Caught |
+|---|---|
+| `present` widened back to a 32-slot bitmap | yes (build fails on the `static_assert`) |
+| Group header sized as if `present` were still a `u32` | yes |
+| `present` serialized big-endian | yes |
+| Values written in descending slot order | yes |
+| A group that runs off the end accepted instead of refused | yes |
+| `t_us` truncated to 32 bits | yes |
+| A higher minor refused instead of accepted | yes |
+| A differing major excused when the minor matches | yes |
+| A higher epoch rejected instead of accepted | yes |
+| An epoch advance keeps the old counter bitmap | yes |
+| A bound placed on how far the epoch may advance | yes |
+
+11 introduced, 11 detected. Each file was restored by writing its original bytes back — which
+moves the mtime forward, avoiding the stale-object trap the G1 entry describes — and every
+restored file's SHA-256 was compared against its pre-injection value.
+
+### Needs attention
+
+**1. `tools/obduck_schema/model.py` still enforces the old 32-slot bound, and it is now
+wrong.** Lines 20-24 read:
+
+```python
+# The RT fixed-layout candidate carries a u32 `present` bitmap, so a topic can
+# never exceed 32 slots (docs/14-wire-format.md). The nanopb RT candidate caps a
+# topic at 16 (rollout/MVP.md). The encoding is not selected until step 4, so a
+# topic above the nanopb cap is a warning, and above the bitmap it is an error.
+MAX_SLOTS_PER_TOPIC = 32
+NANOPB_RT_SLOT_BUDGET = 16
+```
+
+D-055 settles exactly the disagreement that comment describes: 16 is the bound under either
+candidate, so slot 16 and above must be an **error**, not a warning. Today `signals.yaml`
+uses slots 0-7, so nothing is currently mis-validated — but the checker would accept a
+dictionary the wire format cannot carry, and invariant 7 makes that unrepairable: slots are
+append-only and never renumbered, so a dictionary grown past 16 cannot be fixed afterwards.
+That is the trap D-055 exists to close, and it is still open on the schema side.
+
+`tools/` belongs to the schema work package and was not touched here. The change is
+`MAX_SLOTS_PER_TOPIC = 16`, deleting `NANOPB_RT_SLOT_BUDGET` and its warning path, and
+rewording the comment to cite D-055.
+
+**3. No ESP-IDF build compiles the shared components.** As above: `fw_hub/CMakeLists.txt` and
+`fw_gauge/CMakeLists.txt` both set `COMPONENTS main crypto`, and `main` requires only `link`.
+`crypto` is named explicitly, with a comment saying a device half no build ever compiles is
+an assertion rather than a fact — the same argument applies to every other component, and
+none of them is named. The result is that `make firmware-build` can stay green while `wire`,
+`beacon`, `boot_identity`, `usb_protocol` or `nanopb` stop compiling for the target
+entirely.
+
+Two ways to fix it, and they are not equivalent:
+
+- Add the components to `COMPONENTS` in both applications, as `crypto` already is. Cheapest,
+  and it keeps `make firmware-build` meaning what a reader assumes it means.
+- Or add a small ESP-IDF compile-check application under `fw_*/` whose `main` requires every
+  shippable component, and build it in CI. Keeps the product images honest about what they
+  actually link.
+
+Either way it belongs to whoever owns `fw_hub/` and `fw_gauge/`; this work package owns
+neither. Until then, "compiles for ESP-IDF" for anything outside `main`, `link` and `crypto`
+has to be demonstrated the way it was demonstrated above, and repeated by hand every time.
+
+**2. `usb_protocol`'s `MAX_TELEMETRY_SIGNALS = 32` needs a decision, not necessarily a
+change.** `components/usb_protocol/include/obduck/usb_protocol/messages.hpp` caps a
+`TelemetryEvent` at 32 signals, and `schema/usb.proto` negotiates the same value through
+`SizeLimits.max_telemetry_signals`. That is the USB product protocol
+(`docs/17-mvp-usb-protocol.md`), which states no 16-slot bound of its own, and a single
+`TelemetryEvent` could legitimately aggregate more than one topic. So it is not obviously a
+defect — but it is the other place in the tree that says 32 about telemetry, and whether the
+two numbers are related should be answered rather than left to coincidence. That component
+belongs to the G2 work package.
+
+### Two red targets that are not this work package's
+
+Both were confirmed to be independent of these changes and are recorded so the next person
+does not spend the time again.
+
+**`make schema-test` fails: 121 tests, 2 failures and 1 error.** All three are
+`tools/tests/test_generator.py` walking `schema/generated/` and requiring every file there to
+carry the `Generated by tools/gen_schema.py` preamble and to be pure ASCII. The newly
+committed `control.pb.c`, `control.pb.h`, `usb.pb.c` and `usb.pb.h` come from
+`tools/gen_nanopb.py` instead, carry nanopb's own preamble, and contain a non-ASCII byte.
+Proved independent by reverting this work package's `radio_replay_v1.json` edit and running
+`python3 tools/run_tests.py` again: identical `FAILED (failures=2, errors=1)`. The fix is in
+`tools/`, which belongs to the schema work package — either those three assertions learn
+about generated nanopb sources, or the nanopb outputs move out of `schema/generated/`.
+
+**`make host-test` under GCC 14 fails to build `usb_messages_test`.** Five
+`-Werror=dangling-reference` errors at `usb_messages_test.cpp` lines 152, 185, 215, 228 and
+240; Apple clang 15 does not diagnose it. CI's `ubuntu-latest` leg uses GCC, so this will be
+a red CI run the first time CI executes. It belongs to the G2 work package. Everything this
+work package owns — all seven `wire`, `beacon` and `boot_identity` executables — builds
+warning-free under `g++-14` and passes.
+
+### Unverified
+
+- **Anything on hardware.** `fw_hub` and `fw_gauge` now compile for `esp32s3`, which is more
+  than G1 could claim, but no board has run a byte of this and the two-board bench has not
+  happened.
+- **The RT candidate itself.** `rt.hpp` implements the fixed-layout *candidate*. Step 4 may
+  still select nanopb, in which case this codec becomes the fallback specification's
+  reference implementation rather than the shipping one. Nothing here decides that, and the
+  16-slot bound holds either way.
+- **Cost on the target.** `RtGroup` is 68 bytes and a caller sizes its own array of them;
+  nothing has been measured for stack or cycles on an S3.
+- **CI**, as in the G1 entry. No workflow run has ever happened on this repository.
+
+<!-- END:g1-d053-d055 -->
+
+<!-- SECTION:schema-d056-d059-d061 -->
+## Schema toolchain follow-up — D-061, D-059 and D-056 applied — 2026-09-20
+
+Three recorded decisions landed against `schema/`, `tools/` and a new vendored component.
+Everything below was run on this machine with ESP-IDF v5.5.5 installed.
+
+### Done
+
+**D-061 — slot 6 is `control_module_voltage_v`.** Renamed from `battery_v`, with the
+description rewritten to say what PID `0x42` actually measures and that a true battery
+voltage found later is a **new appended slot**. `provenance.yaml` and `diagnostics.yaml` no
+longer call `0x42` a "stand-in for battery voltage"; both now frame the open question as
+*whether it is good enough for a gauge*, which is the half D-061 leaves open.
+
+**Rename, not tombstone — and why that is legitimate here.** Invariant 7 makes a name change
+a rename requiring a tombstone, and the checker enforced it exactly as designed:
+
+```
+$ python3 tools/check_slots.py
+check_slots: FAIL - invariant 7: slots are append-only
+    slot 6: name changed from 'battery_v' to 'control_module_voltage_v'. ...
+
+$ python3 tools/gen_schema.py --update-lock
+gen_schema: slot registry violation (invariant 7):
+    slot 6: name changed from 'battery_v' to 'control_module_voltage_v'. ...
+    [exit 3]
+```
+
+`--update-lock` refusing to launder it is the important half. The registry was rebuilt only
+after establishing that **no slot has ever been issued outside this working tree**:
+
+```
+$ git ls-files schema/ | wc -l
+       0
+$ git show HEAD:schema/slots.lock.json
+fatal: path 'schema/slots.lock.json' exists on disk, but not in 'HEAD'
+```
+
+Nothing in `schema/` is committed. `slots.lock.json` has never been in a commit, which is
+why `check_slots.py` has always printed *"registry history not compared (no committed
+copy)"*. No device is provisioned, no run log exists, and no dictionary hash has been bound
+into a `JoinAccept` or a log header. Invariant 7 protects consumers that bound to a hash, and
+there are none. D-061 says the same thing in words: *"An accurate name costs nothing today."*
+
+So this is a pre-release correction, not an invariant violation — but it is available
+**once**. From the first commit of `schema/`, `lock.check_registry_against_git` compares the
+working registry against `git show HEAD:` and the same edit becomes a tombstone-plus-append
+forever. The mechanism is deliberately awkward: rebuilding the registry means deleting an
+untracked file, which nobody does by accident and which shows up as a diff once the tree is
+committed.
+
+**The dictionary hash moved**, which is correct and expected:
+
+```
+4514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad1   before
+cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53   after
+```
+
+**D-059 — the nanopb runtime is vendored and the outputs are generated.**
+
+| Artifact | What it is |
+|---|---|
+| `../lib_firmware/components/nanopb/` | The runtime at `nanopb-0.4.9.2`, byte for byte: three `.c` files, four headers, `LICENSE.txt` |
+| `.../VENDOR.json` | Upstream tag, commit `160d4f09e5fabb2b66aa2dea32d4f38ace2c4b3f`, and a SHA-256 per file |
+| `../tools/vendor_nanopb.py` | Fetches the pinned tag, vendors it, writes the manifest; `--check` verifies it offline |
+| `../tools/gen_nanopb.py` | `schema/*.proto` -> `schema/generated/*.pb.{c,h}`; `--check` is the CI staleness gate |
+| `../schema/generated/control.pb.{c,h}`, `usb.pb.{c,h}` | Generated and committed |
+| `.../test/nanopb_runtime_test.cpp` | Seven host cases: round-trip, the bounds as measured struct sizes, oversize refused, exact-bound accepted |
+
+`make schema-nanopb` does both steps. `tools/ci/schema_validate.sh` runs both `--check`s; the
+vendor check is offline and always runs, the generation check skips **loudly** without a
+generator rather than going green.
+
+**Two silent failure modes are now caught rather than assumed.**
+
+*The options file that stops being found.* nanopb does not warn. Hiding `usb.options`
+produces a perfectly good header in which every bound is gone:
+
+```
+$ mv schema/usb.options schema/usb.options.tmp
+$ python3 tools/gen_nanopb.py --check
+gen_nanopb: generated code is not allocation-free:
+    usb.pb.h: 28 pb_callback_t field(s)
+    [exit 2]
+```
+
+That is the whole RT-path requirement failing quietly. Three things watch for it now:
+`check_proto_options.py` reads the `.options` text, `gen_nanopb.py` counts callbacks in its
+own output, and `nanopb_runtime_test.cpp` measures the C structs a compiler produced.
+
+*The generator that drifts from the runtime.* Pointing at a 0.4.9.1 checkout — the newest
+version PyPI can actually reach — is refused:
+
+```
+$ python3 tools/gen_nanopb.py --check --nanopb-root build/vendor/nanopb-0.4.9.1
+gen_nanopb: the nanopb generator reports nanopb-0.4.9.1 but versions.json pins
+nanopb-0.4.9.2 and the vendored runtime is nanopb-0.4.9.2. [exit 2]
+```
+
+**`.gitignore` does not swallow the vendored tree.** Verified with `git check-ignore` over
+every file, and `tools/tests/test_nanopb.py` now runs that check over the vendored tree,
+`schema/generated/` and `slots.lock.json`. Adding `src/` to `.gitignore` fails the test,
+which is how it was proven.
+
+**D-056 — the canonical serialization is frozen.** `tools/obduck_schema/canonical.py` no
+longer claims to *define* `obduck/sigdict-canonical/v1`. `docs/14-wire-format.md` defines it
+normatively; the docstring now says the module is one implementation of that specification
+and that the document wins where they disagree.
+
+### Also repaired, because this work broke or exposed it
+
+- **The deliberately invalid vector corpus was hand-corrupted**, so it rotted the moment the
+  dictionary hash moved: `run_vectors.py` began reporting *four* failures including
+  `decode/dictionary_binding: the vector was generated against a different dictionary`. The
+  step-2 exit criterion would still have "passed" while proving something else.
+  `tools/make_invalid_vectors.py` derives it from the committed vectors instead, applying the
+  corruptions each file documents in its own `invalidations` array, and a test runs `--check`.
+  Back to `50 passed, 3 failed` with exactly the documented findings.
+- **`test_generator.py` assumed everything in `schema/generated/` came from `gen_schema.py`.**
+  It now names both generators' outputs, the same way it already named `GENERATED_VECTORS`,
+  and additionally asserts the nanopb artifacts do **not** change when `signals.yaml` does.
+- **`schema/usb.proto` and `usb.options` contained `§` and em-dashes.** nanopb copies a
+  `.proto`'s comments straight into the C header, so those bytes landed in a file two
+  toolchains compile — the cross-toolchain problem `gen_schema.py` already refuses to create
+  in its own output. Both files are now US-ASCII, with a test that fails at the source.
+
+### Commands, and what they actually printed
+
+```
+$ python3 tools/gen_schema.py --check
+gen_schema: up to date; dictionary sha256 cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53
+
+$ shasum -a 256 schema/generated/sigdict_canonical_v1.txt
+cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53  schema/generated/sigdict_canonical_v1.txt
+
+$ make schema-validate
+== tools/check_slots.py ==     check_slots: OK - 8 slot(s) ...
+== gen_schema.py --check ==    gen_schema: up to date; ...
+== vendor_nanopb.py --check == vendor_nanopb: OK - nanopb-0.4.9.2, 8 file(s) match the manifest
+== gen_nanopb.py --check ==    gen_nanopb: up to date; nanopb-0.4.9.2, 4 file(s)
+
+$ make schema-test
+Ran 123 tests in 6.2s   OK
+
+$ make host-test
+100% tests passed, 0 tests failed out of 18     (204 cases)
+
+$ make firmware-build
+Project build complete.   fw_hub 0x277b0 bytes, fw_gauge 0x276f4 bytes
+```
+
+**The ESP-IDF half of the vendored runtime was compiled separately**, because `fw_hub` and
+`fw_gauge` set `COMPONENTS main`, so ESP-IDF builds only `main`'s dependency closure and
+nothing requires `nanopb` yet. A throwaway project with `COMPONENTS main nanopb` linked it
+for `esp32s3`:
+
+```
+   text   data    bss    dec    filename
+   1008      0      0   1008   pb_common.c.obj
+   2852      0      0   2852   pb_encode.c.obj
+   4280      0      0   4280   pb_decode.c.obj
+    844      0      0    844   control.pb.c.obj
+   1432      0      0   1432   usb.pb.c.obj
+```
+
+Clean on `xtensa-esp32s3-elf-gcc` 14.2.0, about 10.4 KB of flash for runtime plus both
+message sets. `make firmware-build` does **not** cover this; the first application code that
+encodes a `ctl` message adds `nanopb` to its `REQUIRES` and CI starts covering it then.
+
+### Needs attention
+
+| What | Who |
+|---|---|
+| **`versions.json`'s `generator_pip_spec` does not work.** `pip install git+https://github.com/nanopb/nanopb@nanopb-0.4.9.2` fails with *"does not appear to be a Python project"* — the repository root has no `setup.py` and no `pyproject.toml` at that tag. The PyPI wheel is built by `extra/poetry/poetry_build.sh`, which repackages `generator/` into a `nanopb` module first, and PyPI stops at 0.4.9.1 regardless. **There is no pip route to the pinned version at all.** `tools/vendor_nanopb.py` fetches the tag directly instead, which also guarantees generator and runtime come from one checkout. The pin's wording needs a decision | Whoever owns `versions.json`; probably a `D-nnn` |
+| **`TelemetryEvent.signals max_count:32` is unsettled — see below.** Not changed, deliberately | Whoever owns `docs/17-mvp-usb-protocol.md` |
+| **`model.MAX_SLOTS_PER_TOPIC = 32` predates D-055.** Its comment still describes the 32-versus-16 conflict as open and treats 16 as a warning threshold. D-055 settled it: a topic carries at most 16 slots. Collapsing the two constants is a D-055 application, not this pass's | Whoever applies D-055 to `tools/` |
+| **`versions.json` pins `protobuf==5.29.0`; the host has 6.33.5.** The nanopb generator runs as a `protoc` plugin and worked, but that is a skew against a recorded pin | Whoever owns `versions.json` |
+| **CI still does not run `run_tests.py`, `run_vectors.py` or `check_proto_options.py`.** Unchanged from the step-2 entry; `schema_validate.sh` now also runs the two nanopb checks | Whoever owns `tools/ci/` |
+
+### `TelemetryEvent.signals`: a specification gap, not a number to pick
+
+`schema/usb.options` sets `max_count:32` while D-055 bounds a radio topic at 16. The USB
+product protocol is a separate transport, so 32 may well be deliberate — but
+**`docs/17-mvp-usb-protocol.md` does not settle it**, and the justification written in
+`usb.options` has since become false. The evidence:
+
+- The document says only that `TelemetryEvent` carries *"bounded signal identifiers/values"*.
+  It fixes no number, unlike `max_record_payload` (2048 in major 1) and `max_provision_chunk`
+  (at most 1024), which it states explicitly.
+- `SizeLimits.max_telemetry_signals` is advertised per device, and the document says a device
+  rejects an excess rather than truncating — but never says what the device must advertise.
+- `usb.options` justifies 32 as *"the widest topic any dictionary may legally contain
+  (tools/gen_schema.py hard-fails above 32)"*. **That is now wrong twice over.** The 32 in
+  `model.py` is the dead `u32 present` bitmap width, and D-055 replaced it with 16.
+- `TelemetryEvent` carries `dictionary_sha256`, not a topic id, so it is arguably a
+  whole-dictionary view — and D-055 says a dictionary may hold several topics. On that
+  reading 16 is too low, but 32 is still arbitrary: it is inherited from the bitmap, not
+  derived from anything about USB.
+- Size does not decide it. `obduck_usb_TelemetryEvent_size` is **857 bytes** at 32 signals,
+  well inside the 2048-byte payload cap, so both 16 and 32 are affordable.
+
+There is also a concrete coupling: `schema/testvectors/usb_messages_v1.json` case
+`telemetry_event_max_width` carries exactly 32 signals. Lowering the bound to 16 invalidates
+a committed hand-authored vector owned by the USB-protocol work.
+
+**The document has to say what a `TelemetryEvent` is bounded by** — one topic, one
+dictionary, or the payload cap — and then the number follows. Guessing would freeze an
+arbitrary width into a product protocol whose envelope is explicitly frozen across majors.
+
+<!-- END:schema-d056-d059-d061 -->
+
+<!-- SECTION:step3-gauge-bringup -->
+## Step 3 — Gauge bring-up with simulated values — 2026-09-20
+
+Everything below was built and run on this machine with ESP-IDF v5.5.5 installed. **No board
+was attached** — `ls /dev/cu.*` shows only Bluetooth ports — so nothing here has rendered a
+pixel.
+
+### Where the split falls
+
+One new component, [`../lib_firmware/components/gauge_ui`](../lib_firmware/components/gauge_ui),
+holds everything that decides *what* to draw: the runtime signal dictionary, the layout
+interpreter, per-acquisition-group freshness, the burn-in policy and the simulated signal
+source. `fw_gauge/main/` holds the wiring plus the device-only rendering layer.
+
+The load-bearing decision is that **the dictionary is runtime data, not a compiled-in
+header.** `fw_gauge` embeds `schema/generated/sigdict_canonical_v1.txt` as bytes with
+`EMBED_TXTFILES` and parses it at boot. Nothing in `gauge_ui` or `fw_gauge` includes
+`sigdict_generated.h`; exactly one translation unit in the repository does, and it is the test
+fixture whose job is to prove a signal was absent from the compiled-in dictionary. Without
+that, invariant 8's exit criterion cannot be more than an assertion.
+
+### Exit criteria
+
+| Criterion | Status |
+|---|---|
+| Layout interpreter resolves by name through the dictionary, never by slot index | `Widget` has no slot field. `gauge_layout_test.a_layout_renders_a_signal_that_did_not_exist_when_the_firmware_was_built` asserts `oil_pressure_kpa` is absent from the build-time dictionary, renders the layout and gets `UNAVAILABLE`, then appends the slot to the canonical text, rebinds, and gets a value in the unit the *dictionary* supplied |
+| **Invariant 1** — unknown dictionary renders nothing | `is_renderable()` requires a parse *and* a binding to an authenticated identity. A parsed-but-unbound dictionary renders `BLOCKED`/NaN for every widget. A widget whose declared unit disagrees with the dictionary's is `UNAVAILABLE` |
+| **Invariant 2** — one group stale while others update | `gauge_freshness_test.one_group_goes_stale_while_the_other_groups_keep_updating` holds `polled_obd` while `passive_engine` and `passive_vehicle` keep publishing at 50 Hz, and asserts the frame timeout had **not** fired. Both stale mechanisms are covered: the Hub reporting a growing age, and the frames simply ceasing to mention the group |
+| Gauge renders smoothly from simulated values with two partial buffers in internal SRAM | Written, **not compiled, not run**. See *Unverified* |
+
+### Commands actually run
+
+```
+make host-test
+```
+
+`100% tests passed, 0 tests failed out of 23` — up from 18 executables and 206 cases to 23 and
+285. The five new executables are `gauge_dictionary_test` (31), `gauge_layout_test` (15),
+`gauge_freshness_test` (15), `gauge_sim_source_test` (9) and `gauge_burn_in_test` (9).
+`-Wall -Wextra -Wpedantic -Werror`, clean.
+
+```
+. ~/esp/esp-idf/export.sh
+make firmware-build
+```
+
+`obduck_gauge.bin` is 0x2ee90 bytes, up from 0x276f4. **This build now compiles and links
+`gauge_ui`, `wire` and `crypto` into the product image**, because `main` requires `gauge_ui`
+and `gauge_ui` requires the other two. That is a partial answer to the G1 entry's *Needs
+attention* item 3: `wire` is no longer a component that only a throwaway scratch project ever
+built. `beacon`, `boot_identity`, `usb_protocol` and `nanopb` are still outside both
+applications' dependency closures. Zero warnings from xtensa GCC 14.2.0.
+
+```
+make ci
+```
+
+Exit code 0. 23 host executables, 123 schema tests, 193 Console tests, both firmware images.
+
+### The suite was proved able to fail
+
+Fourteen defects were introduced one at a time into the **implementation**, never into a test,
+rebuilt and run. 14 introduced, 14 detected. Each file was restored by writing its original
+bytes back and its SHA-256 compared with the pre-injection value.
+
+| Defect | Caught by |
+|---|---|
+| `resolve()` uses the widget's position as a slot index instead of its name | `gauge_layout_test` |
+| A parsed dictionary is renderable without an authenticated binding | both |
+| The widget's declared unit is not checked against the dictionary's | `gauge_layout_test` |
+| Any first line accepted as the canonical form | `gauge_dictionary_test` |
+| Age is the sender's report only, never advanced by locally elapsed time | `gauge_freshness_test` |
+| Freshness evaluated per frame instead of per acquisition group | `gauge_freshness_test` |
+| A widget that is not showing a value keeps its previous number | both |
+| A retired slot resolves by name | `gauge_dictionary_test` |
+| One age applied to slots from two acquisition groups | `gauge_freshness_test` |
+| `dict_id`/`topic_id` not checked against the bound dictionary | `gauge_freshness_test` |
+| D-055 slot bound widened back to 32 | build fails on the `static_assert` in `rt_adapter.hpp` |
+| A second slot may reuse an existing signal name | `gauge_dictionary_test` |
+| Burn-in radius ceiling raised from 4 px to 40 px | `gauge_burn_in_test` |
+| The simulated source ignores each group's declared rate | `gauge_sim_source_test` |
+
+One of these is worth recording for what it showed rather than what it broke: making
+`slot_for_name()` resolve retired slots was caught by `gauge_dictionary_test` but **not** by
+`gauge_layout_test`, because the interpreter independently re-checks `status` after resolving.
+That redundancy is deliberate and now known to be real.
+
+### Needs attention
+
+**1. `esp-bsp` does not cover this board, and neither does Waveshare's own BSP set.**
+`MVP-PLAN.md` step 3 and `docs/07-libraries.md` both say to check first because it "may remove
+the whole job". Checked on 2026-09-20: `espressif/esp-bsp` carries 26 BSPs and none is a
+Waveshare AMOLED; `waveshareteam/Waveshare-ESP32-components` has 1.32″, 1.75″, 1.8″, 2.06″ and
+2.16″ AMOLED boards but **no 1.43″**. Panel bring-up is genuinely this project's job. The
+registry does supply the SH8601 driver itself, so no init table is hand-written.
+
+**2. There is no FT3168 touch driver in the registry.** `espressif/esp_lcd_touch_ft5x06` is
+used on the assumption that the FT3168 shares the FocalTech FT5x06/FT6x36 touch-register
+layout. That assumption is **unverified** and is the most likely thing to be wrong on first
+power-on; the fallback is a direct `driver/i2c_master` implementation of the same two reads.
+
+**3. Three dependency pins are needed in `versions.json`, which this work package does not
+own.** Latest releases as read from the registry on 2026-09-20; none is installed or compiled
+here.
+
+| Component | Version |
+|---|---|
+| `lvgl/lvgl` | `9.6.0` |
+| `espressif/esp_lcd_sh8601` | `2.0.1` |
+| `espressif/esp_lcd_touch_ft5x06` | `1.1.1` |
+
+`docs/07-libraries.md` names `waveshare/esp_lcd_sh8601` (latest `2.0.0`) rather than the
+Espressif one. Both expose `esp_lcd_new_panel_sh8601` and the same config macros, so the code
+builds against either, but the two documents should be made to agree.
+
+**4. The RT body carries no acquisition-group identifier, so the Gauge derives one.** A group's
+identity is inferred from the dictionary group its present slots belong to, and a group whose
+slots span two acquisition groups is refused rather than guessed at. The alternative reading —
+that group *k* in the frame is acquisition group *k* in the dictionary — is equally consistent
+with `docs/14-wire-format.md`, which says neither. **This should be stated normatively before
+step 5**, because the Hub and the Gauge will otherwise each pick one.
+
+**5. `max_age_ms = 0` is refused as a declaration.** `signals.yaml` says 65535 is the stale
+sentinel and not a legal value; it does not say anything about 0, which would make a signal
+permanently stale. Refusing it is this component's judgement, not a written rule.
+
+### Unverified
+
+- **Everything under `fw_gauge/main/display/`.** The SH8601 QSPI bring-up, the FT3168 touch and
+  the LVGL 9 rendering are written and **never compiled**, because they need the three
+  registry components above and every version in this repository is pinned in `versions.json`.
+  Writing those versions into a manifest would create a second source of truth for them, so
+  the manifest is not written. `fw_gauge/README.md` has the four-step activation recipe.
+- **The pin map is deliberately blank.** Every constant in `main/display/board_pins.hpp` is
+  `-1` and the file `#error`s unless `OBDUCK_GAUGE_PINS_VERIFIED` is defined, because
+  `docs/10-display-ui.md` records that the published pinout table lists a GPIO that does not
+  exist on ESP32-S3 and double-assigns two others. A plausible guess compiled into firmware
+  looks like knowledge; driving a QSPI clock onto the SD card's chip select is hardware
+  damage, not a failed build.
+- **The buffer strategy is arithmetic, not measurement.** Two 466 × 40 px partial buffers,
+  37,280 B each, 74,560 B total in internal SRAM against a 434 KB full frame. Nothing has
+  measured the frame rate, the QSPI clock ceiling, or the actual internal-SRAM headroom on a
+  board.
+- **The step-3 dictionary binds to the identity it computes for itself**, because there is no
+  radio to supply one. That is the single line in `gauge_main.cpp` that is not production
+  shaped and it is commented as such; in step 5 the identity comes from the authenticated
+  `JoinAccept`.
+
+<!-- END:step3-gauge-bringup -->
+
+<!-- SECTION:open-issues -->
+## Cross-cutting issues and things needing attention
+
+### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20
+
+**Closed by the D-059 pass.** The runtime is vendored in `lib_firmware/components/nanopb`,
+`control.pb.*` and `usb.pb.*` are generated and committed, and `tools/gen_nanopb.py --check`
+is the staleness gate. `tools/vendor_nanopb.py --fetch` obtains the generator.
+
+Two of the fixes suggested here turned out to be unavailable, which is worth recording:
+**nanopb is not on the Espressif component registry** (D-059 corrects `07-libraries.md` on
+that), and **`pip install nanopb` cannot reach the pinned version** — PyPI stops at 0.4.9.1,
+and `pip install git+...@nanopb-0.4.9.2` fails because the repository root has no Python
+packaging metadata at that tag. `versions.json`'s `generator_pip_spec` therefore does not
+work as written; see the D-061/D-059/D-056 entry above.
+
+### Fixed during integration — 2026-09-20
+
+Two defects found when the work packages met each other. Both are repaired and verified; they
+are recorded because the second one was invisible.
+
+**The schema suite was red while CI was green.** `tools/tests/test_generator.py` asserted that
+*every* file in `schema/testvectors/` changes when `signals.yaml` changes, with a hard-coded
+two-file exception list. Nine hand-authored radio and USB vectors landed afterwards and the
+test began failing on each of them.
+
+The premise was wrong, not the data: `gen_schema.py` writes exactly two vector files, and the
+rest are authored from specifications. The rule is now stated as what the generator *owns*
+(`GENERATED_VECTORS`) rather than as files to skip, because hand-authored vectors arrive
+whenever a new part of the protocol is specified and a skip-list silently turns each new one
+into a failure. Adding a generated vector is rare and deliberate, so that is the side that
+should require an edit. Proved non-vacuous in both directions: misclassifying a generated file
+as hand-authored fails, and the original stale-regeneration check still fires.
+
+**`tools/run_tests.py` ran nowhere.** The 109-test schema suite was invoked by no make target
+and no CI job, which is why the failure above could persist while `make ci` exited 0. A test
+suite outside CI is a suite that silently stops being true. Added `make schema-test`, wired
+into `make ci` and into the workflow's `schema` job before `schema-validate`.
+
+### The RT body cannot say which acquisition group a group is — verified 2026-09-20
+
+Found while implementing step 3, and confirmed against the normative document. **This must be
+closed before step 5**, because the Hub and the Gauge will otherwise each pick a reading and
+the disagreement will not announce itself.
+
+An RT acquisition group carries exactly three things:
+
+| Off | Size | Field |
+|---|---|---|
+| 0 | u16 | `age_ms` |
+| 2 | u16 | `present` |
+| 4 | — | `f32[popcount(present)]` |
+
+There is **no group identifier**, and `14-wire-format.md` contains no mention of one. So a
+receiver holding a frame with three groups cannot say which declared acquisition group each
+one is. Two readings are equally consistent with the document as written:
+
+1. **By membership** — derive the group from which dictionary groups the present slots belong
+   to. This is what the step-3 implementation does, and it refuses a wire group whose slots
+   span two declared groups.
+2. **By position** — wire group *k* is declared group *k*.
+
+The consequence if the two ends disagree is precise and bad: freshness is attributed to the
+wrong signals. A stale group would be read as fresh and a fresh one as stale, which is
+**invariant 2 failing silently** — the exact failure the per-group design exists to prevent,
+and the one step 3 was written to prove. It would present as a gauge that occasionally shows
+no-data for no reason, or worse, one that keeps showing a number it should have blanked.
+
+Either state the rule normatively in `14-wire-format.md`, or add a group identifier field.
+Membership costs no bytes but forbids a group spanning two declared groups; a `u8` identifier
+costs one byte per group and removes the ambiguity outright. This needs a `D-nnn` either way.
+
+### Two gaps in the normative wire format — verified 2026-09-20
+
+`docs/14-wire-format.md` is normative and says its frozen fields are frozen forever. Two of
+them are underspecified in ways that break interoperability rather than merely reading
+awkwardly. Both were found during G1 implementation and confirmed against the document.
+
+**1. The protocol `major` and `minor` values are never stated.** The document freezes their
+byte offsets and their comparison semantics — `major` differs means incompatible, refuse,
+parse nothing further — but never says what the current value *is*. The only number anywhere
+is `protocol_major = 1` inside `rollout/MVP.md`'s *candidate* RT message, which is not
+normative and may not survive step 4.
+
+The consequence is specific: two independent implementations of this "frozen" document can
+choose different majors and then correctly refuse to talk to each other, each behaving exactly
+as specified. The bootstrap prefix exists precisely so version mismatch is detectable without
+a handshake; it cannot do that job while the value is undefined. G1 implemented 1.0.
+**`14-wire-format.md` must state it.**
+
+**2. The replay rule never says what a higher epoch does.** It specifies only:
+
+> Lower epoch → reject. Same epoch, counter already seen or below the window → reject.
+
+Accept-and-restart-the-window is the only sensible reading, and it is the case that lets a
+rebooted Hub be heard again at all — but it is inference, not specification. A conservative
+implementer could reject a higher epoch as "unexpected" and the system would silently stop
+recovering after a Hub reboot, which is the exact scenario `epoch` exists to handle. The
+failure would appear as an intermittent field fault, not a spec violation.
+
+Seven further ambiguities are in the G1 section below, including an off-by-one in the counter
+exhaustion threshold and unspecified handling of `GetStatus` carrying a wrong *non-zero* boot
+nonce.
+
+### The two RT candidates disagree on topic width — verified 2026-09-20
+
+The most consequential defect found so far, because it changes what a *dictionary* may legally
+contain depending on an encoding decision that has not been made yet.
+
+| Source | Topic width |
+|---|---|
+| `docs/14-wire-format.md:224` — fixed-layout candidate | `u32 present` bitmap → **32 slots** |
+| `rollout/MVP.md:210, 232` — nanopb candidate | "deliberately caps a topic at 16 slots", `max_count: 16` |
+
+A 17-signal topic is legal under one candidate and impossible under the other. Step 4 chooses
+between them, so today the bench's outcome silently decides whether a whole class of
+dictionaries is valid — and anyone authoring `signals.yaml` before that decision cannot know
+whether they are within budget.
+
+This is not only a documentation inconsistency. Under invariant 7 slots are append-only and
+never reused, so a dictionary that grows past 16 slots while the nanopb candidate is selected
+cannot be fixed by renumbering. The generator currently warns above 16 and hard-fails above
+32, which is the right conservative behaviour, but it is a workaround for an undecided spec
+rather than a resolution.
+
+Either state a single topic width that both candidates must satisfy, or state explicitly that
+topic width is a bench output and that no dictionary may exceed 16 slots until step 4 closes.
+
+### Plan and doc corrections needed — raised 2026-09-20
+
+These came out of implementation and need a human decision or a doc edit. None was changed
+unilaterally.
+
+| Item | Where | What is wrong |
+|---|---|---|
+| W0 exit criterion is unreachable here | `MVP-PLAN.md` W0 | "Both MVP firmware applications compile" needs ESP-IDF, which is not installed. Either name the install as an explicit W0 task, or state that this criterion closes in CI rather than locally |
+| nanopb is not an ESP registry package | `docs/07-libraries.md` | The table calls nanopb an "ESP component registry package", and that is the stated reason it is cheap to adopt. **Two agents independently found it is not published** under `nanopb/nanopb` or `espressif/nanopb`, and the pinned 0.4.9.2 tag ships no `idf_component.yml`. Integration method (submodule, `idf_component.yml` git ref, or vendored) is therefore still open and the "cheap to adopt" reasoning needs restating |
+| Step 5's CI safety claim has no implementation | `MVP-PLAN.md` step 5 | The mitigation for running before provisioning is "CI refuses to tag or release that flavour" — described as a build-system guarantee rather than a convention. **No release workflow exists.** The claim is currently unbacked and must be written before step 5 begins, or the mitigation is not real |
+| ESP-IDF major version not deliberated | `versions.json` | 5.5.5 was pinned by repo convention (`docs/07-libraries.md` says 5.x). ESP-IDF 6.0/6.1 exist. Decide deliberately **before** the bench locks measured numbers, since changing it afterwards invalidates them |
+| Host CMake runs under Rosetta | development host | The installed CMake is an x86_64 binary on an arm64 Mac, so host tests pass under translation. CI's `macos-latest` leg covers native arm64, so this is a local-only artifact — but a native-only failure would not reproduce locally |
+
+### Environment setup is now a skill
+
+`.claude/skills/obduck-dev-env/` documents and verifies the four toolchains this repository
+needs. Run `bash .claude/skills/obduck-dev-env/scripts/check_env.sh` before concluding that a
+build failure is a code defect; it reports each component grouped by what it actually blocks
+and exits non-zero when a required one is absent.
+
+The recurring trap it exists to stop: **`export.sh` puts `idf.py` on `PATH` for the current
+shell only.** `idf.py: command not found` nearly always means the shell has not sourced it,
+not that the install failed. Every new terminal, agent session, and CI job needs its own
+source step.
+
+When setup needs a step the skill does not describe, add it there rather than leaving it in
+one person's shell history.
+
+<!-- END:open-issues -->
