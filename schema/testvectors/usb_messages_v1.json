@@ -699,6 +699,24 @@
       "message": "obduck.usb.HelloResponse",
       "description": "A status submessage claiming more bytes than the payload holds.",
       "encoded_hex": "0a280801"
+    },
+    {
+      "name": "varint_tenth_byte_overflow",
+      "message": "obduck.usb.TelemetryEvent",
+      "description": "A ten-byte varint whose tenth byte carries bits above the 64th (0x7f where only 0x00 or 0x01 is representable), on the uint64 field monotonic_us. The value does not fit a uint64 and must be rejected, never wrapped: a wrapped time base is a plausible wrong number.",
+      "encoded_hex": "108080808080808080807f"
+    },
+    {
+      "name": "varint_longer_than_ten_bytes",
+      "message": "obduck.usb.TelemetryEvent",
+      "description": "An eleven-byte varint on monotonic_us. No 64-bit value needs more than ten bytes.",
+      "encoded_hex": "108080808080808080808001"
+    },
+    {
+      "name": "uint32_field_beyond_32_bits",
+      "message": "obduck.usb.HelloRequest",
+      "description": "A well-formed five-byte varint encoding 2^32 on the uint32 field console_protocol_major. Out of the field's domain, so rejected rather than truncated to zero.",
+      "encoded_hex": "088080808010"
     }
   ]
 }

@@ -195,8 +195,19 @@ export class ProtoReader {
     }
 }
 
+/** A JavaScript number arriving at an integer field must actually be one of that field's
+ * integers. Unchecked, -1 became a malformed varint that desynced every later field and
+ * 2^40 became a 41-bit varint on a 32-bit field, surfacing at the device as
+ * MALFORMED_PAYLOAD instead of here as an error. A throw is right: this is a programming
+ * error in the caller, not a condition to encode around. */
+const require_unsigned_integer = (value: number, limit: number, what: string): void => {
+    if (!Number.isInteger(value) || value < 0 || value > limit) {
+        throw new RangeError(`ProtoWriter: ${what} must be an integer in 0..${limit}, got ${value}`);
+    }
+};
+
 /** proto3 default values are not encoded, which is what makes the output byte-identical to
- * `protoc --encode`. */
+ * `protoc --encode`. Integer fields refuse a value outside their domain with a RangeError. */
 export class ProtoWriter {
     private readonly bytes: number[] = [];
 
@@ -214,19 +225,28 @@ export class ProtoWriter {
     }
 
     uint32_field(field_number: number, value: number): void {
+        require_unsigned_integer(value, 0xffffffff, "a uint32 field");
+        this.write_unsigned(field_number, value);
+    }
+
+    uint64_field(field_number: number, value: number): void {
+        // The reader tops out at Number.MAX_SAFE_INTEGER too; every uint64 in usb.proto is a
+        // byte count or a microsecond count and stays far below it.
+        require_unsigned_integer(value, Number.MAX_SAFE_INTEGER, "a uint64 field");
+        this.write_unsigned(field_number, value);
+    }
+
+    enum_field(field_number: number, value: number): void {
+        require_unsigned_integer(value, 0xffffffff, "an enum field");
+        this.write_unsigned(field_number, value);
+    }
+
+    private write_unsigned(field_number: number, value: number): void {
         if (value === 0) {
             return;
         }
         this.write_tag(field_number, WIRE_TYPE.VARINT);
         this.write_varint(value);
-    }
-
-    uint64_field(field_number: number, value: number): void {
-        this.uint32_field(field_number, value);
-    }
-
-    enum_field(field_number: number, value: number): void {
-        this.uint32_field(field_number, value);
     }
 
     bool_field(field_number: number, value: boolean): void {

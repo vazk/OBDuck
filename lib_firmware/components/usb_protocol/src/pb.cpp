@@ -26,6 +26,13 @@ bool Reader::read_varint(uint64_t& value) {
             failed_ = true;
             return false;
         }
+        if (consumed == MAX_VARINT_BYTES && (byte & 0xfe) != 0) {
+            // The tenth byte can carry only bit 63 and no continuation. Anything more
+            // does not fit a uint64, and shifting it in would silently wrap: a plausible
+            // wrong number rather than a refusal.
+            failed_ = true;
+            return false;
+        }
         result |= static_cast<uint64_t>(byte & 0x7f) << shift;
         if ((byte & 0x80) == 0) {
             value = result;
