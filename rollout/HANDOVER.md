@@ -6,6 +6,13 @@ as a `D-nnn` entry, and a scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
 Date of this record: 2026-09-20.
 
+A consolidated review of this checkpoint is recorded in
+[`FINAL-REVIEW-2026-09-20.md`](FINAL-REVIEW-2026-09-20.md), against commit `6602d72`, tag
+`mvp-checkpoint-2026-09-20`. It is a dated audit record and historical context, not a
+specification: the decisions it calls for are recorded in the decision log and the work it
+calls for is scheduled in [`MVP-PLAN.md`](MVP-PLAN.md). An implementer does not need to
+read it to execute current work.
+
 ## Read these four files first
 
 Read them in this order. Each one answers a different question.
