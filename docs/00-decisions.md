@@ -1511,3 +1511,24 @@ rejected on its stale nonce, and `GetStatus` is still the zero-nonce bootstrap. 
 the marker identity and the session identity `StartLog` returns when it adds the command
 payloads. The misleading test name and the header comment that claimed the cache never double
 applies are corrected to say what the cache actually guarantees.
+
+## D-065 — The nanopb generator runs from a fetched checkout of the pinned tag
+
+D-059 vendored the nanopb runtime and said the Python generator is installed with pip at the
+same version. That half proved impossible. PyPI's `nanopb` package stops at 0.4.9.1, and the
+`nanopb-0.4.9.2` tag carries no Python packaging metadata at its root, so
+`pip install git+https://github.com/nanopb/nanopb@nanopb-0.4.9.2` fails with "does not appear
+to be a Python project". `versions.json` nevertheless recorded that git specification as the
+install route, and a fresh machine following it could not regenerate anything.
+
+**The generator is the `generator/` directory of a checkout of the pinned tag, obtained by
+`tools/vendor_nanopb.py --fetch` and run under an interpreter that carries the protobuf and
+grpcio-tools pins in `versions.json`. There is no pip route to the pinned version, and
+`versions.json` no longer claims one.**
+
+`tools/gen_nanopb.py` prefers that checkout because it is provably the same tag the vendored
+runtime came from, and `tools/vendor_nanopb.py --check` verifies the runtime's hashes offline.
+This changes how the generator is obtained, not what it produces: the committed `.pb.c` and
+`.pb.h` are unchanged and `gen_nanopb.py --check` still verifies them. Regeneration needs the
+network once, to fetch the tag; every check runs offline, which keeps W0's clean-checkout
+property for everything CI runs.

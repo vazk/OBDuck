@@ -55,14 +55,14 @@ mismatch. `tools/vendor_nanopb.py` keeps its checkout of the pinned tag under `b
 `gen_nanopb.py` prefers that checkout precisely because it is provably the same tag the
 runtime came from.
 
-> **`versions.json`'s `generator_pip_spec` does not work.** At `nanopb-0.4.9.2` the
+> **There is no pip route to the pinned generator (D-065).** At `nanopb-0.4.9.2` the
 > repository root carries no `setup.py` and no `pyproject.toml`, so
 > `pip install git+https://github.com/nanopb/nanopb@nanopb-0.4.9.2` fails with *"does not
 > appear to be a Python project"*. The PyPI wheel is built by
 > `extra/poetry/poetry_build.sh`, which repackages `generator/` into a `nanopb` module
 > first — and PyPI itself stops at 0.4.9.1, so there is no pip route to the pinned version
-> at all. `tools/vendor_nanopb.py` fetches the tag directly instead. That pin needs a
-> decision; see `rollout/MVP-PLAN-implementation-notes.md`.
+> at all. `tools/vendor_nanopb.py` fetches the tag directly instead, which D-065 records as the
+> route; `versions.json` no longer claims a pip specification.
 
 ## Where it is built
 

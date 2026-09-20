@@ -24,9 +24,9 @@
         "version": "0.4.9.2",
         "git_tag": "nanopb-0.4.9.2",
         "repository": "https://github.com/nanopb/nanopb",
-        "generator_pip_spec": "git+https://github.com/nanopb/nanopb@nanopb-0.4.9.2",
-        "verified": "release tag exists (published 2026-08-25). PyPI's nanopb package stops at 0.4.9.1, so 'pip install nanopb==0.4.9.2' resolves to nothing - the generator installs from the same git tag, which is why the pip spec is written out in full above",
-        "note": "D-059: the runtime (three .c files and their headers) is vendored into lib_firmware at this tag, and the Python generator is installed with pip at the same version. nanopb is NOT published on the Espressif component registry under nanopb/nanopb or espressif/nanopb, and the 0.4.9.2 tag ships no idf_component.yml, so no build step may assume a registry fetch. Firmware only - the Console generates from the same .proto with ts_proto below."
+        "generator_source": "generator/ inside a checkout of git_tag, fetched by tools/vendor_nanopb.py --fetch (D-065). There is no pip route to this version: PyPI stops at 0.4.9.1 and the tag carries no Python packaging metadata at its root",
+        "verified": "release tag exists (published 2026-08-25). The committed .pb.c/.pb.h are verified by tools/gen_nanopb.py --check whenever that checkout is present, and it skips loudly when it is not",
+        "note": "D-059 vendors the runtime (three .c files and their headers) into lib_firmware at this tag; D-065 records that the generator is run from a fetched checkout of the same tag, not installed with pip. nanopb is NOT published on the Espressif component registry under nanopb/nanopb or espressif/nanopb, and the 0.4.9.2 tag ships no idf_component.yml, so no build step may assume a registry fetch. Firmware only - the Console generates from the same .proto with ts_proto below."
     },
 
     "mbedtls": {

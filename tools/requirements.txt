@@ -2,16 +2,17 @@
 #
 #     python3 -m pip install -r tools/requirements.txt
 #
-# THE PIN OF RECORD BELONGS IN versions.json. That file says it is the single
-# source of truth for versions and that no version may be duplicated into a
-# script or a document, and it is right. It has no Python-package section yet,
-# and pip needs a file, so this is the stopgap: whoever owns versions.json
-# should add the package there and either generate this file from it or delete
-# it. Recorded in rollout/MVP-PLAN-implementation-notes.md.
+# PyYAML is the only package the checks need: tools/gen_schema.py, check_slots.py,
+# run_vectors.py and the test suite are otherwise standard library. CI installs this file
+# before the schema targets (.github/workflows/ci.yml).
 #
-# Everything else the toolchain uses is in the standard library. protoc is a
-# separate native tool, pinned in versions.json at 29.0:
-# tools/check_proto_options.py reads its descriptor output rather than depending
-# on the protobuf Python package, and nanopb itself is not required to run any
-# check in this directory.
+# The nanopb generator is deliberately NOT here. There is no pip route to the pinned
+# version (D-065): PyPI stops at 0.4.9.1 and the pinned tag carries no Python packaging
+# metadata. Regenerating the committed .pb.c/.pb.h needs a checkout of that tag, obtained by
+# `python3 tools/vendor_nanopb.py --fetch`, plus the protobuf and grpcio-tools pins recorded
+# in versions.json under "protobuf". Checking them needs nothing beyond this file.
+#
+# The pin of record for shared versions is versions.json. This file exists because pip
+# needs a file; it repeats one pin, and that pin must match versions.json's python section
+# when one is added there.
 PyYAML==6.0.3

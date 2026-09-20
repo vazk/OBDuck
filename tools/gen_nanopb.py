@@ -30,15 +30,12 @@ Two properties are enforced rather than assumed, because both fail silently:
     `.options` beside a `.proto` stops being discoverable, and it is why this
     script counts callbacks in its own output and fails on the first one.
 
-Finding the generator. `versions.json` records
-`git+https://github.com/nanopb/nanopb@nanopb-0.4.9.2` as the install spec, and
-**that spec does not work**: the nanopb repository root carries no `setup.py`
-and no `pyproject.toml` at that tag, so pip reports "does not appear to be a
-Python project". The PyPI wheel is built by `extra/poetry/poetry_build.sh`,
-which repackages `generator/` into a `nanopb` module first. See
-`rollout/MVP-PLAN-implementation-notes.md`; that pin needs a decision. Until it
-has one, this script accepts either source and version-checks whichever it
-finds:
+Finding the generator. There is no pip route to the pinned version (D-065): the
+nanopb repository root carries no `setup.py` and no `pyproject.toml` at that tag,
+so pip reports "does not appear to be a Python project", and PyPI stops at
+0.4.9.1. The route of record is a checkout of the tag, fetched by
+`tools/vendor_nanopb.py --fetch`; `versions.json` says so. This script accepts
+either source below and version-checks whichever it finds:
 
     --nanopb-root DIR / OBDUCK_NANOPB_ROOT   a checkout of the pinned tag
     protoc-gen-nanopb on PATH                a pip install, by whatever means
