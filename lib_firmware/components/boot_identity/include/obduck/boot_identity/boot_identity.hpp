@@ -95,9 +95,13 @@ struct CommandResult {
 };
 
 // How many distinct in-flight (sender, request) results are remembered. MVP has one command
-// authority - the Console over direct USB - so this is generous; a full cache evicts the
-// oldest entry, which costs a retry its cached answer and never applies anything twice,
-// because the boot nonce and request ID still have to match to be accepted at all.
+// authority - the Console over direct USB - so this is generous. A full cache evicts the
+// oldest entry, and a retry of an evicted request EXECUTES AGAIN: the target cannot tell
+// it from a new request. That is acceptable only because of D-064, which makes every
+// state-changing command idempotent by domain state, so a second execution changes
+// nothing. This cache is a best-effort optimisation that returns the recorded answer
+// while it still has it; it is not the mechanism that prevents a double apply, and no
+// caller may rely on it as one.
 constexpr std::size_t RESULT_CACHE_ENTRIES = 16;
 
 class CommandTarget {

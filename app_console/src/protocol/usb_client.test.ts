@@ -103,6 +103,13 @@ const negotiate = (client: UsbClient): number => {
     return request.request_id;
 };
 
+// Like negotiate(), for a client whose ids come from a scripted draw list: the Hello draw
+// is consumed from the front of that list first.
+const negotiate_with_draws = (client: UsbClient, draws: number[]): void => {
+    draws.unshift(0x7777);
+    negotiate(client);
+};
+
 describe("Hello negotiation", () => {
     it("records the device identity and opens the gate", () => {
         const client = new UsbClient();
@@ -245,8 +252,34 @@ describe("Hello negotiation", () => {
 });
 
 describe("request identity", () => {
+    it("draws each id from the random source, skipping zero and ids still pending", () => {
+        // D-064: ids are random so a restarted Console can never resume the sequence of
+        // a previous process inside one Hub boot. The source is injectable so the two
+        // rules layered on it are provable: zero is not a request id, and an id still
+        // awaiting its response is not reused within the connection.
+        const draws = [0, 5, 5, 9];
+        const client = new UsbClient({ random_request_id: () => draws.shift() ?? 0x1234 });
+        negotiate_with_draws(client, draws);
+        const first = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        expect((first as { request_id: number }).request_id).toBe(5);
+        const second = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        expect((second as { request_id: number }).request_id).toBe(9);
+    });
+
+    it("gives two Consoles started fresh different first ids", () => {
+        // The defect this replaces: a counter that began at one in every process, so a
+        // restarted Console sent a new command under an id the Hub had already answered.
+        const one = new UsbClient();
+        const two = new UsbClient();
+        const first = one.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        const second = two.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        expect((first as { request_id: number }).request_id).not.toBe(
+            (second as { request_id: number }).request_id
+        );
+    });
+
     it("issues nonzero ids and never reuses one inside a connection", () => {
-        const client = new UsbClient({ first_request_id: 1 });
+        const client = new UsbClient();
         negotiate(client);
         const seen = new Set<number>();
         for (let index = 0; index < 50; index += 1) {

@@ -221,7 +221,11 @@ OBDUCK_TEST(a_get_status_never_enters_the_duplicate_result_cache) {
                  CommandVerdict::ACCEPT_AND_EXECUTE);
 }
 
-OBDUCK_TEST(the_cache_is_bounded_and_evicts_oldest_first_without_ever_double_applying) {
+OBDUCK_TEST(the_cache_is_bounded_and_a_retry_of_an_evicted_request_executes_again) {
+    // Named for what the cache actually guarantees. An earlier name claimed it never
+    // double applied while the assertions below showed the evicted retry executing; D-064
+    // makes that execution harmless by making every command idempotent by domain state,
+    // and this cache is only an optimisation on top of that.
     CommandTarget target;
     const BootNonce current = nonce_of(0x14);
     const SenderId console = sender_of(6);
@@ -245,8 +249,8 @@ OBDUCK_TEST(the_cache_is_bounded_and_evicts_oldest_first_without_ever_double_app
         OBDUCK_CHECK_EQ(static_cast<int>(cached.bytes[0]), static_cast<int>(index));
     }
 
-    // One more evicts the oldest. Its retry re-executes rather than returning a wrong
-    // cached value, and the cache never grows.
+    // One more evicts the oldest. Its retry re-executes (harmless under D-064) rather than
+    // returning a wrong cached value, and the cache never grows.
     OBDUCK_CHECK(target.evaluate(CommandClass::STATE_CHANGING, console, current, 999, cached) ==
                  CommandVerdict::ACCEPT_AND_EXECUTE);
     target.record_result(CommandClass::STATE_CHANGING, console, 999, result_of(0xff));

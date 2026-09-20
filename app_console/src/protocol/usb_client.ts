@@ -93,8 +93,10 @@ interface PendingRequest {
 
 export interface UsbClientOptions {
     origin: TransportOriginValue;
-    /** First request id. Deliberately injectable so a test is deterministic. */
-    first_request_id: number;
+    /** Returns a 32-bit unsigned integer. D-064: request ids are random, so a restarted
+     * Console never resumes the sequence of a previous process inside one Hub boot.
+     * Injectable so a test is deterministic; the default is the platform CSPRNG. */
+    random_request_id: () => number;
 }
 
 /** Whether a device's advertised range includes the major this Console speaks. The minor is
@@ -104,21 +106,23 @@ const range_covers_this_console = (range: ProtocolRange | null): boolean =>
 
 const DEFAULT_OPTIONS: UsbClientOptions = {
     origin: TRANSPORT_ORIGIN.LOCAL_USB,
-    first_request_id: 1
+    random_request_id: () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0] ?? 0
 };
+
+/** How many draws a request id may take before the source is declared broken. A source that
+ * keeps returning zero or a pending id is a bug, not something to spin on. */
+const MAX_REQUEST_ID_DRAWS = 64;
 
 export class UsbClient {
     private readonly reader = new RecordReader();
     private readonly pending = new Map<number, PendingRequest>();
     private readonly options: UsbClientOptions;
-    private next_id: number;
     private negotiated: HelloResponse | null = null;
 
     readonly telemetry = new TelemetrySink();
 
     constructor(options: Partial<UsbClientOptions> = {}) {
         this.options = { ...DEFAULT_OPTIONS, ...options };
-        this.next_id = this.options.first_request_id;
     }
 
     get hello_completed(): boolean {
@@ -296,11 +300,18 @@ export class UsbClient {
     }
 
     private take_request_id(): number {
-        // Nonzero, and never reused inside one connection: reuse with a different payload is
-        // exactly what the device answers REQUEST_ID_CONFLICT.
-        const id = this.next_id;
-        this.next_id = this.next_id >= 0xffffffff ? 1 : this.next_id + 1;
-        return id;
+        // D-064: random, so a restarted Console never resumes the sequence of a previous
+        // process inside one Hub boot and receives another command's recorded result. Two
+        // rules sit on top of the draw: zero is not a request id, it marks an event; and an
+        // id still awaiting its response is not reused inside the connection, which the
+        // device would answer with REQUEST_ID_CONFLICT.
+        for (let attempt = 0; attempt < MAX_REQUEST_ID_DRAWS; attempt += 1) {
+            const id = this.options.random_request_id() >>> 0;
+            if (id !== 0 && !this.pending.has(id)) {
+                return id;
+            }
+        }
+        throw new Error("UsbClient: the request id source produced no usable id");
     }
 
     private make_request_header(
