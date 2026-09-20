@@ -18,7 +18,7 @@ import type { TransportOriginValue } from "./authority";
 import { encode_record, make_header, RECORD_ERROR, RecordReader } from "./framing";
 import type { UsbHeader } from "./framing";
 import { decode_hello_response, decode_response_preamble, decode_telemetry_event } from "./messages";
-import type { HelloResponse, ResponseStatus, TelemetryEvent } from "./messages";
+import type { HelloResponse, ProtocolRange, ResponseStatus, TelemetryEvent } from "./messages";
 import { TelemetrySink } from "./telemetry_sink";
 import {
     FLAG_EVENT,
@@ -27,7 +27,8 @@ import {
     MAX_PAYLOAD_SIZE,
     MESSAGE_TYPE,
     PROTOCOL_MAJOR,
-    PROTOCOL_MINOR
+    PROTOCOL_MINOR,
+    STATUS_CODE
 } from "./usb_constants";
 
 export interface OutboundAccepted {
@@ -95,6 +96,11 @@ export interface UsbClientOptions {
     /** First request id. Deliberately injectable so a test is deterministic. */
     first_request_id: number;
 }
+
+/** Whether a device's advertised range includes the major this Console speaks. The minor is
+ * deliberately not consulted: D-053 makes a minor difference never a reason to refuse. */
+const range_covers_this_console = (range: ProtocolRange | null): boolean =>
+    range !== null && range.min_major <= PROTOCOL_MAJOR && PROTOCOL_MAJOR <= range.max_major;
 
 const DEFAULT_OPTIONS: UsbClientOptions = {
     origin: TRANSPORT_ORIGIN.LOCAL_USB,
@@ -255,8 +261,16 @@ export class UsbClient {
             this.pending.delete(header.request_id);
 
             if (header.message_type === MESSAGE_TYPE.HELLO) {
+                // Negotiation finishes only on a successful reply whose advertised range covers
+                // this Console's major. The firmware opens its own gate only on its OK path,
+                // and the Console must not be more permissive than the device: an error reply
+                // still carries identity fields, and recording them is not negotiating.
                 const hello = decode_hello_response(payload);
-                if (hello !== null) {
+                if (
+                    hello !== null &&
+                    hello.status.status === STATUS_CODE.OK &&
+                    range_covers_this_console(hello.supported)
+                ) {
                     this.negotiated = hello;
                 }
             }

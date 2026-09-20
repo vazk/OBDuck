@@ -183,7 +183,64 @@ describe("Hello negotiation", () => {
         expect((arrivals[0] as { status: { status: number } }).status.status).toBe(
             STATUS_CODE.UNSUPPORTED_MAJOR
         );
-        expect(client.device?.supported?.max_major).toBe(1);
+        // The reply is surfaced, but it did not finish negotiation: the firmware opens its own
+        // gate only on the OK path, and the Console is not more permissive than the device.
+        expect(client.hello_completed).toBe(false);
+        expect(client.device).toBeNull();
+    });
+
+    it("does not open the gate on a Hello that reports an error", () => {
+        // An INTERNAL_ERROR reply still carries identity fields a naive decoder would happily
+        // record. Recording them is not the same as having negotiated.
+        const client = new UsbClient();
+        const request = client.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        const payload = hello_payload({
+            status: { status: STATUS_CODE.INTERNAL_ERROR, detail_code: 0, human_detail: "" }
+        });
+        const arrivals = client.consume(
+            device_record(MESSAGE_TYPE.HELLO,
+                (request as { request_id: number }).request_id, payload)
+        );
+        expect(arrivals[0]?.kind).toBe("response");
+        expect(client.hello_completed).toBe(false);
+        expect(client.device).toBeNull();
+        // And a state-changing request is still refused before a byte is written.
+        const blocked = client.begin_request(MESSAGE_TYPE.SUBSCRIBE_TELEMETRY, new Uint8Array(0));
+        expect(blocked.ok).toBe(false);
+    });
+
+    it("does not open the gate when the advertised range excludes its own major", () => {
+        const client = new UsbClient();
+        const request = client.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        const payload = hello_payload({ supported: { min_major: 2, max_major: 3, max_minor: 0 } });
+        client.consume(
+            device_record(MESSAGE_TYPE.HELLO,
+                (request as { request_id: number }).request_id, payload)
+        );
+        expect(client.hello_completed).toBe(false);
+    });
+
+    it("does not open the gate when the reply omits the supported range", () => {
+        const client = new UsbClient();
+        const request = client.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        client.consume(
+            device_record(MESSAGE_TYPE.HELLO,
+                (request as { request_id: number }).request_id,
+                hello_payload({ supported: null }))
+        );
+        expect(client.hello_completed).toBe(false);
+    });
+
+    it("opens the gate when the range covers its major, whatever the minor", () => {
+        // D-053: a minor difference is never a reason to refuse.
+        const client = new UsbClient();
+        const request = client.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
+        const payload = hello_payload({ supported: { min_major: 1, max_major: 1, max_minor: 7 } });
+        client.consume(
+            device_record(MESSAGE_TYPE.HELLO,
+                (request as { request_id: number }).request_id, payload)
+        );
+        expect(client.hello_completed).toBe(true);
     });
 });
 
