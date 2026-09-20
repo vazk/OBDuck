@@ -24,7 +24,9 @@ Two generators write into `generated/`, and each has a `--check` mode that CI ru
 
 `slots.lock.json` and everything in `generated/` are committed on purpose. The registry is
 what makes invariant 7 enforceable *across commits* rather than only within one, and the
-generated sources are what lets the firmware build offline.
+generated sources are what lets the firmware build offline. The registry is written only by
+`gen_schema.py --update-lock`; `--check` and `tools/check_slots.py` both fail when it does not
+record what `signals.yaml` says, so an appended slot cannot be committed unrecorded.
 
 ## Two kinds of vector, and why the difference matters
 

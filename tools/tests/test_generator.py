@@ -212,6 +212,22 @@ class AddOneSignalTests(unittest.TestCase):
             0,
         )
 
+    def test_check_fails_when_the_registry_does_not_record_an_appended_slot(self):
+        # The trap: edit signals.yaml, regenerate the artifacts, commit both, forget
+        # --update-lock. Every artifact is current and the new slot is unprotected. --check
+        # must say so.
+        self.append_signal()
+        regenerated = self.generate("--quiet")
+        self.assertEqual(regenerated.returncode, 0, regenerated.stdout + regenerated.stderr)
+
+        completed = self.generate("--check", "--quiet")
+        output = completed.stdout + completed.stderr
+        self.assertNotEqual(completed.returncode, 0, "--check passed with a stale registry")
+        self.assertIn("registry is stale", output)
+
+        self.assertEqual(self.generate("--update-lock", "--quiet").returncode, 0)
+        self.assertEqual(self.generate("--check", "--quiet").returncode, 0)
+
     def test_a_gauge_can_resolve_a_signal_added_after_its_firmware_was_built(self):
         # Invariant 8: layouts reference signals by name, resolved through the
         # dictionary. The generated lookup is the mechanism that makes it true.

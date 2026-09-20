@@ -36,9 +36,44 @@ class SlotCheckTests(unittest.TestCase):
         completed = support.run_tool("check_slots.py")
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_a_legal_append_passes(self):
+    def test_a_legal_append_is_not_a_violation_but_leaves_the_registry_stale(self):
+        # The append breaks no rule, so it is not reported as an invariant-7 violation. But
+        # until --update-lock records the new slot the durable record is incomplete, and a
+        # later renumbering of that slot would go unnoticed. So the check still fails, and
+        # says why.
         completed = self.check(fixture("legal_append.yaml"), BASELINE_LOCK)
-        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        output = completed.stdout + completed.stderr
+        self.assertNotEqual(completed.returncode, 0, output)
+        self.assertNotIn("FAIL — invariant 7", output)
+        self.assertIn("registry is stale", output)
+        self.assertIn("slot 3 ('intake_air_c') is not recorded", output)
+
+    def test_retiring_an_active_locked_slot_is_a_legal_transition(self):
+        # The supported workflow: an active locked signal becomes a tombstone. The registry
+        # entry is still active, the tombstone has no source, and that difference is the
+        # retirement itself, not a rename. Before this test the check read it as
+        # "source changed" and blocked every retirement.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        candidate = os.path.join(directory.name, "retire_coolant.yaml")
+        text = support.read(fixture("baseline.yaml"))
+        active = (
+            "  - slot: 1\n    name: coolant_c\n    unit: degC\n    type: f32\n"
+            "    group: polled_obd\n    max_age_ms: 2000\n    log_hz: 2\n"
+            "    source: {kind: obd_pid, mode: 0x01, pid: 0x05}\n"
+        )
+        tombstone = (
+            "  - slot: 1\n    status: retired\n    name: coolant_c\n    unit: degC\n"
+            "    type: f32\n    retired_in: 2\n    note: Retired by the transition test.\n"
+        )
+        self.assertIn(active, text)
+        support.write(candidate, text.replace(active, tombstone))
+        completed = self.check(candidate, BASELINE_LOCK)
+        output = completed.stdout + completed.stderr
+        self.assertNotIn("source changed", output)
+        self.assertNotIn("FAIL — invariant 7", output)
+        # Not yet recorded, so stale, and nothing else.
+        self.assertIn("registry is stale", output)
 
     def test_a_correct_tombstone_passes(self):
         completed = self.check(fixture("tombstoned.yaml"), TOMBSTONED_LOCK)

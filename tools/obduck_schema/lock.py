@@ -14,6 +14,13 @@ and `source`. Changing any of them requires retiring the slot and appending a ne
 one. `max_age_ms`, `log_hz` and `group` are sampling policy: they may be edited
 in place, and they still change the dictionary identity because the identity is
 the full canonical content.
+
+Two kinds of finding come out of here and they are reported differently. A
+*violation* is invariant 7 broken: a slot renumbered, reused, deleted, un-retired,
+or an identity field changed in place. A *stale* registry has broken no rule but
+does not yet record what `signals.yaml` says, typically an appended slot committed
+without `--update-lock`; until it is recorded the new slot is unprotected, so CI
+fails on that too, with a message that says which command to run.
 """
 
 import json
@@ -81,8 +88,11 @@ def check_dictionary(dictionary, locked):
             )
             continue
         identity = signal.identity()
-        # A retired entry has no source: it says only "this index is spent".
-        fields = IDENTITY_FIELDS if entry["status"] != "retired" else ("name", "unit", "type")
+        # A retired entry has no source: it says only "this index is spent". That is true
+        # whether the registry already records the retirement or signals.yaml is making it
+        # now; the active-to-retired transition is the one legal way a source disappears.
+        retired = entry["status"] == "retired" or signal.status == "retired"
+        fields = ("name", "unit", "type") if retired else IDENTITY_FIELDS
         for field in fields:
             if identity[field] != entry.get(field, ""):
                 violations.append(
@@ -117,6 +127,30 @@ def check_dictionary(dictionary, locked):
     return violations
 
 
+def stale_entries(dictionary, locked):
+    """What `--update-lock` would add or change. Empty when the registry is current.
+
+    Distinct from `check_dictionary`: nothing here is a violation. It exists because a
+    legal append committed without updating the registry passes every rule and leaves
+    the new slot unrecorded, which is the one state the registry must never be in.
+    """
+    expected = {entry["slot"]: entry for entry in build(dictionary)["slots"]}
+    recorded = {entry["slot"]: entry for entry in locked.get("slots", [])}
+    stale = []
+    for slot_index, entry in sorted(expected.items()):
+        current = recorded.get(slot_index)
+        if current is None:
+            stale.append("slot {0} ('{1}') is not recorded".format(slot_index, entry["name"]))
+        elif current != entry:
+            changed = sorted(key for key in entry if current.get(key) != entry.get(key))
+            stale.append(
+                "slot {0} ('{1}') is recorded with a different {2}".format(
+                    slot_index, entry["name"], ", ".join(changed)
+                )
+            )
+    return stale
+
+
 def compare_registries(committed, current):
     """Check that `current` only ever grew relative to `committed`.
 
@@ -135,7 +169,8 @@ def compare_registries(committed, current):
                 )
             )
             continue
-        fields = IDENTITY_FIELDS if entry.get("status") != "retired" else ("name", "unit", "type")
+        retired = entry.get("status") == "retired" or present.get("status") == "retired"
+        fields = ("name", "unit", "type") if retired else IDENTITY_FIELDS
         for field in fields:
             if present.get(field, "") != entry.get(field, ""):
                 violations.append(

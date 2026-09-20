@@ -168,10 +168,22 @@ def _check_lock(dictionary, arguments):
             file=sys.stderr,
         )
         return 3
-    violations = lock.check_dictionary(dictionary, lock.load(arguments.lock))
+    locked = lock.load(arguments.lock)
+    violations = lock.check_dictionary(dictionary, locked)
     if violations:
         _print_violations(violations)
         return 3
+    stale = lock.stale_entries(dictionary, locked)
+    if stale and arguments.check:
+        # Only --check fails on this. A plain generation with a stale registry is the
+        # ordinary middle of an edit; --update-lock is what records it.
+        print(
+            "gen_schema: slot registry is stale (run tools/gen_schema.py --update-lock):",
+            file=sys.stderr,
+        )
+        for entry in stale:
+            print("    {0}".format(entry), file=sys.stderr)
+        return 1
     return None
 
 

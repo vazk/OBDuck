@@ -4,12 +4,14 @@
 Fails when a slot is renumbered, reused, deleted, un-retired, or when a signal's
 name, unit, type or source changed in place — which is a rename, not an edit.
 Also checks that the committed registry itself only ever grew, so a violation
-cannot be laundered by regenerating the registry in the same commit.
+cannot be laundered by regenerating the registry in the same commit, and that
+the registry records every slot signals.yaml has: an appended slot the registry
+does not record is unprotected, so a stale registry fails too.
 
     python3 tools/check_slots.py
 
-Exit status is 0 when the dictionary is append-only, 1 when it is not, and 2 when
-the schema itself does not load.
+Exit status is 0 when the dictionary is append-only and the registry is current,
+1 when either is not, and 2 when the schema itself does not load.
 """
 
 import argparse
@@ -58,6 +60,18 @@ def main(argv=None):
         print(
             "\n    Retire the old slot and append a new one. A retired slot stays tombstoned\n"
             "    in signals.yaml forever; it is never deleted and never reused.",
+            file=sys.stderr,
+        )
+        return 1
+
+    stale = lock.stale_entries(dictionary, locked)
+    if stale:
+        print("check_slots: registry is stale — it does not record signals.yaml as it stands", file=sys.stderr)
+        for entry in stale:
+            print("    {0}".format(entry), file=sys.stderr)
+        print(
+            "\n    Nothing here breaks invariant 7, but an unrecorded slot is unprotected. Run\n"
+            "    'python3 tools/gen_schema.py --update-lock' and commit slots.lock.json.",
             file=sys.stderr,
         )
         return 1
