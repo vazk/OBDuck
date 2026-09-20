@@ -32,6 +32,7 @@ DEFAULT_VECTORS = os.path.join(REPO_ROOT, "schema", "testvectors")
 DEFAULT_PROFILE_ROOT = os.path.join(REPO_ROOT, "schema", "vehicle")
 
 IDENTITY_FILE = "sigdict_identity_v1.json"
+TOMBSTONE_FILE = "sigdict_tombstone_v1.json"
 DECODE_FILE = "signal_decode_v1.json"
 
 
@@ -50,7 +51,7 @@ class Results:
         self.failures.append("{0}: {1}".format(name, detail))
 
 
-def run_identity_vector(path, results):
+def run_identity_vector(path, results, label="identity"):
     with open(path, "r", encoding="utf-8") as handle:
         document = json.load(handle)
 
@@ -59,14 +60,14 @@ def run_identity_vector(path, results):
     data = text.encode("utf-8")
 
     results.check(
-        "identity/canonical_form",
+        label + "/canonical_form",
         document.get("canonical_form") == canonical.CANONICAL_TAG,
         "vector declares {0}, this implementation writes {1}".format(
             document.get("canonical_form"), canonical.CANONICAL_TAG
         ),
     )
     results.check(
-        "identity/length",
+        label + "/length",
         len(data) == expected["canonical_length_bytes"],
         "{0} bytes, vector says {1}".format(len(data), expected["canonical_length_bytes"]),
     )
@@ -74,12 +75,12 @@ def run_identity_vector(path, results):
     try:
         entries = canonical.parse(text)
     except ValueError as error:
-        results.fail("identity/parse", str(error))
+        results.fail(label + "/parse", str(error))
         entries = []
 
     digest = hashlib.sha256(data).hexdigest()
     results.check(
-        "identity/sha256",
+        label + "/sha256",
         digest == expected["canonical_sha256_hex"],
         "computed {0}, vector says {1}".format(digest, expected["canonical_sha256_hex"]),
     )
@@ -90,7 +91,7 @@ def run_identity_vector(path, results):
         for field in ("name", "unit", "type", "status"):
             key = "{0}.{1}".format(prefix, field)
             results.check(
-                "identity/{0}".format(key),
+                "{0}/{1}".format(label, key),
                 lookup.get(key) == str(slot[field]),
                 "canonical text has {0!r}, vector table says {1!r}".format(
                     lookup.get(key), slot[field]
@@ -98,7 +99,7 @@ def run_identity_vector(path, results):
             )
 
     for case in document.get("negative", []):
-        name = "identity/negative/{0}".format(case["name"])
+        name = "{0}/negative/{1}".format(label, case["name"])
         candidate = case["canonical_text"]
         if case["expect"] == "reject":
             try:
@@ -230,7 +231,8 @@ def main(argv=None):
 
     identity_path = os.path.join(arguments.vectors, IDENTITY_FILE)
     decode_path = os.path.join(arguments.vectors, DECODE_FILE)
-    for path in (identity_path, decode_path):
+    tombstone_path = os.path.join(arguments.vectors, TOMBSTONE_FILE)
+    for path in (identity_path, decode_path, tombstone_path):
         if not os.path.exists(path):
             print("run_vectors: missing vector file {0}".format(path), file=sys.stderr)
             return 2
@@ -238,6 +240,7 @@ def main(argv=None):
     try:
         run_identity_vector(identity_path, results)
         run_decode_vector(decode_path, dictionary, profile, results)
+        run_identity_vector(tombstone_path, results, label="tombstone")
     except (KeyError, ValueError, TypeError) as error:
         results.fail("vector_file", "malformed vector: {0}".format(error))
 

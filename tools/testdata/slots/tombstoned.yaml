@@ -44,7 +44,7 @@ signals:
     name: mil_on
     unit: bool
     type: bool
-    retired_in: fixture revision 2
+    retired_in: 2
     note: >-
       Superseded by slot 3, which reports the lamp and the stored-DTC count
       rather than the lamp alone. Tombstoned here forever.

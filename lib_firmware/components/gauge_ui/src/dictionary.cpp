@@ -158,8 +158,15 @@ constexpr uint16_t ACTIVE_SLOT_REQUIRED_KEYS =
     SLOT_KEY_STATUS | SLOT_KEY_NAME | SLOT_KEY_UNIT | SLOT_KEY_TYPE | SLOT_KEY_GROUP |
     SLOT_KEY_MAX_AGE | SLOT_KEY_LOG_HZ | SLOT_KEY_SOURCE;
 
-// A tombstone says "never interpret this index" and nothing else is required of it.
-constexpr uint16_t RETIRED_SLOT_REQUIRED_KEYS = SLOT_KEY_STATUS;
+// D-062: a tombstone is exactly four lines. The name is required because name reservation
+// is part of the contract - the duplicate-name check and the refusal to resolve a retired
+// name both depend on it - and unit and type are the values the slot had when active. The
+// active-only keys are refused on a tombstone: a tombstone carrying them would be a second
+// spelling of one dictionary, and the generator never produces one.
+constexpr uint16_t RETIRED_SLOT_REQUIRED_KEYS =
+    SLOT_KEY_STATUS | SLOT_KEY_NAME | SLOT_KEY_UNIT | SLOT_KEY_TYPE;
+constexpr uint16_t ACTIVE_ONLY_KEYS =
+    SLOT_KEY_GROUP | SLOT_KEY_MAX_AGE | SLOT_KEY_LOG_HZ | SLOT_KEY_SOURCE;
 
 enum DictionaryKeyBit : uint16_t {
     DICT_KEY_NAME = 1u << 0,
@@ -399,6 +406,10 @@ ParseStatus SignalDictionary::parse(const uint8_t* canonical_text, std::size_t l
                     if ((slot_keys_seen & required) != required) {
                         return ParseStatus::MALFORMED;
                     }
+                    if (signals_[signal_count_ - 1].status == SignalStatus::RETIRED &&
+                        (slot_keys_seen & ACTIVE_ONLY_KEYS) != 0) {
+                        return ParseStatus::MALFORMED;
+                    }
                 }
                 if (slot_index <= highest_slot_seen) {
                     return ParseStatus::INCONSISTENT;  // not ascending, or a repeat
@@ -586,6 +597,10 @@ ParseStatus SignalDictionary::parse(const uint8_t* canonical_text, std::size_t l
                                       ? ACTIVE_SLOT_REQUIRED_KEYS
                                       : RETIRED_SLOT_REQUIRED_KEYS;
         if ((slot_keys_seen & required) != required) {
+            return ParseStatus::MALFORMED;
+        }
+        if (signals_[signal_count_ - 1].status == SignalStatus::RETIRED &&
+            (slot_keys_seen & ACTIVE_ONLY_KEYS) != 0) {
             return ParseStatus::MALFORMED;
         }
     }

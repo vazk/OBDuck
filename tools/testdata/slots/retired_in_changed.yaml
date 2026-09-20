@@ -1,0 +1,59 @@
+# BROKEN FIXTURE: tombstoned.yaml with the tombstone's retirement point rewritten.
+#
+# The registry records when a slot was retired and freezes it (D-062). Rewriting
+# it later is a change to the append-only history, so the check must refuse it.
+
+format: obduck/signal-dictionary/v1
+
+dictionary:
+  name: fixture_baseline
+  revision: 1
+  topic_id: 1
+  topic_name: powertrain
+  vehicle_profile: subaru-wrx-sti-2014
+  provisional: true
+  provisional_reason: Test fixture. Never a real dictionary.
+
+acquisition_groups:
+  - name: passive_engine
+    rate_hz: 50
+  - name: polled_obd
+    rate_hz: 5
+
+signals:
+  - slot: 0
+    name: engine_rpm
+    unit: rpm
+    type: f32
+    group: passive_engine
+    max_age_ms: 200
+    log_hz: 50
+    source: {kind: dbc_signal, message: ENGINE_DATA, signal: EngineSpeed}
+
+  - slot: 1
+    name: coolant_c
+    unit: degC
+    type: f32
+    group: polled_obd
+    max_age_ms: 2000
+    log_hz: 2
+    source: {kind: obd_pid, mode: 0x01, pid: 0x05}
+
+  - slot: 2
+    status: retired
+    name: mil_on
+    unit: bool
+    type: bool
+    retired_in: 3
+    note: >-
+      Superseded by slot 3, which reports the lamp and the stored-DTC count
+      rather than the lamp alone. Tombstoned here forever.
+
+  - slot: 3
+    name: mil_state
+    unit: bool
+    type: bool
+    group: polled_obd
+    max_age_ms: 5000
+    log_hz: 1
+    source: {kind: obd_pid, mode: 0x01, pid: 0x01, bit: 7}

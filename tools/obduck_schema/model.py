@@ -241,7 +241,7 @@ class Signal:
         self.log_hz = None
         self.source = None
         self.description = ""
-        self.retired_in = ""
+        self.retired_in = None
         self.note = ""
 
     @property
@@ -482,7 +482,9 @@ def _load_signal(entry, dictionary, path):
         if float(signal.log_hz) <= 0.0:
             entry["log_hz"].fail("log_hz must be greater than zero")
     else:
-        signal.retired_in = entry["retired_in"].as_text()
+        # D-062: registry provenance, compared there and frozen there, so it has one
+        # spelling. It is not part of the canonical form.
+        signal.retired_in = entry["retired_in"].as_uint(0, MAX_DICTIONARY_REVISION)
         signal.note = entry["note"].as_text()
 
     return signal

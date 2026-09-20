@@ -106,6 +106,28 @@ inline std::string canonical_text_with_appended_signal(const std::string& base,
     return appended;
 }
 
+// Retires one active slot of a canonical text the way the generator does (D-062): the
+// status flips to retired and the four active-only lines are removed, leaving exactly
+// status, name, unit and type. Flipping the status alone produced a shape the generator
+// never emits, and a test that leaned on the parser accepting it hid the mismatch.
+inline std::string canonical_text_with_slot_retired(const std::string& text,
+                                                    const char* slot_line_prefix) {
+    const std::string prefix = std::string("slot.") + slot_line_prefix + ".";
+    std::string result = with_replacement(text, prefix + "status=active\n",
+                                          prefix + "status=retired\n");
+    const char* active_only[] = {"group=", "max_age_ms=", "log_hz=", "source="};
+    for (const char* key : active_only) {
+        const std::size_t start = result.find(prefix + key);
+        if (start == std::string::npos) {
+            std::fprintf(stderr, "fixture text has no %s%s line\n", prefix.c_str(), key);
+            std::abort();
+        }
+        const std::size_t end = result.find('\n', start);
+        result.erase(start, end - start + 1);
+    }
+    return result;
+}
+
 // The expected identity of the committed dictionary, read from the committed vector.
 inline std::vector<uint8_t> committed_identity_bytes() {
     const vectors::JsonValue vector = vectors::load_vector("sigdict_identity_v1.json");

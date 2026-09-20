@@ -27,6 +27,7 @@ class VectorRunnerTests(unittest.TestCase):
         self.assertIn("identity/sha256", output)
         self.assertIn("decode/coolant_c", output)
         self.assertIn("decode/negative/short_dbc_frame", output)
+        self.assertIn("tombstone/sha256", output)
 
     def test_the_invalid_corpus_says_so_in_the_file(self):
         for name in os.listdir(INVALID_VECTORS):
@@ -48,7 +49,7 @@ class VectorRunnerTests(unittest.TestCase):
         completed = support.run_tool("run_vectors.py", "--vectors", INVALID_VECTORS)
         self.assertEqual(completed.returncode, 1, completed.stdout + completed.stderr)
         summary = (completed.stdout + completed.stderr).splitlines()[0]
-        self.assertIn("3 failed", summary, completed.stdout + completed.stderr)
+        self.assertIn("4 failed", summary, completed.stdout + completed.stderr)
 
 
 class VectorContentTests(unittest.TestCase):

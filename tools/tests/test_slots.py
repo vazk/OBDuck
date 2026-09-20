@@ -97,6 +97,10 @@ class SlotCheckTests(unittest.TestCase):
     def test_un_retiring_a_slot_is_rejected(self):
         self.assert_rejected("unretired.yaml", TOMBSTONED_LOCK, "retired and is now active")
 
+    def test_rewriting_a_recorded_retirement_point_is_rejected(self):
+        # D-062: retired_in leaves the canonical form and is frozen in the registry instead.
+        self.assert_rejected("retired_in_changed.yaml", TOMBSTONED_LOCK, "retired_in changed")
+
     def test_deleting_a_tombstone_is_rejected(self):
         self.assert_rejected("deleted_tombstone.yaml", TOMBSTONED_LOCK, "stays tombstoned")
 

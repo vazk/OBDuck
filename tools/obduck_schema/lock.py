@@ -13,7 +13,9 @@ re-baselining; `tools/gen_schema.py --update-lock` is the only writer.
 and `source`. Changing any of them requires retiring the slot and appending a new
 one. `max_age_ms`, `log_hz` and `group` are sampling policy: they may be edited
 in place, and they still change the dictionary identity because the identity is
-the full canonical content.
+the full canonical content. A retired entry also records `retired_in`, the revision
+that retired it; that is provenance rather than identity (D-062), and it is frozen
+here because the registry is the append-only history.
 
 Two kinds of finding come out of here and they are reported differently. A
 *violation* is invariant 7 broken: a slot renumbered, reused, deleted, un-retired,
@@ -41,6 +43,8 @@ def build(dictionary):
     for signal in sorted(dictionary.signals, key=lambda item: item.slot):
         entry = {"slot": signal.slot, "status": signal.status}
         entry.update(signal.identity())
+        if not signal.is_active:
+            entry["retired_in"] = signal.retired_in
         slots.append(entry)
     return {
         "format": LOCK_FORMAT,
@@ -105,6 +109,18 @@ def check_dictionary(dictionary, locked):
             violations.append(
                 "slot {0} ('{1}') was retired and is now {2}. A retired slot is never "
                 "reused.".format(slot_index, entry["name"], signal.status)
+            )
+        if (
+            entry["status"] == "retired"
+            and signal.status == "retired"
+            and "retired_in" in entry
+            and entry["retired_in"] != signal.retired_in
+        ):
+            violations.append(
+                "slot {0}: retired_in changed from {1} to {2}. When a slot was retired is "
+                "append-only history and is never rewritten (D-062).".format(
+                    slot_index, entry["retired_in"], signal.retired_in
+                )
             )
 
     highest_locked = max(locked_slots) if locked_slots else -1
@@ -181,6 +197,17 @@ def compare_registries(committed, current):
         if entry.get("status") == "retired" and present.get("status") != "retired":
             violations.append(
                 "registry slot {0} ('{1}') was un-retired".format(slot_index, entry.get("name", "?"))
+            )
+        if (
+            entry.get("status") == "retired"
+            and present.get("status") == "retired"
+            and "retired_in" in entry
+            and present.get("retired_in") != entry.get("retired_in")
+        ):
+            violations.append(
+                "registry slot {0}: retired_in was rewritten from {1} to {2}".format(
+                    slot_index, entry.get("retired_in"), present.get("retired_in")
+                )
             )
     return violations
 

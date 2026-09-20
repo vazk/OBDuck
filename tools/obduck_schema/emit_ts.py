@@ -50,7 +50,7 @@ def emit(dictionary, canonical_sha256_hex, generator_command):
     add("export interface RetiredSlot {")
     add("    slot: number;")
     add("    name: string;")
-    add("    retired_in: string;")
+    add("    retired_in: number;")
     add("}")
     add("")
     add("export const SIGDICT_PROVISIONAL = {0};".format(
@@ -96,7 +96,7 @@ def emit(dictionary, canonical_sha256_hex, generator_command):
     for signal in retired:
         add(
             "    {{ slot: {0}, name: {1}, retired_in: {2} }},".format(
-                signal.slot, _ts_string(signal.name), _ts_string(signal.retired_in)
+                signal.slot, _ts_string(signal.name), signal.retired_in
             )
         )
     add("];")

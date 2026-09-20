@@ -28,7 +28,7 @@ export interface SignalDescriptor {
 export interface RetiredSlot {
     slot: number;
     name: string;
-    retired_in: string;
+    retired_in: number;
 }
 
 export const SIGDICT_PROVISIONAL = true;

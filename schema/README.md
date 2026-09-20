@@ -28,7 +28,7 @@ generated sources are what lets the firmware build offline. The registry is writ
 `gen_schema.py --update-lock`; `--check` and `tools/check_slots.py` both fail when it does not
 record what `signals.yaml` says, so an appended slot cannot be committed unrecorded.
 
-## Two kinds of vector, and why the difference matters
+## Three kinds of vector, and why the difference matters
 
 `testvectors/` holds both, and confusing them breaks the test suite in a way that looks like a
 real regression:
@@ -36,6 +36,7 @@ real regression:
 | Kind | Files | Rule |
 |---|---|---|
 | **Generated** | `sigdict_identity_v1.json`, `signal_decode_v1.json` | Written by `gen_schema.py`. Editing `signals.yaml` **must** change them; `--check` fails when they are stale |
+| **Generated from a fixture** | `sigdict_tombstone_v1.json` | Written by `gen_schema.py` from `tools/testdata/slots/tombstoned.yaml` (D-062), because the committed dictionary has no retired slot. Editing `signals.yaml` **must not** change it; `--check` still fails when it is stale |
 | **Hand-authored** | the `radio_*`, `usb_*` and `pair_root_kdf_*` files | Written from a specification — `docs/14-wire-format.md` and `docs/17-mvp-usb-protocol.md`. Editing `signals.yaml` **must not** touch them |
 
 There is a third, easy to miss: `../tools/testdata/invalid_vectors/` holds deliberately

@@ -24,7 +24,12 @@ def _write(path, document):
     return text
 
 
-def emit_identity(path, dictionary, canonical_text, sha256_hex, generator_command):
+def _slot_table(dictionary):
+    """The per-slot table a runner compares against the canonical text.
+
+    A retired slot lists exactly the four fields its tombstone carries (D-062). When a
+    slot was retired is provenance and lives in the slot registry, not here.
+    """
     slots = []
     for signal in sorted(dictionary.signals, key=lambda item: item.slot):
         entry = {
@@ -43,9 +48,12 @@ def emit_identity(path, dictionary, canonical_text, sha256_hex, generator_comman
                     "source": signal.source.canonical(),
                 }
             )
-        else:
-            entry["retired_in"] = signal.retired_in
         slots.append(entry)
+    return slots
+
+
+def emit_identity(path, dictionary, canonical_text, sha256_hex, generator_command):
+    slots = _slot_table(dictionary)
 
     document = {
         "spec": "OBDuck signal dictionary identity v1",
@@ -77,6 +85,113 @@ def emit_identity(path, dictionary, canonical_text, sha256_hex, generator_comman
         "negative": _identity_negative_cases(canonical_text),
     }
     return _write(path, document)
+
+
+def emit_tombstone(path, dictionary, canonical_text, sha256_hex, generator_command,
+                   fixture_relative_path):
+    """The tombstone vector: a dictionary with a retired slot, from a fixture (D-062).
+
+    The committed dictionary has no retired slot, so nothing in the identity vector
+    proves that a consumer accepts the four-line tombstone the generator produces or
+    refuses the shapes it must not. This vector is generated from a fixture that has
+    one, and it is checked for staleness by the same `--check` path as the identity
+    vector, so it cannot rot quietly.
+    """
+    retired = [
+        signal for signal in sorted(dictionary.signals, key=lambda item: item.slot)
+        if not signal.is_active
+    ]
+    if not retired:
+        raise ValueError("the tombstone fixture {0} has no retired slot".format(fixture_relative_path))
+
+    document = {
+        "spec": "OBDuck signal dictionary tombstone v1",
+        "generated_by": generator_command,
+        "source_fixture": fixture_relative_path,
+        "canonical_form": canonical.CANONICAL_TAG,
+        "hash": "SHA-256",
+        "rules": [
+            "A retired slot serializes as exactly four lines: status=retired, name, unit, type (D-062).",
+            "No other slot key may appear on a retired slot; retired_in is registry provenance, not identity.",
+            "A retired slot's name is reserved forever and never resolves for a layout.",
+            "Every other rule of the identity vector applies unchanged.",
+        ],
+        "dictionary": {
+            "name": dictionary.name,
+            "revision": dictionary.revision,
+            "topic_id": dictionary.topic_id,
+            "topic_name": dictionary.topic_name,
+            "vehicle_profile": dictionary.vehicle_profile,
+            "provisional": dictionary.provisional,
+        },
+        "expected": {
+            "canonical_sha256_hex": sha256_hex,
+            "canonical_length_bytes": len(canonical_text.encode("ascii")),
+            "canonical_text": canonical_text,
+            "slots": _slot_table(dictionary),
+            "retired_slots": [signal.slot for signal in retired],
+        },
+        "negative": _tombstone_negative_cases(canonical_text, dictionary, retired[0]),
+    }
+    return _write(path, document)
+
+
+def _tombstone_negative_cases(canonical_text, dictionary, tombstone):
+    prefix = "slot.{0:03d}.".format(tombstone.slot)
+    type_line = "{0}type={1}\n".format(prefix, tombstone.type)
+    name_line = "{0}name={1}\n".format(prefix, tombstone.name)
+    status_line = "{0}status=retired\n".format(prefix)
+    for line in (type_line, name_line, status_line):
+        if canonical_text.count(line) != 1:
+            raise ValueError("tombstone fixture lacks the line {0!r}".format(line))
+    first_group = sorted(group.name for group in dictionary.groups)[0]
+    highest = max(signal.slot for signal in dictionary.signals)
+    reuse_prefix = "slot.{0:03d}.".format(highest + 1)
+    reused = canonical_text + "".join(
+        "{0}{1}\n".format(reuse_prefix, line)
+        for line in (
+            "status=active",
+            "name={0}".format(tombstone.name),
+            "unit={0}".format(tombstone.unit),
+            "type={0}".format(tombstone.type),
+            "group={0}".format(first_group),
+            "max_age_ms=1000",
+            "log_hz=1",
+            "source=obd_pid:01.0c",
+        )
+    )
+    return [
+        {
+            "name": "retired_in_inside_the_identity",
+            "expect": "reject",
+            "reason": "retired_in is registry provenance. Inside the canonical form it is an unknown key (D-062).",
+            "canonical_text": canonical_text.replace(type_line, type_line + prefix + "retired_in=2\n"),
+        },
+        {
+            "name": "active_key_on_a_tombstone",
+            "expect": "reject",
+            "reason": "A tombstone carrying an active-only key is a second spelling of one dictionary.",
+            "canonical_text": canonical_text.replace(type_line, type_line + prefix + "group=" + first_group + "\n"),
+        },
+        {
+            "name": "tombstone_without_a_name",
+            "expect": "reject",
+            "reason": "The name is what a tombstone reserves; without it the reservation cannot be enforced.",
+            "canonical_text": canonical_text.replace(name_line, ""),
+        },
+        {
+            "name": "retired_name_reused_by_a_later_slot",
+            "expect": "reject",
+            "reason": "A name is never reused, not even from a retired slot (invariant 7).",
+            "canonical_text": reused,
+        },
+        {
+            "name": "tombstone_relabelled_active",
+            "expect": "reject",
+            "reason": "An active slot carries eight keys; four with status=active is malformed, not a resurrection.",
+            "canonical_text": canonical_text.replace(status_line, prefix + "status=active\n"),
+        },
+    ]
 
 
 def _identity_negative_cases(canonical_text):

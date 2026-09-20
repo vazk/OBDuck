@@ -32,6 +32,7 @@ DEFAULT_OUT_DIR = os.path.join(REPO_ROOT, "tools", "testdata", "invalid_vectors"
 
 IDENTITY_FILE = "sigdict_identity_v1.json"
 DECODE_FILE = "signal_decode_v1.json"
+TOMBSTONE_FILE = "sigdict_tombstone_v1.json"
 
 BANNER = (
     "DELIBERATELY CORRUPT. This file exists so tools/run_vectors.py can be watched failing. "
@@ -110,13 +111,28 @@ def corrupt_decode(document):
     return corrupted
 
 
+def corrupt_tombstone(document):
+    """Corrupt the tombstone vector in one documented way."""
+    corrupted = copy.deepcopy(document)
+    expected = corrupted["expected"]
+    expected["canonical_sha256_hex"] = flip_last_hex_digit(expected["canonical_sha256_hex"])
+    corrupted["deliberately_invalid"] = BANNER
+    corrupted["invalidations"] = [
+        "expected.canonical_sha256_hex has its last hex digit changed, so a correct "
+        "implementation computes a different identity for the tombstoned fixture.",
+    ]
+    return corrupted
+
+
 def build(vectors_dir):
     """Return `{filename: text}` for the whole corrupt corpus."""
     identity = _load(os.path.join(vectors_dir, IDENTITY_FILE))
     decode = _load(os.path.join(vectors_dir, DECODE_FILE))
+    tombstone = _load(os.path.join(vectors_dir, TOMBSTONE_FILE))
     return {
         IDENTITY_FILE: _render(corrupt_identity(identity)),
         DECODE_FILE: _render(corrupt_decode(decode)),
+        TOMBSTONE_FILE: _render(corrupt_tombstone(tombstone)),
     }
 
 

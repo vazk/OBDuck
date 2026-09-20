@@ -25,7 +25,8 @@
       "name": "mil_on",
       "unit": "bool",
       "type": "bool",
-      "source": ""
+      "source": "",
+      "retired_in": 2
     },
     {
       "slot": 3,

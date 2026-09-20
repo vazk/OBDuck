@@ -1,0 +1,107 @@
+{
+  "spec": "OBDuck signal dictionary tombstone v1",
+  "generated_by": "tools/gen_schema.py",
+  "source_fixture": "tools/testdata/slots/tombstoned.yaml",
+  "canonical_form": "obduck/sigdict-canonical/v1",
+  "hash": "SHA-256",
+  "rules": [
+    "A retired slot serializes as exactly four lines: status=retired, name, unit, type (D-062).",
+    "No other slot key may appear on a retired slot; retired_in is registry provenance, not identity.",
+    "A retired slot's name is reserved forever and never resolves for a layout.",
+    "Every other rule of the identity vector applies unchanged."
+  ],
+  "dictionary": {
+    "name": "fixture_baseline",
+    "revision": 1,
+    "topic_id": 1,
+    "topic_name": "powertrain",
+    "vehicle_profile": "subaru-wrx-sti-2014",
+    "provisional": true
+  },
+  "expected": {
+    "canonical_sha256_hex": "79ce6bda9e6acf7d5ecd8d62269bbe6f906b9130e2536ce4beee810f579019e0",
+    "canonical_length_bytes": 910,
+    "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=retired\nslot.002.name=mil_on\nslot.002.unit=bool\nslot.002.type=bool\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\n",
+    "slots": [
+      {
+        "slot": 0,
+        "status": "active",
+        "name": "engine_rpm",
+        "unit": "rpm",
+        "type": "f32",
+        "group": "passive_engine",
+        "max_age_ms": 200,
+        "log_hz": 50.0,
+        "source": "dbc_signal:ENGINE_DATA.EngineSpeed"
+      },
+      {
+        "slot": 1,
+        "status": "active",
+        "name": "coolant_c",
+        "unit": "degC",
+        "type": "f32",
+        "group": "polled_obd",
+        "max_age_ms": 2000,
+        "log_hz": 2.0,
+        "source": "obd_pid:01.05"
+      },
+      {
+        "slot": 2,
+        "status": "retired",
+        "name": "mil_on",
+        "unit": "bool",
+        "type": "bool"
+      },
+      {
+        "slot": 3,
+        "status": "active",
+        "name": "mil_state",
+        "unit": "bool",
+        "type": "bool",
+        "group": "polled_obd",
+        "max_age_ms": 5000,
+        "log_hz": 1.0,
+        "source": "obd_pid:01.01.bit7"
+      }
+    ],
+    "retired_slots": [
+      2
+    ]
+  },
+  "negative": [
+    {
+      "name": "retired_in_inside_the_identity",
+      "expect": "reject",
+      "reason": "retired_in is registry provenance. Inside the canonical form it is an unknown key (D-062).",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=retired\nslot.002.name=mil_on\nslot.002.unit=bool\nslot.002.type=bool\nslot.002.retired_in=2\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\n"
+    },
+    {
+      "name": "active_key_on_a_tombstone",
+      "expect": "reject",
+      "reason": "A tombstone carrying an active-only key is a second spelling of one dictionary.",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=retired\nslot.002.name=mil_on\nslot.002.unit=bool\nslot.002.type=bool\nslot.002.group=passive_engine\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\n"
+    },
+    {
+      "name": "tombstone_without_a_name",
+      "expect": "reject",
+      "reason": "The name is what a tombstone reserves; without it the reservation cannot be enforced.",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=retired\nslot.002.unit=bool\nslot.002.type=bool\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\n"
+    },
+    {
+      "name": "retired_name_reused_by_a_later_slot",
+      "expect": "reject",
+      "reason": "A name is never reused, not even from a retired slot (invariant 7).",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=retired\nslot.002.name=mil_on\nslot.002.unit=bool\nslot.002.type=bool\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\nslot.004.status=active\nslot.004.name=mil_on\nslot.004.unit=bool\nslot.004.type=bool\nslot.004.group=passive_engine\nslot.004.max_age_ms=1000\nslot.004.log_hz=1\nslot.004.source=obd_pid:01.0c\n"
+    },
+    {
+      "name": "tombstone_relabelled_active",
+      "expect": "reject",
+      "reason": "An active slot carries eight keys; four with status=active is malformed, not a resurrection.",
+      "canonical_text": "obduck/sigdict-canonical/v1\ndictionary.name=fixture_baseline\ndictionary.revision=1\ndictionary.vehicle_profile=subaru-wrx-sti-2014\ndictionary.provisional=1\ntopic.id=1\ntopic.name=powertrain\ngroup.passive_engine.rate_hz=50\ngroup.polled_obd.rate_hz=5\nslot.000.status=active\nslot.000.name=engine_rpm\nslot.000.unit=rpm\nslot.000.type=f32\nslot.000.group=passive_engine\nslot.000.max_age_ms=200\nslot.000.log_hz=50\nslot.000.source=dbc_signal:ENGINE_DATA.EngineSpeed\nslot.001.status=active\nslot.001.name=coolant_c\nslot.001.unit=degC\nslot.001.type=f32\nslot.001.group=polled_obd\nslot.001.max_age_ms=2000\nslot.001.log_hz=2\nslot.001.source=obd_pid:01.05\nslot.002.status=active\nslot.002.name=mil_on\nslot.002.unit=bool\nslot.002.type=bool\nslot.003.status=active\nslot.003.name=mil_state\nslot.003.unit=bool\nslot.003.type=bool\nslot.003.group=polled_obd\nslot.003.max_age_ms=5000\nslot.003.log_hz=1\nslot.003.source=obd_pid:01.01.bit7\n"
+    }
+  ],
+  "deliberately_invalid": "DELIBERATELY CORRUPT. This file exists so tools/run_vectors.py can be watched failing. MVP-PLAN.md step 2 makes 'a deliberately invalid vector fails the runner' an exit criterion, because a runner nobody has seen fail proves nothing. Never consume this directory as a real corpus. Generated by tools/make_invalid_vectors.py.",
+  "invalidations": [
+    "expected.canonical_sha256_hex has its last hex digit changed, so a correct implementation computes a different identity for the tombstoned fixture."
+  ]
+}

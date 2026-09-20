@@ -13,7 +13,9 @@
 #include "obduck_test.hpp"
 
 #include <cstring>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 using obduck::gauge_ui::AGE_MS_STALE_UNKNOWN;
 using obduck::gauge_ui::ParseStatus;
@@ -286,22 +288,66 @@ OBDUCK_TEST(a_non_ascii_byte_is_not_canonical) {
     OBDUCK_CHECK(parse_text(dictionary, text) == ParseStatus::NOT_CANONICAL);
 }
 
-OBDUCK_TEST(a_retired_slot_is_a_tombstone_and_never_resolves_by_name) {
-    // Invariant 7. "Never interpret this index" - so a layout naming a retired signal must
-    // find nothing, not a value.
-    const std::string text = with_replacement(committed_canonical_text(),
-                                              "slot.004.status=active\n",
-                                              "slot.004.status=retired\n");
-    SignalDictionary dictionary;
-    OBDUCK_CHECK(parse_text(dictionary, text) == ParseStatus::OK);
-    OBDUCK_CHECK_EQ(static_cast<unsigned>(dictionary.slot_for_name("intake_air_c")),
-                    static_cast<unsigned>(SLOT_INVALID));
+namespace {
 
-    const SignalDescriptor* descriptor = dictionary.descriptor_for_slot(4);
-    OBDUCK_CHECK(descriptor != nullptr);
-    OBDUCK_CHECK(descriptor->status == SignalStatus::RETIRED);
+// D-062: the committed dictionary has no retired slot, so the tombstone form is proved from
+// the vector the generator produces out of a fixture that has one. Not a copy of the
+// generator's text pasted here, and not a tombstone fabricated by flipping `status` on an
+// active slot - that shape is one the generator never emits, and testing it is how the
+// original mismatch went unnoticed.
+obduck::vectors::JsonValue tombstone_vector() {
+    return obduck::vectors::load_vector("sigdict_tombstone_v1.json");
+}
+
+}  // namespace
+
+OBDUCK_TEST(the_tombstone_the_generator_produces_parses_and_never_resolves_by_name) {
+    const obduck::vectors::JsonValue vector = tombstone_vector();
+    const std::string text = vector.at("expected").at("canonical_text").as_string();
+
+    SignalDictionary dictionary;
+    const ParseStatus status = parse_text(dictionary, text);
+    OBDUCK_CHECK_EQ(std::string(parse_status_name(status)), std::string("OK"));
+
+    // Invariant 7. "Never interpret this index": a layout naming a retired signal finds
+    // nothing, not a value, and the tombstone still occupies its index.
+    const obduck::vectors::JsonValue& retired = vector.at("expected").at("retired_slots");
+    OBDUCK_CHECK(retired.size() > 0);
+    for (std::size_t index = 0; index < retired.size(); index++) {
+        const uint8_t slot = static_cast<uint8_t>(retired.at(index).as_uint64());
+        const SignalDescriptor* descriptor = dictionary.descriptor_for_slot(slot);
+        OBDUCK_CHECK(descriptor != nullptr);
+        OBDUCK_CHECK(descriptor->status == SignalStatus::RETIRED);
+        OBDUCK_CHECK_EQ(static_cast<unsigned>(dictionary.slot_for_name(descriptor->name)),
+                        static_cast<unsigned>(SLOT_INVALID));
+    }
+
+    // The identity the Python side computed for the same bytes.
+    const std::vector<uint8_t> expected_identity =
+        vector.at("expected").at("canonical_sha256_hex").as_bytes_from_hex();
+    OBDUCK_CHECK(std::equal(expected_identity.begin(), expected_identity.end(),
+                            dictionary.identity().begin()));
+
     // The other slots keep working.
     OBDUCK_CHECK_EQ(static_cast<unsigned>(dictionary.slot_for_name("engine_rpm")), 0u);
+}
+
+OBDUCK_TEST(every_tombstone_shape_the_vector_forbids_is_refused) {
+    const obduck::vectors::JsonValue vector = tombstone_vector();
+    const obduck::vectors::JsonValue& cases = vector.at("negative");
+    OBDUCK_CHECK(cases.size() >= 5);
+    for (std::size_t index = 0; index < cases.size(); index++) {
+        const obduck::vectors::JsonValue& one = cases.at(index);
+        if (one.at("expect").as_string() != "reject") {
+            continue;
+        }
+        SignalDictionary dictionary;
+        const ParseStatus status = parse_text(dictionary, one.at("canonical_text").as_string());
+        if (status == ParseStatus::OK) {
+            // Names the case that was wrongly accepted.
+            OBDUCK_CHECK_EQ(one.at("name").as_string(), std::string("<refused>"));
+        }
+    }
 }
 
 OBDUCK_TEST(an_empty_or_null_dictionary_is_an_invalid_argument) {

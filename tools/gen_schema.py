@@ -35,6 +35,7 @@ DEFAULT_SIGNALS = os.path.join(REPO_ROOT, "schema", "signals.yaml")
 DEFAULT_OUT_DIR = os.path.join(REPO_ROOT, "schema", "generated")
 DEFAULT_VECTORS_DIR = os.path.join(REPO_ROOT, "schema", "testvectors")
 DEFAULT_LOCK = os.path.join(REPO_ROOT, "schema", "slots.lock.json")
+DEFAULT_TOMBSTONE_FIXTURE = os.path.join(REPO_ROOT, "tools", "testdata", "slots", "tombstoned.yaml")
 DEFAULT_PROFILE_ROOT = os.path.join(REPO_ROOT, "schema", "vehicle")
 
 GENERATOR_COMMAND = "tools/gen_schema.py"
@@ -57,6 +58,11 @@ def build_arguments():
         "--check",
         action="store_true",
         help="write nothing; fail if any generated artifact on disk is stale",
+    )
+    parser.add_argument(
+        "--tombstone-fixture",
+        default=DEFAULT_TOMBSTONE_FIXTURE,
+        help="a dictionary with a retired slot, from which the tombstone vector is generated",
     )
     parser.add_argument(
         "--update-lock",
@@ -111,11 +117,24 @@ def run(arguments):
 
     identity_path = os.path.join(arguments.vectors_dir, "sigdict_identity_v1.json")
     decode_path = os.path.join(arguments.vectors_dir, "signal_decode_v1.json")
+    tombstone_path = os.path.join(arguments.vectors_dir, "sigdict_tombstone_v1.json")
+
+    # D-062: the committed dictionary has no retired slot, so the tombstone form is proved
+    # from a fixture. Generated and checked here, beside the identity vector, so it cannot
+    # rot quietly; it does not depend on signals.yaml.
+    tombstone_dictionary = model.load_dictionary(arguments.tombstone_fixture)
+    tombstone_bytes, tombstone_hex = canonical.identity(tombstone_dictionary)
+    tombstone_text = tombstone_bytes.decode("ascii")
+    tombstone_fixture_relative = os.path.relpath(arguments.tombstone_fixture, REPO_ROOT)
 
     if arguments.check:
         stale = [artifact.path for artifact in artifacts if _differs(artifact)]
         stale += _check_vectors(
             identity_path, decode_path, profile, dictionary, canonical_text, sha256_hex
+        )
+        stale += _check_tombstone_vector(
+            tombstone_path, tombstone_dictionary, tombstone_text, tombstone_hex,
+            tombstone_fixture_relative
         )
         if stale:
             print(
@@ -135,10 +154,14 @@ def run(arguments):
         identity_path, dictionary, canonical_text, sha256_hex, GENERATOR_COMMAND
     )
     emit_vectors.emit_decode(decode_path, profile, dictionary, sha256_hex, GENERATOR_COMMAND)
+    emit_vectors.emit_tombstone(
+        tombstone_path, tombstone_dictionary, tombstone_text, tombstone_hex, GENERATOR_COMMAND,
+        tombstone_fixture_relative
+    )
 
     if not arguments.quiet:
         _report(dictionary, profile, sha256_hex, artifacts + [
-            Artifact(identity_path, ""), Artifact(decode_path, "")
+            Artifact(identity_path, ""), Artifact(decode_path, ""), Artifact(tombstone_path, "")
         ])
     return 0
 
@@ -196,6 +219,17 @@ def _print_violations(violations):
         "'python3 tools/gen_schema.py --update-lock'.",
         file=sys.stderr,
     )
+
+
+def _check_tombstone_vector(path, dictionary, canonical_text, sha256_hex, fixture_relative):
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as directory:
+        candidate = os.path.join(directory, "tombstone.json")
+        text = emit_vectors.emit_tombstone(
+            candidate, dictionary, canonical_text, sha256_hex, GENERATOR_COMMAND, fixture_relative
+        )
+    return [path] if _read(path) != text else []
 
 
 def _check_vectors(identity_path, decode_path, profile, dictionary, canonical_text, sha256_hex):

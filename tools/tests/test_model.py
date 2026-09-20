@@ -194,6 +194,36 @@ class ValidationTests(unittest.TestCase):
         text = text.replace("group: polled_obd\n", "group: {0}\n".format(long_name))
         self.expect_rejection(text, "longer than 31 bytes")
 
+    def test_retired_in_must_be_an_unsigned_integer_revision(self):
+        # D-062: the retirement point is registry provenance and is compared there, so it
+        # has one spelling. Free text would put the ambiguity in the registry instead.
+        text = self.baseline.replace(
+            """  - slot: 2
+    name: mil_on
+    unit: bool
+    type: bool
+    group: polled_obd
+    max_age_ms: 5000
+    log_hz: 1
+    source: {kind: obd_pid, mode: 0x01, pid: 0x01, bit: 7}""",
+            """  - slot: 2
+    status: retired
+    name: mil_on
+    unit: bool
+    type: bool
+    retired_in: fixture revision 2
+    note: prose where a revision number belongs""",
+        )
+        self.expect_rejection(text, "expected an unsigned decimal integer")
+
+    def test_retired_in_is_refused_on_an_active_signal(self):
+        text = self.baseline.replace(
+            "    source: {kind: dbc_signal, message: ENGINE_DATA, signal: EngineSpeed}\n",
+            "    source: {kind: dbc_signal, message: ENGINE_DATA, signal: EngineSpeed}\n"
+            "    retired_in: 2\n",
+        )
+        self.expect_rejection(text, "retired_in")
+
     def test_every_registered_unit_fits_the_gauge_buffer(self):
         for unit in model.UNIT_REGISTRY:
             self.assertLessEqual(len(unit), model.MAX_UNIT_BYTES, unit)

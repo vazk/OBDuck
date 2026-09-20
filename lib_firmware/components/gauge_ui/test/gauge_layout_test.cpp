@@ -34,6 +34,7 @@ using obduck::gauge_ui_test::build_time_dictionary_sha256_hex;
 using obduck::gauge_ui_test::canonical_text_with_appended_signal;
 using obduck::gauge_ui_test::committed_canonical_text;
 using obduck::gauge_ui_test::load_and_bind;
+using obduck::gauge_ui_test::canonical_text_with_slot_retired;
 using obduck::gauge_ui_test::with_replacement;
 
 namespace {
@@ -260,9 +261,8 @@ OBDUCK_TEST(a_widget_drawn_for_one_unit_refuses_a_signal_in_another) {
 }
 
 OBDUCK_TEST(a_widget_naming_a_retired_signal_is_unavailable_not_a_value) {
-    const std::string retired = with_replacement(committed_canonical_text(),
-                                                 "slot.004.status=active\n",
-                                                 "slot.004.status=retired\n");
+    // A real tombstone, shaped as the generator emits it (D-062), not a status flip.
+    const std::string retired = canonical_text_with_slot_retired(committed_canonical_text(), "004");
     SignalDictionary dictionary;
     load_and_bind(dictionary, retired, DICT_ID);
 
