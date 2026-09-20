@@ -625,6 +625,7 @@ that settled them.
 | Command request IDs and idempotency | **closed; R1 and step 7 implement** | D-064 — random 32-bit request IDs, every command idempotent by domain state, the result cache best-effort. R1 corrects the code and its test; step 7 defines the marker and session identities |
 | `TelemetryEvent.signals` bound | Step 6 entry | A `D-nnn` stating whether the bound is one topic, which is 16, or a sum across topics. The current 32 in `schema/usb.options` cites pre-D-055 reasoning |
 | Per-device provisioning bundle contents | Package R3 | A `D-nnn` naming what the bundle carries, before the validator that checks it is written |
+| How the nanopb generator is obtained | **closed** | D-065 — the `generator/` directory of a fetched checkout of the pinned tag; there is no pip route and `versions.json` no longer claims one |
 | Secure Boot v2 and flash encryption flow | **not MVP** | See below |
 
 **Secure Boot and flash encryption are V1, and MVP prototypes are explicitly unsecured
@@ -647,6 +648,11 @@ lands as one commit per defect, with a test shown red before the change and gree
 `make ci` green before the commit is called done.
 
 ### R1 — Small correctness fixes
+
+*Complete on 2026-09-20: commits `1aa5680` to the one that adds the end-to-end retirement
+test, one defect per commit, each test shown red before its fix and `make ci` green before
+the commit. The exit fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow`
+in `tools/tests/test_generator.py`.*
 
 **Purpose.** Close the verified defects that are cheap to fix and expensive to carry,
 especially the three in irreversible paths: slot allocation, the canonical form, and command

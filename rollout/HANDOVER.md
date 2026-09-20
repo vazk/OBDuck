@@ -39,9 +39,9 @@ Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 23 executables, 285 cases, after the vendored mbedTLS manifest check |
-| Schema tests | 129 tests |
-| Console tests | 193 tests |
+| Host C++ tests | 23 executables, 290 cases, after the vendored mbedTLS manifest check |
+| Schema tests | 147 tests |
+| Console tests | 208 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 `make help` lists every command. CI runs the same commands, so a private invocation will
@@ -77,12 +77,12 @@ before you debug a build failure. These four caused real failures in the last se
 | Steps 1, 4, 5, 6, 7, 8, 9 | Not started |
 | Checkpoint and review record | Commit `6602d72`, tag `mvp-checkpoint-2026-09-20`, is the tree as reviewed; `bed3252` adds the review record |
 | CI trustworthiness | Commit `5cb4c94`: the schema job installs PyYAML, the mbedTLS manifest is executed, and a compile check builds every shippable shared component for esp32s3 |
-| Decisions D-062 to D-064 | Commit `e932eea`: recorded, and the specifications rewritten to match. The code does not yet implement them; that is package R1 |
+| Decisions D-062 to D-065 | `e932eea` records D-062 to D-064 with their specification rewrites; D-065 records how the nanopb generator is really obtained |
+| Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 
-Decisions D-053 to D-061 were recorded and applied in the last session, and the documents and
-the code agree for those. D-062 to D-064 are recorded and the documents agree; the code
-catches up in package R1 of `MVP-PLAN.md`. There is still no git remote, so no hosted
-workflow has ever run.
+Decisions D-053 to D-065 are recorded, the current-state documents agree with them, and
+with R1 complete the code agrees too, except for the Hub-side half of D-063, which is step 5
+work. There is still no git remote, so no hosted workflow has ever run.
 
 ## What no test proves
 
@@ -117,13 +117,14 @@ These are the places where a test can pass while the code is wrong.
    over the number of groups and allocation free by design.
 5. The Gauge matches a wire group to a declared acquisition group by slot membership, which
    D-063 makes normative, and `snapshot.cpp` clears every member an emitted group omits
-   before refreshing the group's age (R1 item 4). The Hub-side half of D-063, emitting
-   every member with NaN for a failed one, is step 5 work and has no code yet.
-6. `boot_identity` caches command results and its test claims the cache prevents a double
-   apply. It does not, and D-064 says it need not. Until R1 item 7 lands the comment and the
-   test name overclaim.
-7. The Console marks Hello negotiation complete on any decodable reply, including an error
-   status, and a test enshrines it. R1 item 5.
+   before refreshing the group's age. The Hub-side half of D-063, emitting every member
+   with NaN for a failed one, is step 5 work and has no code yet.
+6. `boot_identity` caches command results as a best-effort optimisation. A retry of an
+   evicted entry executes again, and that is harmless only because D-064 makes every
+   command idempotent by domain state. Step 7 must honour that when it adds the command
+   payloads: a marker carries an identity, and `StartLog` returns the session's.
+7. `TelemetryPublisher` is a lock-free single-producer, single-consumer triple buffer. A
+   second producer or consumer needs a different structure, not a second instance.
 
 ## Open decisions that block later work
 
@@ -151,12 +152,13 @@ Step 1 needs the `TX_ENABLE` OR gate, which is not on the bench. The procurement
 `MVP-PLAN.md` lists what each step needs.
 
 Work that needs no new hardware is scheduled as packages R1 to R5 in
-[`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective work packages*. Start with these, in parallel:
+[`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective work packages*. R1 is complete. Start these, in
+parallel:
 
-1. **R1**, the small correctness fixes, in its listed order. Items 1 to 3 settle the
-   dictionary form and unblock R3.
-2. **R2**, the physical Gauge bring-up, on the two boards on the bench. It depends on
-   nothing in R1.
+1. **R2**, the physical Gauge bring-up, on the two boards on the bench.
+2. **R3**, the provisioning vertical slice. Its entry is met: the dictionary form is
+   settled and the registry workflow is proved end to end. It still needs the `D-nnn`
+   naming the bundle's contents before its validator is written.
 3. **R4**'s first item, the RT decision, at the design level.
 4. A git remote and a push, so the hosted workflow runs for the first time. Expect the first
    run to need fixes in the firmware job's action inputs, which were written from
