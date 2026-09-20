@@ -1391,3 +1391,123 @@ it is added as a **new** appended slot. That is cheap and requires no tombstone.
 The signal also earns its place for a reason unrelated to gauges: it changes slowly, so
 pairing a roughly 1 Hz signal with 50 Hz engine speed is what exercises the per-acquisition-
 group freshness machinery invariant 2 depends on.
+
+## D-062 — A tombstone is four lines, and the canonical grammar is stated
+
+`obduck/sigdict-canonical/v1` was frozen by D-056 as sorted `key=value` lines, but
+`14-wire-format.md` never listed the keys. The generator's output became the de facto
+specification, and its tombstone branch emitted a key nobody else knew: a retired slot carried
+`slot.NNN.retired_in`, a free-text value read straight through from `signals.yaml`. The Gauge
+parser had no case for it and refused the whole dictionary as unknown. The only firmware
+tombstone test fabricated a tombstone by flipping `status` on an active slot, a shape the
+generator never produces, so nothing caught it. The first real retirement, the exact action
+invariant 7 prescribes, would have left every Gauge unable to render until its firmware was
+updated.
+
+**A retired slot serializes as exactly four lines, `status=retired`, `name`, `unit` and
+`type`, all four required and no other slot key permitted. `retired_in` leaves the canonical
+form. The complete grammar of `obduck/sigdict-canonical/v1` is stated normatively in
+`14-wire-format.md`, including the v1 bounds every consumer enforces.**
+
+`retired_in` was the only free-form value in a byte-exact form, and free-form values are where
+independent implementations diverge first. It is provenance, not any party's contract: no
+Gauge, Hub, logger or Console behaves differently depending on when a slot was retired. That
+is a narrower claim than "the identity covers only what a consumer interprets", which the form
+does not satisfy anyway, since it already hashes `source`, `log_hz` and the vehicle profile
+id that a display never reads. The retirement point stays in `signals.yaml` as an unsigned
+integer revision, is refused on an active signal and required on a retired one, and is copied
+into `slots.lock.json`, the append-only history record, where the lock check freezes it.
+
+The four retained lines are the fields the registry already compares for a retired entry.
+`name` is required because name reservation is part of the contract: the parser's duplicate-name
+check and its refusal to resolve a retired name both depend on it. `unit` and `type` are
+immutable once written and let a reader of a log's embedded dictionary see what the dead slot
+was. A tombstone that also carried `group`, `max_age_ms`, `log_hz` or `source` would be a
+second spelling of one dictionary, so the parser rejects it.
+
+This completes v1 rather than redefining it. The document never enumerated the keys, no
+committed artifact contains a tombstone, and no committed identity changes. It is also the last
+free change: once a dictionary containing a tombstone has been provisioned to any device, a
+change to the key set is a new form name, never a redefinition of this one.
+
+The parser requires all four keys on a tombstone and rejects the active-only keys there. The
+generator drops `retired_in`. A tombstone vector is generated from a fixture and checked by the
+same path as the two existing generated vectors, and the C++ and Python parsers both consume it;
+the Console joins when it parses an embedded dictionary out of a log.
+
+## D-063 — Acquisition groups are identified by membership, and an emitted group is complete
+
+An RT acquisition group carries `age_ms`, a `present` bitmap and the present values, and no
+group identifier. `14-wire-format.md` did not say how a receiver decides which declared
+acquisition group a wire group is. Two readings were equally consistent with it: derive the
+group from which declared group the present slots belong to, or take wire group *k* as declared
+group *k*. If the Hub and a Gauge chose differently, freshness would attach to the wrong
+signals and nothing would report it, which is invariant 2 failing silently.
+
+A second gap sat beside it. The Gauge refreshed a group's age whenever any known member was
+present and rewrote only the present slots, so a member the Hub stopped sending kept its last
+value under a fresh age, indefinitely.
+
+**A wire group is identified by membership: the declared acquisition group that its present
+slots belong to. An emitted group is complete: the Hub includes every active member of that
+declared group, and a member whose acquisition failed is present with NaN, never omitted. On
+applying a group, a receiver first clears the value of every active slot of the identified
+group that is absent from `present`, then applies the present slots, then refreshes the
+group's age.**
+
+Membership costs no bytes and uses a binding the dictionary already carries. Positional
+identity is rejected because the Hub emits only the groups due in a given frame, so position
+carries no stable meaning. A group whose present slots span two declared groups is refused
+whole, because no single age applies to it. A group whose present bits name only slots the
+dictionary does not carry, or only retired slots, is ignored with no state change. A group
+absent from a frame is untouched and keeps ageing under its last reported age, which is what
+makes a stopped poller visible. A group in which every member failed still carries its
+membership bits with NaN values, so the receiver can identify it.
+
+The clearing rule is invariant 2 at the receiver. Freshness is tracked per group and values per
+slot, and without it a sender that drops a member leaves a value under an age it did not earn.
+It costs nothing on the wire and is a few lines in the snapshot. A test holds one member out
+of a group while a sibling in the same group keeps updating, and requires the held member to
+render no-data.
+
+## D-064 — Request IDs are random, and every command is idempotent by domain state
+
+The Hub records the result of a state-changing command under the sender ID, its boot nonce and
+the request ID, so a retry returns the recorded result instead of applying the command again.
+Two things were wrong with the promise attached to that. The store has sixteen entries, and a
+retry of an evicted entry executed again, which the test named "without ever double applying"
+asserted. And the Console numbered requests from one each time it started while the Hub kept
+its boot nonce for as long as the car stayed on, so a Console restarted mid-drive could send a
+new command under an old ID and receive another command's recorded result, because the store
+compares no payload.
+
+Persisted counters, a Hub-reported high-water mark and a new operation-identity field were all
+considered. Each is a general mechanism for a problem the commands do not have. The Hub's
+runtime functions are singletons that are on or off: streaming, the telemetry plan, one
+logging session. Setting one of them twice changes nothing. The only command that was not
+naturally idempotent was `AddLogMarker`, and it needs an identity at the marker, not at the
+transport.
+
+**The Console draws every USB request ID at random from a cryptographically secure source,
+nonzero, 32 bits, and keeps no counter. Every state-changing command is idempotent by domain
+state: `SetStreaming` and `SelectTelemetryPlan` set a desired state, `StartLog` ensures a
+logging session exists and returns that session's identity, `StopLog` ensures none exists,
+and `AddLogMarker` carries a Console-chosen marker identity that the Hub does not add twice.
+The Hub's result cache is a bounded best-effort optimisation: a retry answered from it receives
+the recorded response, and a retry that misses executes again, which changes nothing. No
+implementation may rely on the cache to prevent a double apply.**
+
+The request-ID field is a frozen 32-bit header field, so a 128-bit identifier would need a
+schema change; a random 32-bit value fits as is, and the chance of two colliding within one
+Hub boot is about n² in 2³³, negligible for the commands a boot sees. Randomness needs no state
+on either side, which matters because the Console is not always present and keeps no continuity
+across its own restarts; every scheme that needed such continuity was a hazard waiting for the
+first restart. Provisioning and any future maintenance session already follow the same shape,
+a random transaction identity and idempotent steps.
+
+The boot-nonce rules of D-045 are unchanged: a command from a previous Hub boot is still
+rejected on its stale nonce, and `GetStatus` is still the zero-nonce bootstrap. The per-connection
+`REQUEST_ID_CONFLICT` rule for a reused ID with a different payload is unchanged. Step 7 defines
+the marker identity and the session identity `StartLog` returns when it adds the command
+payloads. The misleading test name and the header comment that claimed the cache never double
+applies are corrected to say what the cache actually guarantees.

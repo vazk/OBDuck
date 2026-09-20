@@ -117,17 +117,20 @@ size/capability limits.
 
 ## Request, response, and event rules
 
-The Console chooses a nonzero `request_id`. The response repeats the request's type and ID.
+The Console draws a nonzero `request_id` at random from a cryptographically secure source for
+every request and keeps no counter (D-064). The response repeats the request's type and ID.
 At most one provisioning mutation and one log-read session may be active on a device; ordinary
 queries may be pipelined up to the device-advertised limit, which is one if omitted.
 
 Retries use the same request ID and identical payload. During one USB connection, the device
-caches the bounded most-recent result for state-changing requests and returns it without
-applying the operation again. A reused request ID with different payload returns
+keeps a bounded cache of recent results for state-changing requests and MAY answer a retry
+from it; a cache miss executes the request again, which is safe because every state-changing
+operation is idempotent by domain state (D-064). The cache is an optimisation, never the
+mechanism that prevents a double apply. A reused request ID with different payload returns
 `REQUEST_ID_CONFLICT`. Provisioning transaction IDs provide persistence across reconnects.
-`ExecuteCommand` additionally uses the Hub's boot-scoped command-result cache keyed by
-`(Console sender_id, boot_nonce, request_id)`, so the same command can be retried safely after
-a USB reconnect during the same Hub boot.
+`ExecuteCommand` additionally uses the Hub's boot-scoped result cache keyed by
+`(Console sender_id, boot_nonce, request_id)`, of the same best-effort kind; the boot nonce,
+not the cache, is what rejects a command from a previous Hub boot.
 
 Every response payload begins semantically with:
 
@@ -258,6 +261,13 @@ state-changing shared commands; every one includes the current nonce. Its payloa
 idempotency identities for one operation. The direct Console uses its provisioned manager ID
 as `sender_id`. USB does not weaken application state semantics merely because delivery is
 reliable.
+
+Every `ExecuteCommand` operation is idempotent by domain state (D-064). `SetStreaming` and
+`SelectTelemetryPlan` set a desired state. `StartLog` ensures a logging session exists and
+returns that session's identity; `StopLog` ensures none exists. `AddLogMarker` carries a
+Console-chosen marker identity, and a marker the log already holds is not added again. A retry
+that executes a second time therefore changes nothing, whether or not the Hub's result cache
+still holds the first answer.
 
 In MVP, `ExecuteCommand` exists only on the Hub's directly attached Console product USB
 dispatcher. There is no radio alias for it. An authenticated Gauge may query pairwise status

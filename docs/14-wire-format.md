@@ -167,7 +167,9 @@ They close different replay windows and MUST NOT be derived from each other:
 
 A state-changing command to the Hub carries the current `boot_nonce`; a mismatch is rejected
 before request-ID lookup or mutation. The duplicate-result cache is scoped to
-`(sender_id, boot_nonce, request_id)` and is cleared at boot. `GetStatus` is the deliberate
+`(sender_id, boot_nonce, request_id)`, is cleared at boot, and is a bounded best-effort
+optimisation: every state-changing command is idempotent by domain state (D-064), so an
+evicted entry costs a retry its recorded answer and never causes a second effect. `GetStatus` is the deliberate
 bootstrap exception: it is harmless, MAY carry sixteen zero bytes when the caller does not
 yet know the current value, and returns the authoritative nonce over pairwise CTL. No other
 command accepts the zero/wildcard value. If secure random generation fails, the target
@@ -301,6 +303,26 @@ keep flowing while one signal goes stale because its PID stopped responding. Fre
 evaluated **per group**, and a widget renders stale when its own group's `age_ms` exceeds
 the signal's declared `max_age_ms` — not when the frame stops.
 
+### Group identity and omitted members — frozen
+
+A wire group carries no identifier. **It is identified by membership** (D-063): the declared
+acquisition group that its present slots belong to, as the bound dictionary declares them.
+Position carries no meaning, because the sender emits only the groups due in a given frame.
+A group whose present slots span two declared groups is refused whole, since no single age
+applies to it. A group whose present bits name only slots the dictionary does not carry, or
+only retired slots, is ignored with no state change.
+
+**An emitted group is complete.** The sender includes every active member of the declared
+group. A member whose acquisition failed is present with NaN, never omitted, so a group in
+which every member failed still carries its membership bits and can be identified.
+
+**A receiver clears what a group omits.** On applying a group it first clears the value of
+every active slot of the identified group that is absent from `present`, then applies the
+present slots, then refreshes the group's age. A group absent from a frame is untouched and
+keeps ageing under its last reported age. Without the clearing rule a member the sender
+stopped sending would keep its last value under an age it did not earn, which is invariant 2
+failing at the receiver.
+
 ### Why `dict_id` and not a 16-bit hash
 
 A 16-bit hash collides. Over a project's lifetime of schema changes the probability is not
@@ -349,8 +371,10 @@ form takes a new name, it never redefines this one):
   formatting is where independent implementations diverge first.
 - Documentation-only content — `description`, `note`, comments, source layout — is excluded.
   Editing a comment must not change a dictionary's identity and force a re-handshake.
-- Retired slots **are** serialized. A tombstone says "never interpret this index", which is
-  part of the contract invariant 7 protects.
+- Retired slots **are** serialized, as exactly four lines: `status=retired`, `name`, `unit`
+  and `type`, and nothing else (D-062). A tombstone says "never interpret this index", which
+  is part of the contract invariant 7 protects, and it reserves the name forever. When a slot
+  was retired is provenance, recorded in the slot registry, not in the identity.
 
 **The canonical text is itself the stored artifact**, not a transient form produced on the way
 to a hash. The bytes stored are the bytes hashed, so a stored copy verifies directly and the
@@ -366,6 +390,68 @@ A generated example is
 [`../schema/generated/sigdict_canonical_v1.txt`](../schema/generated/sigdict_canonical_v1.txt),
 and the byte-exact identity vector is
 [`../schema/testvectors/sigdict_identity_v1.json`](../schema/testvectors/sigdict_identity_v1.json).
+
+#### The `obduck/sigdict-canonical/v1` grammar — frozen
+
+Stated in full so a second implementation can be written from this document alone (D-062).
+The text is a sequence of lines. Every line ends in LF. There is no CR, no empty line, no
+trailing whitespace, exactly one final LF, and every byte other than LF is printable US-ASCII
+(`0x20` to `0x7E`). Every key below appears exactly once, in exactly this order, and a key not
+listed here makes the text a different artifact, which a consumer refuses.
+
+```text
+obduck/sigdict-canonical/v1
+dictionary.name=<ident>
+dictionary.revision=<uint>
+dictionary.vehicle_profile=<profile-id>
+dictionary.provisional=<0|1>
+topic.id=<uint>
+topic.name=<ident>
+group.<ident>.rate_hz=<decimal>          one line per declared group
+slot.NNN.status=<active|retired>         one block per slot
+slot.NNN.name=<ident>
+slot.NNN.unit=<unit>
+slot.NNN.type=<f32|bool>
+slot.NNN.group=<ident>                   active slots only, in this order
+slot.NNN.max_age_ms=<uint>
+slot.NNN.log_hz=<decimal>
+slot.NNN.source=<source>
+```
+
+Ordering. Group lines are sorted by group name in unsigned byte order. Slot blocks are sorted
+by ascending slot index. `NNN` is the slot index as exactly three decimal digits, zero padded.
+
+Values.
+
+| Form | Grammar | Notes |
+|---|---|---|
+| `<ident>` | `[a-z][a-z0-9_]*` | signal, group, topic and dictionary names |
+| `<unit>` | `[A-Za-z][A-Za-z0-9_]*` | |
+| `<profile-id>` | `[a-z0-9][a-z0-9-]*` | the vehicle profile directory id |
+| `<uint>` | `0` or `[1-9][0-9]*` | no sign, no leading zero |
+| `<decimal>` | `<uint>` or `<uint>.[0-9]*[1-9]` | no sign, no exponent, no trailing zero in the fraction, no dot without a fraction; `0.250` is written `0.25` and `2.0` is written `2` |
+| `<source>` | `dbc_signal:<Message>.<Signal>` or `obd_pid:<mm>.<pp>` | DBC names as in the profile; `mm` and `pp` are exactly two lowercase hexadecimal digits. Opaque to a display; the Hub's profile resolution gives it meaning |
+
+Constraints a producer must enforce and a consumer must check, because a text that violates
+one is refused whole.
+
+- `topic.id` is 0 to 255. `dictionary.revision` is 0 to 65535. `dictionary.provisional` is the
+  single character `0` or `1`.
+- `slot.NNN.group` names a group declared above it. `max_age_ms` is 1 to 65534: `0` would make
+  the signal permanently stale and `65535` is the RT stale sentinel. `rate_hz` and `log_hz` are
+  greater than zero, so no decimal in v1 carries a sign.
+- A retired slot carries exactly the four keys `status`, `name`, `unit` and `type`. An active
+  slot carries all eight. Any other combination is refused.
+- A name appears on at most one slot, active or retired. A retired slot's name is reserved
+  forever, and its `unit` and `type` are the values it had when active.
+- v1 static bounds, which are the display's allocation limits and therefore part of the
+  contract: slot indices 0 to 15 (D-055); at most 8 groups; a signal or dictionary name of at
+  most 39 bytes; a group name of at most 31; a unit of at most 11. At least one group and at
+  least one slot.
+
+The hash is the SHA-256 of these bytes exactly. A generated tombstone vector sits beside the
+identity vector so that both the Python and the C++ parser prove they accept the four-line
+form the generator produces.
 
 ### Time
 
@@ -602,7 +688,8 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
 9. **Command authority and boot identity** — zero-nonce `GetStatus` accepted; an authenticated
    Gauge mutation rejected even with the current nonce; an authorized Console zero-nonce
    mutation rejected; its current-nonce mutation accepted; its stale nonce rejected after
-   target reboot; and duplicate-result cache behavior within and across boot identities.
+   target reboot; a retry within a boot answered from the result cache; the cache cleared
+   across boot identities; and a cache miss that re-executes with no state change (D-064).
 10. **Administrator/control envelopes** — an A challenge plus roster mutation, and a Console
    runtime command plus target boot nonce → exact ciphertext/tag and accept/reject results for
    replay, wrong authority, wrong boot, wrong revision, expiry/deadline, and mutation.
