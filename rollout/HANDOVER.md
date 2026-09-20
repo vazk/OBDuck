@@ -39,10 +39,10 @@ Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 23 executables, 285 cases |
-| Schema tests | 123 tests |
+| Host C++ tests | 23 executables, 285 cases, after the vendored mbedTLS manifest check |
+| Schema tests | 129 tests |
 | Console tests | 193 tests |
-| Firmware | `fw_hub` and `fw_gauge` both build for esp32s3 |
+| Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 `make help` lists every command. CI runs the same commands, so a private invocation will
 drift from CI.
@@ -75,9 +75,14 @@ before you debug a build failure. These four caused real failures in the last se
 | Gate G2, USB product protocol | Implemented in both endpoints and passing. The gate is not closed |
 | Step 3, Gauge bring-up | Logic complete and tested. The display code is written but never compiled |
 | Steps 1, 4, 5, 6, 7, 8, 9 | Not started |
+| Checkpoint and review record | Commit `6602d72`, tag `mvp-checkpoint-2026-09-20`, is the tree as reviewed; `bed3252` adds the review record |
+| CI trustworthiness | Commit `5cb4c94`: the schema job installs PyYAML, the mbedTLS manifest is executed, and a compile check builds every shippable shared component for esp32s3 |
+| Decisions D-062 to D-064 | Commit `e932eea`: recorded, and the specifications rewritten to match. The code does not yet implement them; that is package R1 |
 
-Decisions D-053 to D-061 were recorded and applied in the last session. The documents and the
-code agree.
+Decisions D-053 to D-061 were recorded and applied in the last session, and the documents and
+the code agree for those. D-062 to D-064 are recorded and the documents agree; the code
+catches up in package R1 of `MVP-PLAN.md`. There is still no git remote, so no hosted
+workflow has ever run.
 
 ## What no test proves
 
@@ -110,8 +115,15 @@ These are the places where a test can pass while the code is wrong.
    `lib_firmware/components/` with a `VENDOR.json` and a fetch script.
 4. `RtReader` walks from the start of the body on every `group_at()` call. This is quadratic
    over the number of groups and allocation free by design.
-5. The Gauge matches a wire group to a declared acquisition group by slot membership. The
-   specification permits a positional reading instead. See the open decisions below.
+5. The Gauge matches a wire group to a declared acquisition group by slot membership, which
+   D-063 makes normative. The same decision requires a receiver to clear members a group
+   omits, and `snapshot.cpp` does not do that yet: until R1 item 4 lands, a member the Hub
+   stops sending keeps its last value under a fresh age.
+6. `boot_identity` caches command results and its test claims the cache prevents a double
+   apply. It does not, and D-064 says it need not. Until R1 item 7 lands the comment and the
+   test name overclaim.
+7. The Console marks Hello negotiation complete on any decodable reply, including an error
+   status, and a test enshrines it. R1 item 5.
 
 ## Open decisions that block later work
 
@@ -120,11 +132,14 @@ halves, per `CLAUDE.md`.
 
 | Question | Blocks | Why it matters |
 |---|---|---|
-| The RT body carries no acquisition group identifier | Step 5 | The Hub and the Gauge can pick different rules. Freshness then attaches to the wrong signals and nothing reports an error. This defeats invariant 2 |
-| `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. `docs/17-mvp-usb-protocol.md` must say what bounds the message |
-| The pinned nanopb generator has no pip route | CI on a fresh machine | PyPI stops at 0.4.9.1. `versions.json` records a git specification that does not install |
-| `tools/obduck_schema/model.py` still allows 32 slots | Step 4 | D-055 settles this at 16. The checker will accept a dictionary the wire cannot carry, and invariant 7 makes that unrepairable |
-| Display component versions | Step 3 completion | `lvgl/lvgl 9.6.0`, `espressif/esp_lcd_sh8601 2.0.1`, `espressif/esp_lcd_touch_ft5x06 1.1.1` must go in `versions.json` |
+| `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. A `D-nnn` must say whether the bound is one topic or a sum across topics |
+| What the per-device provisioning bundle carries | Package R3 | The commit path verifies bytes and activates nothing; a validator cannot be written before the contents are named |
+| The RT representation | Package R4, then step 4 | No group-based nanopb candidate exists, so the bench cannot compare like with like until one is built or the fixed layout is selected |
+
+Three entries that stood here on 2026-09-20 are no longer decisions. The acquisition-group
+question closed as D-063. The 32-slot bound in `model.py` and the broken pip note in
+`versions.json` are fixes, scheduled as R1 items 1 and 10. The display component versions are
+R2's first item.
 
 Five questions from the original plan remain open on evidence, not on a decision. They are the
 STI signal set, the log storage, the ESP-NOW channel, the nanopb RT gates, and the Gauge power
@@ -135,12 +150,21 @@ design. `MVP-PLAN.md` records which work package closes each one.
 Step 1 needs the `TX_ENABLE` OR gate, which is not on the bench. The procurement table in
 `MVP-PLAN.md` lists what each step needs.
 
-Work that needs no new hardware:
+Work that needs no new hardware is scheduled as packages R1 to R5 in
+[`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective work packages*. Start with these, in parallel:
 
-1. Close the acquisition group question, because step 5 cannot start without it.
-2. Record the display component versions and compile `fw_gauge/main/display/`.
-3. Fix `model.py` to make a slot above 16 an error.
-4. Push to a remote so CI runs, which closes gate G1.
+1. **R1**, the small correctness fixes, in its listed order. Items 1 to 3 settle the
+   dictionary form and unblock R3.
+2. **R2**, the physical Gauge bring-up, on the two boards on the bench. It depends on
+   nothing in R1.
+3. **R4**'s first item, the RT decision, at the design level.
+4. A git remote and a push, so the hosted workflow runs for the first time. Expect the first
+   run to need fixes in the firmware job's action inputs, which were written from
+   documentation and never executed.
+
+An implementer of one package reads this file, `PROJECT.md`, the relevant current-state
+specification, `docs/00-decisions.md` and the package. The review record is not required
+reading.
 
 ## How the last session worked
 

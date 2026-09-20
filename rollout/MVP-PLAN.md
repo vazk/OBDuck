@@ -604,7 +604,7 @@ that settled them.
 | Which STI signals are passive, which need polling | Step 2 | Capture log plus the first `VehicleProfile` decoding it |
 | Where the MVP log is stored | Step 1 → confirmed step 8 | Pin budget artifact; survived power-loss write test |
 | Which ESP-NOW channel | Step 4 pre-screen → step 9 | Bench short-list; installed-car RF run |
-| Whether nanopb meets the RT gates | Step 4 | Measured bench report and a `D-nnn` |
+| Whether nanopb meets the RT gates | Package R4 → step 4 | No group-based nanopb RT candidate exists; the one in `MVP.md` carries an age per value, the frozen body an age per group. R4 either builds an equivalent candidate or records selection of the fixed layout; the bench then measures and a `D-nnn` records it |
 | How prototype Gauges are powered | Step 9 | Bench supply or USB for MVP; the fused harness is V1 |
 | Console scope: focused tool or CAN workbench | **closed** | D-047 — focused tool; SavvyCAN/python-can for RE |
 | Pair-root HKDF | **closed design; G1 verifies** | D-044, frozen vector and firmware known-answer test |
@@ -620,6 +620,11 @@ that settled them.
 | Key material for step 5, before the wizard exists | **closed** | D-060 — real keys over the USB provisioning transaction driven by a command-line tool; no development-key build flavour exists |
 | The MVP voltage signal | **closed** | D-061 — control module voltage from PID `0x42`; a true battery voltage found in step 2 is a new appended slot, not a rename |
 | Target-to-device naming | **closed** | D-043 — Hub, Bridge, Gauge |
+| Tombstone form and the canonical grammar | **closed; R1 implements** | D-062 — a tombstone is four lines, `retired_in` moves to the slot registry, and `14-wire-format.md` states the full grammar with the v1 bounds |
+| Acquisition-group identity and omitted members | **closed; R1 and step 5 implement** | D-063 — membership identity, complete emitted groups with NaN for a failed member, receiver clears omitted members. R1 lands the receiver rule; step 5 lands the Hub's publisher |
+| Command request IDs and idempotency | **closed; R1 and step 7 implement** | D-064 — random 32-bit request IDs, every command idempotent by domain state, the result cache best-effort. R1 corrects the code and its test; step 7 defines the marker and session identities |
+| `TelemetryEvent.signals` bound | Step 6 entry | A `D-nnn` stating whether the bound is one topic, which is 16, or a sum across topics. The current 32 in `schema/usb.options` cites pre-D-055 reasoning |
+| Per-device provisioning bundle contents | Package R3 | A `D-nnn` naming what the bundle carries, before the validator that checks it is written |
 | Secure Boot v2 and flash encryption flow | **not MVP** | See below |
 
 **Secure Boot and flash encryption are V1, and MVP prototypes are explicitly unsecured
@@ -627,6 +632,156 @@ development units.** [`V1.md`](V1.md) lists them as V1 work and `08-open-questio
 for the production manufacturing and recovery flow; `MVP.md`'s non-goals never mention them,
 which leaves the omission implicit. Make it explicit, because the eFuse operations are
 one-way and a unit burned early is a unit you cannot debug.
+
+## Corrective work packages from the 2026-09-20 review
+
+[`FINAL-REVIEW-2026-09-20.md`](FINAL-REVIEW-2026-09-20.md) reviewed commit `6602d72`. Its
+findings are scheduled here as five packages, R1 to R5, which run alongside the numbered
+steps rather than replacing them. R1 and R2 start together. R3 starts once R1 has settled the
+dictionary form. R4 is a decision first and bench work second. R5 waits for its named
+triggers.
+
+Each package owns the paths it lists. Two packages never edit the same file; where one file is
+named twice the package that owns it is stated, and the other waits. Every code change in R1
+lands as one commit per defect, with a test shown red before the change and green after, and
+`make ci` green before the commit is called done.
+
+### R1 — Small correctness fixes
+
+**Purpose.** Close the verified defects that are cheap to fix and expensive to carry,
+especially the three in irreversible paths: slot allocation, the canonical form, and command
+identity.
+
+**Entry.** Commit `e932eea`, which records D-062 to D-064.
+
+**Owned paths.** `tools/obduck_schema/`, `tools/tests/`, `tools/testdata/slots/`,
+`schema/generated/` and `schema/testvectors/` as regenerated outputs only,
+`lib_firmware/components/gauge_ui/`, `lib_firmware/components/wire/`,
+`lib_firmware/components/boot_identity/`, `lib_firmware/components/usb_protocol/`,
+`app_console/src/protocol/`, and the pip note in `versions.json`.
+
+**Items, in order.** Each names the test that must fail first.
+
+1. **Schema and Gauge bounds agree.** `model.py` refuses a slot index above 15 (D-055), a
+   revision above 65535, more than eight groups, and names or units longer than the Gauge's
+   buffers; `emit_c.py` emits 16, not 32. Red test: a fixture with slot 16, and one with slot
+   20, must be refused by `check_slots.py` and by the model.
+2. **The lock accepts a legal retirement and requires currency.** `lock.py` compares only
+   `name`, `unit` and `type` when the *current* signal is retired, and `gen_schema.py --check`
+   fails when a slot in `signals.yaml` is absent from `slots.lock.json`. Red tests: retire a
+   slot from `baseline.yaml` against `baseline.lock.json` without a `source` line; append a
+   slot without `--update-lock` and run `--check`.
+3. **Tombstones are four lines (D-062).** The generator drops `retired_in`; the model requires
+   it as an unsigned integer on a retired signal and refuses it on an active one; the lock
+   records and freezes it; the parser requires all four keys on a tombstone and rejects the
+   active-only keys there. A tombstone vector generated from `tools/testdata/slots/` joins the
+   generated set and is checked by `--check`; the C++ and Python parsers both consume it. Red
+   test: feed the generator's own tombstone text to the C++ parser.
+4. **A receiver clears omitted members (D-063).** `SignalSnapshot::apply_group()` clears every
+   active slot of the identified group absent from `present` before applying. Red test: hold
+   one member out while a sibling in the same group keeps updating; the held member renders
+   no-data.
+5. **The Console opens negotiation only on success.** `UsbClient` sets `negotiated` only when
+   the Hello status is `OK` and the advertised range covers its own major and minor. Red test:
+   a Hello reply carrying `INTERNAL_ERROR` leaves `hello_completed` false.
+6. **Epoch loading is tri-state.** `EpochStore::load_epoch()` distinguishes found, never
+   stored, and error, and `begin_boot()` halts on error before any transmission. Red test: a
+   store that reports an error must not yield a sequencer that issues a nonce.
+7. **Command identity is honest (D-064).** The Console draws request IDs from a secure random
+   source, nonzero; the misleading cache test is renamed to what it proves and the header
+   comment corrected. Red test: two Console instances started fresh do not produce the same
+   first request ID.
+8. **`TelemetryPublisher` is safe across tasks.** A sequence-protected double buffer, so
+   `publish()` from acquisition and `take()` from the USB writer cannot tear an event. Red
+   test: a host thread pair publishing and taking concurrently never observes a torn event.
+9. **Varint strictness.** The C++ reader rejects a tenth byte with bits above the 64th; the
+   TypeScript reader matches; the TypeScript writer refuses negative or out-of-range integers.
+   Red test: shared rejected-input vectors in `usb_messages_v1.json` fail both decoders.
+10. **The nanopb pip note is true.** `versions.json` and `tools/requirements.txt` say how the
+    generator is actually obtained.
+
+**Exit.** All ten landed; `make ci` green; the end-to-end retirement fixture passes: an active
+locked signal is retired through the supported command, the real canonical tombstone is
+produced, the Gauge parses it, the updated lock is required, and deletion, reuse,
+un-retirement and identity changes are still refused.
+
+### R2 — Physical Gauge bring-up
+
+**Purpose.** Compile and run the display layer, the highest-risk uncompiled code in the
+repository, on the two boards already on the bench. This completes step 3.
+
+**Entry.** The board schematic. Nothing in R1 blocks it.
+
+**Owned paths.** `fw_gauge/`, the display component pins in `versions.json`,
+`docs/10-display-ui.md` for the corrected pin table, and the notes file.
+
+**Items.** Fill `board_pins.hpp` from the schematic and confirm each pin with a meter; record
+`lvgl/lvgl`, `espressif/esp_lcd_sh8601` and `espressif/esp_lcd_touch_ft5x06` in
+`versions.json`; add `main/idf_component.yml`; enable the display sources; compile; flash;
+run the step-3 demo. Verify panel initialisation, the FT3168 register-map assumption, pixel
+shift, and that a group held stale by the simulated source renders no-data on the panel.
+
+**Exit.** Step 3's four exit criteria met on hardware and recorded, with what the FT3168
+actually needed written down.
+
+### R3 — The provisioning vertical slice
+
+**Purpose.** Make `CommitProvision` do what `17-mvp-usb-protocol.md` says: validate, persist,
+and atomically activate a configuration. Step 5 provisions real keys through this path
+(D-060) and cannot start without it.
+
+**Entry.** R1 items 1 to 3 landed, so the dictionary form the bundle carries is settled, and a
+`D-nnn` naming the bundle's contents.
+
+**Owned paths.** The bundle schema under `schema/`, the commit path in
+`lib_firmware/components/usb_protocol/src/dispatcher.cpp` once R1 has left it, new
+configuration-store and bundle components under `lib_firmware/components/`, `fw_hub/main/`,
+and a command-line provisioning tool under `tools/`.
+
+**Items.** Define the serialized per-device bundle; bounded decoding and semantic validation of
+target hardware, stable IDs, permissions, keys, references and limits; flash-backed inactive
+staging with persistent transaction metadata; an active-configuration store with an atomic
+switch and recovery; the real SHA-256 injected; the transaction driven by the host tool
+before any wizard exists; power-loss tests at every activation boundary.
+
+**Exit.** Transaction-sequence steps 5 and 6 of `17-mvp-usb-protocol.md` implemented; a Hub and
+a Gauge provisioned by the tool reboot into the new configuration; power loss at every
+boundary leaves the previous configuration active.
+
+### R4 — The RT representation and the bench
+
+**Purpose.** Stop carrying two RT representations without a decision. The nanopb candidate in
+`MVP.md` carries an age per value and has never been implemented; the frozen body carries an
+age per group and is implemented. The bench as written would compare two data models.
+
+**Entry.** None; the first item is a decision.
+
+**Owned paths.** `PROTOCOL-BENCH.md`, the candidate message in `MVP.md`,
+`docs/00-decisions.md`, and `schema/control.proto` only if the candidate is built.
+
+**Items.** Account for the cost of a group-equivalent nanopb candidate and decide whether to
+build it. Either implement it with vectors or record selection of the fixed layout. Correct
+the bench plan so it measures comparable representations, or only the selected stack. Run the
+two-board timing, memory, protected-packet, simultaneous-load and RF tests. Record the final
+RT decision and remove the unused product path.
+
+**Exit.** One RT encoding in product firmware and a `D-nnn` carrying the measurements.
+
+### R5 — Later hardening and cleanup
+
+**Purpose.** Items that are real but wait for a named trigger.
+
+**Owned paths.** `app_console/src/secret_store/` and `app_console/src/protocol/` after R1,
+`schema/testvectors/`, and the READMEs and notes named below.
+
+**Items and triggers.** Before real project keys are stored: fsync and writer serialization in
+the secret store. Before step 6 drives the protocol: the negotiated pipelining cap, request
+timeouts, and cross-reconnect retry above the client; SLCAN identification by a harmless query
+before any Hello probe. Before step 7 expands the message set: one production protobuf path
+per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs. At any
+time: the terminal 254-byte COBS boundary vector; the stale text in `versions.json`, the
+component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the
+implementation notes by work package behind a short current-state index.
 
 ## Procurement
 
