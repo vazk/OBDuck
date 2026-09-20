@@ -116,9 +116,9 @@ These are the places where a test can pass while the code is wrong.
 4. `RtReader` walks from the start of the body on every `group_at()` call. This is quadratic
    over the number of groups and allocation free by design.
 5. The Gauge matches a wire group to a declared acquisition group by slot membership, which
-   D-063 makes normative. The same decision requires a receiver to clear members a group
-   omits, and `snapshot.cpp` does not do that yet: until R1 item 4 lands, a member the Hub
-   stops sending keeps its last value under a fresh age.
+   D-063 makes normative, and `snapshot.cpp` clears every member an emitted group omits
+   before refreshing the group's age (R1 item 4). The Hub-side half of D-063, emitting
+   every member with NaN for a failed one, is step 5 work and has no code yet.
 6. `boot_identity` caches command results and its test claims the cache prevents a double
    apply. It does not, and D-064 says it need not. Until R1 item 7 lands the comment and the
    test name overclaim.

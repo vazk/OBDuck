@@ -137,9 +137,26 @@ IngestStatus SignalSnapshot::apply_group(const SignalDictionary& dictionary,
         return IngestStatus::NO_KNOWN_SLOTS;
     }
 
-    groups_[group_index].ever_updated = true;
-    groups_[group_index].reported_age_ms = reported_age_ms;
-    groups_[group_index].local_update_ms = now_ms;
+    // D-063, in the order the decision states it: clear what the group omits, apply what
+    // it carries, then refresh the group's age.
+    //
+    // An emitted group is complete - the sender includes every active member and sends
+    // NaN for one whose acquisition failed - so a member absent from `present` was
+    // dropped. Freshness is tracked per group and values per slot; without this clear a
+    // dropped member would keep its last value under an age its siblings keep earning,
+    // which is invariant 2 failing at the receiver.
+    for (std::size_t slot = 0; slot < MAX_SLOTS_PER_TOPIC; slot++) {
+        const SignalDescriptor* descriptor =
+            dictionary.descriptor_for_slot(static_cast<uint8_t>(slot));
+        if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE ||
+            descriptor->group_index != group_index) {
+            continue;
+        }
+        if ((present & (1u << slot)) == 0) {
+            slot_has_value_[slot] = false;
+            slot_value_[slot] = 0.0f;
+        }
+    }
 
     for (std::size_t slot = 0; slot < MAX_SLOTS_PER_TOPIC; slot++) {
         if ((present & (1u << slot)) == 0) {
@@ -153,6 +170,10 @@ IngestStatus SignalSnapshot::apply_group(const SignalDictionary& dictionary,
         slot_value_[slot] = values_by_slot[slot];
         slot_has_value_[slot] = true;
     }
+
+    groups_[group_index].ever_updated = true;
+    groups_[group_index].reported_age_ms = reported_age_ms;
+    groups_[group_index].local_update_ms = now_ms;
 
     return IngestStatus::OK;
 }

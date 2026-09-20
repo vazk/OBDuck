@@ -384,6 +384,94 @@ OBDUCK_TEST(a_group_spanning_two_acquisition_groups_is_refused_and_changes_nothi
     OBDUCK_CHECK(!snapshot.group_state(2).ever_updated);
 }
 
+OBDUCK_TEST(a_member_the_hub_stops_sending_is_cleared_while_its_sibling_keeps_updating) {
+    // D-063. Freshness is tracked per group and values per slot. Without the clearing rule a
+    // member the sender drops keeps its last value under an age its sibling keeps earning,
+    // which is invariant 2 failing at the receiver: a frozen coolant reading that looks live.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    const uint8_t coolant = dictionary.slot_for_name("coolant_c");
+    const uint8_t intake = dictionary.slot_for_name("intake_air_c");
+    OBDUCK_CHECK(coolant != obduck::gauge_ui::SLOT_INVALID);
+    OBDUCK_CHECK(intake != obduck::gauge_ui::SLOT_INVALID);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(group_index_of(dictionary, "coolant_c")),
+                    static_cast<unsigned>(group_index_of(dictionary, "intake_air_c")));
+
+    View view;
+    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));
+    view.add(make_widget("intake_air_c", WidgetKind::NUMBER, -40.0f, 150.0f));
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    // One complete polled group: every active member present, fresh.
+    SignalSnapshot snapshot;
+    float values[MAX_SLOTS_PER_TOPIC] = {};
+    uint16_t complete = 0;
+    for (std::size_t slot = 0; slot < MAX_SLOTS_PER_TOPIC; slot++) {
+        const obduck::gauge_ui::SignalDescriptor* descriptor =
+            dictionary.descriptor_for_slot(static_cast<uint8_t>(slot));
+        if (descriptor != nullptr && descriptor->group_index == group_index_of(dictionary, "coolant_c")) {
+            complete = static_cast<uint16_t>(complete | (1u << slot));
+            values[slot] = 50.0f + static_cast<float>(slot);
+        }
+    }
+    snapshot.note_frame(0);
+    OBDUCK_CHECK(snapshot.apply_group(dictionary, DICT_ID, TOPIC_ID, 0, complete, values, 0) ==
+                 IngestStatus::OK);
+
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK_EQ(std::string(widget_state_name(plan.widgets[0].state)), std::string("VALUE"));
+    OBDUCK_CHECK_EQ(std::string(widget_state_name(plan.widgets[1].state)), std::string("VALUE"));
+
+    // The Hub then keeps emitting the group with coolant_c omitted, well inside coolant_c's
+    // own max_age_ms, so nothing about age alone can blank it.
+    const uint16_t without_coolant = static_cast<uint16_t>(complete & ~(1u << coolant));
+    for (uint32_t now = 100; now <= 1000; now += 100) {
+        values[intake] = 20.0f + static_cast<float>(now) / 100.0f;
+        snapshot.note_frame(now);
+        OBDUCK_CHECK(snapshot.apply_group(dictionary, DICT_ID, TOPIC_ID, 0, without_coolant,
+                                          values, now) == IngestStatus::OK);
+    }
+
+    OBDUCK_CHECK(!snapshot.has_value_for_slot(coolant));
+    OBDUCK_CHECK(snapshot.has_value_for_slot(intake));
+
+    interpreter.evaluate(snapshot, 1000, plan);
+    OBDUCK_CHECK_EQ(std::string(widget_state_name(plan.widgets[0].state)), std::string("NO_DATA"));
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+    OBDUCK_CHECK_EQ(std::string(widget_state_name(plan.widgets[1].state)), std::string("VALUE"));
+    // And the frame-level timeout is provably not what did it.
+    OBDUCK_CHECK(snapshot.elapsed_since_frame_ms(1000) < obduck::gauge_ui::DEFAULT_FRAME_TIMEOUT_MS);
+}
+
+OBDUCK_TEST(a_group_absent_from_a_frame_keeps_its_values_and_keeps_ageing) {
+    // D-063's other half: absence is not omission. A group the frame does not mention is left
+    // alone, and its age keeps running.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+    const uint8_t rpm = dictionary.slot_for_name("engine_rpm");
+    const uint8_t coolant = dictionary.slot_for_name("coolant_c");
+
+    SignalSnapshot snapshot;
+    float values[MAX_SLOTS_PER_TOPIC] = {};
+    values[coolant] = 90.0f;
+    OBDUCK_CHECK(snapshot.apply_group(dictionary, DICT_ID, TOPIC_ID, 0,
+                                      static_cast<uint16_t>(1u << coolant), values, 0) ==
+                 IngestStatus::OK);
+    values[rpm] = 3000.0f;
+    OBDUCK_CHECK(snapshot.apply_group(dictionary, DICT_ID, TOPIC_ID, 0,
+                                      static_cast<uint16_t>(1u << rpm), values, 500) ==
+                 IngestStatus::OK);
+
+    OBDUCK_CHECK(snapshot.has_value_for_slot(coolant));
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(snapshot.effective_age_ms(
+                        group_index_of(dictionary, "coolant_c"), 500)),
+                    500u);
+}
+
 OBDUCK_TEST(a_group_carrying_only_slots_this_dictionary_lacks_applies_nothing) {
     SignalDictionary dictionary;
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);

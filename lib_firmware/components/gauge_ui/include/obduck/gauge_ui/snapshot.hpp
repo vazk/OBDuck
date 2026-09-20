@@ -18,6 +18,11 @@
 //      anything about it. Caught only by ageing the group LOCALLY from the moment it was
 //      last updated.
 //
+//   3. Frames keep arriving and keep carrying the group, but one member of it has
+//      disappeared from the group's `present` bitmap while its siblings keep updating.
+//      Nothing about age catches this, because the siblings keep the group fresh. Caught
+//      by CLEARING every member the group omits before its age is refreshed (D-063).
+//
 // So effective_age_ms() is reported age PLUS local elapsed time since that report. A
 // frame-level "no frame in 500 ms" timeout catches neither case, which is why
 // docs/14-wire-format.md says a frame-level timeout "is insufficient" and why MVP-PLAN.md
@@ -77,10 +82,13 @@ public:
     // packing is deliberate - with a packed array, getting the bitmap wrong shows the
     // driver the wrong signal instead of producing a decode error.
     //
-    // The acquisition group is derived from the dictionary: every present slot must belong
-    // to the same declared group. The RT body carries no group identifier, so the
-    // dictionary is the only thing that can say which acquisition event a set of slots
-    // came from, and a set that spans two is refused rather than guessed at.
+    // The acquisition group is identified by membership (D-063): every present slot must
+    // belong to the same declared group, and a set that spans two is refused rather than
+    // guessed at. An emitted group is complete, so an active member of the identified
+    // group that is absent from `present` was dropped by the sender: it is cleared before
+    // the present slots are applied and the group's age is refreshed, and renders no-data
+    // until it is sent again. A group absent from a frame altogether is untouched and
+    // keeps ageing.
     IngestStatus apply_group(const SignalDictionary& dictionary, uint8_t frame_dict_id,
                              uint8_t frame_topic_id, uint16_t reported_age_ms, uint16_t present,
                              const float* values_by_slot, uint32_t now_ms);
