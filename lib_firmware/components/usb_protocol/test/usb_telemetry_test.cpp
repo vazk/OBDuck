@@ -11,8 +11,10 @@
 
 #include "obduck_test.hpp"
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <thread>
 #include <vector>
 
 using namespace obduck::usb_protocol;  // NOLINT: a test of one component's whole surface
@@ -126,16 +128,18 @@ OBDUCK_TEST(dropped_since_last_resets_after_each_successful_read) {
     OBDUCK_CHECK_EQ(taken.dropped_since_last, 0u);
 }
 
-OBDUCK_TEST(the_publisher_holds_one_event_slot_and_does_not_grow) {
-    // A queue would make this grow with the number of unread events. The slot is the design:
-    // constant memory, constant producer cost, and the newest value always wins.
+OBDUCK_TEST(the_publisher_holds_three_fixed_slots_and_does_not_grow) {
+    // A queue would make this grow with the number of unread events. Three fixed slots are
+    // the design: constant memory, constant producer cost, the newest value always wins,
+    // and a lock-free handoff between the acquisition task and the USB writer, which is
+    // what the third slot buys.
     TelemetryPublisher publisher;
     const std::size_t size_before = sizeof(publisher);
     for (uint32_t tick = 0; tick < 50000; ++tick) {
         publisher.publish(make_event(tick, static_cast<float>(tick)));
     }
     OBDUCK_CHECK_EQ(sizeof(publisher), size_before);
-    OBDUCK_CHECK(sizeof(TelemetryPublisher) < sizeof(TelemetryEvent) * 2);
+    OBDUCK_CHECK(sizeof(TelemetryPublisher) < sizeof(TelemetryEvent) * 4);
 }
 
 OBDUCK_TEST(fifty_thousand_publishes_into_a_dead_reader_complete_promptly) {
@@ -152,6 +156,62 @@ OBDUCK_TEST(fifty_thousand_publishes_into_a_dead_reader_complete_promptly) {
         std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     OBDUCK_CHECK(milliseconds < 2000);
     OBDUCK_CHECK_EQ(publisher.published_total(), 50000u);
+}
+
+OBDUCK_TEST(a_reader_on_another_thread_never_sees_a_torn_event_and_loses_no_accounting) {
+    // The class documents its callers: publish() from acquisition, take() from the USB
+    // writer. Those are different tasks on the device, so this is what the contract has
+    // to survive: a producer that never waits and a reader that never sees half of one
+    // event and half of another, with every event ending up delivered or counted dropped.
+    TelemetryPublisher publisher;
+    constexpr uint32_t COUNT = 200000;
+    std::atomic<bool> done{false};
+
+    std::thread producer([&publisher, &done]() {
+        for (uint32_t tick = 1; tick <= COUNT; ++tick) {
+            publisher.publish(make_event(tick, static_cast<float>(tick)));
+        }
+        done.store(true, std::memory_order_release);
+    });
+
+    uint32_t taken = 0;
+    uint32_t last_sequence = 0;
+    bool torn = false;
+    bool out_of_order = false;
+    TelemetryEvent event;
+    for (;;) {
+        // `done` is read before the take, so a failed take after `done` proves nothing was
+        // published later.
+        const bool producer_done = done.load(std::memory_order_acquire);
+        if (publisher.take(event)) {
+            ++taken;
+            // make_event() ties every field to the sequence; a mixed event breaks the tie.
+            if (event.signal_count != 1 || event.age_count != 1 ||
+                event.monotonic_us != static_cast<uint64_t>(event.sequence) * 20000ull ||
+                event.signals[0].value != static_cast<float>(event.sequence)) {
+                torn = true;
+            }
+            if (event.sequence <= last_sequence) {
+                out_of_order = true;
+            }
+            last_sequence = event.sequence;
+            continue;
+        }
+        if (producer_done) {
+            break;
+        }
+    }
+    producer.join();
+
+    OBDUCK_CHECK(!torn);
+    OBDUCK_CHECK(!out_of_order);
+    OBDUCK_CHECK(taken > 0);
+    // The final event is never lost: the reader always ends on current state.
+    OBDUCK_CHECK_EQ(last_sequence, COUNT);
+    OBDUCK_CHECK_EQ(publisher.published_total(), COUNT);
+    OBDUCK_CHECK_EQ(publisher.delivered_total(), taken);
+    OBDUCK_CHECK_EQ(publisher.delivered_total() + publisher.dropped_total(), COUNT);
+    OBDUCK_CHECK(!publisher.pending());
 }
 
 OBDUCK_TEST(an_event_record_is_produced_only_while_a_subscription_is_active) {

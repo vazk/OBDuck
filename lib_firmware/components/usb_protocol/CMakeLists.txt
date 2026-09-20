@@ -47,9 +47,13 @@ obduck_add_host_test(usb_dispatcher_test
     LIBRARIES obduck_usb_protocol obduck_vectors
 )
 
+# The telemetry test runs a producer and a consumer on two threads, because that is the
+# arrangement the publisher documents. Threads::Threads is a no-op on macOS and -pthread on
+# Linux.
+find_package(Threads REQUIRED)
 obduck_add_host_test(usb_telemetry_test
     SOURCES test/usb_telemetry_test.cpp
-    LIBRARIES obduck_usb_protocol
+    LIBRARIES obduck_usb_protocol Threads::Threads
 )
 
 obduck_add_host_test(usb_fuzz_test
