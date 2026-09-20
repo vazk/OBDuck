@@ -52,6 +52,11 @@ jobs:
         with:
           python-version: ${{ steps.pins.outputs.python }}
 
+      # A fresh interpreter has no PyYAML, and the schema loader exits without it. The
+      # prepared development machine passed while this step was missing.
+      - name: Install the pinned schema toolchain dependencies
+        run: python3 -m pip install -r tools/requirements.txt
+
       - name: make schema-test
         run: make schema-test
 

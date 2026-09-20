@@ -1,0 +1,20 @@
+# The complete list of shared components that ship in a product image. A component added to
+# lib_firmware/components that a product will use belongs in this list the same day, or the
+# target compiler never sees it until the product grows a dependency on it.
+#
+# Deliberately absent: link_loopback and vectors, which are host-test support and must never
+# reach a product image (lib_firmware/README.md).
+idf_component_register(
+    SRCS "compile_check_main.cpp"
+    INCLUDE_DIRS "."
+    REQUIRES
+        link
+        crypto
+        wire
+        pair_keys
+        beacon
+        boot_identity
+        usb_protocol
+        nanopb
+        gauge_ui
+)

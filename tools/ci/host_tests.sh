@@ -19,6 +19,12 @@ if ! command -v cmake >/dev/null 2>&1; then
     obduck_fail "cmake is not on PATH. versions.json pins a minimum of $(obduck_pin cmake.minimum)."
 fi
 
+# D-057: the host build compiles a vendored mbedTLS. Its manifest is a statement until
+# something executes it, and this is what executes it. A local edit to a vendored file,
+# a file added beside them, or a file removed all fail here rather than compiling quietly.
+obduck_heading "Vendored mbedTLS manifest"
+python3 "${OBDUCK_REPO_ROOT}/tools/ci/check_manifest.py" "${OBDUCK_REPO_ROOT}/lib_firmware/third_party/mbedtls/MANIFEST.sha256"
+
 obduck_heading "Configure ($(cmake --version | head -1))"
 cmake -S "${OBDUCK_REPO_ROOT}/lib_firmware" -B "${build_dir}" -DCMAKE_BUILD_TYPE=Debug
 

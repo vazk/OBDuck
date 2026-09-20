@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# Configure and build the two MVP firmware applications with ESP-IDF.
+# Configure and build the two MVP firmware applications with ESP-IDF, then the compile
+# check in tools/ci/idf_compile_check, which requires every shippable shared component.
+# The products compile only their own dependency closures, so without the check a shared
+# component can be host-clean and never compiled for esp32s3 while both products stay green.
 #
 # fw_bridge is deliberately absent: rollout/MVP.md lists "no device B" as an explicit MVP
 # non-goal and fw_bridge/ exists to settle naming, not to be built.
@@ -39,7 +42,8 @@ case "${reported_version}" in
         ;;
 esac
 
-for application in fw_hub fw_gauge; do
+for application in fw_hub fw_gauge tools/ci/idf_compile_check; do
+    build_name="$(basename "${application}")"
     obduck_heading "idf.py build ${application} (target ${pinned_target})"
-    idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${OBDUCK_REPO_ROOT}/build/${application}" -DIDF_TARGET="${pinned_target}" build
+    idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${OBDUCK_REPO_ROOT}/build/${build_name}" -DIDF_TARGET="${pinned_target}" build
 done

@@ -63,7 +63,10 @@ implementation.
 
 ## Verifying and updating
 
-`MANIFEST.sha256` is ordinary `shasum` output, so it needs no script and no network:
+`MANIFEST.sha256` is ordinary `shasum` output. `tools/ci/host_tests.sh` and the schema test
+suite (`tools/tests/test_mbedtls_vendoring.py`) both run
+`python3 tools/ci/check_manifest.py lib_firmware/third_party/mbedtls/MANIFEST.sha256`, which
+also fails on a file added beside the vendored ones. By hand, with no script:
 
 ```
 cd lib_firmware/third_party/mbedtls && shasum -a 256 -c MANIFEST.sha256

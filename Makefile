@@ -27,7 +27,7 @@ help:
 	@printf 'OBDuck commands (CI runs these same targets).\n\n'
 	@printf '  make host-test         build and run the lib_firmware host unit tests\n'
 	@printf '  make host-clean        remove the host build directory only\n'
-	@printf '  make firmware-build    configure and build fw_hub and fw_gauge with ESP-IDF\n'
+	@printf '  make firmware-build    configure and build fw_hub, fw_gauge and the shared-component compile check with ESP-IDF\n'
 	@printf '  make console-build     install dependencies and build app_console\n'
 	@printf '  make console-test      run the app_console unit tests\n'
 	@printf '  make console-lint      run the app_console linter\n'

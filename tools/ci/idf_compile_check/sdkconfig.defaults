@@ -1,0 +1,3 @@
+# Same target as the products. Nothing else: this application proves compilation, not
+# configuration.
+CONFIG_IDF_TARGET="esp32s3"
