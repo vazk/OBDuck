@@ -4,6 +4,7 @@ MVP-PLAN.md step 2 exit criterion: "Adding one signal to signals.yaml
 regenerates C, TypeScript and vectors."
 """
 
+import json
 import os
 import shutil
 import tempfile
@@ -239,6 +240,77 @@ class AddOneSignalTests(unittest.TestCase):
 
         self.assertEqual(self.generate("--update-lock", "--quiet").returncode, 0)
         self.assertEqual(self.generate("--check", "--quiet").returncode, 0)
+
+    RETIRED_MIL_ON = (
+        "  - slot: 7\n"
+        "    status: retired\n"
+        "    name: mil_on\n"
+        "    unit: bool\n"
+        "    type: bool\n"
+        "    retired_in: 2\n"
+        "    note: Retired by the end-to-end test. Tombstoned here forever.\n"
+    )
+
+    def retire_mil_on(self):
+        """Replace the committed slot 7 with a tombstone; return the active block it had."""
+        text = support.read(self.signals)
+        start = text.index("  - slot: 7\n")
+        support.write(self.signals, text[:start] + self.RETIRED_MIL_ON)
+        return text[start:]
+
+    def check_slots_output(self):
+        completed = support.run_tool(
+            "check_slots.py", "--signals", self.signals, "--lock", self.lock, "--no-git"
+        )
+        return completed.returncode, completed.stdout + completed.stderr
+
+    def test_a_retirement_goes_end_to_end_through_the_supported_workflow(self):
+        # R1's exit criterion, in one place: retire an active locked signal through the
+        # supported command, produce the real four-line tombstone, require the updated
+        # registry, and prove that deletion, reuse, un-retirement and identity changes are
+        # still refused afterwards. Every earlier defect in this path is exercised here.
+        active_block = self.retire_mil_on()
+
+        stale = self.generate("--check", "--quiet")
+        self.assertEqual(stale.returncode, 1, "--check did not notice the retirement")
+
+        updated = self.generate("--update-lock", "--quiet")
+        self.assertEqual(updated.returncode, 0, updated.stdout + updated.stderr)
+
+        registry = json.loads(support.read(self.lock))
+        entry = next(slot for slot in registry["slots"] if slot["slot"] == 7)
+        self.assertEqual(entry["status"], "retired")
+        self.assertEqual(entry["retired_in"], 2)
+        self.assertEqual(entry["source"], "")
+
+        self.assertEqual(self.generate("--check", "--quiet").returncode, 0)
+        self.assertEqual(self.check_slots_output()[0], 0)
+
+        canonical_text = support.read(os.path.join(self.out, "sigdict_canonical_v1.txt"))
+        self.assertEqual(
+            [line for line in canonical_text.splitlines() if line.startswith("slot.007.")],
+            ["slot.007.status=retired", "slot.007.name=mil_on", "slot.007.unit=bool",
+             "slot.007.type=bool"],
+        )
+        canonical.parse(canonical_text)  # the validating parser accepts the real tombstone
+
+        retired_text = support.read(self.signals)
+        mutations = [
+            ("deleting the tombstone", retired_text.replace(self.RETIRED_MIL_ON, ""),
+             "stays tombstoned"),
+            ("un-retiring the slot", retired_text.replace(self.RETIRED_MIL_ON, active_block),
+             "retired and is now active"),
+            ("rewriting the retirement point",
+             retired_text.replace("retired_in: 2", "retired_in: 3"), "retired_in changed"),
+            ("reusing the name on a new slot",
+             retired_text + "\n" + NEW_SIGNAL.replace("oil_temp_c", "mil_on"),
+             "already used by slot 7"),
+        ]
+        for what, mutated, fragment in mutations:
+            support.write(self.signals, mutated)
+            returncode, output = self.check_slots_output()
+            self.assertNotEqual(returncode, 0, "{0} was accepted:\n{1}".format(what, output))
+            self.assertIn(fragment, output, what)
 
     def test_a_gauge_can_resolve_a_signal_added_after_its_firmware_was_built(self):
         # Invariant 8: layouts reference signals by name, resolved through the
