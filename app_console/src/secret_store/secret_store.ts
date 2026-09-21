@@ -15,7 +15,8 @@
 // `safeStorage` (see `safe_storage_backend.ts`), and injection is what lets this logic be
 // unit-tested without an Electron runtime.
 
-import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { SecretValue } from "./secret_value";
 
@@ -65,6 +66,9 @@ export class SecretStore {
     readonly #backend: EncryptionBackend;
     #document: StoreDocument;
     #loaded: boolean;
+    // Writers run one at a time, in call order. Two concurrent put() calls used to write the
+    // same temporary name and the second rename found nothing.
+    #write_chain: Promise<void> = Promise.resolve();
 
     constructor(store_file_path: string, backend: EncryptionBackend) {
         this.#store_file_path = store_file_path;
@@ -166,21 +170,15 @@ export class SecretStore {
     }
 
     /**
-     * Write through a temporary file and rename, so an interrupted write cannot leave a
-     * half-written store behind and lose every other key in it.
+     * Persist the current document: a snapshot taken now, written after every earlier write
+     * has finished. The caller still sees its own write's failure; a failure never breaks
+     * the chain for later writers.
      */
     async #persist(): Promise<void> {
-        const temp_path = `${this.#store_file_path}.tmp`;
-
-        await mkdir(dirname(this.#store_file_path), { recursive: true, mode: STORE_DIR_MODE });
-        await writeFile(temp_path, JSON.stringify(this.#document, null, 4), { mode: STORE_FILE_MODE });
-
-        try {
-            await rename(temp_path, this.#store_file_path);
-        } catch (error: unknown) {
-            await unlink(temp_path).catch(() => undefined);
-            throw error;
-        }
+        const snapshot = JSON.stringify(this.#document, null, 4);
+        const write = this.#write_chain.then(() => write_snapshot(this.#store_file_path, snapshot));
+        this.#write_chain = write.catch(() => undefined);
+        await write;
     }
 
     #require_loaded(): void {
@@ -203,6 +201,55 @@ export class SecretStore {
         }
     }
 }
+
+/**
+ * Write through a uniquely named temporary file, fsync it, rename it into place, then fsync
+ * the directory so the rename itself is durable. Without the two fsyncs a power loss after
+ * a reported success could lose every key in the store; with a fixed temporary name two
+ * writers collided.
+ */
+const write_snapshot = async (store_file_path: string, snapshot: string): Promise<void> => {
+    const directory = dirname(store_file_path);
+    const temp_path = `${store_file_path}.${randomUUID()}.tmp`;
+
+    await mkdir(directory, { recursive: true, mode: STORE_DIR_MODE });
+
+    const handle = await open(temp_path, "w", STORE_FILE_MODE);
+    try {
+        await handle.writeFile(snapshot, "utf8");
+        await handle.sync();
+    } finally {
+        await handle.close();
+    }
+
+    try {
+        await rename(temp_path, store_file_path);
+    } catch (error: unknown) {
+        await unlink(temp_path).catch(() => undefined);
+        throw error;
+    }
+
+    await sync_directory(directory);
+};
+
+const sync_directory = async (directory: string): Promise<void> => {
+    let handle;
+    try {
+        handle = await open(directory, "r");
+    } catch (error: unknown) {
+        // Windows cannot open a directory this way and does not need the step; every other
+        // platform must not lose the rename to a power cut.
+        if (process.platform === "win32") {
+            return;
+        }
+        throw error;
+    }
+    try {
+        await handle.sync();
+    } finally {
+        await handle.close();
+    }
+};
 
 const is_missing_file_error = (error: unknown): boolean => {
     return typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";

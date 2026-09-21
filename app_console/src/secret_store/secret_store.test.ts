@@ -43,6 +43,21 @@ const open_store = async (backend: EncryptionBackend = create_fake_backend()): P
     return store;
 };
 
+describe("durability", () => {
+    it("lets two writers race without losing either key", async () => {
+        // The store wrote through one fixed temporary name and renamed it into place. Two
+        // concurrent writers collided on that name: the second rename found nothing and
+        // rejected, although its data had landed in the first writer's file or nowhere.
+        const store = await open_store();
+        const second = SecretValue.from_bytes(Uint8Array.from({ length: PAIR_ROOT_BYTES }, () => 9));
+        await Promise.all([store.put("first.key", SAMPLE_SECRET), store.put("second.key", second)]);
+
+        const reopened = await open_store();
+        expect(await reopened.get("first.key")).not.toBeNull();
+        expect(await reopened.get("second.key")).not.toBeNull();
+    });
+});
+
 describe("is_valid_secret_reference", () => {
     it("accepts the kind of reference a project file would carry", () => {
         expect(is_valid_secret_reference("project.7f3a.gauge_pair_root.c2")).toBe(true);
