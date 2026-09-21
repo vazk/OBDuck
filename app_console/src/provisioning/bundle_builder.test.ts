@@ -1,0 +1,151 @@
+// The Console's bundle builder against the shared, protoc-authored vector.
+//
+// The firmware accepts every case in provisioning_bundle_v1.json (its own test says so). If
+// this builder reproduces those exact bytes from the same fields, then whatever it builds, the
+// device accepts. The refusal tests check the builder stops at the desk anything the device
+// would stop at commit.
+
+import { describe, expect, it } from "vitest";
+
+import {
+    as_array,
+    bytes_from_hex,
+    field_of,
+    hex_from_bytes,
+    load_vector,
+    number_field,
+    string_field
+} from "../protocol/vector_corpus";
+import type { JsonValue } from "../protocol/vector_corpus";
+import { build_gauge_bundle, build_hub_bundle } from "./bundle_builder";
+import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
+
+const vector = load_vector("provisioning_bundle_v1.json");
+const accepted = as_array(field_of(vector, "cases"));
+
+const hex = (value: JsonValue, key: string): Uint8Array => bytes_from_hex(string_field(value, key));
+
+const project_from = (fields: JsonValue, hub_device_id: Uint8Array): ProjectMaterial => ({
+    project_id: hex(fields, "project_id_hex"),
+    project_revision: number_field(fields, "project_revision"),
+    espnow_channel: number_field(fields, "espnow_channel"),
+    broadcast_key: hex(fields, "broadcast_key_hex"),
+    signal_dictionary: hex(fields, "signal_dictionary_hex"),
+    hub_device_id
+});
+
+const case_named = (name: string): JsonValue => {
+    const found = accepted.find((entry) => string_field(entry, "name") === name);
+    if (found === undefined) {
+        throw new Error(`the vector has no case ${name}`);
+    }
+    return found;
+};
+
+const gauge_inputs = (): { project: ProjectMaterial; gauge: GaugeRecord; hardware: string } => {
+    const fields = field_of(case_named("gauge_bundle"), "fields");
+    return {
+        project: project_from(fields, hex(fields, "hub_device_id_hex")),
+        gauge: {
+            device_id: hex(fields, "device_id_hex"),
+            // Not written into a Gauge's own bundle, but the record must still be valid.
+            factory_mac: bytes_from_hex("023031323334"),
+            pair_root: hex(fields, "hub_pair_root_hex")
+        },
+        hardware: string_field(fields, "hardware")
+    };
+};
+
+const hub_inputs = (): { project: ProjectMaterial; roster: GaugeRecord[]; hardware: string } => {
+    const fields = field_of(case_named("hub_bundle_with_two_gauges"), "fields");
+    return {
+        project: project_from(fields, hex(fields, "device_id_hex")),
+        roster: as_array(field_of(fields, "roster")).map((entry) => ({
+            device_id: hex(entry, "device_id_hex"),
+            factory_mac: hex(entry, "factory_mac_hex"),
+            pair_root: hex(entry, "pair_root_hex")
+        })),
+        hardware: string_field(fields, "hardware")
+    };
+};
+
+describe("the builder reproduces the protoc bytes the firmware accepts", () => {
+    it("builds a Gauge's bundle byte for byte", () => {
+        const { project, gauge, hardware } = gauge_inputs();
+        expect(hex_from_bytes(build_gauge_bundle(project, gauge, hardware))).toBe(
+            string_field(case_named("gauge_bundle"), "encoded_hex")
+        );
+    });
+
+    it("builds a Hub's bundle byte for byte, roster in the order given", () => {
+        const { project, roster, hardware } = hub_inputs();
+        expect(hex_from_bytes(build_hub_bundle(project, roster, hardware))).toBe(
+            string_field(case_named("hub_bundle_with_two_gauges"), "encoded_hex")
+        );
+    });
+
+    it("covers every accepted case in the vector", () => {
+        // A case added to the file without a builder test here would prove nothing.
+        expect(accepted.map((entry) => string_field(entry, "name")).sort()).toEqual(
+            ["gauge_bundle", "hub_bundle_with_two_gauges"]
+        );
+    });
+});
+
+describe("the builder refuses at the desk what the device would refuse at commit", () => {
+    it("refuses an all-zero or short key", () => {
+        const { project, gauge, hardware } = gauge_inputs();
+        expect(() =>
+            build_gauge_bundle({ ...project, broadcast_key: new Uint8Array(32) }, gauge, hardware)
+        ).toThrow(RangeError);
+        expect(() =>
+            build_gauge_bundle(project, { ...gauge, pair_root: gauge.pair_root.slice(0, 31) }, hardware)
+        ).toThrow(RangeError);
+    });
+
+    it("refuses a channel outside 1 to 11", () => {
+        const { project, gauge, hardware } = gauge_inputs();
+        for (const channel of [0, 12, 14, 6.5]) {
+            expect(() => build_gauge_bundle({ ...project, espnow_channel: channel }, gauge, hardware)).toThrow(
+                RangeError
+            );
+        }
+        expect(() => build_gauge_bundle({ ...project, espnow_channel: 11 }, gauge, hardware)).not.toThrow();
+    });
+
+    it("refuses a Gauge that names itself as its Hub", () => {
+        const { project, gauge, hardware } = gauge_inputs();
+        expect(() =>
+            build_gauge_bundle({ ...project, hub_device_id: gauge.device_id }, gauge, hardware)
+        ).toThrow(/own Hub/u);
+    });
+
+    it("refuses a roster that is empty, too long, repeats a Gauge, or names the Hub", () => {
+        const { project, roster, hardware } = hub_inputs();
+        const first = roster[0] as GaugeRecord;
+        expect(() => build_hub_bundle(project, [], hardware)).toThrow(RangeError);
+        expect(() => build_hub_bundle(project, new Array<GaugeRecord>(9).fill(first), hardware)).toThrow(
+            RangeError
+        );
+        expect(() => build_hub_bundle(project, [first, { ...first }], hardware)).toThrow(/repeats/u);
+        expect(() =>
+            build_hub_bundle(project, [{ ...first, device_id: project.hub_device_id }], hardware)
+        ).toThrow(/names the Hub/u);
+    });
+
+    it("refuses a group MAC in the roster", () => {
+        const { project, roster, hardware } = hub_inputs();
+        const first = roster[0] as GaugeRecord;
+        const group_mac = Uint8Array.from([0x03, ...first.factory_mac.slice(1)]);
+        expect(() => build_hub_bundle(project, [{ ...first, factory_mac: group_mac }], hardware)).toThrow(
+            /unicast/u
+        );
+    });
+
+    it("refuses a hardware string the firmware's field cannot hold", () => {
+        const { project, gauge } = gauge_inputs();
+        expect(() => build_gauge_bundle(project, gauge, "x".repeat(33))).toThrow(RangeError);
+        expect(() => build_gauge_bundle(project, gauge, "")).toThrow(RangeError);
+        expect(() => build_gauge_bundle(project, gauge, "x".repeat(32))).not.toThrow();
+    });
+});

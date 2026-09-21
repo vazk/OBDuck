@@ -7,6 +7,8 @@
 #include "obduck/provisioning/bundle.hpp"
 
 #include "obduck/gauge_ui/dictionary.hpp"
+#include "obduck/vectors/hex.hpp"
+#include "obduck/vectors/json.hpp"
 #include "obduck/vectors/vector_file.hpp"
 
 #include "obduck_test.hpp"
@@ -445,5 +447,78 @@ OBDUCK_TEST(every_error_has_a_name) {
         const std::string name = bundle_error_name(static_cast<BundleError>(value));
         OBDUCK_CHECK(!name.empty());
         OBDUCK_CHECK(name != "UNKNOWN");
+    }
+}
+
+// --- the committed vector, shared with the Console ----------------------------------------
+//
+// schema/testvectors/provisioning_bundle_v1.json holds bytes produced by protoc, not by
+// either endpoint. The firmware must accept every case and refuse every rejected case with
+// the error it names. The Console's builder must reproduce the accepted bytes exactly, which
+// together prove that what the Console builds is what the device accepts.
+
+namespace {
+
+std::vector<uint8_t> bytes_of(const obduck::vectors::JsonValue& hex) {
+    return obduck::vectors::require_bytes_from_hex(hex.as_string());
+}
+
+struct VectorExpectation {
+    std::vector<uint8_t> device_id;
+    std::vector<uint8_t> project_id;
+    std::string hardware;
+    BundleExpectation expected;
+};
+
+void load_expectation(const obduck::vectors::JsonValue& entry, VectorExpectation& out) {
+    const obduck::vectors::JsonValue& expect = entry.at("expect");
+    out.device_id = bytes_of(expect.at("device_id_hex"));
+    out.project_id = bytes_of(expect.at("project_id_hex"));
+    out.hardware = expect.at("hardware").as_string();
+    out.expected.device_id = out.device_id.data();
+    out.expected.role = static_cast<uint32_t>(expect.at("role").as_uint64());
+    out.expected.hardware = out.hardware.c_str();
+    out.expected.project_id = out.project_id.data();
+    out.expected.project_revision = static_cast<uint32_t>(expect.at("project_revision").as_uint64());
+}
+
+}  // namespace
+
+OBDUCK_TEST(every_accepted_bundle_in_the_shared_vector_validates) {
+    const obduck::vectors::JsonValue cases =
+        obduck::vectors::load_vector("provisioning_bundle_v1.json").at("cases");
+    OBDUCK_CHECK(cases.size() > 0);
+    for (std::size_t index = 0; index < cases.size(); index = index + 1) {
+        const obduck::vectors::JsonValue& entry = cases.at(index);
+        VectorExpectation expectation;
+        load_expectation(entry, expectation);
+        const std::vector<uint8_t> encoded = bytes_of(entry.at("encoded_hex"));
+        Bundle decoded = obduck_provisioning_ProvisioningBundle_init_zero;
+        const BundleValidation result =
+            validate_bundle(encoded.data(), encoded.size(), expectation.expected, ACCEPT, decoded);
+        OBDUCK_CHECK_EQ(entry.at("name").as_string() + " " + bundle_error_name(result.error),
+                        entry.at("name").as_string() + " OK");
+    }
+}
+
+OBDUCK_TEST(every_rejected_bundle_in_the_shared_vector_fails_with_the_error_it_names) {
+    const obduck::vectors::JsonValue rejected =
+        obduck::vectors::load_vector("provisioning_bundle_v1.json").at("rejected");
+    OBDUCK_CHECK(rejected.size() > 0);
+    for (std::size_t index = 0; index < rejected.size(); index = index + 1) {
+        const obduck::vectors::JsonValue& entry = rejected.at(index);
+        const std::string name = entry.at("name").as_string();
+        VectorExpectation expectation;
+        load_expectation(entry, expectation);
+        const std::vector<uint8_t> encoded = bytes_of(entry.at("encoded_hex"));
+        Bundle decoded = obduck_provisioning_ProvisioningBundle_init_zero;
+        const BundleValidation result =
+            validate_bundle(encoded.data(), encoded.size(), expectation.expected, ACCEPT, decoded);
+        OBDUCK_CHECK_EQ(name + " " + bundle_error_name(result.error),
+                        name + " " + entry.at("error").as_string());
+        if (entry.has("roster_index")) {
+            OBDUCK_CHECK_EQ(name + " entry " + std::to_string(result.roster_index),
+                            name + " entry " + std::to_string(entry.at("roster_index").as_uint64()));
+        }
     }
 }

@@ -1,0 +1,176 @@
+// Builds the per-device provisioning bundle the firmware will accept (D-068).
+//
+// The firmware is the authority on what a bundle may contain: lib_firmware/components/
+// provisioning validates every commit, and it will refuse anything this module gets wrong.
+// This module's job is to never hand it something to refuse. So it refuses first, on the same
+// rules, before a byte is sent - a bad key is a Console defect to report at the desk, not a
+// failed commit to diagnose over USB.
+//
+// The proof that the two agree is schema/testvectors/provisioning_bundle_v1.json. Its bytes
+// come from protoc, not from either endpoint. The firmware validates every case; this module
+// must rebuild every accepted case's bytes exactly from its fields. So whatever this builds,
+// the device accepts.
+//
+// Least privilege is by construction here too. A Gauge's bundle is built from one Gauge's
+// record and the Hub's identity; there is no argument through which a roster could reach it.
+
+import { DeviceRole } from "../protocol/generated/control";
+import { ProvisioningBundle } from "../protocol/generated/provisioning";
+import type { RosterEntry } from "../protocol/generated/provisioning";
+
+export const BUNDLE_FORMAT_VERSION = 1;
+export const STABLE_ID_BYTES = 16;
+export const KEY_BYTES = 32;
+export const MAC_BYTES = 6;
+export const ESPNOW_CHANNEL_MIN = 1;
+export const ESPNOW_CHANNEL_MAX = 11;
+export const MAX_ROSTER_ENTRIES = 8;
+export const MAX_HARDWARE_CHARS = 32;
+export const MAX_DICTIONARY_BYTES = 8192;
+
+/** What every device in one project shares. */
+export interface ProjectMaterial {
+    project_id: Uint8Array;
+    project_revision: number;
+    espnow_channel: number;
+    broadcast_key: Uint8Array;
+    /** The canonical obduck/sigdict-canonical/v1 text, byte for byte. */
+    signal_dictionary: Uint8Array;
+    hub_device_id: Uint8Array;
+}
+
+/** One Gauge as the project records it. */
+export interface GaugeRecord {
+    device_id: Uint8Array;
+    factory_mac: Uint8Array;
+    /** Shared with the Hub only. */
+    pair_root: Uint8Array;
+}
+
+const all_zero = (bytes: Uint8Array): boolean => bytes.every((byte) => byte === 0);
+
+const require_id = (bytes: Uint8Array, what: string): void => {
+    if (bytes.length !== STABLE_ID_BYTES || all_zero(bytes)) {
+        throw new RangeError(`${what} must be ${String(STABLE_ID_BYTES)} bytes and not all zero`);
+    }
+};
+
+const require_key = (bytes: Uint8Array, what: string): void => {
+    if (bytes.length !== KEY_BYTES || all_zero(bytes)) {
+        throw new RangeError(`${what} must be ${String(KEY_BYTES)} bytes and not all zero`);
+    }
+};
+
+const require_unicast_mac = (bytes: Uint8Array, what: string): void => {
+    // The low bit of the first octet marks a group address, broadcast included.
+    const first = bytes[0] ?? 0;
+    if (bytes.length !== MAC_BYTES || all_zero(bytes) || (first & 0x01) !== 0) {
+        throw new RangeError(`${what} must be a six-byte unicast MAC`);
+    }
+};
+
+const same = (left: Uint8Array, right: Uint8Array): boolean =>
+    left.length === right.length && left.every((byte, index) => byte === right[index]);
+
+const require_project = (project: ProjectMaterial, hardware: string): void => {
+    require_id(project.project_id, "project_id");
+    require_id(project.hub_device_id, "hub_device_id");
+    require_key(project.broadcast_key, "broadcast_key");
+    if (
+        !Number.isInteger(project.espnow_channel) ||
+        project.espnow_channel < ESPNOW_CHANNEL_MIN ||
+        project.espnow_channel > ESPNOW_CHANNEL_MAX
+    ) {
+        throw new RangeError(
+            `espnow_channel must be ${String(ESPNOW_CHANNEL_MIN)} to ${String(ESPNOW_CHANNEL_MAX)}`
+        );
+    }
+    if (!Number.isInteger(project.project_revision) || project.project_revision < 0 ||
+        project.project_revision > 0xffffffff) {
+        throw new RangeError("project_revision must be a uint32");
+    }
+    if (project.signal_dictionary.length === 0 ||
+        project.signal_dictionary.length > MAX_DICTIONARY_BYTES) {
+        throw new RangeError(
+            `signal_dictionary must be 1 to ${String(MAX_DICTIONARY_BYTES)} bytes`
+        );
+    }
+    // The firmware compares this against its own string, and nanopb's field holds 32
+    // characters. Plain ASCII keeps "characters" and "bytes" the same number.
+    if (hardware.length === 0 || hardware.length > MAX_HARDWARE_CHARS || !/^[\x20-\x7e]+$/u.test(hardware)) {
+        throw new RangeError(`hardware must be 1 to ${String(MAX_HARDWARE_CHARS)} printable ASCII characters`);
+    }
+};
+
+const common = (project: ProjectMaterial, device_id: Uint8Array, role: DeviceRole, hardware: string) => ({
+    format_version: BUNDLE_FORMAT_VERSION,
+    project_id: project.project_id,
+    project_revision: project.project_revision,
+    device_id,
+    role,
+    hardware,
+    espnow_channel: project.espnow_channel,
+    broadcast_key: project.broadcast_key,
+    signal_dictionary: project.signal_dictionary
+});
+
+/** A Gauge's bundle: its identity, the Hub's stable ID, and the one pair root it shares with the Hub. */
+export const build_gauge_bundle = (
+    project: ProjectMaterial,
+    gauge: GaugeRecord,
+    hardware: string
+): Uint8Array => {
+    require_project(project, hardware);
+    require_id(gauge.device_id, "gauge device_id");
+    require_key(gauge.pair_root, "gauge pair_root");
+    // The MAC is not written into a Gauge's own bundle, but a record with a bad one is a
+    // record the Hub's bundle would refuse, so it is refused here as well.
+    require_unicast_mac(gauge.factory_mac, "gauge factory_mac");
+    if (same(gauge.device_id, project.hub_device_id)) {
+        throw new RangeError("a Gauge cannot be its own Hub");
+    }
+    return ProvisioningBundle.encode({
+        ...common(project, gauge.device_id, DeviceRole.DEVICE_ROLE_GAUGE, hardware),
+        hub_device_id: project.hub_device_id,
+        hub_pair_root: gauge.pair_root,
+        roster: []
+    }).finish();
+};
+
+/** A Hub's bundle: its roster of Gauges, each with its own MAC and pair root. */
+export const build_hub_bundle = (
+    project: ProjectMaterial,
+    roster: readonly GaugeRecord[],
+    hardware: string
+): Uint8Array => {
+    require_project(project, hardware);
+    if (roster.length === 0 || roster.length > MAX_ROSTER_ENTRIES) {
+        throw new RangeError(`a Hub's roster must hold 1 to ${String(MAX_ROSTER_ENTRIES)} Gauges`);
+    }
+    const entries: RosterEntry[] = roster.map((gauge, index) => {
+        require_id(gauge.device_id, `roster[${String(index)}].device_id`);
+        require_unicast_mac(gauge.factory_mac, `roster[${String(index)}].factory_mac`);
+        require_key(gauge.pair_root, `roster[${String(index)}].pair_root`);
+        if (same(gauge.device_id, project.hub_device_id)) {
+            throw new RangeError(`roster[${String(index)}] names the Hub itself`);
+        }
+        for (let earlier = 0; earlier < index; earlier += 1) {
+            const previous = roster[earlier];
+            if (previous !== undefined && same(previous.device_id, gauge.device_id)) {
+                throw new RangeError(`roster[${String(index)}] repeats roster[${String(earlier)}]`);
+            }
+        }
+        return {
+            device_id: gauge.device_id,
+            factory_mac: gauge.factory_mac,
+            role: DeviceRole.DEVICE_ROLE_GAUGE,
+            pair_root: gauge.pair_root
+        };
+    });
+    return ProvisioningBundle.encode({
+        ...common(project, project.hub_device_id, DeviceRole.DEVICE_ROLE_HUB, hardware),
+        hub_device_id: new Uint8Array(0),
+        hub_pair_root: new Uint8Array(0),
+        roster: entries
+    }).finish();
+};
