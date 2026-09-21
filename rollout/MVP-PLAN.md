@@ -753,6 +753,23 @@ before any wizard exists; power-loss tests at every activation boundary.
 a Gauge provisioned by the tool reboot into the new configuration; power loss at every
 boundary leaves the previous configuration active.
 
+**Status.** The firmware core is done and proved on the host.
+
+| Item | State |
+|---|---|
+| Define the serialized per-device bundle | Done. D-068 and `schema/provisioning.proto` |
+| Bounded decoding and semantic validation | Done. `provisioning/bundle.hpp`, 27 tests, each rule seen failing first |
+| Active-configuration store, atomic switch, recovery | Done. `provisioning/config_store.hpp`, two slots, digest written last |
+| Power-loss tests at every activation boundary | Done. A cut at every byte and every erase of a commit leaves exactly the old configuration or exactly the new one |
+| The real SHA-256 injected | Done. The end-to-end test uses it |
+| Commit path wired to validation and persistence | Done. An injected activator; a build without one refuses every commit |
+| Flash-backed inactive staging with persistent transaction metadata | Not done. Staging is in memory, so a reboot mid-transfer means starting the transaction again; bundles are a few kilobytes |
+| Flash slot storage and USB transport in `fw_hub` and `fw_gauge` | Not done. Needs a board to prove, though it compiles without one |
+| The command-line tool that drives the transaction | Not done |
+
+The exit needs hardware for its last clause: a board provisioned by the tool rebooting into its
+configuration. Everything before that runs on a laptop today.
+
 ### R4 — The RT representation and the bench
 
 **Purpose.** Stop carrying two RT representations without a decision, then measure the one

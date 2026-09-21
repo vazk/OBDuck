@@ -2134,6 +2134,86 @@ Two findings that are not obvious:
 - **Nothing is pushed.** R5 is merged into `main`, but there is still no git remote, so none of
   this has ever been through a hosted CI run.
 
+## R3 — the provisioning slice, firmware core — 2026-09-20
+
+Started because the hardware was delayed and R3 sits on the critical path to it: step 5 cannot
+start without keys provisioned over USB, and D-060 forbids development keys. Without R3 the
+boards would arrive and sit idle.
+
+### What was decided
+
+D-068 names the bundle's contents. Most of it was already implied by `17-mvp-usb-protocol.md`,
+`MVP.md` and least privilege. One point was genuinely open and was put to the owner: how a
+Gauge gets its dictionary. It rides in the Gauge's bundle; pushing it over `ctl` is deferred.
+
+Two things were deliberately kept out of format 1 because they have no runtime format yet: the
+vehicle profile and the telemetry plan. The display layout is out because it is its own object
+with its own transfer, which also keeps this work clear of the Gauge UX track's unfrozen
+format.
+
+### What was built
+
+| Piece | Where |
+|---|---|
+| Bundle schema, generated for both endpoints | `schema/provisioning.proto` and `.options` |
+| Validation against every D-068 rule | `lib_firmware/components/provisioning/bundle.hpp` |
+| Active configuration in two power-safe slots | `provisioning/config_store.hpp` |
+| The commit path's activator, and its hook in the dispatcher | `provisioning/usb_activator.hpp`, `usb_protocol/dispatcher.hpp` |
+| Two detail codes, in the corpus and both endpoints | `usb_authority_v1.json`, 23 and 24 |
+
+The store is two slots with the digest written last. A slot is valid only when a SHA-256 over
+its header and payload matches, so it becomes valid in its final write. The active slot is
+never written, and the choice of which slot to write is made from what flash actually holds,
+not from cached state.
+
+### What the tests found that the design did not
+
+- **The validator would have refused every first provisioning.** It compared the bundle to the
+  device's own stable ID, and a factory-fresh device has none until its first commit assigns
+  one. Found while reading how `BeginProvision` already handles that case. The activator now
+  compares against the manifest's target, which `BeginProvision` has tied to the device's ID
+  whenever one exists.
+- **Hello kept reporting no stable ID after a first provisioning**, for the rest of that boot.
+  The dispatcher now adopts the assigned ID on a successful commit.
+- **The firmware never checked its detail registry against the corpus.** The Console did. A
+  test now checks the firmware enum in both directions.
+- **NOR flash made the power-cut sweep subtler than it looked.** Programming `0xFF` onto an
+  erased byte changes nothing, so a digest ending in `0xFF` completes its slot one byte early.
+  The sweep asserts the switch happens inside the digest's own write rather than on its last
+  byte, which is the property that matters.
+
+### How the tests were kept honest
+
+Each suite was run against a stub before the real code. Two of the store's tests passed
+against a store that did nothing: one sweep whose loop never ran, and one check on a slot that
+was never valid. Both now assert their own preconditions.
+
+The activator's first end-to-end tests also passed for the wrong reason. Repeat provisionings
+reused a transaction ID, so the dispatcher answered from its "already active" path and never
+reached the activator, and one of those tests was named for a rollback check it never made.
+Fixing that surfaced a second problem: reused request IDs with new payloads on one connection
+are `REQUEST_ID_CONFLICT`, correctly. Each provisioning in the tests now has its own
+transaction and its own request IDs.
+
+Mutations were injected after the fact into each piece whose tests came second, and each was
+caught: validity ignoring the digest, a commit writing the active slot, a sequence that never
+advances, reporting active without persisting, skipping validation, and collapsing every
+refusal to one code.
+
+### What none of this proves
+
+- **No flash has been written.** The store runs against memory that behaves like NOR flash.
+  The ESP-IDF partition driver behind `SlotStorage` does not exist yet.
+- **No USB CDC transport feeds the dispatcher on a device.** The end-to-end test builds records
+  in memory.
+- **No tool drives the transaction.** A person cannot provision a board today, even with one on
+  the desk.
+- **Staging does not survive a reboot.** A power cut mid-transfer means starting again, which
+  costs seconds for a bundle this size but is not what `17-mvp-usb-protocol.md` step 4
+  describes.
+- **The dictionary's `source` field has no length bound** in the schema model, so the bundle's
+  8 KB dictionary limit is a ceiling with headroom rather than a derived maximum.
+
 ## Cross-cutting issues and things needing attention
 
 ### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20
