@@ -18,6 +18,7 @@
         "verify:host": "npm run build && electron dist/verify/host_check.js"
     },
     "dependencies": {
+        "@bufbuild/protobuf": "2.15.0",
         "serialport": "13.0.0"
     },
     "devDependencies": {
@@ -26,6 +27,7 @@
         "electron": "41.10.7",
         "esbuild": "0.27.0",
         "eslint": "9.39.5",
+        "ts-proto": "2.12.4",
         "typescript": "5.9.3",
         "typescript-eslint": "8.70.0",
         "vitest": "5.0.1"

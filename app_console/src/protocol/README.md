@@ -16,7 +16,7 @@ shared vector only one side executes does not close a gate.
 |---|---|
 | `usb_constants.ts` | The frozen limits, flags, registry, status codes and field bounds |
 | `framing.ts` | COBS, CRC-16/CCITT-FALSE, the 16-byte `UsbHeader`, the ordered validation, and `RecordReader` |
-| `proto_wire.ts` | A bounded protobuf reader/writer — varint, fixed32, length-delimited, nothing else |
+| `wire_guard.ts` | The checks the generated decoder does not make: wire-type strictness, the schema's bounds, varint sanity |
 | `messages.ts` | The G2 payloads from `schema/usb.proto` |
 | `authority.ts` | Which types may travel on which transport, and who may ask for what |
 | `telemetry_sink.ts` | The Console's end of backpressure: one slot, latest wins |
@@ -57,12 +57,31 @@ dispatcher runs too.
 
 ## Generated code
 
-There is none. `proto_wire.ts` is a hand-written bounded codec rather than `ts-proto` output,
-because `versions.json` pins ts-proto but records that it is not yet a dependency, and its
-firmware counterpart nanopb has an integration method that is still an open decision. The wire
-bytes are anchored to `protoc --encode` output in `usb_messages_v1.json`, so both directions
-are checked against the protobuf compiler rather than against the firmware. When ts-proto is
-adopted it is verified against the same file.
+`generated/` holds ts-proto output from `schema/control.proto` and `schema/usb.proto`, written
+by `tools/gen_ts_proto.py` and committed so that a build needs neither protoc nor the
+generator. `make schema-validate` fails when it is stale. The firmware's counterpart is nanopb
+(D-059) behind the same two `.proto` files.
+
+`messages.ts` is adapters over that output, not a second codec. It converts between the
+generated types and this module's interfaces, and it applies what the generated code leaves
+out. That last part is the reason this section is worth reading:
+
+- **A known field with the wrong wire type is skipped by generated code**, because the
+  protobuf specification permits it. This protocol refuses it (D-053).
+- **Nothing generated enforces a length.** nanopb enforces every `max_size` and `max_count`
+  from `schema/*.options` on the firmware, so the Console enforces the same numbers.
+- **`BinaryWriter.uint32(-1)` wraps silently.** Encoding checks each integer's domain first.
+
+All three live in `wire_guard.ts` and `generated/descriptors.ts`, and every decoder runs the
+guard before decoding. Removing that call does not cause a type error; it quietly makes the
+Console accept messages the firmware rejects.
+
+One trap worth stating: a string's `max_size` in `schema/*.options` is the character budget
+**plus one**, because nanopb's C array also holds a terminator. `descriptors.ts` emits the
+budget, one less than the option.
+
+The wire bytes stay anchored to `protoc --encode` output in `usb_messages_v1.json`, so both
+endpoints are checked against the protobuf compiler rather than against each other.
 
 ## Tests
 

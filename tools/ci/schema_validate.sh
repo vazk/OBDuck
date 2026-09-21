@@ -55,3 +55,19 @@ if [ "${nanopb_status}" -eq 3 ]; then
 elif [ "${nanopb_status}" -ne 0 ]; then
     exit "${nanopb_status}"
 fi
+
+# R5's codec cutoff: the Console's generated ts-proto output is committed for the same
+# reason the nanopb output is - `npm run build` must work with no protoc and no generator.
+# Same skip rule: without protoc or an installed ts-proto nothing was checked, and that is
+# said out loud rather than passing quietly.
+obduck_heading "gen_ts_proto.py --check"
+set +e
+python3 "${OBDUCK_REPO_ROOT}/tools/gen_ts_proto.py" --check
+ts_proto_status=$?
+set -e
+
+if [ "${ts_proto_status}" -eq 3 ]; then
+    obduck_skip "protoc or ts-proto is unavailable, so app_console/src/protocol/generated/*.ts were not checked for staleness. Run 'npm install' in app_console and install protoc."
+elif [ "${ts_proto_status}" -ne 0 ]; then
+    exit "${ts_proto_status}"
+fi

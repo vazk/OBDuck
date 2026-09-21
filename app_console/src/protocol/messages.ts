@@ -1,17 +1,39 @@
-// The gate-G2 payload messages from `schema/usb.proto`.
+// The G2 payload messages, as the Console sees them.
 //
-// Field numbers and bounds come from that file and from `schema/usb.options`; nothing here
-// may be changed without changing them. A bounded field whose encoded value exceeds its bound
-// is a decode failure, never a truncation — a truncated device id that still compares equal
-// to something is how the wrong unit gets provisioned.
+// These are adapters, not a codec. `generated/usb.ts` and `generated/control.ts` come from
+// ts-proto and do the bytes; this file converts between them and the interfaces the rest of
+// the Console uses, and applies the checks the generated code does not make (`wire_guard.ts`).
+// The firmware's half of the same cutoff is nanopb behind the typed structs in
+// `lib_firmware/components/usb_protocol/include/obduck/usb_protocol/messages.hpp`.
 //
-// Command payloads (step 7) and log payloads (step 8) are deliberately absent.
+// Why an adapter layer at all, rather than using the generated types directly:
+//
+//   - A submessage the sender omitted is `undefined` in generated code and `null` here.
+//     `null` is a decision the sender made; `undefined` is indistinguishable from a field
+//     nobody thought about, and this protocol has several fields whose absence is meaningful.
+//   - The generated names would otherwise spread `StatusReport | undefined` and ts-proto's
+//     own enums through every caller, so regenerating with different options would be a
+//     change to the whole application instead of to this file.
+//   - Encoding needs domain checks the generated writer does not make. `BinaryWriter.uint32`
+//     wraps a negative number silently, which would put a value on the wire that the
+//     firmware refuses and no Console test would notice.
+//
+// Every decoder walks the payload through `wire_guard.accepts()` before decoding it. That is
+// where wire-type strictness, the schema's bounds and varint sanity are enforced; without it
+// the Console would accept messages the firmware rejects.
+//
+// The exported names are the protocol's, not ts-proto's: `usb_client.ts`, `telemetry_sink.ts`
+// and the vector tests are written against them and do not import the generated modules.
 
-import { ProtoReader, ProtoWriter, WIRE_TYPE } from "./proto_wire";
-import type { WireTypeValue } from "./proto_wire";
-import { BOUNDS, DEVICE_ROLE, PROVISIONING_STATE, STATUS_CODE } from "./usb_constants";
+import type * as ctl from "./generated/control";
+import * as pb from "./generated/usb";
+import { accepts } from "./wire_guard";
+import { BOUNDS, STATUS_CODE } from "./usb_constants";
 
-const EMPTY = new Uint8Array(0);
+// --- shapes ------------------------------------------------------------------
+//
+// These stay hand-written. They are the protocol's vocabulary, and a generated interface
+// that changes shape when a generator option changes is not a vocabulary.
 
 export interface ResponseStatus {
     status: number;
@@ -207,1167 +229,549 @@ export const empty_hello_request = (): HelloRequest => ({
     console_version: ""
 });
 
-const empty_hello_response = (): HelloResponse => ({
-    status: empty_response_status(),
-    device_kind: DEVICE_ROLE.UNSPECIFIED,
-    hardware_revision: "",
-    firmware_version: "",
-    supported: null,
-    provisioning_state: PROVISIONING_STATE.UNSPECIFIED,
-    factory_wifi_mac: EMPTY,
-    device_id: EMPTY,
-    project_id: EMPTY,
-    project_revision: 0,
-    limits: null,
-    pending_transaction_id: EMPTY
-});
-
-const empty_status_report = (): StatusReport => ({
-    project_id: EMPTY,
-    hub_device_id: EMPTY,
-    project_revision: 0,
-    state_revision: 0,
-    boot_nonce: EMPTY,
-    can_mode: 0,
-    streaming: false,
-    logging: false,
-    storage_fault: false,
-    configuration_fault: false,
-    dictionary_sha256: EMPTY,
-    last_error: 0,
-    fw_version: "",
-    uptime_us: 0
-});
-
 export const empty_bundle_manifest = (): BundleManifest => ({
     bundle_format_version: 0,
-    target_device_id: EMPTY,
+    target_device_id: new Uint8Array(0),
     target_hardware: "",
-    project_id: EMPTY,
+    project_id: new Uint8Array(0),
     project_revision: 0,
     encoded_size: 0,
     decoded_size_limit: 0,
-    sha256: EMPTY
+    sha256: new Uint8Array(0)
 });
 
-// --- decode helpers ----------------------------------------------------------
+// --- domain checks on the way out --------------------------------------------
+//
+// `BinaryWriter.uint32(-1)` writes 0xffffffff and reports success. A wrapped value is a
+// message the firmware refuses, produced by a Console that believed it had sent something
+// else, so every integer is checked before it reaches the writer. These throw rather than
+// return null: a caller encoding an out-of-domain value has a defect, not a bad input.
 
-type FieldHandler = (
-    reader: ProtoReader,
-    field_number: number,
-    wire_type: WireTypeValue
-) => boolean;
+const MAX_UINT32 = 0xffffffff;
 
-// Every top-level decoder walks its fields through this, so they all get the same
-// "unknown field is skipped" behaviour — which is what lets a newer minor add an optional
-// field without breaking an older Console.
-const read_fields = (data: Uint8Array, handler: FieldHandler): boolean => {
-    const reader = new ProtoReader(data);
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        if (!handler(reader, tag.field_number, tag.wire_type)) {
-            return false;
-        }
+const require_uint32 = (value: number, field: string): number => {
+    if (!Number.isInteger(value) || value < 0 || value > MAX_UINT32) {
+        throw new RangeError(`${field} must be a uint32, received ${String(value)}`);
     }
-    return !reader.failed;
+    return value;
 };
 
-const expect = <T>(wire_type: WireTypeValue, wanted: WireTypeValue, value: T | null): value is T =>
-    wire_type === wanted && value !== null;
+const require_uint64 = (value: number, field: string): number => {
+    if (!Number.isInteger(value) || value < 0 || !Number.isSafeInteger(value)) {
+        throw new RangeError(
+            `${field} must be a non-negative safe integer, received ${String(value)}`
+        );
+    }
+    return value;
+};
+
+const require_float = (value: number, field: string): number => {
+    if (!Number.isFinite(value) && !Number.isNaN(value)) {
+        throw new RangeError(`${field} must be a float, received ${String(value)}`);
+    }
+    return value;
+};
+
+// --- shape conversion --------------------------------------------------------
+
+/** A submessage the sender omitted. `undefined` in generated code, `null` in ours. */
+const from_optional = <T, U>(value: T | undefined, convert: (value: T) => U): U | null => {
+    return value === undefined ? null : convert(value);
+};
+
+/** The reverse. `undefined` is what the generated encoder reads as "do not emit". */
+const to_optional = <T, U>(value: T | null, convert: (value: T) => U): U | undefined => {
+    return value === null ? undefined : convert(value);
+};
+
+/** A message the sender omitted entirely still has to yield a preamble-shaped default. */
+const status_or_default = (value: pb.ResponseStatus | undefined): ResponseStatus => {
+    return value === undefined ? empty_response_status() : status_from_pb(value);
+};
 
 // --- ResponseStatus ----------------------------------------------------------
 
-const encode_response_status_into = (writer: ProtoWriter, message: ResponseStatus): void => {
-    writer.enum_field(1, message.status);
-    writer.uint32_field(2, message.detail_code);
-    writer.string_field(3, message.human_detail);
+const status_to_pb = (message: ResponseStatus): pb.ResponseStatus => ({
+    status: require_uint32(message.status, "ResponseStatus.status") as ctl.StatusCode,
+    detail_code: require_uint32(message.detail_code, "ResponseStatus.detail_code"),
+    human_detail: message.human_detail
+});
+
+const status_from_pb = (message: pb.ResponseStatus): ResponseStatus => ({
+    status: message.status,
+    detail_code: message.detail_code,
+    human_detail: message.human_detail
+});
+
+const range_to_pb = (message: ProtocolRange): pb.ProtocolRange => ({
+    min_major: require_uint32(message.min_major, "ProtocolRange.min_major"),
+    max_major: require_uint32(message.max_major, "ProtocolRange.max_major"),
+    max_minor: require_uint32(message.max_minor, "ProtocolRange.max_minor")
+});
+
+const range_from_pb = (message: pb.ProtocolRange): ProtocolRange => ({
+    min_major: message.min_major,
+    max_major: message.max_major,
+    max_minor: message.max_minor
+});
+
+const limits_to_pb = (message: SizeLimits): pb.SizeLimits => ({
+    max_record_payload: require_uint32(message.max_record_payload, "SizeLimits.max_record_payload"),
+    max_provision_chunk: require_uint32(
+        message.max_provision_chunk,
+        "SizeLimits.max_provision_chunk"
+    ),
+    max_bundle_bytes: require_uint32(message.max_bundle_bytes, "SizeLimits.max_bundle_bytes"),
+    max_pipelined_requests: require_uint32(
+        message.max_pipelined_requests,
+        "SizeLimits.max_pipelined_requests"
+    ),
+    max_telemetry_signals: require_uint32(
+        message.max_telemetry_signals,
+        "SizeLimits.max_telemetry_signals"
+    )
+});
+
+const limits_from_pb = (message: pb.SizeLimits): SizeLimits => ({
+    max_record_payload: message.max_record_payload,
+    max_provision_chunk: message.max_provision_chunk,
+    max_bundle_bytes: message.max_bundle_bytes,
+    max_pipelined_requests: message.max_pipelined_requests,
+    max_telemetry_signals: message.max_telemetry_signals
+});
+
+const report_to_pb = (message: StatusReport): ctl.StatusReport => ({
+    project_id: message.project_id,
+    hub_device_id: message.hub_device_id,
+    project_revision: require_uint32(message.project_revision, "StatusReport.project_revision"),
+    state_revision: require_uint32(message.state_revision, "StatusReport.state_revision"),
+    boot_nonce: message.boot_nonce,
+    can_mode: require_uint32(message.can_mode, "StatusReport.can_mode") as ctl.CanMode,
+    streaming: message.streaming,
+    logging: message.logging,
+    storage_fault: message.storage_fault,
+    configuration_fault: message.configuration_fault,
+    dictionary_sha256: message.dictionary_sha256,
+    last_error: require_uint32(message.last_error, "StatusReport.last_error"),
+    fw_version: message.fw_version,
+    uptime_us: require_uint64(message.uptime_us, "StatusReport.uptime_us")
+});
+
+const report_from_pb = (message: ctl.StatusReport): StatusReport => ({
+    project_id: message.project_id,
+    hub_device_id: message.hub_device_id,
+    project_revision: message.project_revision,
+    state_revision: message.state_revision,
+    boot_nonce: message.boot_nonce,
+    can_mode: message.can_mode,
+    streaming: message.streaming,
+    logging: message.logging,
+    storage_fault: message.storage_fault,
+    configuration_fault: message.configuration_fault,
+    dictionary_sha256: message.dictionary_sha256,
+    last_error: message.last_error,
+    fw_version: message.fw_version,
+    uptime_us: message.uptime_us
+});
+
+const manifest_to_pb = (message: BundleManifest): pb.BundleManifest => ({
+    bundle_format_version: require_uint32(
+        message.bundle_format_version,
+        "BundleManifest.bundle_format_version"
+    ),
+    target_device_id: message.target_device_id,
+    target_hardware: message.target_hardware,
+    project_id: message.project_id,
+    project_revision: require_uint32(message.project_revision, "BundleManifest.project_revision"),
+    encoded_size: require_uint32(message.encoded_size, "BundleManifest.encoded_size"),
+    decoded_size_limit: require_uint32(
+        message.decoded_size_limit,
+        "BundleManifest.decoded_size_limit"
+    ),
+    sha256: message.sha256
+});
+
+const manifest_from_pb = (message: pb.BundleManifest): BundleManifest => ({
+    bundle_format_version: message.bundle_format_version,
+    target_device_id: message.target_device_id,
+    target_hardware: message.target_hardware,
+    project_id: message.project_id,
+    project_revision: message.project_revision,
+    encoded_size: message.encoded_size,
+    decoded_size_limit: message.decoded_size_limit,
+    sha256: message.sha256
+});
+
+// --- the generic halves ------------------------------------------------------
+//
+// Every encoder is "convert, then write" and every decoder is "check, decode, convert".
+// Writing that out once means a new message cannot accidentally skip the guard.
+
+interface Codec<T> {
+    encode(message: T): { finish(): Uint8Array };
+    decode(input: Uint8Array, length?: number): T;
+}
+
+const write = <T>(codec: Codec<T>, message: T): Uint8Array => {
+    return codec.encode(message).finish();
 };
 
-const encode_response_status = (message: ResponseStatus): Uint8Array => {
-    const writer = new ProtoWriter();
-    encode_response_status_into(writer, message);
-    return writer.finish();
-};
-
-const decode_response_status = (reader: ProtoReader): ResponseStatus | null => {
-    const message = empty_response_status();
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        if (tag.field_number === 1 && tag.wire_type === WIRE_TYPE.VARINT) {
-            const value = reader.read_uint32();
-            if (value === null) {
-                return null;
-            }
-            message.status = value;
-        } else if (tag.field_number === 2 && tag.wire_type === WIRE_TYPE.VARINT) {
-            const value = reader.read_uint32();
-            if (value === null) {
-                return null;
-            }
-            message.detail_code = value;
-        } else if (tag.field_number === 3 && tag.wire_type === WIRE_TYPE.LENGTH) {
-            const value = reader.read_string(BOUNDS.HUMAN_DETAIL);
-            if (value === null) {
-                return null;
-            }
-            message.human_detail = value;
-        } else if (!reader.skip(tag.wire_type)) {
-            return null;
-        }
+const read = <T, U>(
+    codec: Codec<T>,
+    name: string,
+    data: Uint8Array,
+    convert: (message: T) => U
+): U | null => {
+    if (!accepts(data, name)) {
+        return null;
     }
-    return reader.failed ? null : message;
+    try {
+        return convert(codec.decode(data));
+    } catch {
+        // The guard has already refused everything it knows how to name. Anything the
+        // generated decoder still throws on is malformed input, and malformed input is a
+        // null return, never an exception reaching the renderer.
+        return null;
+    }
 };
+
+// --- the response preamble ---------------------------------------------------
 
 /** A response payload carrying nothing but the preamble. Every response message has `status`
  * as field 1, so this is a valid encoding of any of them — which is what lets a refusal be
  * sent for a message type whose success payload the refuser never built. */
 export const encode_status_only_payload = (status: ResponseStatus): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(status));
-    return writer.finish();
+    return write(pb.ResponsePreamble, { status: status_to_pb(status) });
 };
 
 /** Reads field 1 of any response payload: the outcome of a response whose remaining fields
- * the Console does not understand. */
+ * the Console does not understand. Null when the payload carries no preamble at all, which
+ * is not a response this protocol defines. */
 export const decode_response_preamble = (data: Uint8Array): ResponseStatus | null => {
-    const reader = new ProtoReader(data);
-    let found: ResponseStatus | null = null;
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        if (tag.field_number === 1 && tag.wire_type === WIRE_TYPE.LENGTH) {
-            const sub = reader.read_submessage();
-            if (sub === null) {
-                return null;
-            }
-            const status = decode_response_status(sub);
-            if (status === null) {
-                return null;
-            }
-            found = status;
-        } else if (!reader.skip(tag.wire_type)) {
-            return null;
-        }
-    }
-    return reader.failed ? null : found;
+    return read(pb.ResponsePreamble, "obduck.usb.ResponsePreamble", data, (message) =>
+        message.status === undefined ? null : status_from_pb(message.status)
+    );
 };
 
 // --- Hello -------------------------------------------------------------------
 
 export const encode_hello_request = (message: HelloRequest): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.console_protocol_major);
-    writer.uint32_field(2, message.console_protocol_minor);
-    writer.string_field(3, message.console_version);
-    return writer.finish();
+    return write(pb.HelloRequest, {
+        console_protocol_major: require_uint32(
+            message.console_protocol_major,
+            "HelloRequest.console_protocol_major"
+        ),
+        console_protocol_minor: require_uint32(
+            message.console_protocol_minor,
+            "HelloRequest.console_protocol_minor"
+        ),
+        console_version: message.console_version
+    });
 };
 
 export const decode_hello_request = (data: Uint8Array): HelloRequest | null => {
-    const message = empty_hello_request();
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.console_protocol_major = value), true);
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.console_protocol_minor = value), true);
-            }
-            case 3: {
-                const value = reader.read_string(BOUNDS.VERSION_STRING);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.console_version = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
-};
-
-const encode_protocol_range = (message: ProtocolRange): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.min_major);
-    writer.uint32_field(2, message.max_major);
-    writer.uint32_field(3, message.max_minor);
-    return writer.finish();
-};
-
-const decode_protocol_range = (reader: ProtoReader): ProtocolRange | null => {
-    const message: ProtocolRange = { min_major: 0, max_major: 0, max_minor: 0 };
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        const value = tag.wire_type === WIRE_TYPE.VARINT ? reader.read_uint32() : null;
-        if (tag.field_number === 1 && value !== null) {
-            message.min_major = value;
-        } else if (tag.field_number === 2 && value !== null) {
-            message.max_major = value;
-        } else if (tag.field_number === 3 && value !== null) {
-            message.max_minor = value;
-        } else if (value !== null) {
-            continue;
-        } else if (!reader.skip(tag.wire_type)) {
-            return null;
-        }
-    }
-    return reader.failed ? null : message;
-};
-
-const encode_size_limits = (message: SizeLimits): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.max_record_payload);
-    writer.uint32_field(2, message.max_provision_chunk);
-    writer.uint32_field(3, message.max_bundle_bytes);
-    writer.uint32_field(4, message.max_pipelined_requests);
-    writer.uint32_field(5, message.max_telemetry_signals);
-    return writer.finish();
-};
-
-const decode_size_limits = (reader: ProtoReader): SizeLimits | null => {
-    const message: SizeLimits = {
-        max_record_payload: 0,
-        max_provision_chunk: 0,
-        max_bundle_bytes: 0,
-        max_pipelined_requests: 0,
-        max_telemetry_signals: 0
-    };
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        if (tag.wire_type !== WIRE_TYPE.VARINT) {
-            if (!reader.skip(tag.wire_type)) {
-                return null;
-            }
-            continue;
-        }
-        const value = reader.read_uint32();
-        if (value === null) {
-            return null;
-        }
-        switch (tag.field_number) {
-            case 1:
-                message.max_record_payload = value;
-                break;
-            case 2:
-                message.max_provision_chunk = value;
-                break;
-            case 3:
-                message.max_bundle_bytes = value;
-                break;
-            case 4:
-                message.max_pipelined_requests = value;
-                break;
-            case 5:
-                message.max_telemetry_signals = value;
-                break;
-            default:
-                break;
-        }
-    }
-    return reader.failed ? null : message;
+    return read(pb.HelloRequest, "obduck.usb.HelloRequest", data, (message) => ({
+        console_protocol_major: message.console_protocol_major,
+        console_protocol_minor: message.console_protocol_minor,
+        console_version: message.console_version
+    }));
 };
 
 export const encode_hello_response = (message: HelloResponse): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.enum_field(2, message.device_kind);
-    writer.string_field(3, message.hardware_revision);
-    writer.string_field(4, message.firmware_version);
-    if (message.supported !== null) {
-        writer.message_field(5, encode_protocol_range(message.supported));
-    }
-    writer.enum_field(6, message.provisioning_state);
-    writer.bytes_field(7, message.factory_wifi_mac);
-    writer.bytes_field(8, message.device_id);
-    writer.bytes_field(9, message.project_id);
-    writer.uint32_field(10, message.project_revision);
-    if (message.limits !== null) {
-        writer.message_field(11, encode_size_limits(message.limits));
-    }
-    writer.bytes_field(12, message.pending_transaction_id);
-    return writer.finish();
+    return write(pb.HelloResponse, {
+        status: status_to_pb(message.status),
+        device_kind: require_uint32(message.device_kind, "HelloResponse.device_kind") as ctl.DeviceRole,
+        hardware_revision: message.hardware_revision,
+        firmware_version: message.firmware_version,
+        supported: to_optional(message.supported, range_to_pb),
+        provisioning_state: require_uint32(
+            message.provisioning_state,
+            "HelloResponse.provisioning_state"
+        ) as pb.ProvisioningState,
+        factory_wifi_mac: message.factory_wifi_mac,
+        device_id: message.device_id,
+        project_id: message.project_id,
+        project_revision: require_uint32(message.project_revision, "HelloResponse.project_revision"),
+        limits: to_optional(message.limits, limits_to_pb),
+        pending_transaction_id: message.pending_transaction_id
+    });
 };
 
 export const decode_hello_response = (data: Uint8Array): HelloResponse | null => {
-    const message = empty_hello_response();
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.device_kind = value), true);
-            }
-            case 3: {
-                const value = reader.read_string(BOUNDS.HARDWARE_REVISION);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.hardware_revision = value), true);
-            }
-            case 4: {
-                const value = reader.read_string(BOUNDS.VERSION_STRING);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.firmware_version = value), true);
-            }
-            case 5: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const range = decode_protocol_range(sub);
-                if (range === null) {
-                    return false;
-                }
-                message.supported = range;
-                return true;
-            }
-            case 6: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.provisioning_state = value), true);
-            }
-            case 7: {
-                const value = reader.read_bytes(BOUNDS.MAC_ADDRESS);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.factory_wifi_mac = value), true);
-            }
-            case 8: {
-                const value = reader.read_bytes(BOUNDS.DEVICE_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.device_id = value), true);
-            }
-            case 9: {
-                const value = reader.read_bytes(BOUNDS.PROJECT_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.project_id = value), true);
-            }
-            case 10: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.project_revision = value), true);
-            }
-            case 11: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const limits = decode_size_limits(sub);
-                if (limits === null) {
-                    return false;
-                }
-                message.limits = limits;
-                return true;
-            }
-            case 12: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.pending_transaction_id = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(pb.HelloResponse, "obduck.usb.HelloResponse", data, (message) => ({
+        status: status_or_default(message.status),
+        device_kind: message.device_kind,
+        hardware_revision: message.hardware_revision,
+        firmware_version: message.firmware_version,
+        supported: from_optional(message.supported, range_from_pb),
+        provisioning_state: message.provisioning_state,
+        factory_wifi_mac: message.factory_wifi_mac,
+        device_id: message.device_id,
+        project_id: message.project_id,
+        project_revision: message.project_revision,
+        limits: from_optional(message.limits, limits_from_pb),
+        pending_transaction_id: message.pending_transaction_id
+    }));
 };
 
 // --- GetStatus ---------------------------------------------------------------
 
+/** The request carries no fields. It is still a message, and an empty payload is its
+ * encoding — not an absence of one. */
 export const encode_get_status_request = (): Uint8Array => new Uint8Array(0);
 
 export const decode_get_status_request = (data: Uint8Array): boolean =>
-    read_fields(data, (reader, field_number, wire_type) => reader.skip(wire_type));
-
-const encode_status_report = (message: StatusReport): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.project_id);
-    writer.bytes_field(2, message.hub_device_id);
-    writer.uint32_field(3, message.project_revision);
-    writer.uint32_field(4, message.state_revision);
-    writer.bytes_field(5, message.boot_nonce);
-    writer.enum_field(6, message.can_mode);
-    writer.bool_field(7, message.streaming);
-    writer.bool_field(8, message.logging);
-    writer.bool_field(9, message.storage_fault);
-    writer.bool_field(10, message.configuration_fault);
-    writer.bytes_field(11, message.dictionary_sha256);
-    writer.uint32_field(12, message.last_error);
-    writer.string_field(13, message.fw_version);
-    writer.uint64_field(14, message.uptime_us);
-    return writer.finish();
-};
-
-const decode_status_report = (reader: ProtoReader): StatusReport | null => {
-    const message = empty_status_report();
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        let ok = true;
-        switch (tag.field_number) {
-            case 1: {
-                const value = reader.read_bytes(BOUNDS.PROJECT_ID);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.project_id = value), true);
-                break;
-            }
-            case 2: {
-                const value = reader.read_bytes(BOUNDS.DEVICE_ID);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.hub_device_id = value), true);
-                break;
-            }
-            case 3: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.project_revision = value), true);
-                break;
-            }
-            case 4: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.state_revision = value), true);
-                break;
-            }
-            case 5: {
-                const value = reader.read_bytes(BOUNDS.BOOT_NONCE);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.boot_nonce = value), true);
-                break;
-            }
-            case 6: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.can_mode = value), true);
-                break;
-            }
-            case 7:
-            case 8:
-            case 9:
-            case 10: {
-                const value = reader.read_bool();
-                if (!expect(tag.wire_type, WIRE_TYPE.VARINT, value)) {
-                    ok = false;
-                    break;
-                }
-                if (tag.field_number === 7) {
-                    message.streaming = value;
-                } else if (tag.field_number === 8) {
-                    message.logging = value;
-                } else if (tag.field_number === 9) {
-                    message.storage_fault = value;
-                } else {
-                    message.configuration_fault = value;
-                }
-                break;
-            }
-            case 11: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.dictionary_sha256 = value), true);
-                break;
-            }
-            case 12: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.last_error = value), true);
-                break;
-            }
-            case 13: {
-                const value = reader.read_string(BOUNDS.VERSION_STRING);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.fw_version = value), true);
-                break;
-            }
-            case 14: {
-                const value = reader.read_varint();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.uptime_us = value), true);
-                break;
-            }
-            default:
-                ok = reader.skip(tag.wire_type);
-                break;
-        }
-        if (!ok) {
-            return null;
-        }
-    }
-    return reader.failed ? null : message;
-};
+    read(pb.GetStatusRequest, "obduck.usb.GetStatusRequest", data, () => true) ?? false;
 
 export const encode_get_status_response = (message: GetStatusResponse): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    if (message.report !== null) {
-        writer.message_field(2, encode_status_report(message.report));
-    }
-    writer.bool_field(3, message.telemetry_subscription_active);
-    writer.bool_field(4, message.log_read_session_active);
-    writer.enum_field(5, message.provisioning_state);
-    writer.bytes_field(6, message.pending_transaction_id);
-    return writer.finish();
+    return write(pb.GetStatusResponse, {
+        status: status_to_pb(message.status),
+        report: to_optional(message.report, report_to_pb),
+        telemetry_subscription_active: message.telemetry_subscription_active,
+        log_read_session_active: message.log_read_session_active,
+        provisioning_state: require_uint32(
+            message.provisioning_state,
+            "GetStatusResponse.provisioning_state"
+        ) as pb.ProvisioningState,
+        pending_transaction_id: message.pending_transaction_id
+    });
 };
 
 export const decode_get_status_response = (data: Uint8Array): GetStatusResponse | null => {
-    const message: GetStatusResponse = {
-        status: empty_response_status(),
-        report: null,
-        telemetry_subscription_active: false,
-        log_read_session_active: false,
-        provisioning_state: PROVISIONING_STATE.UNSPECIFIED,
-        pending_transaction_id: EMPTY
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const report = decode_status_report(sub);
-                if (report === null) {
-                    return false;
-                }
-                message.report = report;
-                return true;
-            }
-            case 3: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.telemetry_subscription_active = value), true);
-            }
-            case 4: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.log_read_session_active = value), true);
-            }
-            case 5: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.provisioning_state = value), true);
-            }
-            case 6: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.pending_transaction_id = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(pb.GetStatusResponse, "obduck.usb.GetStatusResponse", data, (message) => ({
+        status: status_or_default(message.status),
+        report: from_optional(message.report, report_from_pb),
+        telemetry_subscription_active: message.telemetry_subscription_active,
+        log_read_session_active: message.log_read_session_active,
+        provisioning_state: message.provisioning_state,
+        pending_transaction_id: message.pending_transaction_id
+    }));
 };
 
 // --- provisioning ------------------------------------------------------------
 
-const encode_bundle_manifest = (message: BundleManifest): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.bundle_format_version);
-    writer.bytes_field(2, message.target_device_id);
-    writer.string_field(3, message.target_hardware);
-    writer.bytes_field(4, message.project_id);
-    writer.uint32_field(5, message.project_revision);
-    writer.uint64_field(6, message.encoded_size);
-    writer.uint64_field(7, message.decoded_size_limit);
-    writer.bytes_field(8, message.sha256);
-    return writer.finish();
-};
-
-const decode_bundle_manifest = (reader: ProtoReader): BundleManifest | null => {
-    const message = empty_bundle_manifest();
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        let ok = true;
-        switch (tag.field_number) {
-            case 1: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.bundle_format_version = value), true);
-                break;
-            }
-            case 2: {
-                const value = reader.read_bytes(BOUNDS.DEVICE_ID);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.target_device_id = value), true);
-                break;
-            }
-            case 3: {
-                const value = reader.read_string(BOUNDS.HARDWARE_STRING);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.target_hardware = value), true);
-                break;
-            }
-            case 4: {
-                const value = reader.read_bytes(BOUNDS.PROJECT_ID);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.project_id = value), true);
-                break;
-            }
-            case 5: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.project_revision = value), true);
-                break;
-            }
-            case 6: {
-                const value = reader.read_varint();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.encoded_size = value), true);
-                break;
-            }
-            case 7: {
-                const value = reader.read_varint();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.decoded_size_limit = value), true);
-                break;
-            }
-            case 8: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                ok = expect(tag.wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.sha256 = value), true);
-                break;
-            }
-            default:
-                ok = reader.skip(tag.wire_type);
-                break;
-        }
-        if (!ok) {
-            return null;
-        }
-    }
-    return reader.failed ? null : message;
-};
-
 export const encode_begin_provision_request = (message: BeginProvisionRequest): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.transaction_id);
-    if (message.manifest !== null) {
-        writer.message_field(2, encode_bundle_manifest(message.manifest));
-    }
-    writer.bool_field(3, message.replace_pending);
-    return writer.finish();
-};
-
-export const decode_begin_provision_request = (
-    data: Uint8Array
-): BeginProvisionRequest | null => {
-    const message: BeginProvisionRequest = {
-        transaction_id: EMPTY,
-        manifest: null,
-        replace_pending: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.transaction_id = value), true);
-            }
-            case 2: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const manifest = decode_bundle_manifest(sub);
-                if (manifest === null) {
-                    return false;
-                }
-                message.manifest = manifest;
-                return true;
-            }
-            case 3: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.replace_pending = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
+    return write(pb.BeginProvisionRequest, {
+        transaction_id: message.transaction_id,
+        manifest: to_optional(message.manifest, manifest_to_pb),
+        replace_pending: message.replace_pending
     });
-    return ok ? message : null;
 };
 
-export const encode_begin_provision_response = (
-    message: BeginProvisionResponse
-): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.bytes_field(2, message.transaction_id);
-    writer.uint32_field(3, message.next_offset);
-    writer.uint32_field(4, message.max_chunk_bytes);
-    writer.bool_field(5, message.resumed);
-    return writer.finish();
+export const decode_begin_provision_request = (data: Uint8Array): BeginProvisionRequest | null => {
+    return read(pb.BeginProvisionRequest, "obduck.usb.BeginProvisionRequest", data, (message) => ({
+        transaction_id: message.transaction_id,
+        manifest: from_optional(message.manifest, manifest_from_pb),
+        replace_pending: message.replace_pending
+    }));
+};
+
+export const encode_begin_provision_response = (message: BeginProvisionResponse): Uint8Array => {
+    return write(pb.BeginProvisionResponse, {
+        status: status_to_pb(message.status),
+        transaction_id: message.transaction_id,
+        next_offset: require_uint32(message.next_offset, "BeginProvisionResponse.next_offset"),
+        max_chunk_bytes: require_uint32(
+            message.max_chunk_bytes,
+            "BeginProvisionResponse.max_chunk_bytes"
+        ),
+        resumed: message.resumed
+    });
 };
 
 export const decode_begin_provision_response = (
     data: Uint8Array
 ): BeginProvisionResponse | null => {
-    const message: BeginProvisionResponse = {
-        status: empty_response_status(),
-        transaction_id: EMPTY,
-        next_offset: 0,
-        max_chunk_bytes: 0,
-        resumed: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.transaction_id = value), true);
-            }
-            case 3: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.next_offset = value), true);
-            }
-            case 4: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.max_chunk_bytes = value), true);
-            }
-            case 5: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.resumed = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(pb.BeginProvisionResponse, "obduck.usb.BeginProvisionResponse", data, (message) => ({
+        status: status_or_default(message.status),
+        transaction_id: message.transaction_id,
+        next_offset: message.next_offset,
+        max_chunk_bytes: message.max_chunk_bytes,
+        resumed: message.resumed
+    }));
 };
 
 export const encode_write_provision_chunk_request = (
     message: WriteProvisionChunkRequest
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.transaction_id);
-    writer.uint32_field(2, message.offset);
-    writer.bytes_field(3, message.data);
-    return writer.finish();
+    return write(pb.WriteProvisionChunkRequest, {
+        transaction_id: message.transaction_id,
+        offset: require_uint32(message.offset, "WriteProvisionChunkRequest.offset"),
+        data: message.data
+    });
 };
 
 export const decode_write_provision_chunk_request = (
     data: Uint8Array
 ): WriteProvisionChunkRequest | null => {
-    const message: WriteProvisionChunkRequest = {
-        transaction_id: EMPTY,
-        offset: 0,
-        data: EMPTY
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.transaction_id = value), true);
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.offset = value), true);
-            }
-            case 3: {
-                const value = reader.read_bytes(BOUNDS.CHUNK_DATA);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.data = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.WriteProvisionChunkRequest,
+        "obduck.usb.WriteProvisionChunkRequest",
+        data,
+        (message) => ({
+            transaction_id: message.transaction_id,
+            offset: message.offset,
+            data: message.data
+        })
+    );
 };
 
 export const encode_write_provision_chunk_response = (
     message: WriteProvisionChunkResponse
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.uint32_field(2, message.next_offset);
-    writer.bool_field(3, message.duplicate_accepted);
-    return writer.finish();
+    return write(pb.WriteProvisionChunkResponse, {
+        status: status_to_pb(message.status),
+        next_offset: require_uint32(message.next_offset, "WriteProvisionChunkResponse.next_offset"),
+        duplicate_accepted: message.duplicate_accepted
+    });
 };
 
 export const decode_write_provision_chunk_response = (
     data: Uint8Array
 ): WriteProvisionChunkResponse | null => {
-    const message: WriteProvisionChunkResponse = {
-        status: empty_response_status(),
-        next_offset: 0,
-        duplicate_accepted: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.next_offset = value), true);
-            }
-            case 3: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.duplicate_accepted = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.WriteProvisionChunkResponse,
+        "obduck.usb.WriteProvisionChunkResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            next_offset: message.next_offset,
+            duplicate_accepted: message.duplicate_accepted
+        })
+    );
 };
 
 export const encode_get_provision_status_request = (
     message: GetProvisionStatusRequest
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.transaction_id);
-    return writer.finish();
+    return write(pb.GetProvisionStatusRequest, { transaction_id: message.transaction_id });
 };
 
 export const decode_get_provision_status_request = (
     data: Uint8Array
 ): GetProvisionStatusRequest | null => {
-    const message: GetProvisionStatusRequest = { transaction_id: EMPTY };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        if (field_number === 1) {
-            const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-            return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                ((message.transaction_id = value), true);
-        }
-        return reader.skip(wire_type);
-    });
-    return ok ? message : null;
+    return read(
+        pb.GetProvisionStatusRequest,
+        "obduck.usb.GetProvisionStatusRequest",
+        data,
+        (message) => ({ transaction_id: message.transaction_id })
+    );
 };
 
 export const encode_get_provision_status_response = (
     message: GetProvisionStatusResponse
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.bool_field(2, message.transaction_active);
-    writer.bytes_field(3, message.transaction_id);
-    writer.bytes_field(4, message.manifest_sha256);
-    writer.uint32_field(5, message.next_offset);
-    writer.uint64_field(6, message.declared_size);
-    return writer.finish();
+    return write(pb.GetProvisionStatusResponse, {
+        status: status_to_pb(message.status),
+        transaction_active: message.transaction_active,
+        transaction_id: message.transaction_id,
+        manifest_sha256: message.manifest_sha256,
+        next_offset: require_uint32(message.next_offset, "GetProvisionStatusResponse.next_offset"),
+        declared_size: require_uint32(
+            message.declared_size,
+            "GetProvisionStatusResponse.declared_size"
+        )
+    });
 };
 
 export const decode_get_provision_status_response = (
     data: Uint8Array
 ): GetProvisionStatusResponse | null => {
-    const message: GetProvisionStatusResponse = {
-        status: empty_response_status(),
-        transaction_active: false,
-        transaction_id: EMPTY,
-        manifest_sha256: EMPTY,
-        next_offset: 0,
-        declared_size: 0
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.transaction_active = value), true);
-            }
-            case 3: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.transaction_id = value), true);
-            }
-            case 4: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.manifest_sha256 = value), true);
-            }
-            case 5: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.next_offset = value), true);
-            }
-            case 6: {
-                const value = reader.read_varint();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.declared_size = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.GetProvisionStatusResponse,
+        "obduck.usb.GetProvisionStatusResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            transaction_active: message.transaction_active,
+            transaction_id: message.transaction_id,
+            manifest_sha256: message.manifest_sha256,
+            next_offset: message.next_offset,
+            declared_size: message.declared_size
+        })
+    );
 };
 
-export const encode_commit_provision_request = (
-    message: CommitProvisionRequest
-): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.transaction_id);
-    writer.bytes_field(2, message.sha256);
-    writer.uint64_field(3, message.encoded_size);
-    return writer.finish();
+export const encode_commit_provision_request = (message: CommitProvisionRequest): Uint8Array => {
+    return write(pb.CommitProvisionRequest, {
+        transaction_id: message.transaction_id,
+        sha256: message.sha256,
+        encoded_size: require_uint32(message.encoded_size, "CommitProvisionRequest.encoded_size")
+    });
 };
 
 export const decode_commit_provision_request = (
     data: Uint8Array
 ): CommitProvisionRequest | null => {
-    const message: CommitProvisionRequest = {
-        transaction_id: EMPTY,
-        sha256: EMPTY,
-        encoded_size: 0
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.transaction_id = value), true);
-            }
-            case 2: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.sha256 = value), true);
-            }
-            case 3: {
-                const value = reader.read_varint();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.encoded_size = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.CommitProvisionRequest,
+        "obduck.usb.CommitProvisionRequest",
+        data,
+        (message) => ({
+            transaction_id: message.transaction_id,
+            sha256: message.sha256,
+            encoded_size: message.encoded_size
+        })
+    );
 };
 
-export const encode_commit_provision_response = (
-    message: CommitProvisionResponse
-): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.uint32_field(2, message.activated_project_revision);
-    writer.bool_field(3, message.reboot_required);
-    writer.bool_field(4, message.already_active);
-    return writer.finish();
+export const encode_commit_provision_response = (message: CommitProvisionResponse): Uint8Array => {
+    return write(pb.CommitProvisionResponse, {
+        status: status_to_pb(message.status),
+        activated_project_revision: require_uint32(
+            message.activated_project_revision,
+            "CommitProvisionResponse.activated_project_revision"
+        ),
+        reboot_required: message.reboot_required,
+        already_active: message.already_active
+    });
 };
 
 export const decode_commit_provision_response = (
     data: Uint8Array
 ): CommitProvisionResponse | null => {
-    const message: CommitProvisionResponse = {
-        status: empty_response_status(),
-        activated_project_revision: 0,
-        reboot_required: false,
-        already_active: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.activated_project_revision = value), true);
-            }
-            case 3: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.reboot_required = value), true);
-            }
-            case 4: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.already_active = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.CommitProvisionResponse,
+        "obduck.usb.CommitProvisionResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            activated_project_revision: message.activated_project_revision,
+            reboot_required: message.reboot_required,
+            already_active: message.already_active
+        })
+    );
 };
 
 export const encode_abort_provision_request = (message: AbortProvisionRequest): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.transaction_id);
-    return writer.finish();
+    return write(pb.AbortProvisionRequest, { transaction_id: message.transaction_id });
 };
 
-export const decode_abort_provision_request = (
-    data: Uint8Array
-): AbortProvisionRequest | null => {
-    const message: AbortProvisionRequest = { transaction_id: EMPTY };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        if (field_number === 1) {
-            const value = reader.read_bytes(BOUNDS.TRANSACTION_ID);
-            return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                ((message.transaction_id = value), true);
-        }
-        return reader.skip(wire_type);
+export const decode_abort_provision_request = (data: Uint8Array): AbortProvisionRequest | null => {
+    return read(pb.AbortProvisionRequest, "obduck.usb.AbortProvisionRequest", data, (message) => ({
+        transaction_id: message.transaction_id
+    }));
+};
+
+export const encode_abort_provision_response = (message: AbortProvisionResponse): Uint8Array => {
+    return write(pb.AbortProvisionResponse, {
+        status: status_to_pb(message.status),
+        staging_cleared: message.staging_cleared
     });
-    return ok ? message : null;
-};
-
-export const encode_abort_provision_response = (
-    message: AbortProvisionResponse
-): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.bool_field(2, message.staging_cleared);
-    return writer.finish();
 };
 
 export const decode_abort_provision_response = (
     data: Uint8Array
 ): AbortProvisionResponse | null => {
-    const message: AbortProvisionResponse = {
-        status: empty_response_status(),
-        staging_cleared: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.staging_cleared = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.AbortProvisionResponse,
+        "obduck.usb.AbortProvisionResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            staging_cleared: message.staging_cleared
+        })
+    );
 };
 
 // --- telemetry ---------------------------------------------------------------
@@ -1375,95 +779,54 @@ export const decode_abort_provision_response = (
 export const encode_subscribe_telemetry_request = (
     message: SubscribeTelemetryRequest
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.requested_hz);
-    writer.bytes_field(2, message.expected_dictionary_sha256);
-    return writer.finish();
+    return write(pb.SubscribeTelemetryRequest, {
+        requested_hz: require_uint32(message.requested_hz, "SubscribeTelemetryRequest.requested_hz"),
+        expected_dictionary_sha256: message.expected_dictionary_sha256
+    });
 };
 
 export const decode_subscribe_telemetry_request = (
     data: Uint8Array
 ): SubscribeTelemetryRequest | null => {
-    const message: SubscribeTelemetryRequest = {
-        requested_hz: 0,
-        expected_dictionary_sha256: EMPTY
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.requested_hz = value), true);
-            }
-            case 2: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.expected_dictionary_sha256 = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.SubscribeTelemetryRequest,
+        "obduck.usb.SubscribeTelemetryRequest",
+        data,
+        (message) => ({
+            requested_hz: message.requested_hz,
+            expected_dictionary_sha256: message.expected_dictionary_sha256
+        })
+    );
 };
 
 export const encode_subscribe_telemetry_response = (
     message: SubscribeTelemetryResponse
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.uint32_field(2, message.granted_hz);
-    writer.bytes_field(3, message.dictionary_sha256);
-    writer.uint32_field(4, message.max_signals_per_event);
-    return writer.finish();
+    return write(pb.SubscribeTelemetryResponse, {
+        status: status_to_pb(message.status),
+        granted_hz: require_uint32(message.granted_hz, "SubscribeTelemetryResponse.granted_hz"),
+        dictionary_sha256: message.dictionary_sha256,
+        max_signals_per_event: require_uint32(
+            message.max_signals_per_event,
+            "SubscribeTelemetryResponse.max_signals_per_event"
+        )
+    });
 };
 
 export const decode_subscribe_telemetry_response = (
     data: Uint8Array
 ): SubscribeTelemetryResponse | null => {
-    const message: SubscribeTelemetryResponse = {
-        status: empty_response_status(),
-        granted_hz: 0,
-        dictionary_sha256: EMPTY,
-        max_signals_per_event: 0
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.granted_hz = value), true);
-            }
-            case 3: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.dictionary_sha256 = value), true);
-            }
-            case 4: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.max_signals_per_event = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.SubscribeTelemetryResponse,
+        "obduck.usb.SubscribeTelemetryResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            granted_hz: message.granted_hz,
+            dictionary_sha256: message.dictionary_sha256,
+            max_signals_per_event: message.max_signals_per_event
+        })
+    );
 };
 
 export const encode_unsubscribe_telemetry_request = (): Uint8Array => new Uint8Array(0);
@@ -1471,152 +834,29 @@ export const encode_unsubscribe_telemetry_request = (): Uint8Array => new Uint8A
 export const encode_unsubscribe_telemetry_response = (
     message: UnsubscribeTelemetryResponse
 ): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.message_field(1, encode_response_status(message.status));
-    writer.bool_field(2, message.was_subscribed);
-    return writer.finish();
+    return write(pb.UnsubscribeTelemetryResponse, {
+        status: status_to_pb(message.status),
+        was_subscribed: message.was_subscribed
+    });
 };
 
 export const decode_unsubscribe_telemetry_response = (
     data: Uint8Array
 ): UnsubscribeTelemetryResponse | null => {
-    const message: UnsubscribeTelemetryResponse = {
-        status: empty_response_status(),
-        was_subscribed: false
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                if (wire_type !== WIRE_TYPE.LENGTH) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const status = decode_response_status(sub);
-                if (status === null) {
-                    return false;
-                }
-                message.status = status;
-                return true;
-            }
-            case 2: {
-                const value = reader.read_bool();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.was_subscribed = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(
+        pb.UnsubscribeTelemetryResponse,
+        "obduck.usb.UnsubscribeTelemetryResponse",
+        data,
+        (message) => ({
+            status: status_or_default(message.status),
+            was_subscribed: message.was_subscribed
+        })
+    );
 };
 
-const encode_telemetry_signal = (message: TelemetrySignal): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.slot);
-    writer.float_field(2, message.value);
-    writer.uint32_field(3, message.acquisition_group);
-    writer.bool_field(4, message.valid);
-    return writer.finish();
-};
-
-const decode_telemetry_signal = (reader: ProtoReader): TelemetrySignal | null => {
-    const message: TelemetrySignal = {
-        slot: 0,
-        value: 0,
-        acquisition_group: 0,
-        valid: false
-    };
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        let ok = true;
-        switch (tag.field_number) {
-            case 1: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.slot = value), true);
-                break;
-            }
-            case 2: {
-                const value = reader.read_float();
-                ok = expect(tag.wire_type, WIRE_TYPE.FIXED32, value) &&
-                    ((message.value = value), true);
-                break;
-            }
-            case 3: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.acquisition_group = value), true);
-                break;
-            }
-            case 4: {
-                const value = reader.read_bool();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.valid = value), true);
-                break;
-            }
-            default:
-                ok = reader.skip(tag.wire_type);
-                break;
-        }
-        if (!ok) {
-            return null;
-        }
-    }
-    return reader.failed ? null : message;
-};
-
-const encode_acquisition_age = (message: AcquisitionAge): Uint8Array => {
-    const writer = new ProtoWriter();
-    writer.uint32_field(1, message.acquisition_group);
-    writer.uint32_field(2, message.age_ms);
-    writer.bool_field(3, message.stale);
-    return writer.finish();
-};
-
-const decode_acquisition_age = (reader: ProtoReader): AcquisitionAge | null => {
-    const message: AcquisitionAge = { acquisition_group: 0, age_ms: 0, stale: false };
-    for (;;) {
-        const tag = reader.next();
-        if (tag === null) {
-            break;
-        }
-        let ok = true;
-        switch (tag.field_number) {
-            case 1: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.acquisition_group = value), true);
-                break;
-            }
-            case 2: {
-                const value = reader.read_uint32();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.age_ms = value), true);
-                break;
-            }
-            case 3: {
-                const value = reader.read_bool();
-                ok = expect(tag.wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.stale = value), true);
-                break;
-            }
-            default:
-                ok = reader.skip(tag.wire_type);
-                break;
-        }
-        if (!ok) {
-            return null;
-        }
-    }
-    return reader.failed ? null : message;
-};
-
+/** Null when the event exceeds a schema bound. Telemetry is the one message the Console
+ * builds at a rate, so an over-wide event is a caller's mistake to handle, not a throw
+ * from inside a render loop. */
 export const encode_telemetry_event = (message: TelemetryEvent): Uint8Array | null => {
     if (
         message.signals.length > BOUNDS.TELEMETRY_SIGNALS ||
@@ -1624,89 +864,50 @@ export const encode_telemetry_event = (message: TelemetryEvent): Uint8Array | nu
     ) {
         return null;
     }
-    const writer = new ProtoWriter();
-    writer.bytes_field(1, message.dictionary_sha256);
-    writer.uint64_field(2, message.monotonic_us);
-    for (const signal of message.signals) {
-        writer.message_field(3, encode_telemetry_signal(signal));
-    }
-    for (const age of message.ages) {
-        writer.message_field(4, encode_acquisition_age(age));
-    }
-    writer.uint32_field(5, message.dropped_since_last);
-    writer.uint32_field(6, message.sequence);
-    return writer.finish();
+    return write(pb.TelemetryEvent, {
+        dictionary_sha256: message.dictionary_sha256,
+        monotonic_us: require_uint64(message.monotonic_us, "TelemetryEvent.monotonic_us"),
+        signals: message.signals.map((signal, index) => ({
+            slot: require_uint32(signal.slot, `TelemetryEvent.signals[${String(index)}].slot`),
+            value: require_float(signal.value, `TelemetryEvent.signals[${String(index)}].value`),
+            acquisition_group: require_uint32(
+                signal.acquisition_group,
+                `TelemetryEvent.signals[${String(index)}].acquisition_group`
+            ),
+            valid: signal.valid
+        })),
+        ages: message.ages.map((age, index) => ({
+            acquisition_group: require_uint32(
+                age.acquisition_group,
+                `TelemetryEvent.ages[${String(index)}].acquisition_group`
+            ),
+            age_ms: require_uint32(age.age_ms, `TelemetryEvent.ages[${String(index)}].age_ms`),
+            stale: age.stale
+        })),
+        dropped_since_last: require_uint32(
+            message.dropped_since_last,
+            "TelemetryEvent.dropped_since_last"
+        ),
+        sequence: require_uint32(message.sequence, "TelemetryEvent.sequence")
+    });
 };
 
 export const decode_telemetry_event = (data: Uint8Array): TelemetryEvent | null => {
-    const message: TelemetryEvent = {
-        dictionary_sha256: EMPTY,
-        monotonic_us: 0,
-        signals: [],
-        ages: [],
-        dropped_since_last: 0,
-        sequence: 0
-    };
-    const ok = read_fields(data, (reader, field_number, wire_type) => {
-        switch (field_number) {
-            case 1: {
-                const value = reader.read_bytes(BOUNDS.SHA256);
-                return expect(wire_type, WIRE_TYPE.LENGTH, value) &&
-                    ((message.dictionary_sha256 = value), true);
-            }
-            case 2: {
-                const value = reader.read_varint();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.monotonic_us = value), true);
-            }
-            case 3: {
-                // More entries than the schema allows is a decode failure, not a silent drop:
-                // a consumer that renders a truncated event renders something the publisher
-                // did not send.
-                if (wire_type !== WIRE_TYPE.LENGTH ||
-                    message.signals.length >= BOUNDS.TELEMETRY_SIGNALS) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const signal = decode_telemetry_signal(sub);
-                if (signal === null) {
-                    return false;
-                }
-                message.signals.push(signal);
-                return true;
-            }
-            case 4: {
-                if (wire_type !== WIRE_TYPE.LENGTH ||
-                    message.ages.length >= BOUNDS.ACQUISITION_GROUPS) {
-                    return false;
-                }
-                const sub = reader.read_submessage();
-                if (sub === null) {
-                    return false;
-                }
-                const age = decode_acquisition_age(sub);
-                if (age === null) {
-                    return false;
-                }
-                message.ages.push(age);
-                return true;
-            }
-            case 5: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.dropped_since_last = value), true);
-            }
-            case 6: {
-                const value = reader.read_uint32();
-                return expect(wire_type, WIRE_TYPE.VARINT, value) &&
-                    ((message.sequence = value), true);
-            }
-            default:
-                return reader.skip(wire_type);
-        }
-    });
-    return ok ? message : null;
+    return read(pb.TelemetryEvent, "obduck.usb.TelemetryEvent", data, (message) => ({
+        dictionary_sha256: message.dictionary_sha256,
+        monotonic_us: message.monotonic_us,
+        signals: message.signals.map((signal) => ({
+            slot: signal.slot,
+            value: signal.value,
+            acquisition_group: signal.acquisition_group,
+            valid: signal.valid
+        })),
+        ages: message.ages.map((age) => ({
+            acquisition_group: age.acquisition_group,
+            age_ms: age.age_ms,
+            stale: age.stale
+        })),
+        dropped_since_last: message.dropped_since_last,
+        sequence: message.sequence
+    }));
 };
