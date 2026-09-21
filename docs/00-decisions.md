@@ -1561,7 +1561,7 @@ argument for nanopb, and it does not outweigh the rest.
 Nothing is deployed, so this costs nothing now. If a different body is ever needed, D-053's
 protocol major is the mechanism, and a change before the first release is a number.
 
-## D-067 — The MVP provisioning bundle carries identity, keys, roster, channel and dictionary
+## D-068 — The MVP provisioning bundle carries identity, keys, roster, channel and dictionary
 
 `17-mvp-usb-protocol.md` specified the provisioning transaction but not what the bundle it
 transfers contains, beyond "only the records and secrets that device needs". `CommitProvision`

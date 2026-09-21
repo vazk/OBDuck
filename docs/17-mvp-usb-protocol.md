@@ -222,7 +222,7 @@ are permitted.
 
 The bundle is the protobuf message `ProvisioningBundle` in
 [`../schema/provisioning.proto`](../schema/provisioning.proto), bounded by its `.options` file
-and generated for both endpoints like the rest of this protocol (D-067).
+and generated for both endpoints like the rest of this protocol (D-068).
 
 | Carried | Hub | Gauge |
 |---|---|---|

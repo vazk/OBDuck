@@ -1,4 +1,4 @@
-// The provisioning bundle validator against every rule D-067 states.
+// The provisioning bundle validator against every rule D-068 states.
 //
 // Each test starts from a bundle that validates and breaks exactly one thing, then asserts the
 // validator names exactly that thing. Asserting only "it failed" would pass for a validator

@@ -1,6 +1,6 @@
 # Component: provisioning - the per-device bundle and the configuration store (R3).
 #
-# D-067 defines the bundle; docs/17-mvp-usb-protocol.md defines the transaction that carries
+# D-068 defines the bundle; docs/17-mvp-usb-protocol.md defines the transaction that carries
 # it. Everything here is pure logic over caller-owned storage, so the whole of it builds and
 # is tested on the host, as CLAUDE.md requires of protocol code.
 #

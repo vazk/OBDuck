@@ -1,4 +1,4 @@
-// D-067's rules, in the order a device should refuse on them.
+// D-068's rules, in the order a device should refuse on them.
 //
 // The order is deliberate. Cheap structural checks run before the one expensive one, the
 // dictionary parse. Identity runs before content, so a bundle addressed to another device is

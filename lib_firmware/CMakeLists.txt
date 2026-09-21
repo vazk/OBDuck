@@ -50,6 +50,6 @@ add_subdirectory(components/nanopb)
 # nothing that draws. Listed after `wire` and `crypto`, which it links.
 add_subdirectory(components/gauge_ui)
 
-# The per-device provisioning bundle (D-067) and its validation, R3. Listed after nanopb,
+# The per-device provisioning bundle (D-068) and its validation, R3. Listed after nanopb,
 # which it links publicly, and after gauge_ui, whose parser its test uses.
 add_subdirectory(components/provisioning)

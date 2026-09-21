@@ -3,7 +3,7 @@
 // The per-device provisioning bundle: decode it within its bounds, then decide whether this
 // device may activate it.
 //
-// Normative: D-067, and docs/17-mvp-usb-protocol.md section "Bundle contents - format 1".
+// Normative: D-068, and docs/17-mvp-usb-protocol.md section "Bundle contents - format 1".
 // This is what CommitProvision means by "all nested fields, permissions, schema references,
 // keys, and device limits validate" (transaction step 5). A bundle that fails here is never
 // activated, so a device either runs the configuration it had or the one it was given - never

@@ -1,6 +1,6 @@
 // OBDuck MVP per-device provisioning bundle.
 //
-// D-067 is normative, and docs/17-mvp-usb-protocol.md section "Bundle contents - format 1"
+// D-068 is normative, and docs/17-mvp-usb-protocol.md section "Bundle contents - format 1"
 // is the current-state description. This is the payload the provisioning transaction
 // carries: the Console encodes it, the USB transaction transfers it in chunks, and the device
 // validates, persists and atomically activates it on CommitProvision.
@@ -14,7 +14,7 @@
 // use. A validator enforces the role split as well, but the shape is the first defence.
 //
 // Format 1 deliberately omits the vehicle profile, the telemetry plan, the display layout,
-// permissions and project_admin_key. D-067 says why for each; all are deferred, not rejected.
+// permissions and project_admin_key. D-068 says why for each; all are deferred, not rejected.
 // A later format adds fields; nothing here is ever renumbered.
 
 syntax = "proto3";
