@@ -1,98 +1,111 @@
 {
-  "_comment": [
-    "Pinned toolchain versions. This file is the single source of truth: the root Makefile,",
-    "tools/ci/*, and .github/workflows/ci.yml all read it through tools/ci/read_pin.py.",
-    "Do not duplicate a version into a workflow, a script, or a document. Do not use '*',",
-    "'latest', or a moving branch - rollout/MVP-PLAN.md W0 and rollout/PROTOCOL-BENCH.md",
-    "both require exact pins before the protocol bench runs.",
-    "'verified' means the value was checked against the upstream release index on the date",
-    "below. It does not mean it was installed or executed here - see",
-    "rollout/MVP-PLAN-implementation-notes.md for what was actually run."
-  ],
-  "schema_version": 1,
-  "pinned_on": "2026-09-20",
-  "esp_idf": {
-    "version": "v5.5.5",
-    "docker_image": "espressif/idf:v5.5.5",
-    "target": "esp32s3",
-    "verified": "tag and Docker Hub image both exist (published 2026-07-17)",
-    "note": "5.5.x is the newest 5.x line; docs/07-libraries.md requires ESP-IDF 5.x and prefers the esp_driver_twai node API available from 5.5. ESP-IDF 6.x exists but moving to it is a documented decision, not a silent bump."
-  },
-  "nanopb": {
-    "version": "0.4.9.2",
-    "git_tag": "nanopb-0.4.9.2",
-    "repository": "https://github.com/nanopb/nanopb",
-    "generator_source": "generator/ inside a checkout of git_tag, fetched by tools/vendor_nanopb.py --fetch (D-065). There is no pip route to this version: PyPI stops at 0.4.9.1 and the tag carries no Python packaging metadata at its root",
-    "verified": "release tag exists (published 2026-08-25). The committed .pb.c/.pb.h are verified by tools/gen_nanopb.py --check whenever that checkout is present, and it skips loudly when it is not",
-    "note": "D-059 vendors the runtime (three .c files and their headers) into lib_firmware at this tag; D-065 records that the generator is run from a fetched checkout of the same tag, not installed with pip. nanopb is NOT published on the Espressif component registry under nanopb/nanopb or espressif/nanopb, and the 0.4.9.2 tag ships no idf_component.yml, so no build step may assume a registry fetch. Firmware only - the Console generates from the same .proto with ts_proto below."
-  },
-  "mbedtls": {
-    "version": "3.6.6",
-    "git_tag": "mbedtls-3.6.6",
-    "repository": "https://github.com/Mbed-TLS/mbedtls",
-    "verified": "upstream 3.6 LTS tag exists (published 2026-03-31), and the mbedtls submodule of esp-idf v5.5.5 is Espressif's fork of that same 3.6.6 base",
-    "note": "D-057: mbedTLS is the crypto backend for SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 on both builds. This pin is the HOST build's copy, held on the same upstream base the pinned ESP-IDF carries so host tests exercise what ships; the device copy comes from esp_idf above and is not a second dependency. Upstream 3.6.7 exists - moving to it is a documented decision, not a silent bump. How the host obtains this copy (vendored, or a documented install step) is still open, and whichever is chosen must preserve rollout/MVP-PLAN.md W0's offline clean-checkout property."
-  },
-  "protobuf": {
-    "protoc_version": "29.0",
-    "python_generator_package": "grpcio-tools==1.68.0",
-    "python_runtime_package": "protobuf==5.29.0",
-    "verified": "protoc 29.0 is installed on the development host; grpcio-tools 1.68.0 is the exact pin in nanopb 0.4.9.2 extra/requirements.txt and requires protobuf>=5.26.1,<6.0",
-    "note": "grpcio-tools carries its own protoc. If gen_schema.py shells out to a standalone protoc instead, that binary must be 29.0 so both generators see the same compiler generation."
-  },
-  "ts_proto": {
-    "version": "2.12.4",
-    "npm_package": "ts-proto@2.12.4",
-    "verified": "npm registry dist-tags.latest on 2026-09-20",
-    "note": "Console-side generator for schema/control.proto and schema/usb.proto, run by tools/gen_ts_proto.py. It is a devDependency: the generated .ts is committed, so a build needs neither the generator nor protoc. Its output imports bufbuild_protobuf, which is therefore a runtime dependency and is pinned below.",
-    "adopted": "R5's codec cutoff. The Console's hand-written proto_wire.ts is gone; the firmware's half is nanopb (D-059)."
-  },
-  "bufbuild_protobuf": {
-    "version": "2.15.0",
-    "npm_package": "@bufbuild/protobuf@2.15.0",
-    "verified": "installed on 2026-09-20 as the version ts-proto 2.12.4 depends on; npm audit reports no advisory",
-    "note": "The wire codec the ts-proto output imports, so it is a runtime dependency of the Console rather than a build tool. NOT protobufjs: ts-proto 2.x emits BinaryReader and BinaryWriter from @bufbuild/protobuf/wire, and protobufjs at the version available on 2026-09-20 carried an unfixed critical advisory."
-  },
-  "python": {
-    "version": "3.12.8",
-    "minimum": "3.11",
-    "verified": "installed and executed on the development host"
-  },
-  "node": {
-    "version": "22.23.2",
-    "minimum": "22.12",
-    "npm": "10.9.8",
-    "verified": "nodejs.org release index on 2026-09-20 lists v22.23.2 as the newest 22.x LTS (Jod), bundling npm 10.9.8; installed and used for Console verification on the development host",
-    "note": "D-058 sets the Console baseline at Node >= 22.12: Node 20 caps Electron at 39.x, whose extract-zip advisories have no overrides remedy. Read by .github/workflows/ci.yml through actions/setup-node, so CI follows this pin with no workflow edit. app_console/package.json enforces the 22.12 floor."
-  },
-  "electron": {
-    "version": "41.10.7",
-    "minimum": "41.7.2",
-    "npm_package": "electron@41.10.7",
-    "verified": "npm registry on 2026-09-20 lists 41.10.7 as the newest 41.x",
-    "note": "D-058: Electron >= 41.7.2 is the first release clear of the two high-severity extract-zip advisories carried by 39.x, and it requires Node >= 22.12. app_console pins this exact version, and the host verification passes on it."
-  },
-  "esbuild": {
-    "version": "0.27.0",
-    "npm_package": "esbuild@0.27.0",
-    "license": "MIT",
-    "verified": "npm registry metadata on 2026-09-20",
-    "note": "Build-time-only bundler for the sandboxed Console renderer. It bundles the framework-independent display editor modules into one local browser script; it is not a runtime or firmware dependency."
-  },
-  "cmake": {
-    "minimum": "3.20",
-    "verified_with": "3.24.1",
-    "note": "3.20 is the floor the host build declares. ESP-IDF 5.5 requires 3.16 or newer, so the app CMakeLists files declare 3.16."
-  },
-  "host_cxx": {
-    "standard": "c++17",
-    "verified_with": "Apple clang 15.0.0 (clang-1500.3.9.4) on darwin arm64",
-    "note": "CI additionally builds on ubuntu-latest so a macOS-only dependency fails visibly."
-  },
-  "espressif_esp_now_component": {
-    "adopted": false,
-    "candidate_version": "2.4.0",
-    "verified": "components.espressif.com lists espressif/esp-now up to 2.4.0",
-    "note": "Not a dependency. rollout/README.md says evaluate it before writing transport code; rollout/PROTOCOL-BENCH.md asks for its version to be pinned if adopted. Adopting it means setting adopted=true and pinning the exact version here first."
-  }
+    "_comment": [
+        "Pinned toolchain versions. This file is the single source of truth: the root Makefile,",
+        "tools/ci/*, and .github/workflows/ci.yml all read it through tools/ci/read_pin.py.",
+        "Do not duplicate a version into a workflow, a script, or a document. Do not use '*',",
+        "'latest', or a moving branch - rollout/MVP-PLAN.md W0 and rollout/PROTOCOL-BENCH.md",
+        "both require exact pins before the protocol bench runs.",
+        "'verified' means the value was checked against the upstream release index on the date",
+        "below. It does not mean it was installed or executed here - see",
+        "rollout/MVP-PLAN-implementation-notes.md for what was actually run."
+    ],
+    "schema_version": 1,
+    "pinned_on": "2026-09-20",
+
+    "esp_idf": {
+        "version": "v5.5.5",
+        "docker_image": "espressif/idf:v5.5.5",
+        "target": "esp32s3",
+        "verified": "tag and Docker Hub image both exist (published 2026-07-17)",
+        "note": "5.5.x is the newest 5.x line; docs/07-libraries.md requires ESP-IDF 5.x and prefers the esp_driver_twai node API available from 5.5. ESP-IDF 6.x exists but moving to it is a documented decision, not a silent bump."
+    },
+
+    "nanopb": {
+        "version": "0.4.9.2",
+        "git_tag": "nanopb-0.4.9.2",
+        "repository": "https://github.com/nanopb/nanopb",
+        "generator_source": "generator/ inside a checkout of git_tag, fetched by tools/vendor_nanopb.py --fetch (D-065). There is no pip route to this version: PyPI stops at 0.4.9.1 and the tag carries no Python packaging metadata at its root",
+        "verified": "release tag exists (published 2026-08-25). The committed .pb.c/.pb.h are verified by tools/gen_nanopb.py --check whenever that checkout is present, and it skips loudly when it is not",
+        "note": "D-059 vendors the runtime (three .c files and their headers) into lib_firmware at this tag; D-065 records that the generator is run from a fetched checkout of the same tag, not installed with pip. nanopb is NOT published on the Espressif component registry under nanopb/nanopb or espressif/nanopb, and the 0.4.9.2 tag ships no idf_component.yml, so no build step may assume a registry fetch. Firmware only - the Console generates from the same .proto with ts_proto below."
+    },
+
+    "mbedtls": {
+        "version": "3.6.6",
+        "git_tag": "mbedtls-3.6.6",
+        "repository": "https://github.com/Mbed-TLS/mbedtls",
+        "verified": "upstream 3.6 LTS tag exists (published 2026-03-31), and the mbedtls submodule of esp-idf v5.5.5 is Espressif's fork of that same 3.6.6 base",
+        "note": "D-057: mbedTLS is the crypto backend for SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 on both builds. This pin is the HOST build's copy, held on the same upstream base the pinned ESP-IDF carries so host tests exercise what ships; the device copy comes from esp_idf above and is not a second dependency. Upstream 3.6.7 exists - moving to it is a documented decision, not a silent bump. How the host obtains this copy (vendored, or a documented install step) is still open, and whichever is chosen must preserve rollout/MVP-PLAN.md W0's offline clean-checkout property."
+    },
+
+    "protobuf": {
+        "protoc_version": "29.0",
+        "python_generator_package": "grpcio-tools==1.68.0",
+        "python_runtime_package": "protobuf==5.29.0",
+        "verified": "protoc 29.0 is installed on the development host; grpcio-tools 1.68.0 is the exact pin in nanopb 0.4.9.2 extra/requirements.txt and requires protobuf>=5.26.1,<6.0",
+        "note": "grpcio-tools carries its own protoc. If gen_schema.py shells out to a standalone protoc instead, that binary must be 29.0 so both generators see the same compiler generation."
+    },
+
+    "ts_proto": {
+        "version": "2.12.4",
+        "npm_package": "ts-proto@2.12.4",
+        "verified": "npm registry dist-tags.latest on 2026-09-20, installed in app_console at this exact version",
+        "note": "Console-side generator for schema/control.proto and schema/usb.proto, run by tools/gen_ts_proto.py. A devDependency: the generated .ts is committed, so a build needs neither the generator nor protoc. Its output imports bufbuild_protobuf, which is therefore a RUNTIME dependency and is pinned below.",
+        "adopted": "R5's codec cutoff. The Console's hand-written proto_wire.ts is gone; the firmware's half of the same cutoff is nanopb above (D-059)."
+    },
+
+    "bufbuild_protobuf": {
+        "version": "2.15.0",
+        "npm_package": "@bufbuild/protobuf@2.15.0",
+        "verified": "installed on 2026-09-20 as the version ts-proto 2.12.4 depends on; npm audit reports no advisory against it",
+        "note": "The wire codec the ts-proto output imports, so it is a runtime dependency of the Console rather than a build tool. NOT protobufjs: ts-proto 2.x emits BinaryReader and BinaryWriter from @bufbuild/protobuf/wire, and protobufjs at the version available on 2026-09-20 carried an unfixed critical advisory."
+    },
+
+    "python": {
+        "version": "3.12.8",
+        "minimum": "3.11",
+        "verified": "installed and executed on the development host"
+    },
+
+    "node": {
+        "version": "22.23.2",
+        "minimum": "22.12",
+        "npm": "10.9.8",
+        "verified": "nodejs.org release index on 2026-09-20 lists v22.23.2 as the newest 22.x LTS (Jod), bundling npm 10.9.8; installed and used for Console verification on the development host",
+        "note": "D-058 sets the Console baseline at Node >= 22.12: Node 20 caps Electron at 39.x, whose extract-zip advisories have no overrides remedy. Read by .github/workflows/ci.yml through actions/setup-node, so CI follows this pin with no workflow edit. app_console/package.json enforces the 22.12 floor."
+    },
+
+    "electron": {
+        "version": "41.10.7",
+        "minimum": "41.7.2",
+        "npm_package": "electron@41.10.7",
+        "verified": "npm registry on 2026-09-20 lists 41.10.7 as the newest 41.x",
+        "note": "D-058: Electron >= 41.7.2 is the first release clear of the two high-severity extract-zip advisories carried by 39.x, and it requires Node >= 22.12. app_console pins this exact version, and the host verification passes on it."
+    },
+
+    "esbuild": {
+        "version": "0.27.0",
+        "npm_package": "esbuild@0.27.0",
+        "license": "MIT",
+        "verified": "npm registry metadata on 2026-09-20",
+        "note": "Build-time-only bundler for the sandboxed Console renderer. It bundles the framework-independent display editor modules into one local browser script; it is not a runtime or firmware dependency."
+    },
+
+    "cmake": {
+        "minimum": "3.20",
+        "verified_with": "3.24.1",
+        "note": "3.20 is the floor the host build declares. ESP-IDF 5.5 requires 3.16 or newer, so the app CMakeLists files declare 3.16."
+    },
+
+    "host_cxx": {
+        "standard": "c++17",
+        "verified_with": "Apple clang 15.0.0 (clang-1500.3.9.4) on darwin arm64",
+        "note": "CI additionally builds on ubuntu-latest so a macOS-only dependency fails visibly."
+    },
+
+    "espressif_esp_now_component": {
+        "adopted": false,
+        "candidate_version": "2.4.0",
+        "verified": "components.espressif.com lists espressif/esp-now up to 2.4.0",
+        "note": "Not a dependency. rollout/README.md says evaluate it before writing transport code; rollout/PROTOCOL-BENCH.md asks for its version to be pinned if adopted. Adopting it means setting adopted=true and pinning the exact version here first."
+    }
 }
