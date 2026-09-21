@@ -74,16 +74,23 @@ SignalSnapshot g_snapshot;
 SimulatedSource g_source;
 LayoutInterpreter g_interpreter;
 PixelShift g_pixel_shift;
-View g_view;
+DisplayLayout g_layout;
+
+constexpr uint8_t DIAL_STYLE = 0;
+constexpr uint8_t NUMBER_STYLE = 1;
+constexpr uint8_t BAR_STYLE = 2;
+constexpr uint8_t LAMP_STYLE = 3;
 
 uint32_t now_ms() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
 
 Widget dial(const char* signal_name, const char* unit, float minimum, float maximum,
-            int16_t x, int16_t y, uint16_t size, float epsilon) {
+            const char* label, int16_t x, int16_t y, uint16_t size, float epsilon) {
     Widget widget = make_widget(signal_name, WidgetKind::DIAL, minimum, maximum);
     std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
+    std::memcpy(widget.label, label, std::strlen(label) + 1);
+    widget.style_index = DIAL_STYLE;
     widget.x = x;
     widget.y = y;
     widget.width = size;
@@ -93,10 +100,12 @@ Widget dial(const char* signal_name, const char* unit, float minimum, float maxi
 }
 
 Widget number(const char* signal_name, const char* unit, float minimum, float maximum,
-              int16_t x, int16_t y, uint16_t width, uint16_t height, uint8_t decimals,
+              const char* label, int16_t x, int16_t y, uint16_t width, uint16_t height, uint8_t decimals,
               float epsilon) {
     Widget widget = make_widget(signal_name, WidgetKind::NUMBER, minimum, maximum);
     std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
+    std::memcpy(widget.label, label, std::strlen(label) + 1);
+    widget.style_index = NUMBER_STYLE;
     widget.x = x;
     widget.y = y;
     widget.width = width;
@@ -106,16 +115,66 @@ Widget number(const char* signal_name, const char* unit, float minimum, float ma
     return widget;
 }
 
+Widget bar(const char* signal_name, const char* unit, const char* label, int16_t x, int16_t y,
+           uint16_t width, uint16_t height) {
+    Widget widget = make_widget(signal_name, WidgetKind::BAR, 0.0f, 100.0f);
+    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
+    std::memcpy(widget.label, label, std::strlen(label) + 1);
+    widget.style_index = BAR_STYLE;
+    widget.x = x;
+    widget.y = y;
+    widget.width = width;
+    widget.height = height;
+    widget.dirty_epsilon = 0.5f;
+    return widget;
+}
+
+Widget lamp(const char* signal_name, const char* unit, const char* label, int16_t x, int16_t y,
+            uint16_t width, uint16_t height) {
+    Widget widget = make_widget(signal_name, WidgetKind::LAMP, 0.0f, 1.0f);
+    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
+    std::memcpy(widget.label, label, std::strlen(label) + 1);
+    widget.style_index = LAMP_STYLE;
+    widget.x = x;
+    widget.y = y;
+    widget.width = width;
+    widget.height = height;
+    return widget;
+}
+
 // The bring-up view. Four widgets across three acquisition groups, plus one signal this
 // dictionary does not carry.
-void build_demo_view() {
-    g_view = View();
-    g_view.add(dial("engine_rpm", "rpm", 0.0f, 8000.0f, 58, 40, 350, 25.0f));
-    g_view.add(number("coolant_c", "degC", -40.0f, 150.0f, 40, 300, 160, 60, 0, 0.5f));
-    g_view.add(number("vehicle_speed", "kph", 0.0f, 300.0f, 266, 300, 160, 60, 0, 0.5f));
+void build_demo_layout() {
+    g_layout = DisplayLayout();
+    g_layout.display_profile = DisplayProfileId::WAVESHARE_143_SH8601;
+    g_layout.follow_group = false;
+
+    for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::NUMBER, WidgetKind::BAR,
+                            WidgetKind::LAMP}) {
+        GaugeStyle style;
+        style.kind = kind;
+        g_layout.add_style(style);
+    }
+
+    View road;
+    std::memcpy(road.name, "Road", sizeof("Road"));
+    road.add(dial("engine_rpm", "rpm", 0.0f, 8000.0f, "ENGINE RPM", 58, 40, 350, 25.0f));
+    road.add(number("coolant_c", "degC", -40.0f, 150.0f, "COOLANT", 40, 300, 160, 60, 0,
+                    0.5f));
+    road.add(number("vehicle_speed", "kph", 0.0f, 300.0f, "SPEED", 266, 300, 160, 60, 0,
+                    0.5f));
     // Not in the embedded dictionary. Renders unavailable, and the rest of the view does not
     // care - which is the behaviour, not an oversight.
-    g_view.add(number("oil_pressure_kpa", "kPa", 0.0f, 1000.0f, 153, 380, 160, 50, 0, 1.0f));
+    road.add(number("oil_pressure_kpa", "kPa", 0.0f, 1000.0f, "OIL", 153, 380, 160, 50, 0,
+                    1.0f));
+    g_layout.add_view(road);
+
+    View engine;
+    std::memcpy(engine.name, "Engine", sizeof("Engine"));
+    engine.add(dial("map_kpa", "kPa", 0.0f, 260.0f, "MANIFOLD", 58, 40, 260, 1.0f));
+    engine.add(bar("throttle_pct", "pct", "THROTTLE", 80, 330, 306, 60));
+    engine.add(lamp("mil_on", "bool", "MIL", 330, 80, 80, 80));
+    g_layout.add_view(engine);
 }
 
 // Demo waveforms, configured BY NAME. A signal the dictionary does not carry simply cannot
@@ -187,6 +246,45 @@ bool load_embedded_dictionary() {
     return true;
 }
 
+#if defined(OBDUCK_GAUGE_DISPLAY)
+void handle_display_action() {
+    obduck_gauge::display::DisplayAction action;
+    if (!obduck_gauge::display::lvgl_take_action(action)) {
+        return;
+    }
+
+    bool view_changed = false;
+    switch (action) {
+        case obduck_gauge::display::DisplayAction::NEXT_VIEW:
+            view_changed = g_interpreter.next_view();
+            break;
+        case obduck_gauge::display::DisplayAction::PREVIOUS_VIEW:
+            view_changed = g_interpreter.previous_view();
+            break;
+        case obduck_gauge::display::DisplayAction::OPEN_MENU:
+            // The shallow brightness/view/device-info menu is a later device-view tree. The
+            // policy boundary is active now: only a long press can request it; taps cannot.
+            ESP_LOGI(TAG, "long press requested the device menu");
+            return;
+        case obduck_gauge::display::DisplayAction::NONE:
+            return;
+    }
+
+    if (!view_changed) {
+        return;
+    }
+    ESP_ERROR_CHECK_WITHOUT_ABORT(
+        obduck_gauge::display::lvgl_build_view(g_interpreter.current_view()));
+    ESP_LOGI(TAG, "local view %u/%u: %s", static_cast<unsigned>(g_interpreter.current_view_index() + 1),
+             static_cast<unsigned>(g_interpreter.view_count()), g_interpreter.current_view().name);
+    if (g_interpreter.follows_group()) {
+        // The local switch never waits for ctl. Once the authenticated display-to-display
+        // action exists, this is where the same index is queued for peers.
+        ESP_LOGI(TAG, "follow-group notification pending ctl integration");
+    }
+}
+#endif
+
 // One pass of the pipeline: simulate, encode, decode, apply, evaluate.
 //
 // The encode/decode round trip is not ceremony. It means the bring-up exercises the same RT
@@ -237,6 +335,7 @@ void tick(uint32_t now) {
 #if defined(OBDUCK_GAUGE_DISPLAY)
     obduck_gauge::display::lvgl_apply(plan);
     obduck_gauge::display::lvgl_tick();
+    handle_display_action();
 #else
     // No display stack in this build. Report the plan instead of drawing it, once a second,
     // so a bring-up run on a bare board still says what a screen would have shown.
@@ -248,12 +347,13 @@ void tick(uint32_t now) {
                  static_cast<unsigned>(plan.widget_count));
         for (std::size_t index = 0; index < plan.widget_count; index++) {
             const WidgetRender& render = plan.widgets[index];
+            const View& view = g_interpreter.current_view();
             if (render.state == WidgetState::VALUE) {
                 ESP_LOGI(TAG, "  %-24s %10.2f %-6s age %u ms",
-                         g_view.widgets[index].signal_name, static_cast<double>(render.value),
+                         view.widgets[index].signal_name, static_cast<double>(render.value),
                          render.unit, static_cast<unsigned>(render.age_ms));
             } else {
-                ESP_LOGI(TAG, "  %-24s %10s", g_view.widgets[index].signal_name,
+                ESP_LOGI(TAG, "  %-24s %10s", view.widgets[index].signal_name,
                          widget_state_name(render.state));
             }
         }
@@ -272,22 +372,26 @@ extern "C" void app_main(void) {
         ESP_LOGE(TAG, "no renderable dictionary: rendering nothing (invariant 1)");
     }
 
-    build_demo_view();
+    build_demo_layout();
     g_source.attach(g_dictionary);
     configure_demo_waveforms();
 
-    g_interpreter.set_view(g_view);
+    const LayoutValidationResult layout_status = g_interpreter.set_layout(g_layout);
+    if (!layout_status.ok()) {
+        ESP_LOGE(TAG, "demo layout refused: %s", layout_validation_error_name(layout_status.error));
+        return;
+    }
     g_interpreter.set_dictionary(&g_dictionary);
     g_pixel_shift.configure(DEFAULT_PIXEL_SHIFT_RADIUS, DEFAULT_PIXEL_SHIFT_PERIOD_MS);
     g_pixel_shift.advance(now_ms());
 
     ESP_LOGI(TAG, "%u of %u widgets resolved through the dictionary",
              static_cast<unsigned>(g_interpreter.resolved_widget_count()),
-             static_cast<unsigned>(g_view.widget_count));
+             static_cast<unsigned>(g_interpreter.current_view().widget_count));
 
 #if defined(OBDUCK_GAUGE_DISPLAY)
     ESP_ERROR_CHECK(obduck_gauge::display::lvgl_init());
-    ESP_ERROR_CHECK(obduck_gauge::display::lvgl_build_view(g_view));
+    ESP_ERROR_CHECK(obduck_gauge::display::lvgl_build_view(g_interpreter.current_view()));
 #else
     ESP_LOGW(TAG, "built without the display stack: see fw_gauge/README.md");
 #endif

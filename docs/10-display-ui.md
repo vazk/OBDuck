@@ -68,6 +68,19 @@ fonts and gauge-style parameters. C stages it in an inactive slot, checks compat
 encoded/decoded size limits and SHA-256, then activates it atomically. It contains
 declarative data only—no scripts or executable extensions.
 
+### Implemented semantic layout bounds
+
+The current host-tested in-memory model is deliberately defined before its bundle encoding. Per
+D-067 it accepts up to eight views, sixteen used/distinct styles, and eight widgets per view. It
+supports dial, number, bar and lamp widgets, zero through six decimal places, 24-bit RGB palettes,
+and rectangles contained by either the 466 × 466 round-panel extent or the 280 × 456 portrait-panel
+extent. Fixed C++ string storage permits 39 UTF-8 bytes for a signal name, 11 for an expected unit,
+15 for a label and 23 for a view name, plus each terminating NUL.
+
+These numbers describe validated decoded data and static allocation. They do not define protobuf
+fields, byte widths, a renderer ABI, or an encoded DisplayBundle size. The Console's intermediate
+representation remains non-wire until the later DisplayBundle decision.
+
 Switching between already-installed views is local and instant—**never round-trip a local
 view change through device A.**
 
@@ -118,11 +131,12 @@ event into a Hub stream/log/plan mutation or log marker; those controls belong t
 ### LVGL wiring
 
 LVGL 9's input device abstraction takes the FT3168 directly; gestures
-(`LV_EVENT_GESTURE`) give you swipe detection without writing a recogniser. Keep the view
-set as LVGL screens and switch with `lv_screen_load_anim()` — but **profile the transition
-animation**, since a full-screen slide is exactly the whole-framebuffer redraw the buffer
-strategy above is trying to avoid. A cut, or a short cross-fade on a small region, may be
-the honest choice.
+(`LV_EVENT_GESTURE`) give you swipe detection without writing a recogniser. The current adapter
+queues next/previous actions until LVGL returns, changes the interpreter's active view locally, and
+rebuilds one root object tree as a cut. It deliberately does not delete the event's object while the
+callback is running and does not allocate one full-screen tree per installed view. Phase 5 must
+profile that cut on hardware before adding animation: a full-screen slide is exactly the
+whole-framebuffer redraw the partial-buffer strategy is trying to avoid.
 
 ## Degraded states
 

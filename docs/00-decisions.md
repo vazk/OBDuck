@@ -1561,6 +1561,36 @@ argument for nanopb, and it does not outweigh the rest.
 Nothing is deployed, so this costs nothing now. If a different body is ever needed, D-053's
 protocol major is the mechanism, and a change before the first release is a number.
 
+## D-067 — Gauge layouts have a bounded semantic model before they have a wire format
+
+The Display Studio needs one deterministic model that the Console can validate and the Gauge can
+interpret, but the encoded `DisplayBundle`, renderer ABI, asset formats and activation compatibility
+identifier are intentionally not frozen yet. Leaving the semantic model unbounded until that later
+decision would move ordinary array and geometry failures into a decoder and make the editor promise
+configurations the firmware cannot hold.
+
+**The pre-wire Gauge layout is bounded data: at most eight views, sixteen compiled styles, and eight
+widgets per view. A numeric scale permits zero through six decimal places. Signal names carry at
+most 39 UTF-8 bytes, expected units 11, labels 15, and view names 23; the C++ arrays include one
+additional terminating NUL. Colors are 24-bit RGB integers. Bounds are positive integer rectangles
+inside the selected 466 × 466 or 280 × 456 panel. The four widget kinds are dial, number, bar and
+lamp. Only used, semantically distinct styles consume the compiled-style bound.**
+
+These are static-allocation and authoring limits, not field widths or a serialized schema. A later
+DisplayBundle decision may choose any bounded encoding but must decode into this model or explicitly
+replace it. Hardware revisions remain separate profile identities even where geometry matches.
+Unknown future signal names remain valid layout data and degrade only that widget; a known signal
+with the wrong type or asserted unit is incompatible.
+
+`layout.hpp` and `dictionary.hpp` carry the firmware constants. The Console mirrors them for early
+feedback, and a test reads those headers and fails if the copies or panel geometries drift. This is
+deliberately a drift check rather than code generation while the wire model remains open; once the
+DisplayBundle schema is frozen, its generator becomes the natural single source.
+
+`dirty_epsilon` is measured against the last value actually marked for repaint, not the last value
+evaluated. Otherwise a long sequence of individually small changes can leave the visible gauge
+arbitrarily far behind the current value.
+
 ## D-068 — The MVP provisioning bundle carries identity, keys, roster, channel and dictionary
 
 `17-mvp-usb-protocol.md` specified the provisioning transaction but not what the bundle it

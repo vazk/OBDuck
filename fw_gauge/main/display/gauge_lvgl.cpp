@@ -22,7 +22,9 @@ namespace {
 const char* TAG = "gauge.lvgl";
 
 using obduck::gauge_ui::MAX_WIDGETS_PER_VIEW;
+using obduck::gauge_ui::GaugeColors;
 using obduck::gauge_ui::RenderPlan;
+using obduck::gauge_ui::ScreenState;
 using obduck::gauge_ui::View;
 using obduck::gauge_ui::WidgetKind;
 using obduck::gauge_ui::WidgetState;
@@ -46,6 +48,7 @@ uint8_t* g_buffer_b = nullptr;
 
 // One container per view. The burn-in shift moves this, not the widgets.
 lv_obj_t* g_root = nullptr;
+lv_obj_t* g_status_label = nullptr;
 
 struct WidgetObjects {
     lv_obj_t* container = nullptr;
@@ -53,6 +56,7 @@ struct WidgetObjects {
     lv_obj_t* indicator = nullptr;
     lv_obj_t* value_label = nullptr;
     lv_obj_t* unit_label = nullptr;
+    lv_obj_t* name_label = nullptr;
     WidgetKind kind = WidgetKind::NUMBER;
     float range_min = 0.0f;
     float range_max = 1.0f;
@@ -61,6 +65,7 @@ struct WidgetObjects {
 
 WidgetObjects g_widgets[MAX_WIDGETS_PER_VIEW];
 uint8_t g_widget_count = 0;
+DisplayAction g_pending_action = DisplayAction::NONE;
 
 bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*,
                                    void* user_context) {
@@ -118,14 +123,21 @@ void on_gesture(lv_event_t* event) {
     const lv_dir_t direction = lv_indev_get_gesture_dir(lv_indev_active());
     switch (direction) {
         case LV_DIR_LEFT:
-            ESP_LOGI(TAG, "gesture: next view");
+            g_pending_action = DisplayAction::NEXT_VIEW;
             break;
         case LV_DIR_RIGHT:
-            ESP_LOGI(TAG, "gesture: previous view");
+            g_pending_action = DisplayAction::PREVIOUS_VIEW;
             break;
         default:
             break;
     }
+    (void)event;
+}
+
+void on_long_press(lv_event_t* event) {
+    // A tap has no global meaning: it is too easy to trigger accidentally while driving.
+    // Only LVGL's explicit long-press event requests the shallow device menu.
+    g_pending_action = DisplayAction::OPEN_MENU;
     (void)event;
 }
 
@@ -157,6 +169,44 @@ int32_t scale_to_indicator(const WidgetObjects& objects, float value) {
     float fraction = (value - objects.range_min) / span;
     fraction = fraction < 0.0f ? 0.0f : (fraction > 1.0f ? 1.0f : fraction);
     return static_cast<int32_t>(fraction * 1000.0f);
+}
+
+lv_color_t rgb_color(uint32_t rgb) {
+    return lv_color_hex(rgb & 0xFFFFFFu);
+}
+
+lv_color_t widget_state_color(const GaugeColors& colors, WidgetState state) {
+    switch (state) {
+        case WidgetState::VALUE:
+            return rgb_color(colors.accent_rgb);
+        case WidgetState::NO_DATA:
+            return rgb_color(colors.warning_rgb);
+        case WidgetState::UNAVAILABLE:
+        case WidgetState::BLOCKED:
+            return rgb_color(colors.muted_rgb);
+    }
+    return rgb_color(colors.muted_rgb);
+}
+
+void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender& render) {
+    const GaugeColors& colors = render.colors;
+    lv_obj_set_style_bg_color(objects.container, rgb_color(colors.background_rgb), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(objects.container, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_style_text_color(objects.value_label, rgb_color(colors.foreground_rgb), LV_PART_MAIN);
+    lv_obj_set_style_text_color(objects.unit_label, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+    lv_obj_set_style_text_color(objects.name_label, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+
+    if (objects.indicator == nullptr) {
+        return;
+    }
+    const lv_color_t state_color = widget_state_color(colors, render.state);
+    if (objects.kind == WidgetKind::DIAL) {
+        lv_obj_set_style_arc_color(objects.indicator, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+        lv_obj_set_style_arc_color(objects.indicator, state_color, LV_PART_INDICATOR);
+    } else {
+        lv_obj_set_style_bg_color(objects.indicator, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(objects.indicator, state_color, LV_PART_INDICATOR);
+    }
 }
 
 }  // namespace
@@ -231,6 +281,7 @@ esp_err_t lvgl_build_view(const View& view) {
         g_widgets[index] = WidgetObjects();
     }
     g_widget_count = 0;
+    g_status_label = nullptr;
 
     // True black background. Free on OLED, and it costs no power (docs/10-display-ui.md's
     // burn-in list).
@@ -241,6 +292,7 @@ esp_err_t lvgl_build_view(const View& view) {
     lv_obj_set_size(g_root, board::PANEL_WIDTH_PX, board::PANEL_HEIGHT_PX);
     lv_obj_set_pos(g_root, 0, 0);
     lv_obj_add_event_cb(g_root, on_gesture, LV_EVENT_GESTURE, nullptr);
+    lv_obj_add_event_cb(g_root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
 
     for (uint8_t index = 0; index < view.widget_count; index++) {
         const obduck::gauge_ui::Widget& widget = view.widgets[index];
@@ -289,8 +341,19 @@ esp_err_t lvgl_build_view(const View& view) {
         lv_obj_set_style_opa(objects.unit_label, LV_OPA_60, LV_PART_MAIN);
         lv_label_set_text(objects.unit_label, "");
 
+        objects.name_label = lv_label_create(objects.container);
+        lv_obj_align(objects.name_label, LV_ALIGN_TOP_MID, 0, 0);
+        lv_obj_set_style_opa(objects.name_label, LV_OPA_60, LV_PART_MAIN);
+        lv_label_set_text(objects.name_label, widget.label);
+
         g_widget_count++;
     }
+
+    g_status_label = lv_label_create(g_root);
+    lv_obj_center(g_status_label);
+    lv_obj_set_style_text_color(g_status_label, lv_color_white(), LV_PART_MAIN);
+    lv_obj_remove_flag(g_status_label, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
 
     ESP_LOGI(TAG, "view built: %u widgets", static_cast<unsigned>(g_widget_count));
     return ESP_OK;
@@ -305,6 +368,32 @@ void lvgl_apply(const RenderPlan& plan) {
     // than a walk over every widget.
     lv_obj_set_pos(g_root, plan.shift_x, plan.shift_y);
 
+    const char* status_text = nullptr;
+    switch (plan.screen) {
+        case ScreenState::OK:
+        case ScreenState::DEGRADED:
+            break;
+        case ScreenState::DICTIONARY_UPDATING:
+            status_text = "UPDATING";
+            break;
+        case ScreenState::INCOMPATIBLE:
+            status_text = "INCOMPATIBLE";
+            break;
+        case ScreenState::WAITING_FOR_VEHICLE:
+            status_text = "WAITING FOR VEHICLE";
+            break;
+        case ScreenState::NO_SIGNAL:
+            status_text = "NO DATA";
+            break;
+    }
+    if (status_text == nullptr) {
+        lv_obj_add_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_label_set_text(g_status_label, status_text);
+        lv_obj_remove_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_move_foreground(g_status_label);
+    }
+
     const uint8_t count = plan.widget_count < g_widget_count ? plan.widget_count : g_widget_count;
     for (uint8_t index = 0; index < count; index++) {
         const obduck::gauge_ui::WidgetRender& render = plan.widgets[index];
@@ -315,6 +404,7 @@ void lvgl_apply(const RenderPlan& plan) {
         }
 
         WidgetObjects& objects = g_widgets[index];
+        apply_palette(objects, render);
         set_widget_text(objects.unit_label, render.unit);
 
         switch (render.state) {
@@ -349,6 +439,15 @@ void lvgl_apply(const RenderPlan& plan) {
             }
         }
     }
+}
+
+bool lvgl_take_action(DisplayAction& action_out) {
+    if (g_pending_action == DisplayAction::NONE) {
+        return false;
+    }
+    action_out = g_pending_action;
+    g_pending_action = DisplayAction::NONE;
+    return true;
 }
 
 uint32_t lvgl_tick() {

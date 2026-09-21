@@ -17,11 +17,16 @@ import type {
     DisplayDocumentSummary,
     DisplayService,
     DisplayServiceResult,
+    DisplaySignalDictionaryMismatchError,
     GetDisplayStatusRequest,
     InstallDisplayCompilationRequest,
     SaveDisplayDocumentRequest,
     SavedDisplayDocument
 } from "./display_service";
+
+export interface InMemoryDisplayServiceOptions extends DisplayValidationOptions {
+    signal_dictionary_id?: string;
+}
 
 interface StoredDisplayDocument {
     document: DisplayDocument;
@@ -103,9 +108,25 @@ export class InMemoryDisplayService implements DisplayService {
     readonly #compilations = new Map<string, DisplayCompilation>();
     readonly #devices = new Map<string, StoredDisplayDevice>();
     readonly #validation_options: DisplayValidationOptions;
+    readonly #signal_dictionary_id: string;
 
-    constructor(validation_options: DisplayValidationOptions = {}) {
-        this.#validation_options = validation_options;
+    constructor(options: InMemoryDisplayServiceOptions = {}) {
+        this.#signal_dictionary_id = options.signal_dictionary_id ?? "unidentified";
+        this.#validation_options = {
+            ...(options.signals === undefined
+                ? {}
+                : { signals: options.signals.map((signal) => ({ ...signal })) }),
+            ...(options.profiles === undefined
+                ? {}
+                : {
+                    profiles: Object.fromEntries(
+                        Object.entries(options.profiles).map(([id, profile]) => [
+                            id,
+                            { ...profile, supported_widget_kinds: [...profile.supported_widget_kinds] }
+                        ])
+                    )
+                })
+        };
     }
 
     async list_documents(): Promise<DisplayServiceResult<readonly DisplayDocumentSummary[], never>> {
@@ -196,7 +217,10 @@ export class InMemoryDisplayService implements DisplayService {
     ): Promise<
         DisplayServiceResult<
             DisplayCompilation,
-            DisplayDocumentNotFoundError | DisplayDocumentRevisionConflictError | DisplayCompilationFailedError
+            DisplayDocumentNotFoundError
+                | DisplayDocumentRevisionConflictError
+                | DisplayCompilationFailedError
+                | DisplaySignalDictionaryMismatchError
         >
     > {
         const stored = this.#documents.get(request.document_id);
@@ -214,6 +238,16 @@ export class InMemoryDisplayService implements DisplayService {
                     document_id: request.document_id,
                     expected_revision: request.revision,
                     actual_revision: stored.revision
+                }
+            };
+        }
+        if (request.signal_dictionary_id !== this.#signal_dictionary_id) {
+            return {
+                ok: false,
+                error: {
+                    kind: "signal_dictionary_mismatch",
+                    requested_signal_dictionary_id: request.signal_dictionary_id,
+                    available_signal_dictionary_id: this.#signal_dictionary_id
                 }
             };
         }

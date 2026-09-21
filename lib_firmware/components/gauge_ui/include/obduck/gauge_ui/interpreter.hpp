@@ -10,7 +10,7 @@
 // Where each invariant is enforced:
 //
 //   Invariant 1  A dictionary that is absent, unparsed, or never bound to an authenticated
-//                identity produces ScreenState::DICTIONARY_UNKNOWN and WidgetState::BLOCKED
+//                identity produces ScreenState::DICTIONARY_UPDATING and WidgetState::BLOCKED
 //                for every widget, with value NaN. Not a stale value, not a last value -
 //                nothing. A widget whose declared unit disagrees with the dictionary's unit
 //                is UNAVAILABLE for the same reason at widget scale.
@@ -66,10 +66,14 @@ enum class ScreenState : uint8_t {
     // Dictionary bound but at least one widget is unavailable. docs/09-versioning.md wants
     // a persistent badge for this.
     DEGRADED = 1,
-    // No renderable dictionary. Invariant 1.
-    DICTIONARY_UNKNOWN = 2,
-    // Nothing has arrived at all, or nothing for longer than the frame timeout.
-    NO_SIGNAL = 3
+    // No renderable dictionary yet. Invariant 1; the device may fetch one over ctl.
+    DICTIONARY_UPDATING = 2,
+    // A protocol/layout compatibility gate failed. Nothing is interpreted or rendered.
+    INCOMPATIBLE = 3,
+    // A dictionary is ready but this boot has not seen the vehicle/RT plane at all.
+    WAITING_FOR_VEHICLE = 4,
+    // Frames arrived before, then stopped for longer than the frame timeout.
+    NO_SIGNAL = 5
 };
 
 const char* screen_state_name(ScreenState state);
@@ -83,6 +87,10 @@ struct WidgetRender {
     const char* unit = "";
     const char* label = "";
     uint8_t decimals = 0;
+    // A value copy, not a pointer into the active layout. The device renderer can consume a
+    // plan without reaching back into interpreter state, and a future atomic layout swap
+    // cannot leave the plan holding a dangling palette reference.
+    GaugeColors colors;
     // Effective age of this widget's acquisition group when the plan was evaluated.
     uint16_t age_ms = AGE_MS_STALE_UNKNOWN;
     // True when this widget differs from the previous plan by more than the layout's
@@ -91,7 +99,7 @@ struct WidgetRender {
 };
 
 struct RenderPlan {
-    ScreenState screen = ScreenState::DICTIONARY_UNKNOWN;
+    ScreenState screen = ScreenState::DICTIONARY_UPDATING;
     uint8_t widget_count = 0;
     WidgetRender widgets[MAX_WIDGETS_PER_VIEW];
     // Burn-in pixel shift to apply to the whole view, from PixelShift. A change here makes
@@ -106,8 +114,10 @@ class LayoutInterpreter {
 public:
     LayoutInterpreter() = default;
 
-    // Installs the view and re-resolves it against the current dictionary.
-    void set_view(const View& view);
+    // Installs a legacy single view and re-resolves it against the current dictionary.
+    // Refuses a corrupted public widget_count atomically instead of trusting it as an array
+    // bound. New compiled configurations use set_layout(), which performs full validation.
+    LayoutValidationResult set_view(const View& view);
 
     // Installs a complete, structurally valid layout and selects its declared default view.
     // A rejected layout leaves the currently active view/layout untouched.
@@ -135,6 +145,10 @@ public:
     // Installs the dictionary and re-resolves. Passing nullptr - or a dictionary that is
     // not renderable - is the invariant 1 state, not an error.
     void set_dictionary(const SignalDictionary* dictionary);
+
+    // Protocol/header compatibility is decided above this component. Once marked
+    // incompatible the interpreter blanks every value until the caller explicitly clears it.
+    void set_incompatible(bool incompatible);
 
     void set_frame_timeout_ms(uint32_t timeout_ms) {
         frame_timeout_ms_ = timeout_ms;
@@ -167,6 +181,7 @@ private:
     uint32_t frame_timeout_ms_ = DEFAULT_FRAME_TIMEOUT_MS;
     int8_t shift_x_ = 0;
     int8_t shift_y_ = 0;
+    bool incompatible_ = false;
 
     bool have_previous_ = false;
     WidgetState previous_state_[MAX_WIDGETS_PER_VIEW] = {};

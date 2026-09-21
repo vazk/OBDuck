@@ -5,6 +5,10 @@ import type { DisplayDocument, SignalCatalogEntry } from "../domain/model";
 import { InMemoryDisplayService } from "./in_memory_display_service";
 
 const SIGNALS: readonly SignalCatalogEntry[] = [{ name: "engine_rpm", unit: "rpm", type: "f32" }];
+const DICTIONARY_ID = "test-dictionary";
+
+const service_with_signals = (signals: readonly SignalCatalogEntry[] = SIGNALS): InMemoryDisplayService =>
+    new InMemoryDisplayService({ signals, signal_dictionary_id: DICTIONARY_ID });
 
 const create_document = (id: string, name: string = "Engine"): DisplayDocument =>
     create_display_document({ id, name });
@@ -57,7 +61,7 @@ describe("InMemoryDisplayService", () => {
     });
 
     it("validates editable documents without requiring persistence or hardware", async () => {
-        const service = new InMemoryDisplayService({ signals: SIGNALS });
+        const service = service_with_signals();
         const document = with_rpm_widget(create_document("engine"));
 
         const valid = await service.validate_document(document);
@@ -109,21 +113,21 @@ describe("InMemoryDisplayService", () => {
     });
 
     it("compiles an exact persisted revision to isolated non-wire IR", async () => {
-        const service = new InMemoryDisplayService({ signals: SIGNALS });
+        const service = service_with_signals();
         const document = with_rpm_widget(create_document("engine"));
         await service.save_document({ document });
 
         const compiled = await service.compile_document({
             document_id: "engine",
             revision: 1,
-            signal_dictionary_id: "dictionary-sha256"
+            signal_dictionary_id: DICTIONARY_ID
         });
         expect(compiled).toMatchObject({
             ok: true,
             value: {
                 document_id: "engine",
                 document_revision: 1,
-                signal_dictionary_id: "dictionary-sha256",
+                signal_dictionary_id: DICTIONARY_ID,
                 issues: [],
                 ir: { views: [{ widgets: [{ signal: { signal_name: "engine_rpm" } }] }] }
             }
@@ -135,7 +139,7 @@ describe("InMemoryDisplayService", () => {
     });
 
     it("returns warnings for future signals and validation errors for unsafe documents", async () => {
-        const service = new InMemoryDisplayService({ signals: SIGNALS });
+        const service = service_with_signals();
         const future = with_rpm_widget(create_document("future"));
         future.views[0]!.widgets[0]!.signal.signal_name = "oil_pressure_kpa";
         future.views[0]!.widgets[0]!.signal.expected_unit = "kPa";
@@ -144,7 +148,7 @@ describe("InMemoryDisplayService", () => {
         const future_result = await service.compile_document({
             document_id: "future",
             revision: 1,
-            signal_dictionary_id: "dictionary-sha256"
+            signal_dictionary_id: DICTIONARY_ID
         });
         expect(future_result).toMatchObject({
             ok: true,
@@ -157,7 +161,7 @@ describe("InMemoryDisplayService", () => {
         const invalid_result = await service.compile_document({
             document_id: "invalid",
             revision: 1,
-            signal_dictionary_id: "dictionary-sha256"
+            signal_dictionary_id: DICTIONARY_ID
         });
         expect(invalid_result).toMatchObject({
             ok: false,
@@ -170,14 +174,14 @@ describe("InMemoryDisplayService", () => {
     });
 
     it("refuses compilation of a missing or different document revision", async () => {
-        const service = new InMemoryDisplayService({ signals: SIGNALS });
+        const service = service_with_signals();
         await service.save_document({ document: create_document("engine") });
 
         await expect(
             service.compile_document({
                 document_id: "missing",
                 revision: 1,
-                signal_dictionary_id: "dictionary"
+                signal_dictionary_id: DICTIONARY_ID
             })
         ).resolves.toEqual({
             ok: false,
@@ -187,7 +191,7 @@ describe("InMemoryDisplayService", () => {
             service.compile_document({
                 document_id: "engine",
                 revision: 2,
-                signal_dictionary_id: "dictionary"
+                signal_dictionary_id: DICTIONARY_ID
             })
         ).resolves.toEqual({
             ok: false,
@@ -200,13 +204,53 @@ describe("InMemoryDisplayService", () => {
         });
     });
 
+    it("refuses a requested dictionary identity it does not own", async () => {
+        const service = service_with_signals();
+        await service.save_document({ document: with_rpm_widget(create_document("engine")) });
+
+        await expect(service.compile_document({
+            document_id: "engine",
+            revision: 1,
+            signal_dictionary_id: "some-other-dictionary"
+        })).resolves.toEqual({
+            ok: false,
+            error: {
+                kind: "signal_dictionary_mismatch",
+                requested_signal_dictionary_id: "some-other-dictionary",
+                available_signal_dictionary_id: DICTIONARY_ID
+            }
+        });
+    });
+
+    it("owns a snapshot of constructor catalogs instead of observing caller mutation", async () => {
+        const caller_signals: SignalCatalogEntry[] = [
+            { name: "engine_rpm", unit: "rpm", type: "f32" }
+        ];
+        const service = service_with_signals(caller_signals);
+        await service.save_document({ document: with_rpm_widget(create_document("engine")) });
+        caller_signals.length = 0;
+
+        const compiled = await service.compile_document({
+            document_id: "engine",
+            revision: 1,
+            signal_dictionary_id: DICTIONARY_ID
+        });
+        expect(compiled).toMatchObject({ ok: true, value: { issues: [] } });
+        if (!compiled.ok) {
+            throw new Error("expected compilation to use the constructor snapshot");
+        }
+        expect(compiled.value.ir.signal_dependencies).toEqual([
+            expect.objectContaining({ signal_name: "engine_rpm", resolution: "resolved" })
+        ]);
+    });
+
     it("simulates install and atomic activation state without claiming a device transfer", async () => {
-        const service = new InMemoryDisplayService({ signals: SIGNALS });
+        const service = service_with_signals();
         await service.save_document({ document: with_rpm_widget(create_document("engine")) });
         const compiled = await service.compile_document({
             document_id: "engine",
             revision: 1,
-            signal_dictionary_id: "dictionary"
+            signal_dictionary_id: DICTIONARY_ID
         });
         if (!compiled.ok) {
             throw new Error("expected compilation to succeed");

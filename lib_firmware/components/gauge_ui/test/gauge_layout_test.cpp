@@ -182,7 +182,7 @@ OBDUCK_TEST(an_unknown_dictionary_renders_nothing_at_all) {
     interpreter.evaluate(snapshot, 0, plan);
 
     OBDUCK_CHECK_EQ(std::string(screen_state_name(plan.screen)),
-                    std::string("DICTIONARY_UNKNOWN"));
+                    std::string("DICTIONARY_UPDATING"));
     OBDUCK_CHECK_EQ(static_cast<unsigned>(plan.widget_count), 2u);
     for (std::size_t index = 0; index < plan.widget_count; index++) {
         OBDUCK_CHECK(plan.widgets[index].state == WidgetState::BLOCKED);
@@ -207,7 +207,7 @@ OBDUCK_TEST(a_parsed_but_unbound_dictionary_renders_nothing) {
     SignalSnapshot snapshot;
     RenderPlan plan;
     interpreter.evaluate(snapshot, 0, plan);
-    OBDUCK_CHECK(plan.screen == ScreenState::DICTIONARY_UNKNOWN);
+    OBDUCK_CHECK(plan.screen == ScreenState::DICTIONARY_UPDATING);
     OBDUCK_CHECK(plan.widgets[0].state == WidgetState::BLOCKED);
     OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
 }
@@ -233,6 +233,31 @@ OBDUCK_TEST(values_already_on_screen_are_dropped_when_the_dictionary_becomes_unk
     interpreter.evaluate(snapshot, 120, plan);
     OBDUCK_CHECK(plan.widgets[0].state == WidgetState::BLOCKED);
     OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+}
+
+OBDUCK_TEST(waiting_for_vehicle_and_incompatible_are_distinct_blocking_states) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(one_widget_view("engine_rpm", "rpm"));
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.screen == ScreenState::WAITING_FOR_VEHICLE);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::NO_DATA);
+
+    interpreter.set_incompatible(true);
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.screen == ScreenState::INCOMPATIBLE);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::BLOCKED);
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+
+    interpreter.set_incompatible(false);
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.screen == ScreenState::WAITING_FOR_VEHICLE);
 }
 
 OBDUCK_TEST(a_widget_drawn_for_one_unit_refuses_a_signal_in_another) {
@@ -439,6 +464,41 @@ OBDUCK_TEST(a_change_smaller_than_the_declared_dirty_epsilon_does_not_repaint) {
     publish(snapshot, dictionary, 0, 3040.0f, 40);
     interpreter.evaluate(snapshot, 40, plan);
     OBDUCK_CHECK(plan.widgets[0].dirty);
+}
+
+OBDUCK_TEST(sub_epsilon_steps_accumulate_against_the_last_painted_value) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    View view;
+    Widget widget = make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f);
+    widget.dirty_epsilon = 25.0f;
+    view.add(widget);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    RenderPlan plan;
+    publish(snapshot, dictionary, 0, 3000.0f, 0);
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.widgets[0].dirty);
+
+    std::size_t repaint_count = 0;
+    float last_painted_value = 3000.0f;
+    for (uint32_t step = 1; step <= 10; step++) {
+        const float value = 3000.0f + static_cast<float>(step * 10);
+        publish(snapshot, dictionary, 0, value, step * 20);
+        interpreter.evaluate(snapshot, step * 20, plan);
+        if (plan.widgets[0].dirty) {
+            repaint_count++;
+            last_painted_value = plan.widgets[0].value;
+        }
+        OBDUCK_CHECK(std::fabs(value - last_painted_value) < widget.dirty_epsilon);
+    }
+
+    OBDUCK_CHECK_EQ(repaint_count, static_cast<std::size_t>(3));
 }
 
 OBDUCK_TEST(a_burn_in_shift_makes_the_whole_view_dirty) {

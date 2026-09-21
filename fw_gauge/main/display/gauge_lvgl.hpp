@@ -31,6 +31,13 @@
 namespace obduck_gauge {
 namespace display {
 
+enum class DisplayAction : uint8_t {
+    NONE = 0,
+    NEXT_VIEW,
+    PREVIOUS_VIEW,
+    OPEN_MENU
+};
+
 // Brings up LVGL, the SH8601 panel and the FT3168 touch, in the one order that works. See
 // the comment in lvgl_init() for why the ordering is not the caller's business.
 esp_err_t lvgl_init();
@@ -41,6 +48,10 @@ esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view);
 
 // Applies a plan. Only widgets whose `dirty` flag is set are touched.
 void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan);
+
+// Touch callbacks only queue an action. The application consumes it after lv_timer_handler()
+// returns, so rebuilding a view can never delete the object currently dispatching its event.
+bool lvgl_take_action(DisplayAction& action_out);
 
 // Runs LVGL's timer handler. Returns the milliseconds until it next wants to be called.
 uint32_t lvgl_tick();

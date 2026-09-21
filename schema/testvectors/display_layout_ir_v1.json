@@ -1,0 +1,145 @@
+{
+  "format": "obduck/display-bundle-ir/v1",
+  "display_profile_id": "waveshare-s3-touch-amoled-1.43-sh8601",
+  "follow_group": false,
+  "default_view_index": 1,
+  "styles": [
+    {
+      "kind": "dial",
+      "colors": {
+        "background_rgb": 0,
+        "foreground_rgb": 15789800,
+        "accent_rgb": 15246635,
+        "muted_rgb": 7369583,
+        "warning_rgb": 15686463
+      }
+    },
+    {
+      "kind": "lamp",
+      "colors": {
+        "background_rgb": 0,
+        "foreground_rgb": 15789800,
+        "accent_rgb": 15246635,
+        "muted_rgb": 7369583,
+        "warning_rgb": 15686463
+      }
+    },
+    {
+      "kind": "number",
+      "colors": {
+        "background_rgb": 0,
+        "foreground_rgb": 15789800,
+        "accent_rgb": 15246635,
+        "muted_rgb": 7369583,
+        "warning_rgb": 15686463
+      }
+    }
+  ],
+  "views": [
+    {
+      "name": "Engine",
+      "widgets": [
+        {
+          "kind": "dial",
+          "style_index": 0,
+          "label": "RPM",
+          "signal": {
+            "signal_name": "engine_rpm",
+            "expected_unit": "rpm"
+          },
+          "scale": {
+            "minimum": 0,
+            "maximum": 8000,
+            "decimals": 0,
+            "dirty_epsilon": 25
+          },
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 466,
+            "height": 233
+          }
+        },
+        {
+          "kind": "lamp",
+          "style_index": 1,
+          "label": "MIL",
+          "signal": {
+            "signal_name": "mil_on",
+            "expected_unit": ""
+          },
+          "scale": {
+            "minimum": 0,
+            "maximum": 1,
+            "decimals": 0,
+            "dirty_epsilon": 0
+          },
+          "bounds": {
+            "x": 0,
+            "y": 233,
+            "width": 466,
+            "height": 233
+          }
+        }
+      ]
+    },
+    {
+      "name": "Temperatures",
+      "widgets": [
+        {
+          "kind": "number",
+          "style_index": 2,
+          "label": "COOLANT",
+          "signal": {
+            "signal_name": "coolant_c",
+            "expected_unit": "degC"
+          },
+          "scale": {
+            "minimum": -40,
+            "maximum": 160,
+            "decimals": 0,
+            "dirty_epsilon": 1
+          },
+          "bounds": {
+            "x": 0,
+            "y": 0,
+            "width": 466,
+            "height": 466
+          }
+        }
+      ]
+    }
+  ],
+  "signal_dependencies": [
+    {
+      "signal_name": "coolant_c",
+      "resolution": "resolved",
+      "dictionary_unit": "degC",
+      "value_type": "f32"
+    },
+    {
+      "signal_name": "engine_rpm",
+      "resolution": "resolved",
+      "dictionary_unit": "rpm",
+      "value_type": "f32"
+    },
+    {
+      "signal_name": "mil_on",
+      "resolution": "resolved",
+      "dictionary_unit": "bool",
+      "value_type": "bool"
+    }
+  ],
+  "summary": {
+    "style_count": 3,
+    "view_count": 2,
+    "widget_count": 3,
+    "max_widgets_in_view": 2,
+    "signal_dependency_count": 3,
+    "panel_pixels": 217156,
+    "total_widget_area_pixels": 434312,
+    "max_view_widget_area_pixels": 217156,
+    "max_single_widget_area_pixels": 217156,
+    "estimated_static_structure_units": 11
+  }
+}
