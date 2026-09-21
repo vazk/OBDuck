@@ -6,26 +6,42 @@
 // They are checked against bytes this code actually produced, including a real protected
 // frame, rather than against arithmetic repeated from the document.
 //
-// There is no committed vector file for this class. Vector class 3 is "selected RT
-// encode/decode", and MVP-PLAN.md step 4 has not chosen between nanopb and this layout, so
-// committing one would freeze the bench's output before the bench ran. The byte-exact
-// expectations live here instead.
+// Vector classes 3, 4 and 5 are committed, now that D-066 has selected the layout:
+//
+//   radio_rt_body_v1.json   class 3, RT encode/decode with sparse present bitmaps
+//   radio_rt_float_v1.json  class 4, endianness and every float edge case
+//   radio_rt_time_v1.json   class 5, t_us across the 32-bit boundary
+//
+// Those files were authored from the field table in docs/14-wire-format.md by a separate
+// implementation, not dumped from this codec, which is the only way a vector proves two
+// implementations agree rather than proving one of them is self-consistent. The tests at the
+// end of this file drive them in both directions: the committed bytes must decode into the
+// named fields, and those fields must re-encode to the committed bytes exactly.
+//
+// The hand-written tests above them stay. They cover behaviour a byte vector cannot state,
+// such as which status an encoder returns when the caller's buffer is too small.
 
 #include "obduck/wire/rt.hpp"
 
 #include "obduck/vectors/hex.hpp"
+#include "obduck/vectors/json.hpp"
+#include "obduck/vectors/vector_file.hpp"
 #include "obduck/wire/frame.hpp"
 #include "obduck/wire/net_header.hpp"
 
 #include "obduck_test.hpp"
 
 #include <cmath>
+#include <sstream>
 #include <cstring>
 #include <limits>
 #include <string>
 
 using obduck::crypto::AeadKey;
 using obduck::vectors::hex_from_bytes;
+using obduck::vectors::JsonValue;
+using obduck::vectors::load_vector;
+using obduck::vectors::require_bytes_from_hex;
 using obduck::wire::encode_rt_body;
 using obduck::wire::MAX_PLAINTEXT_BYTES;
 using obduck::wire::MAX_RT_GROUPS;
@@ -555,4 +571,301 @@ OBDUCK_TEST(values_are_written_in_ascending_slot_order_whatever_the_bitmap) {
                     std::string("0000803f"
                                 "00000040"
                                 "00004040"));
+}
+
+
+// --- the committed vectors, classes 3 to 5 ------------------------------------------------
+//
+// Everything below reads schema/testvectors/. A case is checked in both directions, because
+// a round trip alone passes for a codec that is consistently wrong: the committed bytes must
+// decode into the fields the file names, and those fields must re-encode to the same bytes.
+
+namespace {
+
+// OBDUCK_CHECK_EQ compares two values and prints both. Pairing each side with the case's
+// name means a failure says WHICH vector disagreed, not just that two numbers differ - with
+// eight cases in a loop that is the difference between a usable failure and a hunt.
+template <typename Value>
+std::string describe(const std::string& label, const Value& value) {
+    std::ostringstream stream;
+    stream << label << " = " << value;
+    return stream.str();
+}
+
+// The raw 32 bits of a float. Values are compared this way throughout, never with ==,
+// because NaN is unequal to itself and -0.0 == +0.0. The specification says this codec never
+// inspects a value, and only a bit comparison can hold it to that.
+uint32_t float_bits(float value) {
+    uint32_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+float float_from_bits(uint32_t bits) {
+    float value = 0.0f;
+    std::memcpy(&value, &bits, sizeof(value));
+    return value;
+}
+
+// A bit pattern written most significant nibble first, as a number rather than as the
+// little-endian byte order it takes on the wire. require_bytes_from_hex aborts on a
+// malformed string, so a short result here is impossible rather than merely unexpected.
+uint32_t bits_from_hex(const std::string& text) {
+    const std::vector<uint8_t> bytes = require_bytes_from_hex(text);
+    if (bytes.size() != 4) {
+        return 0;
+    }
+    // The file writes the bit pattern most significant nibble first, as a number, not as the
+    // little-endian byte order it takes on the wire.
+    return (static_cast<uint32_t>(bytes[0]) << 24) | (static_cast<uint32_t>(bytes[1]) << 16) |
+           (static_cast<uint32_t>(bytes[2]) << 8) | static_cast<uint32_t>(bytes[3]);
+}
+
+// Rebuild the groups a case names, then re-encode them and compare with the committed body.
+void re_encode_and_compare(const JsonValue& entry) {
+    const std::string name = entry.at("name").as_string();
+    const JsonValue& header_json = entry.at("header");
+    const JsonValue& groups_json = entry.at("groups");
+
+    RtBodyHeader header;
+    header.dict_id = static_cast<uint8_t>(header_json.at("dict_id").as_uint64());
+    header.topic_id = static_cast<uint8_t>(header_json.at("topic_id").as_uint64());
+    header.t_us = header_json.at("t_us").as_uint64();
+    header.group_count = static_cast<uint8_t>(header_json.at("n_groups").as_uint64());
+
+    std::vector<RtGroup> groups(groups_json.size());
+    for (std::size_t index = 0; index < groups_json.size(); index = index + 1) {
+        const JsonValue& group_json = groups_json.at(index);
+        RtGroup& group = groups[index];
+        group.age_ms = static_cast<uint16_t>(group_json.at("age_ms").as_uint64());
+        const std::vector<uint8_t> present_bytes =
+            require_bytes_from_hex(group_json.at("present_hex").as_string());
+        OBDUCK_CHECK_EQ(present_bytes.size(), static_cast<std::size_t>(2));
+        group.present = static_cast<uint16_t>((static_cast<uint16_t>(present_bytes[0]) << 8) |
+                                              present_bytes[1]);
+
+        const JsonValue& slots = group_json.at("slots");
+        const JsonValue& value_bits = group_json.at("value_bits_hex");
+        OBDUCK_CHECK_EQ(slots.size(), value_bits.size());
+        for (std::size_t slot_index = 0; slot_index < slots.size(); slot_index = slot_index + 1) {
+            const std::size_t slot = static_cast<std::size_t>(slots.at(slot_index).as_uint64());
+            OBDUCK_CHECK(slot < MAX_SLOTS_PER_TOPIC);
+            group.values[slot] = float_from_bits(bits_from_hex(value_bits.at(slot_index).as_string()));
+        }
+    }
+
+    std::vector<uint8_t> out(MAX_PLAINTEXT_BYTES, 0);
+    std::size_t written = 0;
+    const RtEncodeStatus status = encode_rt_body(
+        header, groups.empty() ? nullptr : groups.data(), groups.size(), out.data(), out.size(),
+        written);
+    OBDUCK_CHECK_EQ(name + ": " + rt_encode_status_name(status), name + ": OK");
+    OBDUCK_CHECK_EQ(name + " " + hex_from_bytes(out.data(), written),
+                    name + " " + entry.at("body_hex").as_string());
+}
+
+}  // namespace
+
+OBDUCK_TEST(every_committed_rt_body_vector_decodes_into_the_fields_it_names) {
+    const JsonValue cases = load_vector("radio_rt_body_v1.json").at("cases");
+    OBDUCK_CHECK(cases.size() > 0);
+
+    for (std::size_t index = 0; index < cases.size(); index = index + 1) {
+        const JsonValue& entry = cases.at(index);
+        const std::string name = entry.at("name").as_string();
+        const std::vector<uint8_t> body = require_bytes_from_hex(entry.at("body_hex").as_string());
+
+        OBDUCK_CHECK_EQ(describe(name + " body length", body.size()),
+                        describe(name + " body length", static_cast<std::size_t>(entry.at("body_bytes").as_uint64())));
+        OBDUCK_CHECK_EQ(describe(name + " frame length", rt_frame_bytes(body.size())),
+                        describe(name + " frame length", static_cast<std::size_t>(entry.at("frame_bytes").as_uint64())));
+
+        RtReader reader;
+        const RtDecodeStatus parse_status = reader.parse(body.data(), body.size());
+        OBDUCK_CHECK_EQ(describe(name + " parse", rt_decode_status_name(parse_status)),
+                        describe(name + " parse", std::string("OK")));
+
+        const JsonValue& header_json = entry.at("header");
+        OBDUCK_CHECK_EQ(describe(name + " dict_id", static_cast<uint64_t>(reader.header().dict_id)),
+                        describe(name + " dict_id", header_json.at("dict_id").as_uint64()));
+        OBDUCK_CHECK_EQ(describe(name + " topic_id", static_cast<uint64_t>(reader.header().topic_id)),
+                        describe(name + " topic_id", header_json.at("topic_id").as_uint64()));
+        OBDUCK_CHECK_EQ(describe(name + " t_us", reader.header().t_us),
+                        describe(name + " t_us", header_json.at("t_us").as_uint64()));
+        OBDUCK_CHECK_EQ(describe(name + " n_groups", static_cast<uint64_t>(reader.header().group_count)),
+                        describe(name + " n_groups", header_json.at("n_groups").as_uint64()));
+
+        const JsonValue& groups_json = entry.at("groups");
+        OBDUCK_CHECK_EQ(describe(name + " group count", static_cast<std::size_t>(reader.header().group_count)),
+                        describe(name + " group count", groups_json.size()));
+
+        for (std::size_t group_index = 0; group_index < groups_json.size();
+             group_index = group_index + 1) {
+            const JsonValue& group_json = groups_json.at(group_index);
+            RtGroup group;
+            OBDUCK_CHECK(reader.group_at(group_index, group));
+            OBDUCK_CHECK_EQ(describe(name + " age_ms", static_cast<uint64_t>(group.age_ms)),
+                        describe(name + " age_ms", group_json.at("age_ms").as_uint64()));
+
+            const JsonValue& slots = group_json.at("slots");
+            const JsonValue& value_bits = group_json.at("value_bits_hex");
+            OBDUCK_CHECK_EQ(describe(name + " present count", rt_present_count(group.present)),
+                        describe(name + " present count", slots.size()));
+
+            for (std::size_t slot_index = 0; slot_index < slots.size();
+                 slot_index = slot_index + 1) {
+                const std::size_t slot =
+                    static_cast<std::size_t>(slots.at(slot_index).as_uint64());
+                OBDUCK_CHECK(rt_slot_present(group.present, slot));
+                // Bits, not values: a NaN sentinel must arrive as the same NaN.
+                OBDUCK_CHECK_EQ(describe(name + " slot value bits", static_cast<uint64_t>(float_bits(group.values[slot]))),
+                        describe(name + " slot value bits", static_cast<uint64_t>( bits_from_hex(value_bits.at(slot_index).as_string()))));
+            }
+        }
+
+        re_encode_and_compare(entry);
+    }
+}
+
+OBDUCK_TEST(every_rejected_rt_body_vector_fails_to_parse_rather_than_reading_short) {
+    const JsonValue rejected = load_vector("radio_rt_body_v1.json").at("rejected");
+    OBDUCK_CHECK(rejected.size() > 0);
+
+    for (std::size_t index = 0; index < rejected.size(); index = index + 1) {
+        const JsonValue& entry = rejected.at(index);
+        const std::string name = entry.at("name").as_string();
+        OBDUCK_CHECK_EQ(describe(name + " expectation", entry.at("expect").as_string()),
+                        describe(name + " expectation", std::string("reject")));
+        OBDUCK_CHECK(!entry.at("reason").as_string().empty());
+
+        const std::vector<uint8_t> body = require_bytes_from_hex(entry.at("body_hex").as_string());
+        RtReader reader;
+        const RtDecodeStatus status = reader.parse(body.data(), body.size());
+        OBDUCK_CHECK_EQ(name + (status == RtDecodeStatus::OK ? " parsed" : " was rejected"),
+                        name + " was rejected");
+        OBDUCK_CHECK(!reader.is_parsed());
+    }
+}
+
+OBDUCK_TEST(the_tolerated_rt_body_vector_parses_and_reports_what_it_consumed) {
+    const JsonValue tolerated = load_vector("radio_rt_body_v1.json").at("tolerated");
+    OBDUCK_CHECK(tolerated.size() > 0);
+
+    for (std::size_t index = 0; index < tolerated.size(); index = index + 1) {
+        const JsonValue& entry = tolerated.at(index);
+        const std::string name = entry.at("name").as_string();
+        const std::vector<uint8_t> body = require_bytes_from_hex(entry.at("body_hex").as_string());
+
+        RtReader reader;
+        const RtDecodeStatus parse_status = reader.parse(body.data(), body.size());
+        OBDUCK_CHECK_EQ(describe(name + " parse", rt_decode_status_name(parse_status)),
+                        describe(name + " parse", std::string("OK")));
+        OBDUCK_CHECK_EQ(describe(name + " consumed", reader.consumed_bytes()),
+                        describe(name + " consumed", static_cast<std::size_t>(entry.at("consumed_bytes").as_uint64())));
+        OBDUCK_CHECK(reader.consumed_bytes() < body.size());
+    }
+}
+
+OBDUCK_TEST(the_committed_float_vector_survives_both_directions_bit_for_bit) {
+    const JsonValue document = load_vector("radio_rt_float_v1.json");
+
+    // The per-slot table first: each bit pattern and the little-endian bytes it becomes.
+    const JsonValue& slots = document.at("slots");
+    OBDUCK_CHECK_EQ(slots.size(), static_cast<std::size_t>(MAX_SLOTS_PER_TOPIC));
+    for (std::size_t index = 0; index < slots.size(); index = index + 1) {
+        const JsonValue& slot_json = slots.at(index);
+        const uint32_t bits = bits_from_hex(slot_json.at("bits_hex").as_string());
+        const float value = float_from_bits(bits);
+        uint8_t encoded[4] = {};
+        std::memcpy(encoded, &value, sizeof(encoded));
+        const std::string note = slot_json.at("note").as_string();
+        OBDUCK_CHECK_EQ(describe(note, hex_from_bytes(encoded, sizeof(encoded))),
+                        describe(note, slot_json.at("encoded_hex").as_string()));
+    }
+
+    const JsonValue cases = document.at("cases");
+    for (std::size_t index = 0; index < cases.size(); index = index + 1) {
+        const JsonValue& entry = cases.at(index);
+        const std::string name = entry.at("name").as_string();
+        const std::vector<uint8_t> body = require_bytes_from_hex(entry.at("body_hex").as_string());
+
+        RtReader reader;
+        const RtDecodeStatus parse_status = reader.parse(body.data(), body.size());
+        OBDUCK_CHECK_EQ(describe(name + " parse", rt_decode_status_name(parse_status)),
+                        describe(name + " parse", std::string("OK")));
+        RtGroup group;
+        OBDUCK_CHECK(reader.group_at(0, group));
+
+        const JsonValue& value_bits = entry.at("groups").at(0).at("value_bits_hex");
+        for (std::size_t slot = 0; slot < MAX_SLOTS_PER_TOPIC; slot = slot + 1) {
+            OBDUCK_CHECK_EQ(describe(name + " slot bits", static_cast<uint64_t>(float_bits(group.values[slot]))),
+                        describe(name + " slot bits", static_cast<uint64_t>(bits_from_hex(value_bits.at(slot).as_string()))));
+        }
+        re_encode_and_compare(entry);
+    }
+}
+
+OBDUCK_TEST(the_committed_time_vector_crosses_the_thirty_two_bit_boundary) {
+    const JsonValue document = load_vector("radio_rt_time_v1.json");
+    const JsonValue cases = document.at("cases");
+    OBDUCK_CHECK(cases.size() > 0);
+
+    bool saw_below = false;
+    bool saw_above = false;
+
+    for (std::size_t index = 0; index < cases.size(); index = index + 1) {
+        const JsonValue& entry = cases.at(index);
+        const std::string name = entry.at("name").as_string();
+        const uint64_t t_us = entry.at("t_us").as_uint64();
+        saw_below = saw_below || t_us <= 0xFFFFFFFFull;
+        saw_above = saw_above || t_us > 0xFFFFFFFFull;
+
+        const std::vector<uint8_t> body = require_bytes_from_hex(entry.at("body_hex").as_string());
+        RtReader reader;
+        const RtDecodeStatus parse_status = reader.parse(body.data(), body.size());
+        OBDUCK_CHECK_EQ(describe(name + " parse", rt_decode_status_name(parse_status)),
+                        describe(name + " parse", std::string("OK")));
+        OBDUCK_CHECK_EQ(describe(name + " t_us", reader.header().t_us),
+                        describe(name + " t_us", t_us));
+
+        // The six bytes at body offset 2 are the field on its own.
+        OBDUCK_CHECK_EQ(describe(name + " t_us bytes", hex_from_bytes(body.data() + 2, 6)),
+                        describe(name + " t_us bytes", entry.at("encoded_hex").as_string()));
+
+        RtBodyHeader header;
+        header.dict_id = 1;
+        header.topic_id = 1;
+        header.t_us = t_us;
+        std::vector<uint8_t> out(RT_BODY_HEADER_BYTES, 0);
+        std::size_t written = 0;
+        OBDUCK_CHECK(encode_rt_body(header, nullptr, 0, out.data(), out.size(), written) ==
+                     RtEncodeStatus::OK);
+        OBDUCK_CHECK_EQ(describe(name + " re-encoded", hex_from_bytes(out.data(), written)),
+                        describe(name + " re-encoded", entry.at("body_hex").as_string()));
+    }
+
+    // A boundary vector that only samples one side of the boundary is not a boundary vector.
+    OBDUCK_CHECK(saw_below);
+    OBDUCK_CHECK(saw_above);
+}
+
+OBDUCK_TEST(the_rejected_time_vector_is_refused_rather_than_truncated) {
+    const JsonValue rejected = load_vector("radio_rt_time_v1.json").at("rejected");
+    OBDUCK_CHECK(rejected.size() > 0);
+
+    for (std::size_t index = 0; index < rejected.size(); index = index + 1) {
+        const JsonValue& entry = rejected.at(index);
+        RtBodyHeader header;
+        header.dict_id = 1;
+        header.topic_id = 1;
+        header.t_us = entry.at("t_us").as_uint64();
+
+        uint8_t out[RT_BODY_HEADER_BYTES] = {};
+        std::size_t written = 0;
+        const RtEncodeStatus status = encode_rt_body(header, nullptr, 0, out, sizeof(out), written);
+        const std::string name = entry.at("name").as_string();
+        OBDUCK_CHECK_EQ(describe(name, rt_encode_status_name(status)),
+                        describe(name, std::string("TIME_OUT_OF_RANGE")));
+        OBDUCK_CHECK_EQ(written, static_cast<std::size_t>(0));
+    }
 }

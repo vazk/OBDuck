@@ -1,0 +1,76 @@
+{
+  "spec": "OBDuck RT time width v1",
+  "wire_format_class": 5,
+  "reference": "docs/14-wire-format.md section 'RT plane - frozen fixed layout', field t_us",
+  "construction": {
+    "field": "t_us is a u48 at body offset 2, little-endian, monotonic microseconds since sender boot",
+    "why_48_bits": "2^32 microseconds is 71.6 minutes, which a track day exceeds routinely. 2^48 is about 8.9 years.",
+    "max_hex": "ffffffffffff"
+  },
+  "cases": [
+    {
+      "name": "t_us_0",
+      "t_us": 0,
+      "t_us_hex": "000000000000",
+      "encoded_hex": "000000000000",
+      "body_hex": "010100000000000000",
+      "note": "zero, the first microsecond after boot"
+    },
+    {
+      "name": "t_us_1",
+      "t_us": 1,
+      "t_us_hex": "000000000001",
+      "encoded_hex": "010000000000",
+      "body_hex": "010101000000000000",
+      "note": "one microsecond"
+    },
+    {
+      "name": "t_us_4260000000",
+      "t_us": 4260000000,
+      "t_us_hex": "0000fdea7100",
+      "encoded_hex": "0071eafd0000",
+      "body_hex": "01010071eafd000000",
+      "note": "71 minutes, just under 2^32; the u32 field an earlier draft used wrapped here"
+    },
+    {
+      "name": "t_us_4294967295",
+      "t_us": 4294967295,
+      "t_us_hex": "0000ffffffff",
+      "encoded_hex": "ffffffff0000",
+      "body_hex": "0101ffffffff000000",
+      "note": "2^32 - 1, the largest value a u32 could carry"
+    },
+    {
+      "name": "t_us_4294967296",
+      "t_us": 4294967296,
+      "t_us_hex": "000100000000",
+      "encoded_hex": "000000000100",
+      "body_hex": "010100000000010000",
+      "note": "2^32, one microsecond past what a u32 could carry"
+    },
+    {
+      "name": "t_us_4294967297",
+      "t_us": 4294967297,
+      "t_us_hex": "000100000001",
+      "encoded_hex": "010000000100",
+      "body_hex": "010101000000010000",
+      "note": "2^32 + 1, proving the carry into the fifth byte"
+    },
+    {
+      "name": "t_us_281474976710655",
+      "t_us": 281474976710655,
+      "t_us_hex": "ffffffffffff",
+      "encoded_hex": "ffffffffffff",
+      "body_hex": "0101ffffffffffff00",
+      "note": "2^48 - 1, about 8.9 years of uptime and the largest value the field can carry"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "t_us_one_past_the_48_bit_field",
+      "t_us": 281474976710656,
+      "expect": "reject",
+      "reason": "2^48 does not fit in six bytes. An encoder must refuse it rather than truncate, because a truncated timestamp reads as a plausible recent time."
+    }
+  ]
+}

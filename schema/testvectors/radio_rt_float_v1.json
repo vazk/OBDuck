@@ -1,0 +1,185 @@
+{
+  "spec": "OBDuck RT endianness and float v1",
+  "wire_format_class": 4,
+  "reference": "docs/14-wire-format.md section 'Conventions' and 'RT plane - frozen fixed layout'",
+  "construction": {
+    "float_format": "IEEE-754 binary32, little-endian",
+    "rule": "The codec never inspects a value. Every bit pattern below must survive encode and decode unchanged, which is why the expectations are bit patterns and not decimal literals.",
+    "nan_note": "NaN compares unequal to itself, so an implementation checking these must compare the raw 32 bits, never the float values."
+  },
+  "integer_endianness": [
+    {
+      "field": "age_ms",
+      "value": 4660,
+      "encoded_hex": "3412",
+      "note": "u16 little-endian: the low byte is first."
+    },
+    {
+      "field": "present",
+      "value": 32769,
+      "encoded_hex": "0180",
+      "note": "Slots 0 and 15 set. Byte order is what distinguishes this from 0x0180."
+    },
+    {
+      "field": "t_us",
+      "value": 20015998343868,
+      "encoded_hex": "bc9a78563412",
+      "note": "u48 little-endian, six bytes, no padding."
+    }
+  ],
+  "slots": [
+    {
+      "slot": 0,
+      "bits_hex": "00000000",
+      "encoded_hex": "00000000",
+      "note": "positive zero"
+    },
+    {
+      "slot": 1,
+      "bits_hex": "80000000",
+      "encoded_hex": "00000080",
+      "note": "negative zero, whose sign bit must survive"
+    },
+    {
+      "slot": 2,
+      "bits_hex": "3f800000",
+      "encoded_hex": "0000803f",
+      "note": "1.0"
+    },
+    {
+      "slot": 3,
+      "bits_hex": "bf800000",
+      "encoded_hex": "000080bf",
+      "note": "-1.0"
+    },
+    {
+      "slot": 4,
+      "bits_hex": "7fc00000",
+      "encoded_hex": "0000c07f",
+      "note": "quiet NaN, the 'acquisition failed' sentinel"
+    },
+    {
+      "slot": 5,
+      "bits_hex": "ffc00000",
+      "encoded_hex": "0000c0ff",
+      "note": "negative quiet NaN; the codec never normalises a payload"
+    },
+    {
+      "slot": 6,
+      "bits_hex": "7f800000",
+      "encoded_hex": "0000807f",
+      "note": "positive infinity"
+    },
+    {
+      "slot": 7,
+      "bits_hex": "ff800000",
+      "encoded_hex": "000080ff",
+      "note": "negative infinity"
+    },
+    {
+      "slot": 8,
+      "bits_hex": "00000001",
+      "encoded_hex": "01000000",
+      "note": "smallest positive denormal, 2^-149"
+    },
+    {
+      "slot": 9,
+      "bits_hex": "007fffff",
+      "encoded_hex": "ffff7f00",
+      "note": "largest denormal"
+    },
+    {
+      "slot": 10,
+      "bits_hex": "00800000",
+      "encoded_hex": "00008000",
+      "note": "smallest positive normal, FLT_MIN"
+    },
+    {
+      "slot": 11,
+      "bits_hex": "7f7fffff",
+      "encoded_hex": "ffff7f7f",
+      "note": "FLT_MAX"
+    },
+    {
+      "slot": 12,
+      "bits_hex": "4b7fffff",
+      "encoded_hex": "ffff7f4b",
+      "note": "16777215, the last integer below 2^24"
+    },
+    {
+      "slot": 13,
+      "bits_hex": "4b800000",
+      "encoded_hex": "0000804b",
+      "note": "16777216 = 2^24, the last consecutively representable integer"
+    },
+    {
+      "slot": 14,
+      "bits_hex": "4b800001",
+      "encoded_hex": "0100804b",
+      "note": "16777218, the next representable integer after 2^24; 16777217 is not representable"
+    },
+    {
+      "slot": 15,
+      "bits_hex": "3dcccccd",
+      "encoded_hex": "cdcccc3d",
+      "note": "0.1, which no binary32 represents exactly"
+    }
+  ],
+  "cases": [
+    {
+      "name": "every_interesting_float_in_one_group",
+      "header": {
+        "dict_id": 4,
+        "topic_id": 1,
+        "t_us": 1,
+        "n_groups": 1
+      },
+      "groups": [
+        {
+          "age_ms": 0,
+          "present_hex": "ffff",
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "value_bits_hex": [
+            "00000000",
+            "80000000",
+            "3f800000",
+            "bf800000",
+            "7fc00000",
+            "ffc00000",
+            "7f800000",
+            "ff800000",
+            "00000001",
+            "007fffff",
+            "00800000",
+            "7f7fffff",
+            "4b7fffff",
+            "4b800000",
+            "4b800001",
+            "3dcccccd"
+          ]
+        }
+      ],
+      "body_hex": "0401010000000000010000ffff00000000000000800000803f000080bf0000c07f0000c0ff0000807f000080ff01000000ffff7f0000008000ffff7f7fffff7f4b0000804b0100804bcdcccc3d",
+      "body_bytes": 77,
+      "frame_bytes": 105,
+      "note": "All 16 slots present, so the value array is dense and the byte order of each float is visible in sequence."
+    }
+  ]
+}

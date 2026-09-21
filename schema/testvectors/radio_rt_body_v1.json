@@ -1,0 +1,347 @@
+{
+  "spec": "OBDuck RT body encode/decode v1",
+  "wire_format_class": 3,
+  "reference": "docs/14-wire-format.md section 'RT plane - frozen fixed layout'; D-066 froze the layout, D-055 froze the 16-slot bound",
+  "construction": {
+    "body_header": "dict_id u8 | topic_id u8 | t_us u48 | n_groups u8 = 9 bytes",
+    "group": "age_ms u16 | present u16 | f32 per set bit of present, in ascending slot order",
+    "endianness": "every integer and every float is little-endian",
+    "frame_bytes": "12-byte cleartext NetHeader + body + 16-byte Poly1305 tag",
+    "age_stale_unknown_hex": "ffff",
+    "values_indexed_by_slot": "bit k of present is slot k; a value's slot comes from the bitmap, never from its position"
+  },
+  "cases": [
+    {
+      "name": "single_group_two_sparse_slots",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 1000000,
+        "n_groups": 1
+      },
+      "groups": [
+        {
+          "age_ms": 50,
+          "present_hex": "0005",
+          "slots": [
+            0,
+            2
+          ],
+          "value_bits_hex": [
+            "447a0000",
+            "42ab0000"
+          ]
+        }
+      ],
+      "body_hex": "010140420f000000013200050000007a440000ab42",
+      "body_bytes": 21,
+      "frame_bytes": 49,
+      "note": "Slots 0 and 2, so the bitmap is sparse and the two values are adjacent on the wire even though the slots are not."
+    },
+    {
+      "name": "three_groups_each_with_its_own_age",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 12345678,
+        "n_groups": 3
+      },
+      "groups": [
+        {
+          "age_ms": 10,
+          "present_hex": "0003",
+          "slots": [
+            0,
+            1
+          ],
+          "value_bits_hex": [
+            "453b8000",
+            "42b80000"
+          ]
+        },
+        {
+          "age_ms": 250,
+          "present_hex": "0030",
+          "slots": [
+            4,
+            5
+          ],
+          "value_bits_hex": [
+            "3f59999a",
+            "416b3333"
+          ]
+        },
+        {
+          "age_ms": 65535,
+          "present_hex": "0100",
+          "slots": [
+            8
+          ],
+          "value_bits_hex": [
+            "c2200000"
+          ]
+        }
+      ],
+      "body_hex": "01014e61bc000000030a00030000803b450000b842fa0030009a99593f33336b41ffff0001000020c2",
+      "body_bytes": 41,
+      "frame_bytes": 69,
+      "note": "Three acquisition groups in one body. The third is stale, which is a state and not a value: its member still carries a number."
+    },
+    {
+      "name": "sixteen_slots_one_group_is_105_byte_frame",
+      "header": {
+        "dict_id": 2,
+        "topic_id": 3,
+        "t_us": 500000,
+        "n_groups": 1
+      },
+      "groups": [
+        {
+          "age_ms": 20,
+          "present_hex": "ffff",
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "value_bits_hex": [
+            "3f800000",
+            "40000000",
+            "40400000",
+            "40800000",
+            "40a00000",
+            "40c00000",
+            "40e00000",
+            "41000000",
+            "41100000",
+            "41200000",
+            "41300000",
+            "41400000",
+            "41500000",
+            "41600000",
+            "41700000",
+            "41800000"
+          ]
+        }
+      ],
+      "body_hex": "020320a107000000011400ffff0000803f0000004000004040000080400000a0400000c0400000e040000000410000104100002041000030410000404100005041000060410000704100008041",
+      "body_bytes": 77,
+      "frame_bytes": 105,
+      "note": "The arithmetic docs/14-wire-format.md states: 12 + 9 + 4 + 64 + 16 = 105 bytes."
+    },
+    {
+      "name": "sixteen_slots_three_groups_is_113_byte_frame",
+      "header": {
+        "dict_id": 2,
+        "topic_id": 3,
+        "t_us": 500000,
+        "n_groups": 3
+      },
+      "groups": [
+        {
+          "age_ms": 20,
+          "present_hex": "003f",
+          "slots": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5
+          ],
+          "value_bits_hex": [
+            "3f800000",
+            "40000000",
+            "40400000",
+            "40800000",
+            "40a00000",
+            "40c00000"
+          ]
+        },
+        {
+          "age_ms": 40,
+          "present_hex": "03c0",
+          "slots": [
+            6,
+            7,
+            8,
+            9
+          ],
+          "value_bits_hex": [
+            "40e00000",
+            "41000000",
+            "41100000",
+            "41200000"
+          ]
+        },
+        {
+          "age_ms": 60,
+          "present_hex": "fc00",
+          "slots": [
+            10,
+            11,
+            12,
+            13,
+            14,
+            15
+          ],
+          "value_bits_hex": [
+            "41300000",
+            "41400000",
+            "41500000",
+            "41600000",
+            "41700000",
+            "41800000"
+          ]
+        }
+      ],
+      "body_hex": "020320a1070000000314003f000000803f0000004000004040000080400000a0400000c0402800c0030000e0400000004100001041000020413c0000fc000030410000404100005041000060410000704100008041",
+      "body_bytes": 85,
+      "frame_bytes": 113,
+      "note": "The same 16 signals split across three groups: two extra group headers, 113 bytes."
+    },
+    {
+      "name": "highest_slot_only",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 7,
+        "n_groups": 1
+      },
+      "groups": [
+        {
+          "age_ms": 0,
+          "present_hex": "8000",
+          "slots": [
+            15
+          ],
+          "value_bits_hex": [
+            "42280000"
+          ]
+        }
+      ],
+      "body_hex": "0101070000000000010000008000002842",
+      "body_bytes": 17,
+      "frame_bytes": 45,
+      "note": "Bit 15 is a real slot. present is exactly 16 bits wide, so there are no reserved high bits to police."
+    },
+    {
+      "name": "group_with_an_empty_bitmap_carries_no_values",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 7,
+        "n_groups": 1
+      },
+      "groups": [
+        {
+          "age_ms": 30,
+          "present_hex": "0000",
+          "slots": [],
+          "value_bits_hex": []
+        }
+      ],
+      "body_hex": "0101070000000000011e000000",
+      "body_bytes": 13,
+      "frame_bytes": 41,
+      "note": "popcount 0, so the group is its 4-byte header and nothing else. It cannot be identified by membership, which is the receiver's problem and not the codec's."
+    },
+    {
+      "name": "no_groups_at_all",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 0,
+        "n_groups": 0
+      },
+      "groups": [],
+      "body_hex": "010100000000000000",
+      "body_bytes": 9,
+      "frame_bytes": 37,
+      "note": "n_groups = 0. The smallest legal body is the 9-byte header."
+    },
+    {
+      "name": "every_group_stale",
+      "header": {
+        "dict_id": 1,
+        "topic_id": 1,
+        "t_us": 999,
+        "n_groups": 2
+      },
+      "groups": [
+        {
+          "age_ms": 65535,
+          "present_hex": "0001",
+          "slots": [
+            0
+          ],
+          "value_bits_hex": [
+            "3f800000"
+          ]
+        },
+        {
+          "age_ms": 65535,
+          "present_hex": "0002",
+          "slots": [
+            1
+          ],
+          "value_bits_hex": [
+            "40000000"
+          ]
+        }
+      ],
+      "body_hex": "0101e7030000000002ffff01000000803fffff020000000040",
+      "body_bytes": 25,
+      "frame_bytes": 53,
+      "note": "0xFFFF in age_ms is stale/unknown. Invariant 2 is evaluated per group, so both groups are stale independently."
+    }
+  ],
+  "rejected": [
+    {
+      "name": "body_shorter_than_the_header",
+      "body_hex": "0101e80300000000",
+      "expect": "reject",
+      "reason": "Eight bytes cannot carry the 9-byte body header, so there is nothing to parse."
+    },
+    {
+      "name": "group_header_runs_past_the_end",
+      "body_hex": "0101e8030000000001320005",
+      "expect": "reject",
+      "reason": "One group is declared and only 3 of its 4 header bytes arrived."
+    },
+    {
+      "name": "declared_values_run_past_the_end",
+      "body_hex": "0101e8030000000001320005000000803f",
+      "expect": "reject",
+      "reason": "present names two slots and only one value follows. A short read here would hand a renderer a value that was never sent."
+    },
+    {
+      "name": "second_group_declared_but_absent",
+      "body_hex": "0101e8030000000002320005000000803f00000040",
+      "expect": "reject",
+      "reason": "n_groups says two and the body carries one. A body that promises more than it holds fails closed."
+    }
+  ],
+  "tolerated": [
+    {
+      "name": "trailing_bytes_after_the_last_group",
+      "body_hex": "0101e8030000000001320005000000803f00000040deadbeef",
+      "expect": "accept",
+      "consumed_bytes": 21,
+      "reason": "Bytes past the last declared group are ignored, which is what lets a newer minor append to the body. The reader reports how much it consumed."
+    }
+  ]
+}
