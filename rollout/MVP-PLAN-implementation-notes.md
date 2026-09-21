@@ -2045,7 +2045,7 @@ been attached. Nothing here is a measurement.
 
 ### R5 — hardening and cleanup, four of five items
 
-On branch `r5-parallel`, from `f7cf2e1`.
+Developed on branch `r5-parallel` from `f7cf2e1`, then merged into `main` by `b6604ff`.
 
 | Commit | Item |
 |---|---|
@@ -2080,8 +2080,8 @@ rather than the 97-character string it is named for.
 - **The two endpoints are not proved to agree by talking to each other.** They are proved to
   agree with the same committed `protoc` vectors. Until the Console's half of the cutoff lands,
   they reach those vectors by different code.
-- **`r5-parallel` is not merged and nothing is pushed.** There is still no git remote, so none
-  of this has ever been through a hosted CI run.
+- **Nothing is pushed.** R5 is merged into `main`, but there is still no git remote, so none of
+  this has ever been through a hosted CI run.
 
 ## Cross-cutting issues and things needing attention
 

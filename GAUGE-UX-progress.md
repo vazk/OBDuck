@@ -10,11 +10,13 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 
 - Completed phases: Phase 1 — Console domain model and validation; Phase 2 — deterministic
   bundle intermediate representation and mock service boundary.
-- Next phase: Phase 3 — editor and preview.
+- Current phase: Phase 3 — editor and preview. The framework-independent editor-session core is
+  implemented; the visual shell and canvas preview remain.
 - Starting commit: `f7cf2e1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
-  integration and verification. No agent work remains active.
+  integration and verification. The separate R4/R5 work was merged by `b6604ff`. No agent work
+  remains active.
 - Hardware evidence: none. Existing display sources remain unproved on a physical board.
 
 ## Completed in this workstream
@@ -54,10 +56,22 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   or protocol values, and the mock performs no transfer or physical-device operation.
 - Added 12 Phase 2 tests across catalog integration, deterministic compilation, issue propagation,
   persistence isolation, revisions, and the mock compile/install/activate lifecycle.
+- Checkpointed phases 1 and 2 in `9bd3a22`, then merged the completed R4/R5 branch into `main`
+  with `b6604ff`.
+- Ran the integrated host, schema, Console, and firmware gates. The restricted macOS sandbox
+  blocked ESP-IDF's process-information probe, so the unchanged firmware gate was rerun outside
+  that sandbox and passed for `fw_hub`, `fw_gauge`, and `tools/ci/idf_compile_check`.
+- Added a framework-independent `EditorSession` for Phase 3. It supports view and multi-widget
+  selection, grid-snapped and panel-clamped movement, copy/paste with unique IDs, deletion,
+  authored layer order, and bounded undo/redo history without introducing a visual dependency.
+- Added six editor-session tests covering round and portrait profiles, relative multi-selection
+  movement, paste order and IDs, deletion, and undo/redo.
 
 ## In progress
 
-No partial code is in progress. Phase 2 is complete and the tree is at the Phase 3 entry gate.
+Phase 3 is in progress. The editor-session core is complete and verified. The application shell,
+widget palette, property inspector, exact round/portrait canvas previews, and interactive canvas
+bindings have not started because they require the pending design context below.
 
 ## Pending user design context
 
@@ -101,8 +115,8 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
-- Focused Gauge UX tests: 4 files, 20 tests passed.
-- Full Console suite: 14 files, 228 tests passed.
+- Focused Gauge UX tests: 5 files, 26 tests passed.
+- Full Console suite after the Phase 3 editor core: 17 files, 249 tests passed.
 - `npm run build`: passed.
 - Schema toolchain: 149 tests passed.
 - `make schema-validate`: passed, including generated-artifact, nanopb, and vendored-runtime checks.
@@ -128,13 +142,18 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 - `app_console/src/display_studio/signals/generated.ts`
 - `app_console/src/display_studio/signals/catalog.ts`
 - `app_console/src/display_studio/signals/catalog.test.ts`
+- `app_console/src/display_studio/editor/editor_session.ts`
+- `app_console/src/display_studio/editor/editor_session.test.ts`
 - `tools/gen_schema.py`
 - `tools/tests/test_generated_builds.py`
 - `tools/tests/test_generator.py`
+- `rollout/HANDOVER.md`
+- `rollout/MVP-PLAN.md`
+- `rollout/MVP-PLAN-implementation-notes.md`
 
 ## Next exact action
 
-Obtain the pending design-context answers, write `.impeccable.md`, and begin Phase 3 with the
+Obtain the pending design-context answers, write `.impeccable.md`, and continue Phase 3 with the
 editor application shell and exact round/portrait canvas previews backed by
-`InMemoryDisplayService`. Do not add device transport, bundle bytes, or a visual dependency before
-the interaction spike and license check.
+`InMemoryDisplayService` and `EditorSession`. Do not add device transport, bundle bytes, or a visual
+dependency before the interaction spike and license check.

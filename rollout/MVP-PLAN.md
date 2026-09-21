@@ -779,7 +779,8 @@ carrying the measurements.
 `schema/testvectors/`, and the READMEs and notes named below.
 
 **Items and triggers.** Their triggers fired together once step 6 came into view, so the
-package was executed on branch `r5-parallel` rather than left waiting.
+package was implemented on branch `r5-parallel` and then merged into `main` rather than left
+waiting.
 
 | Item and its trigger | State |
 |---|---|
