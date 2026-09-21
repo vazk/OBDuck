@@ -25,9 +25,10 @@ windows, or the RT broadcast codec in MVP.
 
 ## What exists now
 
-W0 foundations only. The package builds, starts, and ships the two host adapters step 6
-depends on. There is no project document, no provisioning wizard, no telemetry view and no
-protocol code.
+The package builds and starts as an Electron desktop application. In addition to the W0 host
+adapters, it includes Display Studio: exact round and portrait AMOLED canvases, gauge/style/view
+editing, simulated states, local draft persistence, and editable JSON import/export. Installing a
+compiled display bundle on physical hardware remains a later phase; Save draft is local only.
 
 | Path | What it is |
 |---|---|
@@ -41,6 +42,19 @@ protocol code.
 ## Commands
 
 Run from this directory, or from the repository root with `npm --prefix app_console run <script>`.
+
+For a normal local launch on the currently supported Node line:
+
+```bash
+cd app_console
+source "$HOME/.nvm/nvm.sh"
+nvm use 22.23.2
+npm ci
+npm start
+```
+
+After the first install, `npm start` is normally enough. Run `npm ci` again when
+`package-lock.json` changes.
 
 | Command | What it does |
 |---|---|

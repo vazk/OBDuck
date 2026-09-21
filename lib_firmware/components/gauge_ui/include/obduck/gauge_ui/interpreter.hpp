@@ -109,6 +109,29 @@ public:
     // Installs the view and re-resolves it against the current dictionary.
     void set_view(const View& view);
 
+    // Installs a complete, structurally valid layout and selects its declared default view.
+    // A rejected layout leaves the currently active view/layout untouched.
+    LayoutValidationResult set_layout(const DisplayLayout& layout);
+
+    // Local view selection. Navigation wraps and never leaves the device; callers use
+    // follows_group() to decide whether an authenticated ctl notification is also needed.
+    bool select_view(uint8_t view_index);
+    bool next_view();
+    bool previous_view();
+    uint8_t current_view_index() const {
+        return current_view_index_;
+    }
+    uint8_t view_count() const {
+        return has_layout_ ? layout_.view_count : 1;
+    }
+    bool follows_group() const {
+        return has_layout_ && layout_.follow_group;
+    }
+    const View& current_view() const {
+        return view_;
+    }
+    const GaugeStyle* style_for_widget(uint8_t widget_index) const;
+
     // Installs the dictionary and re-resolves. Passing nullptr - or a dictionary that is
     // not renderable - is the invariant 1 state, not an error.
     void set_dictionary(const SignalDictionary* dictionary);
@@ -136,6 +159,9 @@ public:
 
 private:
     const SignalDictionary* dictionary_ = nullptr;
+    DisplayLayout layout_;
+    bool has_layout_ = false;
+    uint8_t current_view_index_ = 0;
     View view_;
     uint8_t resolved_slot_[MAX_WIDGETS_PER_VIEW] = {};
     uint32_t frame_timeout_ms_ = DEFAULT_FRAME_TIMEOUT_MS;

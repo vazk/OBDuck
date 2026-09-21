@@ -10,7 +10,7 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 
 - Completed phases: Phase 1 — Console domain model and validation; Phase 2 — deterministic
   bundle intermediate representation and mock service boundary; Phase 3 — editor and preview.
-- Next phase: Phase 4 — firmware layout parity.
+- Active phase: Phase 4 — firmware layout parity.
 - Starting commit: `f7cf2e1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
@@ -88,11 +88,32 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   round panel's visible chord.
 - Expanded editor-session coverage to 11 tests, including inspector updates, document naming,
   layer ordering, alignment/distribution, and shared style palette edits.
+- Started Phase 4 with an allocation-bounded C++ `DisplayLayout` matching the compiler IR's
+  profiles, style palettes, style references, multiple views, default view, and `follow_group`.
+- Selected and enforced matching non-wire static limits on both sides: eight views, sixteen
+  compiled styles, eight widgets per view, and six decimal places. Unused editor-library styles
+  do not count against the compiled-style limit.
+- Added semantic C++ validation for profile, counts, default/style references, kind compatibility,
+  fixed-string termination, finite scale values, decimal/dirty thresholds, and native panel
+  bounds. Optional dictionary compatibility validation also checks the value type and expected unit
+  of known signals while retaining the intended per-widget degraded behavior for unknown/future
+  signals.
+- Extended `LayoutInterpreter` with atomic full-layout installation, default-view selection,
+  local next/previous/select navigation, follow-group policy exposure, and style lookup while
+  preserving its existing single-view API.
+- Hardened runtime signal resolution so a lamp cannot consume an `f32` signal and a numeric gauge
+  cannot consume a boolean even if activation validation is bypassed.
+- Added a dedicated host suite covering both display geometries, all four widget kinds, invalid
+  references/bounds/scales/strings/counts, dictionary mismatches, navigation wrapping, and
+  rejection without replacing the active layout.
+- Updated `app_console/README.md` with the current Display Studio scope and exact launch commands.
 
 ## In progress
 
-No Phase 3 code is partial. The no-hardware exit gate is met: a user can create, edit, locally
-persist, reopen, export/import, and preview multi-gauge layouts for both target geometries.
+Phase 3 is complete. Phase 4 is in progress: the bounded semantic layout model, validation, and
+multi-view interpreter are implemented and host-tested. LVGL style application, device-side view
+tree switching/gesture callbacks, the additional screen-level lifecycle states, and cross-language
+golden fixtures remain.
 
 ## Design context
 
@@ -129,7 +150,13 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
 - Focused Gauge UX tests: 5 files, 31 tests passed.
-- Full Console suite after the Phase 3 editor and preview: 17 files, 254 tests passed.
+- Full Console suite after the Phase 4 limit parity change: 17 files, 255 tests passed.
+- Phase 4 focused Console validation/compiler suite: 2 files, 12 tests passed.
+- Firmware host suite after the Phase 4 layout/interpreter slice: 24 tests passed, including the
+  new `gauge_layout_validation_test`.
+- Pinned ESP-IDF 5.5.5 firmware gate: `fw_hub`, `fw_gauge`, and
+  `tools/ci/idf_compile_check` all compiled. The first sandboxed attempt hit the known macOS
+  `psutil` process-query restriction; the approved rerun outside that restriction passed.
 - `npm run build`: passed.
 - `npm run verify:host`: passed in real Electron 41.10.7, including the preload bridge, renderer,
   protected store, and serial enumeration.
@@ -177,9 +204,16 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `rollout/HANDOVER.md`
 - `rollout/MVP-PLAN.md`
 - `rollout/MVP-PLAN-implementation-notes.md`
+- `lib_firmware/components/gauge_ui/include/obduck/gauge_ui/layout.hpp`
+- `lib_firmware/components/gauge_ui/include/obduck/gauge_ui/interpreter.hpp`
+- `lib_firmware/components/gauge_ui/src/layout.cpp`
+- `lib_firmware/components/gauge_ui/src/interpreter.cpp`
+- `lib_firmware/components/gauge_ui/test/gauge_layout_validation_test.cpp`
+- `lib_firmware/components/gauge_ui/CMakeLists.txt`
 
 ## Next exact action
 
-Begin Phase 4 with host-tested C++ layout parity against the deterministic IR. Keep device transfer,
-bundle bytes, and physical-display claims out of scope until the later format decision and hardware
-bring-up gates are met.
+Continue Phase 4 by carrying `GaugeStyle` colors into the LVGL object tree and replacing the
+logging-only gesture callback with a device-layer view-controller callback that rebuilds the
+already-installed next/previous view locally. Keep device transfer, bundle bytes, and physical
+display claims out of scope until the later format decision and hardware bring-up gates are met.

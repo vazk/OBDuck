@@ -34,8 +34,12 @@ namespace obduck {
 namespace gauge_ui {
 
 constexpr std::size_t MAX_WIDGETS_PER_VIEW = 8;
+constexpr std::size_t MAX_VIEWS_PER_LAYOUT = 8;
+constexpr std::size_t MAX_STYLES_PER_LAYOUT = 16;
 constexpr std::size_t MAX_LABEL_BYTES = 16;
 constexpr std::size_t MAX_VIEW_NAME_BYTES = 24;
+constexpr uint8_t MAX_DECIMALS = 6;
+constexpr uint8_t LAYOUT_INDEX_NONE = 0xFFu;
 
 enum class WidgetKind : uint8_t {
     // Round sweep with a needle. The dirty region is the needle, not the dial.
@@ -46,6 +50,37 @@ enum class WidgetKind : uint8_t {
     BAR = 2,
     // On/off indicator for a bool signal.
     LAMP = 3
+};
+
+// The editor keeps hardware revisions distinct even where their panel geometry is the
+// same. This is not a wire value: a future DisplayBundle decoder will explicitly map its
+// profile identifier into this enum after the bundle format is frozen.
+enum class DisplayProfileId : uint8_t {
+    WAVESHARE_143_SH8601 = 0,
+    WAVESHARE_143_CO5300 = 1,
+    WAVESHARE_164_CO5300_V1 = 2,
+    WAVESHARE_164_CO5300_V2 = 3,
+    UNKNOWN = 0xFFu
+};
+
+struct PanelExtent {
+    uint16_t width = 0;
+    uint16_t height = 0;
+};
+
+bool panel_extent(DisplayProfileId profile, PanelExtent& extent_out);
+
+struct GaugeColors {
+    uint32_t background_rgb = 0x000000u;
+    uint32_t foreground_rgb = 0xFFFFFFu;
+    uint32_t accent_rgb = 0x5EE0B7u;
+    uint32_t muted_rgb = 0x6F746Fu;
+    uint32_t warning_rgb = 0xE29A4Au;
+};
+
+struct GaugeStyle {
+    WidgetKind kind = WidgetKind::NUMBER;
+    GaugeColors colors;
 };
 
 struct Widget {
@@ -59,6 +94,10 @@ struct Widget {
     char label[MAX_LABEL_BYTES] = {};
 
     WidgetKind kind = WidgetKind::NUMBER;
+
+    // Index into DisplayLayout::styles. Kept as a bounded reference instead of copying a
+    // palette into every widget.
+    uint8_t style_index = 0;
 
     float range_min = 0.0f;
     float range_max = 100.0f;
@@ -90,6 +129,69 @@ struct View {
     // widgets than this build can hold is refused rather than silently clipped.
     bool add(const Widget& widget);
 };
+
+struct DisplayLayout {
+    DisplayProfileId display_profile = DisplayProfileId::UNKNOWN;
+    bool follow_group = false;
+    uint8_t default_view_index = 0;
+
+    uint8_t style_count = 0;
+    GaugeStyle styles[MAX_STYLES_PER_LAYOUT];
+
+    uint8_t view_count = 0;
+    View views[MAX_VIEWS_PER_LAYOUT];
+
+    bool add_style(const GaugeStyle& style);
+    bool add_view(const View& view);
+};
+
+enum class LayoutValidationError : uint8_t {
+    OK = 0,
+    PROFILE_UNKNOWN,
+    STYLE_LIMIT_EXCEEDED,
+    VIEW_REQUIRED,
+    VIEW_LIMIT_EXCEEDED,
+    DEFAULT_VIEW_OUT_OF_RANGE,
+    VIEW_NAME_REQUIRED,
+    VIEW_NAME_NOT_TERMINATED,
+    WIDGET_LIMIT_EXCEEDED,
+    WIDGET_KIND_INVALID,
+    STYLE_KIND_INVALID,
+    STYLE_COLOR_INVALID,
+    STYLE_REFERENCE_OUT_OF_RANGE,
+    STYLE_KIND_MISMATCH,
+    SIGNAL_NAME_REQUIRED,
+    SIGNAL_NAME_NOT_TERMINATED,
+    EXPECTED_UNIT_NOT_TERMINATED,
+    LABEL_NOT_TERMINATED,
+    SCALE_INVALID,
+    DECIMALS_INVALID,
+    DIRTY_EPSILON_INVALID,
+    BOUNDS_INVALID,
+    BOUNDS_OUTSIDE_PANEL,
+    SIGNAL_TYPE_MISMATCH,
+    EXPECTED_UNIT_MISMATCH
+};
+
+const char* layout_validation_error_name(LayoutValidationError error);
+
+struct LayoutValidationResult {
+    LayoutValidationError error = LayoutValidationError::OK;
+    uint8_t view_index = LAYOUT_INDEX_NONE;
+    uint8_t widget_index = LAYOUT_INDEX_NONE;
+    uint8_t style_index = LAYOUT_INDEX_NONE;
+
+    bool ok() const {
+        return error == LayoutValidationError::OK;
+    }
+};
+
+// Structural validation is safe to run before a dictionary is available. Supplying a
+// renderable dictionary additionally checks the type and expected unit of signals it knows.
+// An unknown/future signal remains valid and degrades only that widget at runtime, matching
+// the Console warning policy and docs/09-versioning.md.
+LayoutValidationResult validate_layout(const DisplayLayout& layout,
+                                       const SignalDictionary* dictionary = nullptr);
 
 // Convenience for building a widget without a designated-initializer block at every call
 // site. Still data: it fills a struct and returns it.

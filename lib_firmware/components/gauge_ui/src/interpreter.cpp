@@ -71,9 +71,67 @@ std::size_t RenderPlan::dirty_count() const {
 }
 
 void LayoutInterpreter::set_view(const View& view) {
+    has_layout_ = false;
+    current_view_index_ = 0;
     view_ = view;
     invalidate();
     resolve();
+}
+
+LayoutValidationResult LayoutInterpreter::set_layout(const DisplayLayout& layout) {
+    const LayoutValidationResult validation = validate_layout(layout);
+    if (!validation.ok()) {
+        return validation;
+    }
+    layout_ = layout;
+    has_layout_ = true;
+    current_view_index_ = layout_.default_view_index;
+    view_ = layout_.views[current_view_index_];
+    invalidate();
+    resolve();
+    return validation;
+}
+
+bool LayoutInterpreter::select_view(uint8_t view_index) {
+    if (!has_layout_ || view_index >= layout_.view_count) {
+        return false;
+    }
+    if (view_index == current_view_index_) {
+        return true;
+    }
+    current_view_index_ = view_index;
+    view_ = layout_.views[current_view_index_];
+    invalidate();
+    resolve();
+    return true;
+}
+
+bool LayoutInterpreter::next_view() {
+    if (!has_layout_ || layout_.view_count == 0) {
+        return false;
+    }
+    return select_view(static_cast<uint8_t>((current_view_index_ + 1u) % layout_.view_count));
+}
+
+bool LayoutInterpreter::previous_view() {
+    if (!has_layout_ || layout_.view_count == 0) {
+        return false;
+    }
+    const uint8_t previous = current_view_index_ == 0
+                                 ? static_cast<uint8_t>(layout_.view_count - 1u)
+                                 : static_cast<uint8_t>(current_view_index_ - 1u);
+    return select_view(previous);
+}
+
+const GaugeStyle* LayoutInterpreter::style_for_widget(uint8_t widget_index) const {
+    if (!has_layout_ || widget_index >= view_.widget_count) {
+        return nullptr;
+    }
+    const uint8_t style_index = view_.widgets[widget_index].style_index;
+    if (style_index >= layout_.style_count) {
+        return nullptr;
+    }
+    return &layout_.styles[style_index];
 }
 
 void LayoutInterpreter::set_dictionary(const SignalDictionary* dictionary) {
@@ -115,6 +173,15 @@ void LayoutInterpreter::resolve() {
         }
         const SignalDescriptor* descriptor = dictionary_->descriptor_for_slot(slot);
         if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE) {
+            continue;
+        }
+
+        // Gauge kind is part of meaning, not presentation. A boolean lamp may not consume
+        // an arbitrary float, and a numeric gauge may not turn a boolean into a believable
+        // measurement even if a malformed in-memory layout bypassed activation validation.
+        const SignalType expected_type =
+            widget.kind == WidgetKind::LAMP ? SignalType::BOOL : SignalType::F32;
+        if (descriptor->type != expected_type) {
             continue;
         }
 

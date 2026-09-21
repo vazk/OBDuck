@@ -180,4 +180,40 @@ describe("validate_display_document", () => {
             ])
         );
     });
+
+    it("keeps whole-layout view and style counts within the firmware static bounds", () => {
+        const base = create_display_document({ id: "static-bounds", name: "Static bounds" });
+        const styles = Array.from(
+            { length: FIRMWARE_LAYOUT_LIMITS.max_styles_per_layout + 1 },
+            (_, index) => ({
+                ...base.styles[0]!,
+                id: `style-${String(index)}`,
+                name: `Style ${String(index)}`,
+                colors: { ...base.styles[0]!.colors, accent_rgb: index }
+            })
+        );
+        const widgets = styles.map((style, index) =>
+            make_widget(`widget-${String(index)}`, {
+                style_id: style.id,
+                bounds: { x: index, y: 0, width: 1, height: 1 }
+            })
+        );
+        const document: DisplayDocument = {
+            ...base,
+            styles,
+            views: Array.from(
+                { length: FIRMWARE_LAYOUT_LIMITS.max_views_per_layout + 1 },
+                (_, index) => ({
+                    ...base.views[0]!,
+                    id: `view-${String(index)}`,
+                    name: `View ${String(index)}`,
+                    widgets: index < 3 ? widgets.slice(index * 8, (index + 1) * 8) : []
+                })
+            )
+        };
+
+        expect(issue_codes(document)).toEqual(
+            expect.arrayContaining(["STYLE_LIMIT_EXCEEDED", "VIEW_LIMIT_EXCEEDED"])
+        );
+    });
 });

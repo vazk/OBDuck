@@ -72,6 +72,11 @@ obduck_add_host_test(gauge_layout_test
     LIBRARIES obduck_gauge_ui obduck_vectors obduck_gauge_ui_test_paths
 )
 
+obduck_add_host_test(gauge_layout_validation_test
+    SOURCES test/gauge_layout_validation_test.cpp
+    LIBRARIES obduck_gauge_ui obduck_vectors obduck_gauge_ui_test_paths
+)
+
 obduck_add_host_test(gauge_freshness_test
     SOURCES test/gauge_freshness_test.cpp
     LIBRARIES obduck_gauge_ui obduck_vectors obduck_gauge_ui_test_paths

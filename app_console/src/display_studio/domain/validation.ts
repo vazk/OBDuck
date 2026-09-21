@@ -7,7 +7,9 @@ export const FIRMWARE_LAYOUT_LIMITS = {
     expected_unit_utf8_bytes: 11,
     label_utf8_bytes: 15,
     view_name_utf8_bytes: 23,
-    max_decimals: 6
+    max_decimals: 6,
+    max_views_per_layout: 8,
+    max_styles_per_layout: 16
 } as const;
 
 export type ValidationSeverity = "error" | "warning";
@@ -20,12 +22,14 @@ export type DisplayValidationIssueCode =
     | "PROFILE_UNKNOWN"
     | "DEFAULT_VIEW_UNKNOWN"
     | "VIEW_REQUIRED"
+    | "VIEW_LIMIT_EXCEEDED"
     | "VIEW_ID_DUPLICATE"
     | "VIEW_NAME_TOO_LONG"
     | "WIDGET_LIMIT_EXCEEDED"
     | "WIDGET_ID_DUPLICATE"
     | "WIDGET_KIND_UNSUPPORTED"
     | "STYLE_ID_DUPLICATE"
+    | "STYLE_LIMIT_EXCEEDED"
     | "STYLE_UNKNOWN"
     | "STYLE_KIND_MISMATCH"
     | "COLOR_INVALID"
@@ -67,6 +71,16 @@ const is_integer_in_range = (value: number, minimum: number, maximum: number): b
 
 const expected_signal_type = (kind: GaugeKind): SignalCatalogEntry["type"] =>
     kind === "lamp" ? "bool" : "f32";
+
+const compiled_style_key = (style: DisplayDocument["styles"][number]): string =>
+    JSON.stringify([
+        style.kind,
+        style.colors.background_rgb,
+        style.colors.foreground_rgb,
+        style.colors.accent_rgb,
+        style.colors.muted_rgb,
+        style.colors.warning_rgb
+    ]);
 
 export const validate_display_document = (
     document: DisplayDocument,
@@ -135,9 +149,18 @@ export const validate_display_document = (
     if (document.views.length === 0) {
         add("error", "VIEW_REQUIRED", "/views", "At least one view is required.");
     }
+    if (document.views.length > FIRMWARE_LAYOUT_LIMITS.max_views_per_layout) {
+        add(
+            "error",
+            "VIEW_LIMIT_EXCEEDED",
+            "/views",
+            `Firmware supports at most ${String(FIRMWARE_LAYOUT_LIMITS.max_views_per_layout)} views per layout.`
+        );
+    }
 
     const view_ids = new Set<string>();
     const widget_ids = new Set<string>();
+    const used_compiled_style_keys = new Set<string>();
     document.views.forEach((view, view_index) => {
         const path = `/views/${String(view_index)}`;
         if (!is_non_empty(view.id)) {
@@ -206,6 +229,8 @@ export const validate_display_document = (
                     `${widget_path}/style_id`,
                     `Style '${style.id}' is for ${style.kind} widgets, not ${widget.kind} widgets.`
                 );
+            } else {
+                used_compiled_style_keys.add(compiled_style_key(style));
             }
 
             if (!is_non_empty(widget.signal.signal_name)) {
@@ -316,6 +341,15 @@ export const validate_display_document = (
             }
         });
     });
+
+    if (used_compiled_style_keys.size > FIRMWARE_LAYOUT_LIMITS.max_styles_per_layout) {
+        add(
+            "error",
+            "STYLE_LIMIT_EXCEEDED",
+            "/styles",
+            `Firmware supports at most ${String(FIRMWARE_LAYOUT_LIMITS.max_styles_per_layout)} compiled styles.`
+        );
+    }
 
     if (document.views.length > 0 && !view_ids.has(document.default_view_id)) {
         add(

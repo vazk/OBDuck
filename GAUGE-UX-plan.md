@@ -131,6 +131,9 @@ Exit:
 
 ### Phase 4 — Firmware layout parity
 
+Status: in progress. The bounded multi-view/style model, semantic validation, and interpreter
+navigation are implemented; LVGL style/view integration and state/golden coverage remain.
+
 Evolve the host-tested C++ model and renderer to consume everything emitted by Phase 2.
 
 Deliverables:
