@@ -39,9 +39,9 @@ Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 23 executables, 290 cases, after the vendored mbedTLS manifest check |
+| Host C++ tests | 24 executables, 296 cases, after the vendored mbedTLS manifest check |
 | Schema tests | 149 tests |
-| Console tests | 17 files, 254 tests |
+| Console tests | 17 files, 269 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 These numbers are the integrated state on `main`. The firmware build may need to run outside a
