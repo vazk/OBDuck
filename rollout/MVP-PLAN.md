@@ -764,12 +764,18 @@ that ships.
 **Owned paths.** `schema/testvectors/` for vector classes 3–5, the `wire` component's tests,
 `PROTOCOL-BENCH.md`, and `docs/00-decisions.md` for the measurement entry.
 
-**Remaining items.** Author vector classes 3–5 from the frozen layout and make the `wire`
-host tests consume them. Run the two-board timing, memory, protected-packet,
-simultaneous-load and RF tests. Record the measurements as a `D-nnn`.
+**Done.** Vector classes 3–5 are authored from the frozen layout and committed, and the
+`wire` host tests drive them in both directions. They were authored by a separate
+implementation working from the field table in `docs/14-wire-format.md`, not dumped from the
+C++ codec, which is what makes them evidence that two implementations agree rather than
+evidence that one is self-consistent.
 
-**Exit.** Classes 3–5 committed and passing on the host and both boards, and a `D-nnn`
-carrying the measurements.
+**Remaining items.** Run the two-board timing, memory, protected-packet, simultaneous-load
+and RF tests. Record the measurements as a `D-nnn`. Both need hardware that is not on the
+bench.
+
+**Exit.** Classes 3–5 committed and passing on the host **and both boards**, and a `D-nnn`
+carrying the measurements. The host half is met; the boards are not.
 
 ### R5 — Later hardening and cleanup
 

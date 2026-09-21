@@ -97,7 +97,7 @@ before you debug a build failure. These four caused real failures in the last se
 | CI trustworthiness | Commit `5cb4c94`: the schema job installs PyYAML, the mbedTLS manifest is executed, and a compile check builds every shippable shared component for esp32s3 |
 | Decisions D-062 to D-065 | `e932eea` records D-062 to D-064 with their specification rewrites; D-065 records how the nanopb generator is really obtained |
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
-| Package R4, the RT decision | The design half is done. `469e32e` records D-066, the RT body is the fixed layout, and rewrites the current-state documents and the bench to match. Vector classes 3 to 5 and the two-board measurements remain |
+| Package R4, the RT decision | Everything that does not need hardware is done. `469e32e` records D-066 and rewrites the current-state documents and the bench; vector classes 3 to 5 are committed and the host codec passes them. The two-board measurements remain |
 | Package R5, hardening and cleanup | Complete. Five items, listed below. Both endpoints now encode with a generated codec |
 | Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. See `GAUGE-UX-progress.md` |
 

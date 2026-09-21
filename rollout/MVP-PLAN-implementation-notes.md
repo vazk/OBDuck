@@ -2039,9 +2039,24 @@ and the bench measures the selected stack rather than choosing between two. The 
 `MVP.md`, `docs/12`, `docs/14`, `docs/08` and the firmware comments were rewritten to match, so
 the repository no longer carries two RT representations without a decision.
 
-**Not done, and it is the larger half.** Vector classes 3 to 5 from the frozen layout, and the
-two-board timing, memory, protected-packet, simultaneous-load and RF measurements. No board has
-been attached. Nothing here is a measurement.
+**Vector classes 3 to 5 are now committed**, as `radio_rt_body_v1.json`,
+`radio_rt_float_v1.json` and `radio_rt_time_v1.json`, with `wire_rt_test` driving them in both
+directions.
+
+They were authored by a separate implementation reading the field table in
+`docs/14-wire-format.md`, deliberately without consulting `rt.cpp`. That is the whole value of
+a vector: bytes dumped from the codec under test prove only that it is self-consistent. The two
+agreed on the first run, including the 105-byte and 113-byte frame sizes the document states.
+The float class pins bit patterns rather than decimal literals, because NaN compares unequal to
+itself and `-0.0 == +0.0`, so a test written with `==` would pass against a codec that silently
+normalised either one.
+
+Both files were then corrupted on purpose, one body byte and one float bit pattern, and the
+suite caught each.
+
+**Still not done, and it needs hardware.** The two-board timing, memory, protected-packet,
+simultaneous-load and RF measurements. No board has been attached. Nothing here is a
+measurement.
 
 ### R5 — hardening and cleanup, four of five items
 

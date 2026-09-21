@@ -669,9 +669,12 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
 2. **AEAD** — fixed key, nonce, AAD and plaintext → exact expected ciphertext and tag.
 3. **RT encode/decode** — fixed-layout multi-group frames with sparse `present` bitmaps,
    byte-exact, authored from the frozen layout (D-066).
+   [`../schema/testvectors/radio_rt_body_v1.json`](../schema/testvectors/radio_rt_body_v1.json).
 4. **Endianness and float** — a frame containing `+0.0`, `-0.0`, NaN, ±Inf, denormals, and
    values near `f32` precision boundaries.
+   [`../schema/testvectors/radio_rt_float_v1.json`](../schema/testvectors/radio_rt_float_v1.json).
 5. **Time width** — `u48` values across the 32-bit boundary.
+   [`../schema/testvectors/radio_rt_time_v1.json`](../schema/testvectors/radio_rt_time_v1.json).
 6. **Replay window** — ordered, reordered, duplicate, and stale-epoch sequences with
    expected accept/reject verdicts, plus an epoch advance: accepted, window reset, and a
    counter already seen under the previous epoch accepted again under the new one.

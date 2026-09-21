@@ -24,8 +24,10 @@ corpus is the entry condition; the Markdown decisions alone are not. Console Typ
 not a radio endpoint and is not required to implement these packets.
 
 Vector classes 3–5 are authored from the frozen fixed layout before the bench runs (D-066);
-they are an entry condition like classes 1, 2 and 6–8. The bench cannot close until the host
-firmware codec and both physical boards pass them.
+they are an entry condition like classes 1, 2 and 6–8. **They are committed and the host
+firmware codec passes them**: `radio_rt_body_v1.json`, `radio_rt_float_v1.json` and
+`radio_rt_time_v1.json`, driven by `wire_rt_test`. The bench cannot close until both physical
+boards pass them too, which is the half that still needs hardware.
 
 ## Hardware
 
