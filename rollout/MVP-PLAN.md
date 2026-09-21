@@ -778,14 +778,25 @@ carrying the measurements.
 **Owned paths.** `app_console/src/secret_store/` and `app_console/src/protocol/` after R1,
 `schema/testvectors/`, and the READMEs and notes named below.
 
-**Items and triggers.** Before real project keys are stored: fsync and writer serialization in
-the secret store. Before step 6 drives the protocol: the negotiated pipelining cap, request
-timeouts, and cross-reconnect retry above the client; SLCAN identification by a harmless query
-before any Hello probe. Before step 7 expands the message set: one production protobuf path
-per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs. At any
-time: the terminal 254-byte COBS boundary vector; the stale text in `versions.json`, the
-component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the
-implementation notes by work package behind a short current-state index.
+**Items and triggers.** Their triggers fired together once step 6 came into view, so the
+package was executed on branch `r5-parallel` rather than left waiting.
+
+| Item and its trigger | State |
+|---|---|
+| Before step 6 drives the protocol: the negotiated pipelining cap, request timeouts, and cross-reconnect retry above the client | Done, `63180fc` |
+| Before real project keys are stored: fsync and writer serialization in the secret store | Done, `f11c5e4` |
+| Before step 6: SLCAN identification by a harmless query before any Hello probe | Done, `7dc9ee8` |
+| At any time: the terminal 254-byte COBS boundary vector | Done, `049c29e` |
+| Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Firmware done, `a4a1008`. The Console half is the next piece of work |
+| At any time: the stale text in `versions.json`, the component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the implementation notes by work package behind a short current-state index | Not started, except the `usb_protocol` README and the G2 note that the cutoff made wrong |
+
+**The Console half of the cutoff.** Generate `ts-proto` output from the same `schema/*.proto`,
+reduce `app_console/src/protocol/messages.ts` to adapters over it, and delete `proto_wire.ts`.
+Two behaviours must survive the swap, because the generated decoder does not have them: a
+known field arriving with the wrong wire type is a decode failure rather than a skipped field,
+and an integer outside its field's domain is refused. The exported names and interfaces do not
+change; `usb_client.ts` and the vector tests are written against them. `ts-proto@2.12.4` is
+pinned in `versions.json` and is not installed.
 
 ## Procurement
 
