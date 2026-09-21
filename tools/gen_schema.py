@@ -4,6 +4,8 @@
     schema/signals.yaml
         -> schema/generated/sigdict_generated.h        C, for the Hub and the Gauge
         -> schema/generated/signals.ts                 TypeScript, for the Console
+        -> app_console/src/display_studio/signals/generated.ts
+                                                       Console-local TypeScript compilation input
         -> schema/generated/sigdict_canonical_v1.txt   the hashed artifact
         -> schema/testvectors/sigdict_identity_v1.json
         -> schema/testvectors/signal_decode_v1.json
@@ -33,6 +35,9 @@ from obduck_schema import canonical, emit_c, emit_ts, emit_vectors, lock, model,
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SIGNALS = os.path.join(REPO_ROOT, "schema", "signals.yaml")
 DEFAULT_OUT_DIR = os.path.join(REPO_ROOT, "schema", "generated")
+DEFAULT_CONSOLE_SIGNALS = os.path.join(
+    REPO_ROOT, "app_console", "src", "display_studio", "signals", "generated.ts"
+)
 DEFAULT_VECTORS_DIR = os.path.join(REPO_ROOT, "schema", "testvectors")
 DEFAULT_LOCK = os.path.join(REPO_ROOT, "schema", "slots.lock.json")
 DEFAULT_TOMBSTONE_FIXTURE = os.path.join(REPO_ROOT, "tools", "testdata", "slots", "tombstoned.yaml")
@@ -52,6 +57,11 @@ def build_arguments():
     parser.add_argument("--signals", default=DEFAULT_SIGNALS)
     parser.add_argument("--profile", default=None, help="vehicle profile directory")
     parser.add_argument("--out-dir", default=DEFAULT_OUT_DIR)
+    parser.add_argument(
+        "--console-signals",
+        default=DEFAULT_CONSOLE_SIGNALS,
+        help="generated Console-local TypeScript signal dictionary",
+    )
     parser.add_argument("--vectors-dir", default=DEFAULT_VECTORS_DIR)
     parser.add_argument("--lock", default=DEFAULT_LOCK)
     parser.add_argument(
@@ -108,6 +118,12 @@ def run(arguments):
         ),
         Artifact(
             os.path.join(arguments.out_dir, "signals.ts"),
+            emit_ts.emit(dictionary, sha256_hex, GENERATOR_COMMAND),
+        ),
+        # The Console compiles only app_console/src. Keep its local artifact generator-owned
+        # rather than maintaining a second signal list or relying on a developer's copy step.
+        Artifact(
+            arguments.console_signals,
             emit_ts.emit(dictionary, sha256_hex, GENERATOR_COMMAND),
         ),
     ]

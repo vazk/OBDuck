@@ -20,6 +20,9 @@ import support
 GENERATED = os.path.join(support.SCHEMA_DIR, "generated")
 HEADER = os.path.join(GENERATED, "sigdict_generated.h")
 TYPESCRIPT = os.path.join(GENERATED, "signals.ts")
+CONSOLE_TYPESCRIPT = os.path.join(
+    support.REPO_ROOT, "app_console", "src", "display_studio", "signals", "generated.ts"
+)
 
 PROBE = """
 #include "sigdict_generated.h"
@@ -90,7 +93,7 @@ class GeneratedHeaderTests(unittest.TestCase):
 
 @unittest.skipIf(typescript_compiler() is None, "tsc is not installed")
 class GeneratedTypeScriptTests(unittest.TestCase):
-    def test_type_checks_under_strict(self):
+    def type_check(self, source):
         completed = subprocess.run(
             [
                 typescript_compiler(),
@@ -102,7 +105,7 @@ class GeneratedTypeScriptTests(unittest.TestCase):
                 "ES2020",
                 "--moduleResolution",
                 "bundler",
-                TYPESCRIPT,
+                source,
             ],
             capture_output=True,
             text=True,
@@ -110,6 +113,12 @@ class GeneratedTypeScriptTests(unittest.TestCase):
             check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_schema_typescript_type_checks_under_strict(self):
+        self.type_check(TYPESCRIPT)
+
+    def test_console_typescript_type_checks_under_strict(self):
+        self.type_check(CONSOLE_TYPESCRIPT)
 
 
 if __name__ == "__main__":
