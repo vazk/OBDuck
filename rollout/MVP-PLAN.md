@@ -282,7 +282,7 @@ non-authoritative security semantics are in
 | Vectors | Stage | Why |
 |---|---|---|
 | 1, 2, 6–8 — nonce, AEAD, replay window, pair-root KDF, beacons | **G1, before bench** | Firmware radio rules the bench assumes rather than decides |
-| 3–5 — selected RT encode/decode, endianness/float, time width | **Step 4 bench output** | The bench chooses nanopb or the fallback, so final selected-encoding vectors cannot be its entry condition |
+| 3–5 — RT encode/decode, endianness/float, time width | **Authored from the frozen layout before step 4** | D-066 selected the fixed layout, so these are hand-authored like classes 1–8 and are a bench entry condition rather than its output |
 | 9 — command authority and boot identity | **Step 7** | The Console and Hub are the MVP command endpoints; verify these semantics when the command feature is implemented rather than making Console TypeScript implement radio framing |
 | 10–11 — administrator/runtime-control envelopes and device-management envelope | **V1** | These envelopes exist to be opaque to the Bridge as a courier. MVP has no Bridge; Console↔Hub and Console↔Gauge are direct USB. MVP needs the keys and an authenticated-at-rest roster, not the nested envelope byte format |
 | 12 — provisioning bootstrap | **V1** | Specific to the displayed-code PAKE flow, which is V1 |
@@ -347,12 +347,11 @@ can — but it can narrow it.
 **Exit**
 
 - Every acceptance gate in `PROTOCOL-BENCH.md` met and reported with p50, p95, p99 and max.
-- Final vector classes 3–5 for the selected RT representation pass the firmware host runner
-  and both boards; with G1, radio wire-format classes 1–8 now pass. Class 9 closes in step 7.
-- The RT encoding decision recorded as a `D-nnn` with dependency versions, packet-size
-  distribution, timing distribution, and memory and code-size cost.
-- **Only one RT encoding is enabled in product firmware.** If nanopb fails, protobuf is
-  retained for `ctl` and only `TelemetryFrame` is replaced. Do not carry both.
+- Vector classes 3–5 for the fixed RT layout pass the firmware host runner and both boards;
+  with G1, radio wire-format classes 1–8 now pass. Class 9 closes in step 7.
+- The bench's measurements recorded as a `D-nnn` with dependency versions, packet-size
+  distribution, timing distribution, and memory and code-size cost. The encoding itself is
+  D-066 and is not reopened here.
 
 ---
 
@@ -604,7 +603,7 @@ that settled them.
 | Which STI signals are passive, which need polling | Step 2 | Capture log plus the first `VehicleProfile` decoding it |
 | Where the MVP log is stored | Step 1 → confirmed step 8 | Pin budget artifact; survived power-loss write test |
 | Which ESP-NOW channel | Step 4 pre-screen → step 9 | Bench short-list; installed-car RF run |
-| Whether nanopb meets the RT gates | Package R4 → step 4 | No group-based nanopb RT candidate exists; the one in `MVP.md` carries an age per value, the frozen body an age per group. R4 either builds an equivalent candidate or records selection of the fixed layout; the bench then measures and a `D-nnn` records it |
+| The RT encoding | **closed** | D-066 — the fixed layout; nanopb stays for `ctl`. Step 4 measures the selected stack and records its numbers |
 | How prototype Gauges are powered | Step 9 | Bench supply or USB for MVP; the fused harness is V1 |
 | Console scope: focused tool or CAN workbench | **closed** | D-047 — focused tool; SavvyCAN/python-can for RE |
 | Pair-root HKDF | **closed design; G1 verifies** | D-044, frozen vector and firmware known-answer test |
@@ -756,22 +755,21 @@ boundary leaves the previous configuration active.
 
 ### R4 — The RT representation and the bench
 
-**Purpose.** Stop carrying two RT representations without a decision. The nanopb candidate in
-`MVP.md` carries an age per value and has never been implemented; the frozen body carries an
-age per group and is implemented. The bench as written would compare two data models.
+**Purpose.** Stop carrying two RT representations without a decision, then measure the one
+that ships.
 
-**Entry.** None; the first item is a decision.
+**Status.** The decision is made: D-066 selects the fixed layout and re-scopes the bench.
+`PROTOCOL-BENCH.md`, `MVP.md` and the current-state documents say so.
 
-**Owned paths.** `PROTOCOL-BENCH.md`, the candidate message in `MVP.md`,
-`docs/00-decisions.md`, and `schema/control.proto` only if the candidate is built.
+**Owned paths.** `schema/testvectors/` for vector classes 3–5, the `wire` component's tests,
+`PROTOCOL-BENCH.md`, and `docs/00-decisions.md` for the measurement entry.
 
-**Items.** Account for the cost of a group-equivalent nanopb candidate and decide whether to
-build it. Either implement it with vectors or record selection of the fixed layout. Correct
-the bench plan so it measures comparable representations, or only the selected stack. Run the
-two-board timing, memory, protected-packet, simultaneous-load and RF tests. Record the final
-RT decision and remove the unused product path.
+**Remaining items.** Author vector classes 3–5 from the frozen layout and make the `wire`
+host tests consume them. Run the two-board timing, memory, protected-packet,
+simultaneous-load and RF tests. Record the measurements as a `D-nnn`.
 
-**Exit.** One RT encoding in product firmware and a `D-nnn` carrying the measurements.
+**Exit.** Classes 3–5 committed and passing on the host and both boards, and a `D-nnn`
+carrying the measurements.
 
 ### R5 — Later hardening and cleanup
 

@@ -135,7 +135,6 @@ halves, per `CLAUDE.md`.
 |---|---|---|
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. A `D-nnn` must say whether the bound is one topic or a sum across topics |
 | What the per-device provisioning bundle carries | Package R3 | The commit path verifies bytes and activates nothing; a validator cannot be written before the contents are named |
-| The RT representation | Package R4, then step 4 | No group-based nanopb candidate exists, so the bench cannot compare like with like until one is built or the fixed layout is selected |
 
 Three entries that stood here on 2026-09-20 are no longer decisions. The acquisition-group
 question closed as D-063. The 32-slot bound in `model.py` and the broken pip note in
@@ -143,8 +142,9 @@ question closed as D-063. The 32-slot bound in `model.py` and the broken pip not
 R2's first item.
 
 Five questions from the original plan remain open on evidence, not on a decision. They are the
-STI signal set, the log storage, the ESP-NOW channel, the nanopb RT gates, and the Gauge power
-design. `MVP-PLAN.md` records which work package closes each one.
+STI signal set, the log storage, the ESP-NOW channel, the bench's timing and RF gates for the
+selected RT stack, and the Gauge power design. `MVP-PLAN.md` records which work package
+closes each one. The RT encoding itself closed as D-066.
 
 ## What to do next
 

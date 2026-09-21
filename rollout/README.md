@@ -40,9 +40,9 @@ unless an architectural decision explicitly rejects them.
   patches. B sees only end-to-end encrypted administrator envelopes and cannot inspect or
   authorize a roster change. Certificates, CRLs, Noise, and address leases are deferred
   until a real multi-owner or third-party-device requirement exists.
-- Evaluate **nanopb for both telemetry and commands** before maintaining a custom RT codec.
-  The standalone two-node protocol bench is specified in
-  [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md); its second board is test equipment, not an MVP B.
+- RT uses the **fixed layout** and commands use **nanopb** (D-066). The standalone two-node
+  protocol bench in [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) measures that stack; its
+  second board is test equipment, not an MVP B.
 - Reuse the official `espressif/esp-now` component where it genuinely removes tested code.
   V1 wireless provisioning uses ESP-NOW as a custom transport and should evaluate ESP-IDF
   `protocomm_security2`; it does not introduce SoftAP, Bluetooth, or an IP network.
@@ -52,7 +52,7 @@ unless an architectural decision explicitly rejects them.
 
 | Stage | Outcome | Plans |
 |---|---|---|
-| **Protocol bench** | Select and validate the nanopb/ESP-NOW/crypto transport on two S3-N16R8 boards before product features depend on it | [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) |
+| **Protocol bench** | Measure and validate the ESP-NOW/crypto transport with the selected RT layout on two S3-N16R8 boards before product features depend on it | [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) |
 | **MVP** | One complete loop on the 2014 STI: the Electron Console creates and provisions the project, displays live data, controls Hub runtime/logging over USB, and retrieves an explicitly requested log while multiple Gauges render the Hub's ESP-NOW telemetry | [`MVP.md`](MVP.md) — scope and acceptance<br/>[`MVP-PLAN.md`](MVP-PLAN.md) — ordered execution<br/>[`MVP_diagrams.md`](MVP_diagrams.md) — topology and interaction diagrams |
 | **V1** | Durable in-car classic-CAN product: automotive device-A hardware, device B, reliable display-asset delivery, update/recovery, polished provisioning and display UX | [`V1.md`](V1.md) |
 | **V2** | Optional expansion: physically armed ECU read/write and CAN-FD hardware, only after an exact target requires them | [`V2.md`](V2.md) |
@@ -72,6 +72,7 @@ them* owns the schedule: which work package closes each one, and what evidence c
 2. Where the MVP log is stored: an SD breakout on A is the working assumption; confirm after
    the device-A pin and power prototype.
 3. Which fixed ESP-NOW channel performs best in the installed car.
-4. Whether nanopb meets the RT size and latency gates in the protocol spike.
+4. Whether the selected RT stack meets the bench's timing, memory and RF gates (the encoding
+   itself is closed by D-066).
 5. How the prototype displays are powered. V1 will use a fused two-wire vehicle-power harness
    with conversion local to each gauge.

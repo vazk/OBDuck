@@ -342,17 +342,16 @@ counter cannot be reconstructed on a lossy link. Receivers keep a replay window 
 epoch higher than any seen from that sender means the sender rebooted: it is accepted and
 resets that sender's window, which is the distinction the epoch exists to make.
 
-### `rt` fixed-layout fallback
+### `rt` fixed layout
 
-If the MVP nanopb RT spike fails, the fallback carries `dict_id`, `topic_id`, a 48-bit
-monotonic timestamp, and one **acquisition group**
-per sampling event — each with its own `age_ms` and slot bitmap.
+The RT body (D-066) carries `dict_id`, `topic_id`, a 48-bit monotonic timestamp, and one
+**acquisition group** per sampling event — each with its own `age_ms` and slot bitmap.
 
 Acquisition groups exist because a frame-level timestamp is wrong once polled OBD PIDs are
 involved: a 15-PID cycle at 20 Hz leaves a signal up to 750 ms older than the frame carrying
 it. **Freshness is evaluated per group, not per frame.**
 
-A topic carries **at most 16 slots** under either candidate — a static-allocation bound, not
+A topic carries **at most 16 slots** (D-055) — a static-allocation bound, not
 an encoding limit — so a 16-signal single-group frame is **105 B**, and three groups carrying
 the same signals are **113 B**. Both are well inside the 250 B ESP-NOW broadcast budget. A
 dictionary may hold several topics; 16 is not a ceiling on the signals the system carries.
@@ -461,18 +460,18 @@ message CtlEnvelope {
 }
 ```
 
-### `rt` → nanopb first, generated fixed-layout fallback
+### `rt` → the fixed layout; nanopb for `ctl`
 
-The MVP spike measures nanopb for RT and keeps it if the complete protected packet, latency,
-and zero-allocation gates pass. Only on failure do we adopt the generated fixed-layout
-candidate in [`14-wire-format.md`](14-wire-format.md). The fallback's arguments are:
+D-066 selects the fixed layout in [`14-wire-format.md`](14-wire-format.md) for RT and keeps
+nanopb for the control plane. The reasons the layout was designed as it is still hold:
 
-1. **It must fit one 250 B broadcast.** Packed gets ~55 float32 signals in; protobuf ~38.
-   Overflowing means fragmenting a *lossy* stream — reassembly state in the hot path. The
-   16-slot topic bound applies to both candidates and keeps both inside that budget, so the
-   bench decides on latency and allocation rather than on a fit failure.
-2. **Decode cost on the display**, which is rendering gauges 60 times a second.
-3. **"Latest wins" is a slot table, not a message.** You'd rebuild that structure anyway.
+1. **It must fit one 250 B broadcast.** A 16-slot topic is 105 B on the wire for one
+   acquisition group. Overflowing would mean fragmenting a *lossy* stream — reassembly state
+   in the hot path.
+2. **Decode cost on the display**, which is rendering gauges 60 times a second, is a
+   bounded walk with no codec dependency.
+3. **"Latest wins" is a slot table, not a message.** The body's meaning comes from the
+   content-addressed dictionary, so the body's structure has no reason to grow.
 
 ### The indirection that makes backward compatibility work
 
@@ -517,7 +516,7 @@ numbering:
 | **2** | STI profile, schema generator, host replay, firmware vector runner, generated Console types | Vehicle data and contracts are reproducible |
 | **3** | SH8601/FT3168/LVGL Gauge with simulated values | Display and stale-state behavior work without radio dependencies |
 | **G1** | Firmware radio known-answer tests | KDF, AEAD, replay, and beacon rules are executable before transport code |
-| **4** | Two-board nanopb/ESP-NOW protocol bench | Selects and measures the RT encoding and radio stack |
+| **4** | Two-board ESP-NOW protocol bench | Measures the selected RT encoding and radio stack |
 | **5** | Hub broadcasts real decoded STI signals to the Gauges | End-to-end in-car telemetry path works |
 | **G2** | Firmware C/C++ ↔ Console TypeScript USB corpus and fuzz tests | The two product-USB endpoints agree before UI workflow code depends on them |
 | **6** | MVP Console: project management, protected secrets, USB provisioning, live telemetry | Electron is a working MVP application, not an implicit helper script |

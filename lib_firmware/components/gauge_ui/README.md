@@ -87,10 +87,9 @@ why step 3 refuses to accept stopping the whole feed as proof.
 ## The step-4 seam
 
 `rt_adapter.hpp` is the only file here that includes `obduck/wire/rt.hpp`.
-`SignalSnapshot::apply_group()` takes an age, a bitmap and a float array — primitives — so if
-step 4 selects nanopb over the fixed-layout candidate, the cost is one adapter function and
-not a rewrite of the render path. `MVP-PLAN.md` step 4 is explicit that only one RT encoding
-ships, and D-055's 16-slot bound holds under either.
+`SignalSnapshot::apply_group()` takes an age, a bitmap and a float array — primitives — so a
+change to the RT body would cost one adapter function and not a rewrite of the render path.
+D-066 selected the fixed layout, and D-055's 16-slot bound is part of it.
 
 ## Tests
 

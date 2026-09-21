@@ -1532,3 +1532,31 @@ This changes how the generator is obtained, not what it produces: the committed 
 `.pb.h` are unchanged and `gen_nanopb.py --check` still verifies them. Regeneration needs the
 network once, to fetch the tag; every check runs offline, which keeps W0's clean-checkout
 property for everything CI runs.
+
+## D-066 — The RT body is the fixed layout; the bench measures the selected stack
+
+The plan preferred nanopb for RT unless a two-board bench failed its gates, and kept a fixed
+layout as the fallback. Two things changed after that was written. The fixed layout was
+implemented, vector-pinned and tested during G1 and step 3, and no nanopb RT message was ever
+written. The candidate sketched in `MVP.md` carries one age per value, while the frozen body
+carries one age per acquisition group, so the bench as written would have compared two data
+models rather than two encodings of one.
+
+**The RT body is the fixed layout in `14-wire-format.md`. It is no longer a candidate or a
+fallback. Nanopb remains the codec for the `ctl` plane. The protocol bench no longer selects an
+encoding: it measures the selected stack on two boards, for encode and decode time, stack and
+memory use, protected-packet behaviour, simultaneous RT and CTL load, and radio range. Vector
+classes 3 to 5 are authored from the frozen layout before the bench runs, not produced by it.**
+
+On the merits the two were close, and that is why the hedge was not worth carrying. Protobuf
+packs floats at four bytes too, so the size difference is tags and length prefixes, about ten
+bytes on a 115-byte frame. Both encode and decode in tens of microseconds against a 16 ms
+budget. Protobuf's real strength, adding a field a later firmware understands and an older
+Gauge skips, buys little on this plane: the body's meaning comes from the content-addressed
+dictionary pushed over `ctl`, and the body's structure has no reason to grow. Against that,
+the fixed layout keeps the hot path free of a codec dependency, parses in a trivially bounded
+walk, is marginally smaller, and is the one that exists. Uniformity across planes was the one
+argument for nanopb, and it does not outweigh the rest.
+
+Nothing is deployed, so this costs nothing now. If a different body is ever needed, D-053's
+protocol major is the mechanism, and a change before the first release is a number.
