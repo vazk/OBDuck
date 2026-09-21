@@ -103,12 +103,12 @@ typedef PB_BYTES_ARRAY_T(32) obduck_ctl_DeviceInfo_dictionary_sha256_t;
 typedef struct _obduck_ctl_DeviceInfo {
     obduck_ctl_DeviceInfo_device_id_t device_id; /* 16 random bytes */
     obduck_ctl_DeviceRole role;
-    char fw_version[32]; /* semver plus git describe */
-    char build_id[48]; /* exact commit, for bug reports */
+    char fw_version[33]; /* semver plus git describe */
+    char build_id[49]; /* exact commit, for bug reports */
     uint32_t proto_version; /* (major << 16) | minor */
     obduck_ctl_DeviceInfo_dictionary_sha256_t dictionary_sha256; /* exactly 32 bytes */
     uint64_t capabilities;
-    char hw_rev[24];
+    char hw_rev[25];
 } obduck_ctl_DeviceInfo;
 
 typedef PB_BYTES_ARRAY_T(32) obduck_ctl_ObjectManifest_object_id_t;
@@ -123,7 +123,7 @@ typedef struct _obduck_ctl_ObjectManifest {
     obduck_ctl_ObjectManifest_object_id_t object_id; /* stable content identity */
     obduck_ctl_ObjectType object_type;
     obduck_ctl_ObjectManifest_target_device_id_t target_device_id;
-    char target_hw[32];
+    char target_hw[33];
     uint32_t format_version;
     uint64_t encoded_size;
     uint64_t decoded_size_limit;
@@ -144,7 +144,7 @@ typedef struct _obduck_ctl_SelectTelemetryPlanCommand {
 
 typedef struct _obduck_ctl_StartLogCommand {
     uint32_t plan_id;
-    char label[32];
+    char label[33];
 } obduck_ctl_StartLogCommand;
 
 typedef struct _obduck_ctl_StopLogCommand {
@@ -200,7 +200,7 @@ typedef struct _obduck_ctl_CommandResult {
     obduck_ctl_StatusCode status;
     uint32_t detail_code;
     uint32_t state_revision; /* increments after every successful mutation */
-    char human_detail[96]; /* bounded, diagnostic only */
+    char human_detail[97]; /* bounded, diagnostic only */
 } obduck_ctl_CommandResult;
 
 typedef PB_BYTES_ARRAY_T(16) obduck_ctl_StatusReport_project_id_t;
@@ -224,7 +224,7 @@ typedef struct _obduck_ctl_StatusReport {
     bool configuration_fault;
     obduck_ctl_StatusReport_dictionary_sha256_t dictionary_sha256; /* exactly 32 bytes */
     uint32_t last_error; /* stable error-code registry; zero means none */
-    char fw_version[32];
+    char fw_version[33];
     uint64_t uptime_us; /* monotonic since boot */
 } obduck_ctl_StatusReport;
 
@@ -233,7 +233,7 @@ typedef PB_BYTES_ARRAY_T(32) obduck_ctl_LogStatus_dictionary_sha256_t;
 typedef struct _obduck_ctl_LogStatus {
     bool active;
     obduck_ctl_LogStatus_log_id_t log_id; /* 16 bytes */
-    char label[32];
+    char label[33];
     uint32_t plan_id;
     uint64_t started_monotonic_us;
     uint64_t bytes_written;
@@ -556,18 +556,18 @@ extern const pb_msgdesc_t obduck_ctl_LogStatus_msg;
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_CTL_CONTROL_PB_H_MAX_SIZE         obduck_ctl_CtlEnvelope_size
 #define obduck_ctl_AddLogMarkerCommand_size      2
-#define obduck_ctl_CommandRequest_size           89
-#define obduck_ctl_CommandResult_size            117
+#define obduck_ctl_CommandRequest_size           90
+#define obduck_ctl_CommandResult_size            118
 #define obduck_ctl_CtlEnvelope_size              211
-#define obduck_ctl_DeviceInfo_size               178
+#define obduck_ctl_DeviceInfo_size               181
 #define obduck_ctl_GetLogStatusCommand_size      0
 #define obduck_ctl_GetStatusCommand_size         0
-#define obduck_ctl_LogStatus_size                123
-#define obduck_ctl_ObjectManifest_size           149
+#define obduck_ctl_LogStatus_size                124
+#define obduck_ctl_ObjectManifest_size           150
 #define obduck_ctl_SelectTelemetryPlanCommand_size 6
 #define obduck_ctl_SetStreamingCommand_size      2
-#define obduck_ctl_StartLogCommand_size          39
-#define obduck_ctl_StatusReport_size             160
+#define obduck_ctl_StartLogCommand_size          40
+#define obduck_ctl_StatusReport_size             161
 #define obduck_ctl_StopLogCommand_size           0
 
 #ifdef __cplusplus

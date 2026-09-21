@@ -107,9 +107,20 @@ bool decode_then_encode(const std::string& message_name, const std::vector<uint8
 #undef OBDUCK_CASE
 
     if (message_name == "obduck.usb.ResponseStatus") {
-        // Only ever seen nested; the rejected corpus exercises it on its own.
+        // Only ever seen nested. The corpus encodes it on its own, so nest it here as field 1
+        // of a response payload and read it back through the preamble decoder: the decision
+        // under test is then the status's own bounds, not the absence of a preamble.
+        std::vector<uint8_t> payload;
+        payload.push_back((1u << 3) | 2u);
+        std::size_t remaining = size;
+        do {
+            const uint8_t low = static_cast<uint8_t>(remaining & 0x7f);
+            remaining >>= 7;
+            payload.push_back(remaining != 0 ? static_cast<uint8_t>(low | 0x80) : low);
+        } while (remaining != 0);
+        payload.insert(payload.end(), data, data + size);
         ResponseStatus message;
-        decoded_ok = decode_response_preamble(data, size, message);
+        decoded_ok = decode_response_preamble(payload.data(), payload.size(), message);
         return true;
     }
     return false;

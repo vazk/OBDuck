@@ -9,6 +9,9 @@
 PB_BIND(obduck_usb_ResponseStatus, obduck_usb_ResponseStatus, AUTO)
 
 
+PB_BIND(obduck_usb_ResponsePreamble, obduck_usb_ResponsePreamble, AUTO)
+
+
 PB_BIND(obduck_usb_ProtocolRange, obduck_usb_ProtocolRange, AUTO)
 
 
