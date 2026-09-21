@@ -39,9 +39,9 @@ Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 27 executables, 358 cases, after the vendored mbedTLS manifest check |
+| Host C++ tests | 27 executables, 360 cases, after the vendored mbedTLS manifest check |
 | Schema tests | 149 tests |
-| Console tests | 19 files, 282 tests |
+| Console tests | 20 files, 291 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 These numbers are the integrated state on `main`. The firmware build may need to run outside a
@@ -102,7 +102,7 @@ before you debug a build failure. These four caused real failures in the last se
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 | Package R4, the RT decision | Everything that does not need hardware is done. `469e32e` records D-066 and rewrites the current-state documents and the bench; vector classes 3 to 5 are committed and the host codec passes them. The two-board measurements remain |
 | Package R5, hardening and cleanup | Complete. Five items, listed below. Both endpoints now encode with a generated codec |
-| Package R3, the provisioning slice | The firmware half works on the host, end to end. D-068 names the bundle's contents; `lib_firmware/components/provisioning` validates it, keeps the active configuration in two power-safe slots, and plugs into the dispatcher's commit path. A test provisions a Gauge over real USB records and reads its keys back after a reboot. Remaining: the flash-backed slot storage and USB transport in `fw_hub` and `fw_gauge`, and the command-line provisioning tool |
+| Package R3, the provisioning slice | The firmware half works on the host, end to end. D-068 names the bundle's contents; `lib_firmware/components/provisioning` validates it, keeps the active configuration in two power-safe slots, and plugs into the dispatcher's commit path. A test provisions a Gauge over real USB records and reads its keys back after a reboot. The Console's bundle builder rebuilds a shared protoc-authored vector byte for byte, and the firmware accepts that vector, so what the Console builds the device accepts. Remaining: the flash-backed slot storage and USB transport in `fw_hub` and `fw_gauge`, and the rest of the command-line tool - key generation, bench secrets, and the serial session |
 | Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. See `GAUGE-UX-progress.md` |
 
 ### What R5 has landed, in order

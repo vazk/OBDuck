@@ -282,7 +282,7 @@ non-authoritative security semantics are in
 | Vectors | Stage | Why |
 |---|---|---|
 | 1, 2, 6–8 — nonce, AEAD, replay window, pair-root KDF, beacons | **G1, before bench** | Firmware radio rules the bench assumes rather than decides |
-| 3–5 — RT encode/decode, endianness/float, time width | **Authored from the frozen layout before step 4** | D-066 selected the fixed layout, so these are hand-authored like classes 1–8 and are a bench entry condition rather than its output |
+| 3–5 — RT encode/decode, endianness/float, time width | **Authored from the frozen layout before step 4** | D-066 selected the fixed layout, so these are hand-authored like classes 1–8 and are a bench entry condition rather than its output. They are committed and the host codec passes them; the two boards are what remain |
 | 9 — command authority and boot identity | **Step 7** | The Console and Hub are the MVP command endpoints; verify these semantics when the command feature is implemented rather than making Console TypeScript implement radio framing |
 | 10–11 — administrator/runtime-control envelopes and device-management envelope | **V1** | These envelopes exist to be opaque to the Bridge as a courier. MVP has no Bridge; Console↔Hub and Console↔Gauge are direct USB. MVP needs the keys and an authenticated-at-rest roster, not the nested envelope byte format |
 | 12 — provisioning bootstrap | **V1** | Specific to the displayed-code PAKE flow, which is V1 |
@@ -623,7 +623,7 @@ that settled them.
 | Acquisition-group identity and omitted members | **closed; R1 and step 5 implement** | D-063 — membership identity, complete emitted groups with NaN for a failed member, receiver clears omitted members. R1 lands the receiver rule; step 5 lands the Hub's publisher |
 | Command request IDs and idempotency | **closed; R1 and step 7 implement** | D-064 — random 32-bit request IDs, every command idempotent by domain state, the result cache best-effort. R1 corrects the code and its test; step 7 defines the marker and session identities |
 | `TelemetryEvent.signals` bound | Step 6 entry | A `D-nnn` stating whether the bound is one topic, which is 16, or a sum across topics. The current 32 in `schema/usb.options` cites pre-D-055 reasoning |
-| Per-device provisioning bundle contents | Package R3 | A `D-nnn` naming what the bundle carries, before the validator that checks it is written |
+| Per-device provisioning bundle contents | **closed; R3 implements** | D-068 — identity, keys, the roster, the channel and the canonical dictionary. The vehicle profile, telemetry plan, display layout and permissions are deferred to later bundle formats, not rejected |
 | How the nanopb generator is obtained | **closed** | D-065 — the `generator/` directory of a fetched checkout of the pinned tag; there is no pip route and `versions.json` no longer claims one |
 | Secure Boot v2 and flash encryption flow | **not MVP** | See below |
 
@@ -736,12 +736,16 @@ and atomically activate a configuration. Step 5 provisions real keys through thi
 (D-060) and cannot start without it.
 
 **Entry.** R1 items 1 to 3 landed, so the dictionary form the bundle carries is settled, and a
-`D-nnn` naming the bundle's contents.
+`D-nnn` naming the bundle's contents. Met: D-068 names them.
 
-**Owned paths.** The bundle schema under `schema/`, the commit path in
-`lib_firmware/components/usb_protocol/src/dispatcher.cpp` once R1 has left it, new
-configuration-store and bundle components under `lib_firmware/components/`, `fw_hub/main/`,
-and a command-line provisioning tool under `tools/`.
+**Owned paths.** The bundle schema under `schema/` and its shared vector
+`schema/testvectors/provisioning_bundle_v1.json`, the commit path in
+`lib_firmware/components/usb_protocol/src/dispatcher.cpp` once R1 has left it, the
+`lib_firmware/components/provisioning/` component, `fw_hub/main/`, and the command-line
+provisioning tool. The tool's code lives in `app_console/src/provisioning/`, not `tools/`: it
+drives the transaction the wizard will drive, so it reuses the Console's protocol code rather
+than becoming a third implementation of it. `fw_gauge/main/` belongs to the Gauge UX track, so
+the Gauge's provisioning wiring is agreed with that track before either edits it.
 
 **Items.** Define the serialized per-device bundle; bounded decoding and semantic validation of
 target hardware, stable IDs, permissions, keys, references and limits; flash-backed inactive
@@ -753,19 +757,20 @@ before any wizard exists; power-loss tests at every activation boundary.
 a Gauge provisioned by the tool reboot into the new configuration; power loss at every
 boundary leaves the previous configuration active.
 
-**Status.** The firmware core is done and proved on the host.
+**Status.** The firmware core and the Console's bundle builder are done and proved on the host.
 
 | Item | State |
 |---|---|
 | Define the serialized per-device bundle | Done. D-068 and `schema/provisioning.proto` |
-| Bounded decoding and semantic validation | Done. `provisioning/bundle.hpp`, 27 tests, each rule seen failing first |
+| Bounded decoding and semantic validation | Done. `provisioning/bundle.hpp`, 29 tests, each rule seen failing first, including every case of the shared vector |
 | Active-configuration store, atomic switch, recovery | Done. `provisioning/config_store.hpp`, two slots, digest written last |
 | Power-loss tests at every activation boundary | Done. A cut at every byte and every erase of a commit leaves exactly the old configuration or exactly the new one |
 | The real SHA-256 injected | Done. The end-to-end test uses it |
 | Commit path wired to validation and persistence | Done. An injected activator; a build without one refuses every commit |
 | Flash-backed inactive staging with persistent transaction metadata | Not done. Staging is in memory, so a reboot mid-transfer means starting the transaction again; bundles are a few kilobytes |
-| Flash slot storage and USB transport in `fw_hub` and `fw_gauge` | Not done. Needs a board to prove, though it compiles without one |
-| The command-line tool that drives the transaction | Not done |
+| Flash slot storage and USB transport in `fw_hub` and `fw_gauge` | Not done. Needs a board to prove, though it compiles without one. The `fw_gauge` half waits on agreement with the Gauge UX track |
+| Bundles built by the Console | Done. `app_console/src/provisioning/bundle_builder.ts` rebuilds the shared vector's protoc bytes exactly, and the firmware accepts those bytes, so what the Console builds the device accepts. It refuses first, on the same rules, anything the device would refuse |
+| The command-line tool that drives the transaction | Half done. It can build bundles. Generating a project's IDs and keys, keeping the bench project's secrets outside the repository, and running the session over a serial port are not written |
 
 The exit needs hardware for its last clause: a board provisioned by the tool rebooting into its
 configuration. Everything before that runs on a laptop today.

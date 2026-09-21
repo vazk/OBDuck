@@ -1147,6 +1147,10 @@ Two things stop it closing, and neither is code in this work package.
    defined and pinned in `usb_authority_v1.json`, which both endpoints test against. It needs a
    `D-nnn` or a section in `17-mvp-usb-protocol.md`; it should not stay an implementation
    detail that happens to match.
+   **Partly closed since.** R3 found that only the Console checked its registry against the
+   corpus; the firmware now checks its enum in both directions. The registry grew to 25 values,
+   and D-068 records the two R3 appended, 23 and 24, and why. The registry as a whole still has
+   no section in `17-mvp-usb-protocol.md`.
 2. **`TelemetryEvent` width was chosen at 32 and needs confirming.** The specification does not
    bound it. 32 is the widest topic any dictionary may legally contain
    (`tools/gen_schema.py` hard-fails above that) and *not* the nanopb RT candidate's 16: a USB
@@ -1997,7 +2001,8 @@ permanently stale. Refusing it is this component's judgement, not a written rule
 
 The [2026-09-20 review](FINAL-REVIEW-2026-09-20.md) of commit `6602d72` was scheduled as five
 packages in `MVP-PLAN.md`. This entry records what was executed, on which branch, and what each
-piece does *not* prove. R2 and R3 have not started.
+piece does *not* prove. R2 had not started when it was written, and still has not. R3 started
+later the same day and has its own entry below.
 
 **Method, held to throughout.** One defect per commit. The test that catches it was written
 first and watched fail, then the fix made it pass. `make ci` was green before each commit was
@@ -2134,7 +2139,7 @@ Two findings that are not obvious:
 - **Nothing is pushed.** R5 is merged into `main`, but there is still no git remote, so none of
   this has ever been through a hosted CI run.
 
-## R3 — the provisioning slice, firmware core — 2026-09-20
+## R3 — the provisioning slice, firmware core and Console builder — 2026-09-20
 
 Started because the hardware was delayed and R3 sits on the critical path to it: step 5 cannot
 start without keys provisioned over USB, and D-060 forbids development keys. Without R3 the
@@ -2160,11 +2165,33 @@ format.
 | Active configuration in two power-safe slots | `provisioning/config_store.hpp` |
 | The commit path's activator, and its hook in the dispatcher | `provisioning/usb_activator.hpp`, `usb_protocol/dispatcher.hpp` |
 | Two detail codes, in the corpus and both endpoints | `usb_authority_v1.json`, 23 and 24 |
+| The Console's bundle builder | `app_console/src/provisioning/bundle_builder.ts` |
+| A shared vector, authored by protoc, proving the two agree | `schema/testvectors/provisioning_bundle_v1.json` |
 
 The store is two slots with the digest written last. A slot is valid only when a SHA-256 over
 its header and payload matches, so it becomes valid in its final write. The active slot is
 never written, and the choice of which slot to write is made from what flash actually holds,
 not from cached state.
+
+### The Console's half, and the proof the two agree
+
+The builder lives in `app_console/src/provisioning/` rather than `tools/`, where the plan first
+put the command-line tool. The tool drives the same transaction the wizard will, and putting it
+beside the Console's protocol code avoids a third implementation of that protocol.
+
+`provisioning_bundle_v1.json` follows the rule every vector here follows: its bytes come from
+`protoc --encode`, not from either endpoint, and each case carries its protoc text. It holds two
+accepted bundles and eleven rejected ones. The firmware accepts every accepted case and refuses
+every rejected one with the error it names. The Console builder rebuilds each accepted case's
+bytes exactly from its fields. Together that proves what the Console builds, the device accepts,
+without either endpoint's output being the reference.
+
+The builder also refuses, before a byte is sent, anything the device would refuse at commit. A
+bad key is then a defect reported at the desk rather than a failed commit diagnosed over USB.
+
+The vector's dictionary is a placeholder, because the vector pins the bundle's structure and
+rules. The canonical grammar has its own suite, and the firmware tests validate the real
+committed dictionary inside a bundle.
 
 ### What the tests found that the design did not
 
@@ -2198,7 +2225,20 @@ transaction and its own request IDs.
 Mutations were injected after the fact into each piece whose tests came second, and each was
 caught: validity ignoring the digest, a commit writing the active slot, a sequence that never
 advances, reporting active without persisting, skipping validation, and collapsing every
-refusal to one code.
+refusal to one code. The builder's tests passed first time, so two more were run against it,
+and both were caught: writing the roster in reverse, and dropping the Hub's stable ID from a
+Gauge's bundle.
+
+### Two tracks took the same decision number
+
+The Gauge UX track recorded its layout decision as D-067 in the shared checkout while this
+work recorded the bundle decision as D-067 on its branch. Both took the next free number from
+the same log. The decision log is append-only and a number is an identity, so the bundle
+decision was renumbered to D-068 before it merged, and the log keeps landing order. Commits on
+the branch from before the renumbering still say D-067 in their messages; the renumbering
+commit is the record of the change.
+
+The lesson for parallel tracks: a decision's number is only settled when it lands on `main`.
 
 ### What none of this proves
 
@@ -2206,8 +2246,9 @@ refusal to one code.
   The ESP-IDF partition driver behind `SlotStorage` does not exist yet.
 - **No USB CDC transport feeds the dispatcher on a device.** The end-to-end test builds records
   in memory.
-- **No tool drives the transaction.** A person cannot provision a board today, even with one on
-  the desk.
+- **No tool drives the transaction.** The Console can build a bundle, but nothing yet generates a
+  project's IDs and keys, keeps them outside the repository, opens a serial port and runs the
+  session. A person cannot provision a board today, even with one on the desk.
 - **Staging does not survive a reboot.** A power cut mid-transfer means starting again, which
   costs seconds for a bundle this size but is not what `17-mvp-usb-protocol.md` step 4
   describes.
