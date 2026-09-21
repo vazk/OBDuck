@@ -795,7 +795,7 @@ waiting.
 | Before step 6: SLCAN identification by a harmless query before any Hello probe | Done, `7dc9ee8` |
 | At any time: the terminal 254-byte COBS boundary vector | Done, `049c29e` |
 | Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Done. Firmware `a4a1008`; the Console commit follows it |
-| At any time: the stale text in `versions.json`, the component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the implementation notes by work package behind a short current-state index | Not started, except the `usb_protocol` README and the G2 note that the cutoff made wrong |
+| At any time: the stale text in `versions.json`, the component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the implementation notes by work package behind a short current-state index | Mostly done. `versions.json`, the `usb_protocol` and `wire` READMEs, the G2 note the cutoff made wrong, `docs/07-libraries.md`'s serialization verdicts, and the status banners in `PROJECT.md` and `README.md`. Outstanding: `app_console/README.md`, owned by the Gauge UX track, and archiving the implementation notes |
 
 **What the cutoff left behind, and why it is not smaller.** A generated codec is not a whole
 decoder. ts-proto skips a known field carrying the wrong wire type, enforces no `max_size` or

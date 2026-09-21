@@ -45,11 +45,11 @@ requirement.
 
 | Thing | Verdict |
 |---|---|
-| **nanopb** | ✅ Control plane; 🧪 MVP RT candidate. Static allocation, no malloc, and the same `.proto` the Console consumes through `ts-proto`. Keep it for RT if the size/latency spike passes. |
+| **nanopb** | ✅ The `ctl` plane and the USB product protocol, vendored at the tag `versions.json` pins (D-059, D-065). Static allocation, no malloc, and the same `.proto` the Console consumes through `ts-proto`. **Not the `rt` plane**: D-066 selected the fixed layout for that. |
 | TinyCBOR | Fine alternative if you dislike codegen; self-describing costs bytes. Not needed if you have nanopb. |
 | MessagePack (`cmp`) | Same tradeoff as CBOR. No reason to prefer it here. |
 | FlatBuffers / Cap'n Proto | Zero-copy is attractive but the C tooling is heavy for this scale. Skip. |
-| **Hand-written packed RT frame** | ⏭️ Optimized fallback only if nanopb fails the measured RT gates. If selected, generate it from the schema and use the candidate in [`14-wire-format.md`](14-wire-format.md). |
+| **Fixed-layout `rt` body** | ✅ Selected for the `rt` plane by D-066, and frozen in [`14-wire-format.md`](14-wire-format.md). It was never a fallback in the end: the layout was chosen on its own merits and the bench now measures the selected stack rather than choosing between two. |
 
 **How nanopb is integrated: the runtime is vendored into `lib_firmware` at the pinned tag,
 and the generator is installed with pip at that same version** (both pins in
@@ -129,7 +129,7 @@ dependency to track.
 | Thing | Verdict |
 |---|---|
 | `node-serialport` | ✅ CDC-ACM from Electron, cross-platform. Watch out for native-module rebuild pain — use prebuilds. |
-| `ts-proto` or `protobufjs` | ✅ Decode the same `.proto` the firmware uses. |
+| `ts-proto` | ✅ Selected. Generates from the same `.proto` the firmware uses, run by `tools/gen_ts_proto.py` with the output committed. Its runtime is `@bufbuild/protobuf`, **not** `protobufjs`, which carried an unfixed critical advisory when the Console adopted a generated codec. |
 | `esbuild` (MIT) | ✅ Build-time-only renderer bundler. It lets the sandboxed browser entry import the framework-independent display model without adding a runtime UI framework. |
 | WebUSB / `usb` (libusb) | 🤔 Only if you move to a vendor interface for throughput. |
 | `uPlot` / `ECharts` | ✅ For live telemetry plots — `uPlot` in particular handles 60 Hz streaming charts without melting. |

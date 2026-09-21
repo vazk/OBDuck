@@ -4,7 +4,9 @@ A family of ESP32-S3 devices for reading (and, later, writing) a vehicle's diagn
 streaming telemetry over a secure ESP-NOW network, and rendering it on AMOLED gauge
 displays and the desktop **Console** application.
 
-> **Status:** design phase. No firmware yet.
+> **Status:** implementation, mid-MVP. Both firmware applications build for esp32s3 and
+> everything below runs in CI. **Nothing has run on hardware yet.**
+> [`rollout/HANDOVER.md`](rollout/HANDOVER.md) says what is built and what no test proves.
 > **New here? Read [PROJECT.md](PROJECT.md)** — what we're building, why, and the three phases.
 
 `PROJECT.md` describes the target capability architecture. [`rollout/`](rollout/README.md)
