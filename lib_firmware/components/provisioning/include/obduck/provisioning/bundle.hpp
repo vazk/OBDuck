@@ -91,8 +91,13 @@ public:
 
 // What the bundle is checked against. Pointers are the caller's and must outlive the call.
 struct BundleExpectation {
-    // The device's own identity: its stable ID, its role, and its hardware string.
+    // The stable ID the transaction's manifest targets - NOT necessarily one the device already
+    // holds. A factory-fresh device has no stable ID until its first commit assigns one, so for
+    // it this is the assignment. On a device that has one, BeginProvision has already required
+    // the manifest to target it, so matching the manifest here matches the device too.
     const uint8_t* device_id = nullptr;         // STABLE_ID_BYTES
+
+    // The device's own role and hardware string.
     uint32_t role = 0;                          // obduck_ctl_DeviceRole
     const char* hardware = nullptr;             // NUL terminated
 

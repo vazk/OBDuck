@@ -10,15 +10,17 @@
 
 if(ESP_PLATFORM)
     idf_component_register(
-        SRCS "src/bundle.cpp" "src/config_store.cpp"
+        SRCS "src/bundle.cpp" "src/config_store.cpp" "src/usb_activator.cpp"
         INCLUDE_DIRS "include"
-        REQUIRES nanopb crypto
+        REQUIRES nanopb crypto usb_protocol
     )
     return()
 endif()
 
-obduck_host_library(obduck_provisioning src/bundle.cpp src/config_store.cpp)
-target_link_libraries(obduck_provisioning PUBLIC obduck_nanopb PRIVATE obduck_crypto)
+obduck_host_library(obduck_provisioning src/bundle.cpp src/config_store.cpp src/usb_activator.cpp)
+# usb_protocol is PUBLIC because UsbBundleActivator implements its interface in a public
+# header. The dependency runs this way only: usb_protocol never includes anything here.
+target_link_libraries(obduck_provisioning PUBLIC obduck_nanopb obduck_usb_protocol PRIVATE obduck_crypto)
 
 # The test links gauge_ui for its canonical dictionary parser, to prove the injected check
 # is wired to the real thing. The component itself does not depend on gauge_ui.
@@ -30,4 +32,11 @@ obduck_add_host_test(provisioning_bundle_test
 obduck_add_host_test(provisioning_config_store_test
     SOURCES test/provisioning_config_store_test.cpp
     LIBRARIES obduck_provisioning
+)
+
+# End to end: USB records through the real dispatcher into the real activator, validator and
+# store, then a reboot. Links gauge_ui read-only, for the parser the Gauge actually runs.
+obduck_add_host_test(provisioning_usb_activator_test
+    SOURCES test/provisioning_usb_activator_test.cpp
+    LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
 )

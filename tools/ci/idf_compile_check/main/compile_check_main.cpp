@@ -19,6 +19,7 @@
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/provisioning/bundle.hpp"
 #include "obduck/provisioning/config_store.hpp"
+#include "obduck/provisioning/usb_activator.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/wire/frame.hpp"
@@ -360,8 +361,23 @@ bool check_provisioning() {
     rebooted.recover();
     ESP_LOGI(TAG, "provisioning: store commit %s, revision after reboot %u",
              committed ? "OK" : "FAILED", static_cast<unsigned>(rebooted.active_revision()));
+
+    // The commit-path activator: an empty staged bundle decodes to format 0 and is refused.
+    obduck::provisioning::DeviceIdentity identity;
+    identity.role = 3;
+    identity.hardware = "compile-check";
+    obduck::provisioning::UsbBundleActivator activator(rebooted, dictionary, identity,
+                                                       g_store_work, sizeof(g_store_work),
+                                                       g_bundle);
+    obduck::usb_protocol::BundleManifest manifest;
+    const uint8_t id[16] = {1};
+    manifest.target_device_id.assign(id, sizeof(id));
+    manifest.project_id.assign(id, sizeof(id));
+    const obduck::usb_protocol::ActivationResult activation = activator.activate(g_staging, 0, manifest);
+    ESP_LOGI(TAG, "provisioning: activator on an empty bundle: %s", activation.reason);
+
     return result.error == BundleError::FORMAT_UNSUPPORTED && committed &&
-           rebooted.active_revision() == 7;
+           rebooted.active_revision() == 7 && !activation.activated;
 }
 
 struct Check {
