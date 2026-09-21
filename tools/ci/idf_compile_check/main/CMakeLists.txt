@@ -17,4 +17,5 @@ idf_component_register(
         usb_protocol
         nanopb
         gauge_ui
+        provisioning
 )

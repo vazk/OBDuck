@@ -17,6 +17,7 @@
 #include "obduck/gauge_ui/snapshot.hpp"
 #include "obduck/link/link.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
+#include "obduck/provisioning/bundle.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/wire/frame.hpp"
@@ -45,6 +46,8 @@ uint8_t g_plaintext[obduck::wire::MAX_PLAINTEXT_BYTES] = {};
 uint8_t g_usb_record[obduck::usb_protocol::MAX_WIRE_RECORD_SIZE] = {};
 obduck::usb_protocol::RecordReceiver g_receiver;
 obduck::usb_protocol::MemoryStagingStore<1024> g_staging;
+// The decoded bundle carries an 8 KB dictionary: static, never a task's stack.
+obduck::provisioning::Bundle g_bundle;
 
 class MemoryEpochStore : public obduck::wire::EpochStore {
 public:
@@ -290,6 +293,27 @@ bool check_gauge_ui() {
            plan.screen == ScreenState::DICTIONARY_UNKNOWN;
 }
 
+// The bundle validator on the target: an empty payload decodes to format 0 and is refused as
+// unsupported, which proves decode and the first rule run without a device to provision.
+class RefuseAnyDictionary : public obduck::provisioning::DictionaryCheck {
+public:
+    bool is_canonical(const uint8_t*, std::size_t) const override {
+        return false;
+    }
+};
+
+bool check_provisioning() {
+    using obduck::provisioning::BundleError;
+    const RefuseAnyDictionary dictionary;
+    const obduck::provisioning::BundleExpectation expected;
+    const uint8_t empty[1] = {0};
+    const obduck::provisioning::BundleValidation result =
+        obduck::provisioning::validate_bundle(empty, 0, expected, dictionary, g_bundle);
+    ESP_LOGI(TAG, "provisioning: empty bundle %s",
+             obduck::provisioning::bundle_error_name(result.error));
+    return result.error == BundleError::FORMAT_UNSUPPORTED;
+}
+
 struct Check {
     const char* name;
     bool (*function)();
@@ -305,6 +329,7 @@ const Check CHECKS[] = {
     {"usb_protocol", check_usb_protocol},
     {"nanopb", check_nanopb},
     {"gauge_ui", check_gauge_ui},
+    {"provisioning", check_provisioning},
 };
 
 }  // namespace
