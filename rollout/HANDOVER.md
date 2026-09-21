@@ -98,7 +98,7 @@ before you debug a build failure. These four caused real failures in the last se
 | Decisions D-062 to D-065 | `e932eea` records D-062 to D-064 with their specification rewrites; D-065 records how the nanopb generator is really obtained |
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 | Package R4, the RT decision | The design half is done. `469e32e` records D-066, the RT body is the fixed layout, and rewrites the current-state documents and the bench to match. Vector classes 3 to 5 and the two-board measurements remain |
-| Package R5, hardening and cleanup | Four of its five items are merged on `main`, listed below. The codec cutoff is half done: firmware yes, Console not started |
+| Package R5, hardening and cleanup | Complete. Five items, listed below. Both endpoints now encode with a generated codec |
 | Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. See `GAUGE-UX-progress.md` |
 
 ### What R5 has landed, in order
@@ -110,6 +110,7 @@ before you debug a build failure. These four caused real failures in the last se
 | `7dc9ee8` | An SLCAN interface is identified by its own harmless version query before any Hello probe is sent |
 | `049c29e` | The terminal 254-byte COBS boundary is pinned in the framing corpus |
 | `a4a1008` | The USB payload codec is nanopb on the firmware side; `pb.hpp` and `pb.cpp` are gone |
+| the Console cutoff | ts-proto on the Console side; `proto_wire.ts` is gone, `messages.ts` is adapters over the generated code, and `wire_guard.ts` carries the strictness that code lacks |
 
 Decisions D-053 to D-066 are recorded, the current-state documents agree with them, and
 with R1 complete the code agrees too, except for the Hub-side half of D-063, which is step 5
@@ -128,9 +129,10 @@ Read this section before you report anything as working.
   lists a GPIO that does not exist on the ESP32-S3 and assigns two pins twice.
 - Gate G1 closes when the vectors pass in CI. There is no git remote, so no workflow has ever
   run. Gate G2 closes after step 5 supplies a real telemetry source.
-- Nothing proves the two endpoints still agree after the firmware moved to nanopb, except the
-  committed `protoc` vectors that both sides decode and re-encode. No Console has been
-  connected to a Hub, on this branch or any other.
+- Nothing proves the two endpoints agree except the committed `protoc` vectors that both
+  sides decode and re-encode. Both reach those bytes through a generated codec now, which
+  removes a class of divergence but is not the same as having talked to each other. No
+  Console has been connected to a Hub, on any branch.
 - The FT3168 touch controller is assumed to share the FT5x06 register map. Nobody has checked
   this against hardware.
 
@@ -164,10 +166,10 @@ These are the places where a test can pass while the code is wrong.
 8. A string's `max_size` in `schema/*.options` is the protocol's character budget plus one,
    because nanopb's char array carries a terminator. Reading one of those numbers as the
    bound understates every string field by a character.
-9. Until the Console's half of the codec cutoff lands, the two endpoints encode the same
-   messages by different means: nanopb on the firmware, a hand-written codec in
-   `app_console/src/protocol/proto_wire.ts`. Both are checked against the same `protoc`
-   vectors, which is what makes the gap survivable, not a reason to leave it.
+9. Both endpoints encode with a generated codec now: nanopb on the firmware, ts-proto on the
+   Console. Neither generated codec is a whole decoder. `app_console/src/protocol/wire_guard.ts`
+   adds what ts-proto leaves out, and deleting a call to it causes no type error - it quietly
+   makes the Console accept messages the firmware rejects.
 
 ## Open decisions that block later work
 
@@ -198,15 +200,7 @@ Work that needs no new hardware is scheduled as packages R1 to R5 in
 [`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective work packages*. R1 is complete and R4's decision
 half is done.
 
-The one piece of started work is **R5's codec cutoff, Console half**. The firmware encodes
-with nanopb; the Console still carries `proto_wire.ts`. Finishing it means generating
-`ts-proto` output from the same `schema/*.proto`, reducing `messages.ts` to adapters over it,
-and keeping two behaviours the generated decoder does not have: a strict wire-type check on
-known fields, and the domain checks that refuse an out-of-range integer. `ts-proto@2.12.4` is
-pinned in `versions.json` and is not installed. Leave the exported names and interfaces
-alone; `usb_client.ts` and the vector tests are written against them.
-
-Then, in parallel:
+R5 is complete. Start these, in parallel:
 
 1. **R2**, the physical Gauge bring-up, on the two boards on the bench.
 2. **R3**, the provisioning vertical slice. Its entry is met: the dictionary form is

@@ -1168,8 +1168,8 @@ Two things stop it closing, and neither is code in this work package.
    `protoc --encode`, and the integration question was left out of a protocol gate on purpose.
    D-059 then vendored the runtime and D-065 recorded how the generator is obtained, and the
    firmware's swap was carried out in `a4a1008` as predicted: mechanical, against the same
-   vectors. The Console still carries `proto_wire.ts` and `ts-proto` is still not installed.
-   See *Corrective packages R1, R4 and R5* below.
+   vectors. The Console's followed it. Neither endpoint has a hand-written codec now. See
+   *Corrective packages R1, R4 and R5* below.
 
 ### Skipped
 
@@ -1181,7 +1181,7 @@ Two things stop it closing, and neither is code in this work package.
 | `GetCanMode`/`SetCanMode`/`SetDiagnosticPoller` payloads | Not in the G2 families. The *authority* around them is implemented and tested, which is what the gate asks for |
 | Provisioning UI, project model, serial I/O | Step 6. `UsbClient` owns no I/O by design |
 | A radio transport for this protocol | G1 owns the radio. `TransportOrigin::RADIO` exists so the refusal can be tested, not because anything routes product records over ESP-NOW |
-| Generated nanopb/ts-proto code | See *Decisions needed* 4. Since superseded: the firmware encodes with generated nanopb as of `a4a1008`; the Console's half is outstanding |
+| Generated nanopb/ts-proto code | See *Decisions needed* 4. Since superseded: both endpoints encode with generated code, the firmware from `a4a1008` and the Console in the commit after it |
 
 ### Unverified
 
@@ -2055,7 +2055,7 @@ Developed on branch `r5-parallel` from `f7cf2e1`, then merged into `main` by `b6
 | `049c29e` | The terminal 254-byte COBS boundary, the case where a maximal run ends the payload, was not in the framing corpus |
 | `a4a1008` | The firmware's half of the codec cutoff |
 
-**The codec cutoff, what it actually changed.** `messages.cpp` no longer walks the wire: it
+**The codec cutoff, firmware half.** `messages.cpp` no longer walks the wire: it
 converts between the typed structs and the generated nanopb structs. `pb.hpp` and `pb.cpp` are
 deleted and the bounded field types move to `bounded.hpp`. Two schema changes were forced and
 are worth knowing about:
@@ -2073,13 +2073,49 @@ meant. The rejected corpus encodes `ResponseStatus` on its own, so the test nest
 before reading it back — otherwise the case would pass for the wrong reason, a missing preamble
 rather than the 97-character string it is named for.
 
+**The codec cutoff, Console half, and the part worth reading.** `proto_wire.ts` is deleted,
+`messages.ts` drops from 1712 lines to about 900 and is adapters over ts-proto output, and
+`tools/gen_ts_proto.py` generates that output the way `tools/gen_nanopb.py` generates the
+firmware's. The generated files are committed so `npm run build` needs neither protoc nor a
+generator, and `make schema-validate` fails when they are stale.
+
+What took the time was not the swap. It was that **a generated codec is not a decoder for this
+protocol**, in three separate ways, each of which a round-trip test passes happily:
+
+1. ts-proto *skips* a known field that carries the wrong wire type, because the protobuf
+   specification permits it. D-053 says a receiver ignores fields it does not know, which is
+   not the same sentence.
+2. Nothing generated enforces a length. nanopb enforces every `max_size` and `max_count` on
+   the firmware from `schema/*.options`. Without an equivalent the two endpoints would accept
+   different messages.
+3. `BinaryWriter.uint32(-1)` writes `0xffffffff` and reports success.
+
+So `app_console/src/protocol/wire_guard.ts` walks every payload before it is decoded, against
+`generated/descriptors.ts` - per-field wire types, bounds and varint widths, generated from the
+same `.proto` and `.options` that produce nanopb's. Encoding keeps explicit domain checks. Two
+injected defects confirmed the tests catch this: disabling the guard failed 9 tests, disabling
+only the bounds check failed 5.
+
+Two findings that are not obvious:
+
+- **The first attempt refused every telemetry event.** The walker treated every varint scalar
+  as a `uint32`, and `monotonic_us` is a `uint64` - about 71 minutes of uptime before a Hub
+  became undecodable. The descriptor now carries each varint field's width.
+- **protobufjs was the wrong runtime.** ts-proto 2.x emits imports from
+  `@bufbuild/protobuf/wire`, not protobufjs, and protobufjs at the version available on
+  2026-09-20 carried an unfixed critical advisory. `@bufbuild/protobuf` is pinned in
+  `versions.json` as a runtime dependency; `npm audit` reports nothing.
+
 ### What none of this proves
 
 - **No hardware.** Nothing in R1, R4 or R5 has run on a board. R4's decision is a decision, not
   a measurement.
 - **The two endpoints are not proved to agree by talking to each other.** They are proved to
-  agree with the same committed `protoc` vectors. Until the Console's half of the cutoff lands,
-  they reach those vectors by different code.
+  agree with the same committed `protoc` vectors. Both reach those bytes through a generated
+  codec now, which removes a class of divergence but is not a conversation.
+- **The guard is only as good as its generated tables.** It refuses what `descriptors.ts`
+  describes. A field added to a `.proto` with no bound in the matching `.options` is caught by
+  `tools/check_proto_options.py`, not by anything in the Console.
 - **Nothing is pushed.** R5 is merged into `main`, but there is still no git remote, so none of
   this has ever been through a hosted CI run.
 

@@ -788,16 +788,19 @@ waiting.
 | Before real project keys are stored: fsync and writer serialization in the secret store | Done, `f11c5e4` |
 | Before step 6: SLCAN identification by a harmless query before any Hello probe | Done, `7dc9ee8` |
 | At any time: the terminal 254-byte COBS boundary vector | Done, `049c29e` |
-| Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Firmware done, `a4a1008`. The Console half is the next piece of work |
+| Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Done. Firmware `a4a1008`; the Console commit follows it |
 | At any time: the stale text in `versions.json`, the component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the implementation notes by work package behind a short current-state index | Not started, except the `usb_protocol` README and the G2 note that the cutoff made wrong |
 
-**The Console half of the cutoff.** Generate `ts-proto` output from the same `schema/*.proto`,
-reduce `app_console/src/protocol/messages.ts` to adapters over it, and delete `proto_wire.ts`.
-Two behaviours must survive the swap, because the generated decoder does not have them: a
-known field arriving with the wrong wire type is a decode failure rather than a skipped field,
-and an integer outside its field's domain is refused. The exported names and interfaces do not
-change; `usb_client.ts` and the vector tests are written against them. `ts-proto@2.12.4` is
-pinned in `versions.json` and is not installed.
+**What the cutoff left behind, and why it is not smaller.** A generated codec is not a whole
+decoder. ts-proto skips a known field carrying the wrong wire type, enforces no `max_size` or
+`max_count`, and its writer wraps a negative integer silently. All three are refused by this
+protocol and enforced by nanopb on the other endpoint, so `app_console/src/protocol/wire_guard.ts`
+walks every payload before it is decoded, against tables that `tools/gen_ts_proto.py` generates
+from the same `.proto` and `.options`. Removing that walk causes no type error. It makes the two
+endpoints accept different messages, which is the one thing a frozen wire format may not allow.
+
+**Exit.** Met. Neither endpoint carries a hand-written codec, and `make schema-validate` fails
+when either generated output is stale.
 
 ## Procurement
 
