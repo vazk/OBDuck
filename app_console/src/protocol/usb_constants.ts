@@ -110,7 +110,11 @@ export const DETAIL_CODE = {
     DICTIONARY_MISMATCH: 19,
     RATE_REQUIRED: 20,
     INVALID_IDENTIFIER: 21,
-    UNKNOWN_MESSAGE_TYPE: 22
+    UNKNOWN_MESSAGE_TYPE: 22,
+    /** D-068: the bundle arrived intact and a content rule refused it; human_detail names it. */
+    BUNDLE_CONTENT_INVALID: 23,
+    /** The bundle was acceptable and could not be persisted. Trust the next Hello, not this. */
+    CONFIGURATION_STORE_FAILED: 24
 } as const;
 
 /** `obduck.ctl.DeviceRole`. */

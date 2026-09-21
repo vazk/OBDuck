@@ -276,18 +276,49 @@ PeerRole role_from_name(const std::string& name) {
     return PeerRole::UNKNOWN;
 }
 
+// Stands in for the provisioning component. Records exactly what the commit path handed it
+// and answers with whatever the test set, accepting by default.
+class TestActivator : public ConfigurationActivator {
+public:
+    ActivationResult activate(const StagingStore& staging, std::size_t length,
+                              const BundleManifest& manifest) override {
+        calls = calls + 1;
+        staged.assign(length, 0);
+        staged_read_ok = length == 0 || staging.read(0, staged.data(), length);
+        revision = manifest.project_revision;
+        return result;
+    }
+
+    static ActivationResult accepted() {
+        ActivationResult result;
+        result.activated = true;
+        return result;
+    }
+
+    ActivationResult result = accepted();
+    int calls = 0;
+    std::vector<uint8_t> staged;
+    bool staged_read_ok = false;
+    uint32_t revision = 0;
+};
+
 // One dispatcher plus the objects it borrows, so a test does not have to keep four
 // locals alive in the right order.
 class Fixture {
 public:
     explicit Fixture(TransportOrigin origin = TransportOrigin::LOCAL_USB,
-                     uint32_t kind = DEVICE_ROLE_HUB) {
+                     uint32_t kind = DEVICE_ROLE_HUB, bool with_activator = true,
+                     bool assigned_identity = true) {
         DispatcherConfig config;
         config.origin = origin;
         config.device = make_hub_state();
         config.device.kind = kind;
+        if (!assigned_identity) {
+            config.device.device_id.clear();
+        }
         config.staging = &staging_;
         config.digest = &digest_;
+        config.activator = with_activator ? &activator_ : nullptr;
         dispatcher_ = new Dispatcher(config);
     }
 
@@ -306,6 +337,10 @@ public:
         return staging_;
     }
 
+    TestActivator& activator() {
+        return activator_;
+    }
+
     void complete_hello() {
         exchange(*dispatcher_, static_cast<uint16_t>(MessageType::HELLO), 1,
                  encode_payload_hello(), console_peer());
@@ -314,8 +349,36 @@ public:
 private:
     MemoryStagingStore<STAGING_CAPACITY> staging_;
     TestDigest digest_;
+    TestActivator activator_;
     Dispatcher* dispatcher_ = nullptr;
 };
+
+// Begins a transaction for `bundle` and writes every chunk, stopping short of commit.
+void stage_bundle(Fixture& fixture, const TransactionId& transaction,
+                  const BundleManifest& manifest, const std::vector<uint8_t>& bundle) {
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 200,
+             encode_begin(transaction, manifest, false), console_peer());
+    uint32_t request_id = 201;
+    std::size_t offset = 0;
+    while (offset < bundle.size()) {
+        const std::size_t block = bundle.size() - offset < MAX_PROVISION_CHUNK_BYTES
+                                      ? bundle.size() - offset
+                                      : MAX_PROVISION_CHUNK_BYTES;
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+                 request_id,
+                 encode_chunk(transaction, static_cast<uint32_t>(offset), bundle.data() + offset,
+                              block),
+                 console_peer());
+        offset += block;
+        request_id = request_id + 1;
+    }
+}
+
+Answer commit_bundle(Fixture& fixture, const TransactionId& transaction,
+                     const BundleManifest& manifest) {
+    return exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::COMMIT_PROVISION),
+                    300, encode_commit(transaction, manifest, false), console_peer());
+}
 
 }  // namespace
 
@@ -1061,4 +1124,134 @@ OBDUCK_TEST(a_response_or_event_arriving_at_a_device_is_dropped_without_a_reply)
         exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::TELEMETRY_EVENT), 0,
                  {}, console_peer(), PROTOCOL_MAJOR, FLAG_EVENT);
     OBDUCK_CHECK(!event_in.has_record);
+}
+
+
+// --- the commit path hands activation to the provisioning component (D-068) ---------------
+
+OBDUCK_TEST(a_commit_hands_the_activator_exactly_the_staged_bytes) {
+    Fixture fixture;
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(2048);
+    const TransactionId transaction = make_transaction_id(0x51);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 4);
+    stage_bundle(fixture, transaction, manifest, bundle);
+
+    const Answer commit = commit_bundle(fixture, transaction, manifest);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(fixture.activator().calls, 1);
+    OBDUCK_CHECK(fixture.activator().staged_read_ok);
+    OBDUCK_CHECK(fixture.activator().staged == bundle);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.activator().revision), static_cast<uint64_t>(4));
+}
+
+OBDUCK_TEST(an_activator_refusal_reaches_the_console_with_its_reason_and_changes_nothing) {
+    Fixture fixture;
+    fixture.complete_hello();
+    ActivationResult refusal;
+    refusal.activated = false;
+    refusal.status = StatusCode::INVALID_ARGUMENT;
+    refusal.detail_code = static_cast<uint32_t>(DetailCode::BUNDLE_CONTENT_INVALID);
+    refusal.reason = "CHANNEL_INVALID";
+    fixture.activator().result = refusal;
+
+    const std::vector<uint8_t> bundle = bundle_bytes(1500);
+    const TransactionId transaction = make_transaction_id(0x52);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 4);
+    stage_bundle(fixture, transaction, manifest, bundle);
+
+    const Answer commit = commit_bundle(fixture, transaction, manifest);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::INVALID_ARGUMENT));
+    ResponseStatus preamble;
+    OBDUCK_CHECK(decode_response_preamble(commit.payload.data(), commit.payload.size(), preamble));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(preamble.detail_code),
+                    static_cast<uint64_t>(DetailCode::BUNDLE_CONTENT_INVALID));
+    // The operator is told which rule, not just that something failed.
+    OBDUCK_CHECK(preamble.human_detail.equals("CHANNEL_INVALID"));
+
+    // Nothing moved, and the dead transaction is not left looking committable.
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+}
+
+OBDUCK_TEST(a_build_without_an_activator_refuses_to_commit_rather_than_pretending) {
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_HUB, false);
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(1024);
+    const TransactionId transaction = make_transaction_id(0x53);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 4);
+    stage_bundle(fixture, transaction, manifest, bundle);
+
+    const Answer commit = commit_bundle(fixture, transaction, manifest);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status),
+                    static_cast<uint64_t>(StatusCode::UNSUPPORTED));
+    ResponseStatus preamble;
+    OBDUCK_CHECK(decode_response_preamble(commit.payload.data(), commit.payload.size(), preamble));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(preamble.detail_code),
+                    static_cast<uint64_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(0));
+}
+
+OBDUCK_TEST(a_first_provisioning_adopts_the_stable_id_it_was_assigned) {
+    // A factory-fresh device has no stable ID: the Console assigns one (MVP.md). Until this
+    // commit, Hello kept reporting none for the rest of the boot.
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_HUB, true, false);
+    fixture.complete_hello();
+    OBDUCK_CHECK(fixture.dispatcher().device().device_id.empty());
+
+    const std::vector<uint8_t> bundle = bundle_bytes(1024);
+    const TransactionId transaction = make_transaction_id(0x54);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 4);
+    stage_bundle(fixture, transaction, manifest, bundle);
+
+    const Answer commit = commit_bundle(fixture, transaction, manifest);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(fixture.dispatcher().device().device_id.equals(manifest.target_device_id));
+}
+
+OBDUCK_TEST(the_detail_registry_agrees_with_the_authority_corpus_in_both_directions) {
+    // The Console checks its registry against usb_authority_v1.json; until now the firmware did
+    // not, so its enum could drift unseen. Every name here must be in the file with the same
+    // value, and the file must hold no name this list lacks.
+    struct Entry {
+        const char* name;
+        DetailCode value;
+    };
+    const Entry entries[] = {
+        {"NONE", DetailCode::NONE},
+        {"LOCAL_USB_ONLY", DetailCode::LOCAL_USB_ONLY},
+        {"GAUGE_MAY_NOT_MUTATE", DetailCode::GAUGE_MAY_NOT_MUTATE},
+        {"HUB_ONLY", DetailCode::HUB_ONLY},
+        {"NOT_IMPLEMENTED_IN_THIS_BUILD", DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD},
+        {"HELLO_REQUIRED", DetailCode::HELLO_REQUIRED},
+        {"MALFORMED_PAYLOAD", DetailCode::MALFORMED_PAYLOAD},
+        {"WRONG_TARGET", DetailCode::WRONG_TARGET},
+        {"UNSUPPORTED_BUNDLE_FORMAT", DetailCode::UNSUPPORTED_BUNDLE_FORMAT},
+        {"ROLLBACK_REVISION", DetailCode::ROLLBACK_REVISION},
+        {"BUNDLE_TOO_LARGE", DetailCode::BUNDLE_TOO_LARGE},
+        {"TRANSACTION_BUSY", DetailCode::TRANSACTION_BUSY},
+        {"NO_TRANSACTION", DetailCode::NO_TRANSACTION},
+        {"TRANSACTION_MISMATCH", DetailCode::TRANSACTION_MISMATCH},
+        {"NON_CONTIGUOUS_CHUNK", DetailCode::NON_CONTIGUOUS_CHUNK},
+        {"OVERLAP_CONFLICT", DetailCode::OVERLAP_CONFLICT},
+        {"INCOMPLETE_BUNDLE", DetailCode::INCOMPLETE_BUNDLE},
+        {"DIGEST_MISMATCH", DetailCode::DIGEST_MISMATCH},
+        {"DECLARED_SIZE_MISMATCH", DetailCode::DECLARED_SIZE_MISMATCH},
+        {"DICTIONARY_MISMATCH", DetailCode::DICTIONARY_MISMATCH},
+        {"RATE_REQUIRED", DetailCode::RATE_REQUIRED},
+        {"INVALID_IDENTIFIER", DetailCode::INVALID_IDENTIFIER},
+        {"UNKNOWN_MESSAGE_TYPE", DetailCode::UNKNOWN_MESSAGE_TYPE},
+        {"BUNDLE_CONTENT_INVALID", DetailCode::BUNDLE_CONTENT_INVALID},
+        {"CONFIGURATION_STORE_FAILED", DetailCode::CONFIGURATION_STORE_FAILED},
+    };
+    const JsonValue codes = load_vector("usb_authority_v1.json").at("detail_codes");
+    for (const Entry& entry : entries) {
+        OBDUCK_CHECK(codes.has(entry.name));
+        OBDUCK_CHECK_EQ(std::string(entry.name) + "=" + std::to_string(codes.at(entry.name).as_uint64()),
+                        std::string(entry.name) + "=" + std::to_string(static_cast<uint32_t>(entry.value)));
+    }
+    OBDUCK_CHECK_EQ(codes.size(), sizeof(entries) / sizeof(entries[0]));
 }

@@ -43,7 +43,8 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
     : origin_(config.origin),
       device_(config.device),
       staging_(config.staging),
-      digest_(config.digest) {
+      digest_(config.digest),
+      activator_(config.activator) {
     if (staging_ != nullptr && device_.max_bundle_bytes == 0) {
         device_.max_bundle_bytes = static_cast<uint32_t>(staging_->capacity());
     }
@@ -88,6 +89,32 @@ Dispatcher::Reply Dispatcher::make_status_reply(uint16_t message_type, uint32_t 
     ResponseStatus preamble;
     preamble.status = static_cast<uint32_t>(status);
     preamble.detail_code = detail_code;
+
+    uint8_t payload[RESPONSE_STATUS_PAYLOAD_BUFFER] = {};
+    std::size_t payload_length = 0;
+    if (!encode_status_only_payload(preamble, payload, sizeof(payload), payload_length)) {
+        return Reply();
+    }
+    Reply reply = make_reply(message_type, request_id, payload, payload_length);
+    reply.status = static_cast<uint32_t>(status);
+    return reply;
+}
+
+Dispatcher::Reply Dispatcher::make_refusal_reply(uint16_t message_type, uint32_t request_id,
+                                                 StatusCode status, uint32_t detail_code,
+                                                 const char* reason) {
+    ResponseStatus preamble;
+    preamble.status = static_cast<uint32_t>(status);
+    preamble.detail_code = detail_code;
+    // A reason longer than the field is shortened rather than dropped: it is a label for a
+    // person, and the machine-readable part is the detail code.
+    if (reason != nullptr) {
+        std::size_t length = 0;
+        while (reason[length] != '\0' && length < preamble.human_detail.MAX_CHARS) {
+            ++length;
+        }
+        preamble.human_detail.assign(reason, length);
+    }
 
     uint8_t payload[RESPONSE_STATUS_PAYLOAD_BUFFER] = {};
     std::size_t payload_length = 0;
@@ -653,8 +680,31 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
         return make_status_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
                                  static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH));
     } else {
-        // Atomic activation: everything above passed, so the active slot switches here and
-        // nowhere else.
+        // The bytes are exactly what the manifest named. Whether they are an acceptable
+        // configuration is the activator's decision (D-068), and a build without one refuses
+        // rather than reporting an activation that persists nothing.
+        if (activator_ == nullptr) {
+            return make_status_reply(
+                type, request_id, StatusCode::UNSUPPORTED,
+                static_cast<uint32_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
+        }
+        const ActivationResult activation = activator_->activate(
+            *staging_, static_cast<std::size_t>(staged_next_offset_), staged_manifest_);
+
+        // The transaction is over either way. A refused bundle does not become acceptable on
+        // a retry, and after a storage failure only a reconnecting Hello can say what runs.
+        staging_->clear();
+        staging_active_ = false;
+        staged_next_offset_ = 0;
+        if (!activation.activated) {
+            return make_refusal_reply(type, request_id, activation.status,
+                                      activation.detail_code, activation.reason);
+        }
+
+        // Atomic activation: the activator has persisted it, so the in-memory view follows.
+        // A first provisioning assigns the stable ID, and Hello must report it from now on,
+        // not only after the next boot.
+        device_.device_id = staged_manifest_.target_device_id;
         device_.project_id = staged_manifest_.project_id;
         device_.project_revision = staged_manifest_.project_revision;
         ++device_.state_revision;

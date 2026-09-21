@@ -252,6 +252,14 @@ a rollback, carries exactly its role's sections, holds only non-zero 32-byte key
 16-byte stable IDs and unicast 6-byte MACs, names a channel from 1 to 11, and carries a
 dictionary that parses. Roster IDs must be unique and must not repeat the Hub's own.
 
+A content refusal carries detail code `BUNDLE_CONTENT_INVALID`, and `human_detail` names the
+rule that failed. An acceptable bundle that could not be persisted carries
+`CONFIGURATION_STORE_FAILED`; the Console then trusts the revision the next `Hello` reports.
+Decoding, target, format and rollback refusals keep the codes `BeginProvision` already uses.
+
+On a factory-fresh device the manifest's target stable ID is an assignment, not a match: the
+device has none until this commit, and adopts that one from the moment the commit succeeds.
+
 ### Transaction sequence
 
 1. `Hello` confirms target identity/capacity and returns any pending transaction.

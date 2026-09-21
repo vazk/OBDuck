@@ -70,7 +70,13 @@ enum class DetailCode : uint32_t {
     DICTIONARY_MISMATCH = 19,
     RATE_REQUIRED = 20,
     INVALID_IDENTIFIER = 21,
-    UNKNOWN_MESSAGE_TYPE = 22
+    UNKNOWN_MESSAGE_TYPE = 22,
+    // D-068: the bundle arrived intact and one of its content rules refused it. The
+    // response's human_detail names the rule, such as "CHANNEL_INVALID".
+    BUNDLE_CONTENT_INVALID = 23,
+    // The bundle was acceptable and could not be persisted. The previous configuration is still
+    // active in this boot; a reconnecting Hello reports which revision the next boot runs.
+    CONFIGURATION_STORE_FAILED = 24
 };
 
 // The bundle format this build understands.
@@ -167,11 +173,35 @@ struct DeviceState {
     uint32_t max_bundle_bytes = 0;
 };
 
+// The one decision the commit path does not make itself: whether a staged bundle whose length
+// and SHA-256 have verified is an acceptable configuration, and making it active if so. The
+// provisioning component implements this and this component only calls it, so a protocol
+// component never needs to know what a configuration is (D-068).
+struct ActivationResult {
+    bool activated = false;
+    StatusCode status = StatusCode::OK;
+    uint32_t detail_code = 0;
+    // Shown to the operator: a rule name, never a secret or a value from the bundle.
+    const char* reason = "";
+};
+
+class ConfigurationActivator {
+public:
+    virtual ~ConfigurationActivator() = default;
+    // `staging` holds exactly `length` verified bytes. Must leave the active configuration
+    // untouched unless it returns activated.
+    virtual ActivationResult activate(const StagingStore& staging, std::size_t length,
+                                      const BundleManifest& manifest) = 0;
+};
+
 struct DispatcherConfig {
     TransportOrigin origin = TransportOrigin::LOCAL_USB;
     DeviceState device;
     StagingStore* staging = nullptr;
     Digest* digest = nullptr;
+    // Required for CommitProvision to succeed. A build without one refuses commits rather than
+    // reporting an activation that persists nothing.
+    ConfigurationActivator* activator = nullptr;
 };
 
 // Bounded idempotency cache. docs/17-mvp-usb-protocol.md: during one USB connection the
@@ -241,6 +271,9 @@ private:
                      std::size_t payload_length);
     Reply make_status_reply(uint16_t message_type, uint32_t request_id, StatusCode status,
                             uint32_t detail_code);
+    // A status reply that also names the rule that refused, for the operator to read.
+    Reply make_refusal_reply(uint16_t message_type, uint32_t request_id, StatusCode status,
+                             uint32_t detail_code, const char* reason);
     Reply version_mismatch_reply(uint32_t request_id);
 
     Reply handle_hello(const ValidationResult& validation);
@@ -273,6 +306,7 @@ private:
     DeviceState device_;
     StagingStore* staging_ = nullptr;
     Digest* digest_ = nullptr;
+    ConfigurationActivator* activator_ = nullptr;
 
     bool hello_completed_ = false;
     bool telemetry_subscribed_ = false;

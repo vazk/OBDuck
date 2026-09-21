@@ -1625,3 +1625,20 @@ MVP's Console authority is physical USB possession, so no bundle carries `projec
 The dictionary parser lives in `gauge_ui` today, and the Hub needs it too. The validator
 therefore takes it as an injected interface, like the digest and staging store in
 `dispatcher.hpp`, rather than making the provisioning component depend on a display component.
+
+**A refusal is reported coarsely to the machine and precisely to the operator.** The detail
+registry keeps its existing codes where they fit: a bundle that does not decode is
+`MALFORMED_PAYLOAD`, the wrong device or role is `WRONG_TARGET`, an unknown format is
+`UNSUPPORTED_BUNDLE_FORMAT`, and a rollback is `ROLLBACK_REVISION`. Two codes are appended:
+`BUNDLE_CONTENT_INVALID` (23) for every other content rule, and `CONFIGURATION_STORE_FAILED`
+(24) for an acceptable bundle that could not be persisted. The response's `human_detail` names
+the exact rule, such as `CHANNEL_INVALID`, so a Console can say what to fix without the
+registry growing a code per rule. A store failure is reported as a failure even though the next
+boot may run the new configuration, and the Console trusts the revision a reconnecting `Hello`
+reports over the commit's reply, as transaction step 6 already requires.
+
+The commit path in `usb_protocol` does not know what a configuration is. It hands the staged,
+digest-verified bytes to an injected activator, which the provisioning component implements, and
+a build with no activator refuses every commit rather than reporting an activation that
+persists nothing. A first provisioning also adopts the stable ID the manifest assigns, so
+`Hello` reports it for the rest of that boot and not only after the next one.
