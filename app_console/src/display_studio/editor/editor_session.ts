@@ -21,6 +21,23 @@ export interface EditorSessionOptions {
     history_limit?: number;
 }
 
+export interface EditorWidgetUpdate {
+    label?: string;
+    style_id?: string;
+    signal?: Partial<GaugeInstance["signal"]>;
+    scale?: Partial<GaugeInstance["scale"]>;
+    bounds?: Partial<GaugeInstance["bounds"]>;
+}
+
+export type EditorLayerTarget = "back" | "front";
+export type EditorAlignment = "bottom" | "horizontal_center" | "left" | "right" | "top" | "vertical_center";
+export type EditorDistributionAxis = "horizontal" | "vertical";
+
+export interface EditorStyleUpdate {
+    name?: string;
+    colors?: Partial<DisplayDocument["styles"][number]["colors"]>;
+}
+
 export type EditorEditResult =
     | { changed: true }
     | {
@@ -28,12 +45,15 @@ export type EditorEditResult =
           reason:
               | "bounds_invalid"
               | "clipboard_empty"
+              | "color_invalid"
               | "duplicate_widget_id"
               | "no_change"
               | "no_selection"
               | "nothing_to_redo"
               | "nothing_to_undo"
-              | "view_not_found";
+              | "style_not_found"
+              | "view_not_found"
+              | "widget_not_found";
       };
 
 interface HistorySnapshot {
@@ -178,6 +198,14 @@ export class EditorSession {
             .map((widget) => widget.id);
     }
 
+    rename_document(name: string): EditorEditResult {
+        if (name === this.#document.name) {
+            return { changed: false, reason: "no_change" };
+        }
+        this.#commit({ ...this.#document, name }, this.#selected_widget_ids);
+        return { changed: true };
+    }
+
     add_widget(widget: GaugeInstance): EditorEditResult {
         const view = this.#required_view();
         if (this.#document.views.some((candidate) => candidate.widgets.some((item) => item.id === widget.id))) {
@@ -190,6 +218,150 @@ export class EditorSession {
 
         const next_view: DisplayView = { ...view, widgets: [...view.widgets, clone_widget(widget)] };
         this.#commit(this.#replace_view(next_view), [widget.id]);
+        return { changed: true };
+    }
+
+    update_widget(widget_id: string, update: EditorWidgetUpdate): EditorEditResult {
+        const view = this.#required_view();
+        const current = view.widgets.find((widget) => widget.id === widget_id);
+        if (current === undefined) {
+            return { changed: false, reason: "widget_not_found" };
+        }
+
+        const next: GaugeInstance = {
+            ...clone_widget(current),
+            ...(update.label === undefined ? {} : { label: update.label }),
+            ...(update.style_id === undefined ? {} : { style_id: update.style_id }),
+            signal: { ...current.signal, ...update.signal },
+            scale: { ...current.scale, ...update.scale },
+            bounds: { ...current.bounds, ...update.bounds }
+        };
+        const profile = this.#required_profile();
+        if (!bounds_fit_panel(next.bounds, profile.width_px, profile.height_px)) {
+            return { changed: false, reason: "bounds_invalid" };
+        }
+        if (JSON.stringify(next) === JSON.stringify(current)) {
+            return { changed: false, reason: "no_change" };
+        }
+
+        const next_view: DisplayView = {
+            ...view,
+            widgets: view.widgets.map((widget) => widget.id === widget_id ? next : clone_widget(widget))
+        };
+        this.#commit(this.#replace_view(next_view), this.#selected_widget_ids);
+        return { changed: true };
+    }
+
+    update_style(style_id: string, update: EditorStyleUpdate): EditorEditResult {
+        const current = this.#document.styles.find((style) => style.id === style_id);
+        if (current === undefined) {
+            return { changed: false, reason: "style_not_found" };
+        }
+        const colors = { ...current.colors, ...update.colors };
+        if (Object.values(colors).some((color) => !Number.isInteger(color) || color < 0 || color > 0xffffff)) {
+            return { changed: false, reason: "color_invalid" };
+        }
+        const next = { ...current, ...(update.name === undefined ? {} : { name: update.name }), colors };
+        if (JSON.stringify(next) === JSON.stringify(current)) {
+            return { changed: false, reason: "no_change" };
+        }
+        this.#commit({
+            ...this.#document,
+            styles: this.#document.styles.map((style) => style.id === style_id ? next : style)
+        }, this.#selected_widget_ids);
+        return { changed: true };
+    }
+
+    align_selection(alignment: EditorAlignment): EditorEditResult {
+        const view = this.#required_view();
+        const widgets = selected_widgets(view, this.#selected_widget_ids);
+        if (widgets.length < 2) {
+            return { changed: false, reason: "no_selection" };
+        }
+        const left = Math.min(...widgets.map((widget) => widget.bounds.x));
+        const top = Math.min(...widgets.map((widget) => widget.bounds.y));
+        const right = Math.max(...widgets.map((widget) => widget.bounds.x + widget.bounds.width));
+        const bottom = Math.max(...widgets.map((widget) => widget.bounds.y + widget.bounds.height));
+        const horizontal_center = (left + right) / 2;
+        const vertical_center = (top + bottom) / 2;
+        const selected = new Set(this.#selected_widget_ids);
+        const next_widgets = view.widgets.map((widget) => {
+            if (!selected.has(widget.id)) {
+                return clone_widget(widget);
+            }
+            const x = alignment === "left"
+                ? left
+                : alignment === "right"
+                    ? right - widget.bounds.width
+                    : alignment === "horizontal_center"
+                        ? Math.round(horizontal_center - widget.bounds.width / 2)
+                        : widget.bounds.x;
+            const y = alignment === "top"
+                ? top
+                : alignment === "bottom"
+                    ? bottom - widget.bounds.height
+                    : alignment === "vertical_center"
+                        ? Math.round(vertical_center - widget.bounds.height / 2)
+                        : widget.bounds.y;
+            return { ...clone_widget(widget), bounds: { ...widget.bounds, x, y } };
+        });
+        if (next_widgets.every((widget, index) => JSON.stringify(widget.bounds) === JSON.stringify(view.widgets[index]?.bounds))) {
+            return { changed: false, reason: "no_change" };
+        }
+        this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
+        return { changed: true };
+    }
+
+    distribute_selection(axis: EditorDistributionAxis): EditorEditResult {
+        const view = this.#required_view();
+        const widgets = [...selected_widgets(view, this.#selected_widget_ids)];
+        if (widgets.length < 3) {
+            return { changed: false, reason: "no_change" };
+        }
+        const horizontal = axis === "horizontal";
+        widgets.sort((left, right) => horizontal
+            ? left.bounds.x - right.bounds.x
+            : left.bounds.y - right.bounds.y);
+        const first = widgets[0]!;
+        const last = widgets[widgets.length - 1]!;
+        const start = horizontal ? first.bounds.x : first.bounds.y;
+        const end = horizontal
+            ? last.bounds.x + last.bounds.width
+            : last.bounds.y + last.bounds.height;
+        const occupied = widgets.reduce((sum, widget) =>
+            sum + (horizontal ? widget.bounds.width : widget.bounds.height), 0);
+        const gap = (end - start - occupied) / (widgets.length - 1);
+        let cursor = start;
+        const replacement_by_id = new Map<string, GaugeInstance>();
+        widgets.forEach((widget) => {
+            const bounds = horizontal
+                ? { ...widget.bounds, x: Math.round(cursor) }
+                : { ...widget.bounds, y: Math.round(cursor) };
+            replacement_by_id.set(widget.id, { ...clone_widget(widget), bounds });
+            cursor += (horizontal ? widget.bounds.width : widget.bounds.height) + gap;
+        });
+        const next_widgets = view.widgets.map((widget) => replacement_by_id.get(widget.id) ?? clone_widget(widget));
+        if (next_widgets.every((widget, index) => JSON.stringify(widget.bounds) === JSON.stringify(view.widgets[index]?.bounds))) {
+            return { changed: false, reason: "no_change" };
+        }
+        this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
+        return { changed: true };
+    }
+
+    reorder_selection(target: EditorLayerTarget): EditorEditResult {
+        const view = this.#required_view();
+        if (this.#selected_widget_ids.length === 0) {
+            return { changed: false, reason: "no_selection" };
+        }
+        const selected_ids = new Set(this.#selected_widget_ids);
+        const selected = view.widgets.filter((widget) => selected_ids.has(widget.id)).map(clone_widget);
+        const unselected = view.widgets.filter((widget) => !selected_ids.has(widget.id)).map(clone_widget);
+        const widgets = target === "front" ? [...unselected, ...selected] : [...selected, ...unselected];
+        if (widgets.every((widget, index) => widget.id === view.widgets[index]?.id)) {
+            return { changed: false, reason: "no_change" };
+        }
+
+        this.#commit(this.#replace_view({ ...view, widgets }), this.#selected_widget_ids);
         return { changed: true };
     }
 

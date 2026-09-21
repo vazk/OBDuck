@@ -9,9 +9,8 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 ## Current status
 
 - Completed phases: Phase 1 — Console domain model and validation; Phase 2 — deterministic
-  bundle intermediate representation and mock service boundary.
-- Current phase: Phase 3 — editor and preview. The framework-independent editor-session core is
-  implemented; the visual shell and canvas preview remain.
+  bundle intermediate representation and mock service boundary; Phase 3 — editor and preview.
+- Next phase: Phase 4 — firmware layout parity.
 - Starting commit: `f7cf2e1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
@@ -66,26 +65,40 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   authored layer order, and bounded undo/redo history without introducing a visual dependency.
 - Added six editor-session tests covering round and portrait profiles, relative multi-selection
   movement, paste order and IDs, deletion, and undo/redo.
+- Recorded the confirmed audience, quiet/precise/crafted tone, Tatch-inspired warm neutral design
+  language, limited UX palette, dual themes, and accessibility constraints in `.impeccable.md`.
+- Added pinned, MIT-licensed `esbuild@0.27.0` as a build-only dependency so the sandboxed renderer
+  can import the real display model and editor core without adding React, Konva, or a UI kit.
+- Replaced the W0 placeholder with a responsive three-region Display Studio in light and dark
+  modes: gauge library and layers, exact AMOLED workbench, and focused property inspector.
+- Added exact 466 x 466 circular and 280 x 456 portrait previews with visible safe areas, true-black
+  panel surfaces, profile/controller selection, and two starter views for each geometry.
+- Wired add, selection, shift multi-selection, pointer movement, 1/8 px keyboard movement, grid
+  snapping, panel clamping, copy/paste, delete-with-undo, front/back layer movement, alignment,
+  distribution, and bounded undo/redo to `EditorSession`.
+- Added signal and style selection, geometry and scale editing, and shared gauge-style color editing.
+- Added deterministic normal, limit, stale, and no-data preview scenarios whose state is always
+  labeled in text rather than communicated by color alone.
+- Added per-profile local autosave, explicit in-session mock-service saves, and editable JSON
+  export/import. No device transfer or bundle bytes are implied by the Save draft action.
+- Preserved host diagnostics behind a compact status drawer and retained the context-isolated
+  preload/IPC boundary.
+- Captured and visually reviewed a light round editor and dark portrait editor in real Electron.
+  The review caught and corrected starter rectangles that fit the square bounds but crossed the
+  round panel's visible chord.
+- Expanded editor-session coverage to 11 tests, including inspector updates, document naming,
+  layer ordering, alignment/distribution, and shared style palette edits.
 
 ## In progress
 
-Phase 3 is in progress. The editor-session core is complete and verified. The application shell,
-widget palette, property inspector, exact round/portrait canvas previews, and interactive canvas
-bindings have not started because they require the pending design context below.
+No Phase 3 code is partial. The no-hardware exit gate is met: a user can create, edit, locally
+persist, reopen, export/import, and preview multi-gauge layouts for both target geometries.
 
-## Pending user design context
+## Design context
 
-The UI implementation phase is intentionally gated on explicit design context. Record the answers
-in `.impeccable.md` before changing the editor interface:
-
-- Primary user and their working context.
-- Three brand/personality words and the intended emotional response.
-- Light, dark, or both; any required or forbidden colors.
-- Reference and anti-reference applications, if any.
-- Accessibility target beyond keyboard use, visible focus, reduced motion, and non-color-only
-  states.
-
-This does not block domain, compiler, protocol, firmware, or hardware-foundation work.
+The user confirmed a visually simple, aesthetically pleasing interface with a limited UX palette,
+light and dark themes, and colors, typography, and interaction character inspired by Tatch. The
+durable interpretation is in `.impeccable.md`; it is inspiration, not copied layout or branding.
 
 ## Known boundaries and blockers
 
@@ -105,7 +118,7 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 ## Resume checklist
 
 1. Run `git status --short` and read the latest entries in this file.
-2. Confirm the pending design context and write `.impeccable.md` before changing the editor UI.
+2. Read `.impeccable.md` before changing the editor UI.
 3. Run from `app_console`: `npm run typecheck`, `npm run lint`, and `npm test`.
 4. Update the completed/in-progress sections, test results, changed paths, and next exact action.
 5. Do not claim a physical display result until it is observed and recorded on the named board
@@ -115,9 +128,11 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
-- Focused Gauge UX tests: 5 files, 26 tests passed.
-- Full Console suite after the Phase 3 editor core: 17 files, 249 tests passed.
+- Focused Gauge UX tests: 5 files, 31 tests passed.
+- Full Console suite after the Phase 3 editor and preview: 17 files, 254 tests passed.
 - `npm run build`: passed.
+- `npm run verify:host`: passed in real Electron 41.10.7, including the preload bridge, renderer,
+  protected store, and serial enumeration.
 - Schema toolchain: 149 tests passed.
 - `make schema-validate`: passed, including generated-artifact, nanopb, and vendored-runtime checks.
 - `git diff --check`: passed.
@@ -144,6 +159,18 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 - `app_console/src/display_studio/signals/catalog.test.ts`
 - `app_console/src/display_studio/editor/editor_session.ts`
 - `app_console/src/display_studio/editor/editor_session.test.ts`
+- `app_console/src/renderer/index.html`
+- `app_console/src/renderer/renderer.css`
+- `app_console/src/renderer/renderer.ts`
+- `app_console/src/main/console_window.ts`
+- `app_console/scripts/bundle_renderer.mjs`
+- `app_console/scripts/capture_renderer.cjs`
+- `app_console/package.json`
+- `app_console/package-lock.json`
+- `app_console/README.md`
+- `.impeccable.md`
+- `versions.json`
+- `docs/07-libraries.md`
 - `tools/gen_schema.py`
 - `tools/tests/test_generated_builds.py`
 - `tools/tests/test_generator.py`
@@ -153,7 +180,6 @@ This does not block domain, compiler, protocol, firmware, or hardware-foundation
 
 ## Next exact action
 
-Obtain the pending design-context answers, write `.impeccable.md`, and continue Phase 3 with the
-editor application shell and exact round/portrait canvas previews backed by
-`InMemoryDisplayService` and `EditorSession`. Do not add device transport, bundle bytes, or a visual
-dependency before the interaction spike and license check.
+Begin Phase 4 with host-tested C++ layout parity against the deterministic IR. Keep device transfer,
+bundle bytes, and physical-display claims out of scope until the later format decision and hardware
+bring-up gates are met.

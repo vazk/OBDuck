@@ -10,8 +10,10 @@ import { default_store_file_path, SecretStore } from "../secret_store/secret_sto
 import { IPC_LIST_USB_DEVICES, IPC_SECRET_STORE_STATUS } from "./ipc_channels";
 import type { SecretStoreStatus } from "./ipc_channels";
 
-const WINDOW_WIDTH = 1024;
-const WINDOW_HEIGHT = 720;
+const WINDOW_WIDTH = 1280;
+const WINDOW_HEIGHT = 820;
+const WINDOW_MINIMUM_WIDTH = 760;
+const WINDOW_MINIMUM_HEIGHT = 640;
 
 /**
  * Report whether the OS protected-secret store is usable, without touching any secret.
@@ -54,6 +56,8 @@ export const create_console_window = (options: { show?: boolean } = {}): Browser
     const window = new BrowserWindow({
         width: WINDOW_WIDTH,
         height: WINDOW_HEIGHT,
+        minWidth: WINDOW_MINIMUM_WIDTH,
+        minHeight: WINDOW_MINIMUM_HEIGHT,
         show: options.show ?? true,
         title: "OBDuck Console",
         webPreferences: {

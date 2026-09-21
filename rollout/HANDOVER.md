@@ -41,7 +41,7 @@ Expected result, all passing:
 |---|---|
 | Host C++ tests | 23 executables, 290 cases, after the vendored mbedTLS manifest check |
 | Schema tests | 149 tests |
-| Console tests | 17 files, 249 tests |
+| Console tests | 17 files, 254 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 These numbers are the integrated state on `main`. The firmware build may need to run outside a
@@ -57,9 +57,10 @@ The two formerly parallel tracks are now merged on `main`. There is still no git
 | `9bd3a22` | Gauge UX phases 1 and 2: Console display-authoring model, compiler IR, signal catalog and mock service | `GAUGE-UX-plan.md` and `GAUGE-UX-progress.md` hold its plan and its resumable log |
 | `b6604ff` | Merge of packages R4 and R5: RT decision, Console protocol hardening and firmware codec cutoff | The six-commit `r5-parallel` track was merged after the Gauge UX checkpoint |
 
-Gauge UX Phase 3 has started with framework-independent editor-session mechanics under
-`app_console/src/display_studio/editor/`. Its visual shell remains gated on the design context
-listed in `GAUGE-UX-progress.md`.
+Gauge UX Phase 3 is complete. Its editor-session mechanics live under
+`app_console/src/display_studio/editor/`, and the sandboxed light/dark editor shell is in
+`app_console/src/renderer/`. `GAUGE-UX-progress.md` records the exact capability boundary and
+remaining hardware limitations.
 
 `make help` lists every command. CI runs the same commands, so a private invocation will
 drift from CI.
@@ -98,7 +99,7 @@ before you debug a build failure. These four caused real failures in the last se
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 | Package R4, the RT decision | The design half is done. `469e32e` records D-066, the RT body is the fixed layout, and rewrites the current-state documents and the bench to match. Vector classes 3 to 5 and the two-board measurements remain |
 | Package R5, hardening and cleanup | Four of its five items are merged on `main`, listed below. The codec cutoff is half done: firmware yes, Console not started |
-| Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 editor-session mechanics have started. See `GAUGE-UX-progress.md` |
+| Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. See `GAUGE-UX-progress.md` |
 
 ### What R5 has landed, in order
 

@@ -119,6 +119,86 @@ describe("EditorSession", () => {
         expect(session.state().selected_widget_ids).toEqual(["remove"]);
     });
 
+    it("updates inspector fields as one undoable edit and rejects out-of-panel bounds", () => {
+        const session = new EditorSession(document_with([widget("editable", 0, 0)]));
+        session.select_widgets(["editable"]);
+
+        expect(session.update_widget("editable", {
+            label: "Speed",
+            signal: { signal_name: "vehicle_speed", expected_unit: "kph" },
+            bounds: { x: 24, y: 32, width: 120, height: 80 }
+        })).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]).toMatchObject({
+            label: "Speed",
+            signal: { signal_name: "vehicle_speed", expected_unit: "kph" },
+            bounds: { x: 24, y: 32, width: 120, height: 80 }
+        });
+
+        expect(session.update_widget("editable", { bounds: { x: 460 } })).toEqual({
+            changed: false,
+            reason: "bounds_invalid"
+        });
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]!.label).toBe("EDITABLE");
+    });
+
+    it("moves a multi-selection to the front without changing its internal layer order", () => {
+        const session = new EditorSession(document_with([
+            widget("one", 0, 0),
+            widget("two", 110, 0),
+            widget("three", 220, 0)
+        ]));
+        session.select_widgets(["one", "two"]);
+
+        expect(session.reorder_selection("front")).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((item) => item.id)).toEqual([
+            "three",
+            "one",
+            "two"
+        ]);
+        expect(session.reorder_selection("front")).toEqual({ changed: false, reason: "no_change" });
+    });
+
+    it("renames the document without discarding selection or undo history", () => {
+        const session = new EditorSession(document_with([widget("selected", 0, 0)]));
+        session.select_widgets(["selected"]);
+
+        expect(session.rename_document("Track layout")).toEqual({ changed: true });
+        expect(session.state().document.name).toBe("Track layout");
+        expect(session.state().selected_widget_ids).toEqual(["selected"]);
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.state().document.name).toBe("Editor test");
+    });
+
+    it("aligns and distributes selected widgets while preserving authored layer order", () => {
+        const session = new EditorSession(document_with([
+            widget("one", 10, 20, 40, 40),
+            widget("two", 90, 60, 40, 40),
+            widget("three", 210, 100, 40, 40)
+        ]));
+        session.select_widgets(["one", "two", "three"]);
+
+        expect(session.align_selection("top")).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((item) => item.bounds.y)).toEqual([20, 20, 20]);
+        expect(session.distribute_selection("horizontal")).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((item) => item.bounds.x)).toEqual([10, 110, 210]);
+        expect(session.state().document.views[0]!.widgets.map((item) => item.id)).toEqual(["one", "two", "three"]);
+    });
+
+    it("updates a shared style palette as one undoable edit", () => {
+        const session = new EditorSession(document_with([widget("styled", 0, 0)]));
+
+        expect(session.update_style("technical-number", { colors: { accent_rgb: 0x123456 } })).toEqual({
+            changed: true
+        });
+        expect(session.state().document.styles.find((style) => style.id === "technical-number")!.colors.accent_rgb)
+            .toBe(0x123456);
+        expect(session.update_style("technical-number", { colors: { accent_rgb: -1 } })).toEqual({
+            changed: false,
+            reason: "color_invalid"
+        });
+    });
+
     it("rejects invalid edits without adding history", () => {
         const session = new EditorSession(document_with([widget("existing", 0, 0)]));
 

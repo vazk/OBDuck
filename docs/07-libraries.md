@@ -130,6 +130,7 @@ dependency to track.
 |---|---|
 | `node-serialport` | ✅ CDC-ACM from Electron, cross-platform. Watch out for native-module rebuild pain — use prebuilds. |
 | `ts-proto` or `protobufjs` | ✅ Decode the same `.proto` the firmware uses. |
+| `esbuild` (MIT) | ✅ Build-time-only renderer bundler. It lets the sandboxed browser entry import the framework-independent display model without adding a runtime UI framework. |
 | WebUSB / `usb` (libusb) | 🤔 Only if you move to a vendor interface for throughput. |
 | `uPlot` / `ECharts` | ✅ For live telemetry plots — `uPlot` in particular handles 60 Hz streaming charts without melting. |
 | SavvyCAN | 📖 Don't rebuild it. Support its protocol and use it. |

@@ -62,8 +62,8 @@
         "version": "22.23.2",
         "minimum": "22.12",
         "npm": "10.9.8",
-        "verified": "nodejs.org release index on 2026-09-20 lists v22.23.2 as the newest 22.x LTS (Jod), bundling npm 10.9.8. Not yet installed on the development host, which still has 20.20.2",
-        "note": "D-058 sets the Console baseline at Node >= 22.12: Node 20 caps Electron at 39.x, whose extract-zip advisories have no overrides remedy. Read by .github/workflows/ci.yml through actions/setup-node, so CI follows this pin with no workflow edit. OUTSTANDING (later code pass): app_console/package.json engines still accepts ^20.19.0 and must be narrowed to the 22.12 floor."
+        "verified": "nodejs.org release index on 2026-09-20 lists v22.23.2 as the newest 22.x LTS (Jod), bundling npm 10.9.8; installed and used for Console verification on the development host",
+        "note": "D-058 sets the Console baseline at Node >= 22.12: Node 20 caps Electron at 39.x, whose extract-zip advisories have no overrides remedy. Read by .github/workflows/ci.yml through actions/setup-node, so CI follows this pin with no workflow edit. app_console/package.json enforces the 22.12 floor."
     },
 
     "electron": {
@@ -71,7 +71,15 @@
         "minimum": "41.7.2",
         "npm_package": "electron@41.10.7",
         "verified": "npm registry on 2026-09-20 lists 41.10.7 as the newest 41.x",
-        "note": "D-058: Electron >= 41.7.2 is the first release clear of the two high-severity extract-zip advisories carried by 39.x, and it requires Node >= 22.12. Belongs in app_console devDependencies at this exact version. OUTSTANDING (later code pass): that file still pins electron 39.8.10, and vitest is held at 4.x for the same Node reason."
+        "note": "D-058: Electron >= 41.7.2 is the first release clear of the two high-severity extract-zip advisories carried by 39.x, and it requires Node >= 22.12. app_console pins this exact version, and the host verification passes on it."
+    },
+
+    "esbuild": {
+        "version": "0.27.0",
+        "npm_package": "esbuild@0.27.0",
+        "license": "MIT",
+        "verified": "npm registry metadata on 2026-09-20",
+        "note": "Build-time-only bundler for the sandboxed Console renderer. It bundles the framework-independent display editor modules into one local browser script; it is not a runtime or firmware dependency."
     },
 
     "cmake": {

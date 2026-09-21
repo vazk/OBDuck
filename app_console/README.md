@@ -45,7 +45,7 @@ Run from this directory, or from the repository root with `npm --prefix app_cons
 | Command | What it does |
 |---|---|
 | `npm ci` | Install exactly the pinned dependency tree. Use this in CI, not `npm install` |
-| `npm run build` | Clean `dist/`, compile TypeScript, copy renderer assets |
+| `npm run build` | Clean `dist/`, compile TypeScript, bundle the sandboxed renderer, copy renderer assets |
 | `npm test` | Vitest unit tests. No Electron, no hardware, no network |
 | `npm run lint` | ESLint, including the repository naming conventions |
 | `npm run typecheck` | Type-check sources *and* tests without emitting |
@@ -166,3 +166,6 @@ behind the choices, not a second place to read the numbers from.
 - **TypeScript** stays on 5.x. TypeScript 7's native port is not yet worth the ecosystem
   churn, particularly against typescript-eslint.
 - **ESLint** stays on 9.x, which is the major typescript-eslint 8 supports.
+- **esbuild** is a build-time-only MIT dependency. It bundles the renderer with the display
+  authoring core so Chromium receives one local script; no bundler or UI framework ships at
+  runtime.

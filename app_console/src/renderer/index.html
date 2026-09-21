@@ -1,25 +1,195 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
     <head>
         <meta charset="utf-8" />
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
-        <title>OBDuck Console</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'"
+        />
+        <title>OBDuck Display Studio</title>
         <link rel="stylesheet" href="renderer.css" />
     </head>
     <body>
-        <h1>OBDuck Console</h1>
-        <p class="subtitle">W0 foundations. No project model, provisioning or telemetry yet.</p>
+        <a class="skip-link" href="#main_content">Skip to editor</a>
 
-        <h2>Host</h2>
-        <p id="host_versions">…</p>
+        <div class="app-shell">
+            <header class="topbar">
+                <div class="brand-lockup" aria-label="OBDuck Console">
+                    <span class="brand-mark" aria-hidden="true">O</span>
+                    <span>
+                        <strong>OBDuck</strong>
+                        <small>Display Studio</small>
+                    </span>
+                </div>
 
-        <h2>Protected secret store</h2>
-        <p id="secret_store_status">…</p>
+                <div class="project-heading">
+                    <span class="eyebrow">Configuration</span>
+                    <label class="sr-only" for="project_name">Configuration name</label>
+                    <input id="project_name" value="Road / track" maxlength="48" />
+                </div>
 
-        <h2>Attached serial devices</h2>
-        <p id="device_summary">…</p>
-        <div id="device_list"></div>
+                <div class="top-actions">
+                    <button id="import_button" class="button quiet" type="button">Import</button>
+                    <button id="export_button" class="button quiet" type="button">Export</button>
+                    <button id="save_button" class="button primary" type="button">Save draft</button>
+                    <button id="theme_toggle" class="icon-button" type="button" aria-label="Switch to dark theme">
+                        <span aria-hidden="true">◐</span>
+                    </button>
+                </div>
+            </header>
 
+            <main id="main_content" class="studio-layout" tabindex="-1">
+                <aside class="library-pane" aria-label="Gauge library and layers">
+                    <section class="pane-section library-section">
+                        <div class="section-heading">
+                            <div>
+                                <span class="eyebrow">Library</span>
+                                <h2>Add a gauge</h2>
+                            </div>
+                            <span id="widget_count" class="count-pill">0 / 8</span>
+                        </div>
+
+                        <div class="gauge-library" aria-label="Gauge types">
+                            <button class="gauge-template" type="button" data-gauge-kind="dial">
+                                <span class="library-preview dial-mark" aria-hidden="true"></span>
+                                <span><strong>Dial</strong><small>Radial range</small></span>
+                            </button>
+                            <button class="gauge-template" type="button" data-gauge-kind="number">
+                                <span class="library-preview number-mark" aria-hidden="true">72</span>
+                                <span><strong>Number</strong><small>Single value</small></span>
+                            </button>
+                            <button class="gauge-template" type="button" data-gauge-kind="bar">
+                                <span class="library-preview bar-mark" aria-hidden="true"></span>
+                                <span><strong>Bar</strong><small>Linear range</small></span>
+                            </button>
+                            <button class="gauge-template" type="button" data-gauge-kind="lamp">
+                                <span class="library-preview lamp-mark" aria-hidden="true"></span>
+                                <span><strong>Lamp</strong><small>Binary state</small></span>
+                            </button>
+                        </div>
+                    </section>
+
+                    <section class="pane-section">
+                        <div class="section-heading compact">
+                            <div>
+                                <span class="eyebrow">Views</span>
+                                <h2>Display pages</h2>
+                            </div>
+                        </div>
+                        <div id="view_list" class="view-list" role="tablist" aria-label="Display views"></div>
+                    </section>
+
+                    <section class="pane-section layers-section">
+                        <div class="section-heading compact">
+                            <div>
+                                <span class="eyebrow">Stack</span>
+                                <h2>Layers</h2>
+                            </div>
+                            <div class="mini-actions">
+                                <button id="send_back_button" class="mini-button" type="button" title="Send selection to back">↓</button>
+                                <button id="bring_front_button" class="mini-button" type="button" title="Bring selection to front">↑</button>
+                            </div>
+                        </div>
+                        <div id="layer_list" class="layer-list" aria-live="polite"></div>
+                    </section>
+                </aside>
+
+                <section class="workspace" aria-label="Display canvas">
+                    <div class="editor-toolbar" aria-label="Editor controls">
+                        <label class="field-inline device-field">
+                            <span>Target</span>
+                            <select id="display_profile"></select>
+                        </label>
+                        <label class="field-inline scenario-field">
+                            <span>Preview</span>
+                            <select id="preview_scenario">
+                                <option value="normal">Live values</option>
+                                <option value="warning">At limit</option>
+                                <option value="stale">Stale data</option>
+                                <option value="missing">No data</option>
+                            </select>
+                        </label>
+                        <label class="toggle-field">
+                            <input id="snap_toggle" type="checkbox" checked />
+                            <span>Snap 8 px</span>
+                        </label>
+                        <span class="toolbar-spacer"></span>
+                        <button id="undo_button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">↶</button>
+                        <button id="redo_button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">↷</button>
+                        <button id="copy_button" class="button quiet compact-button" type="button">Copy</button>
+                        <button id="paste_button" class="button quiet compact-button" type="button">Paste</button>
+                        <button id="delete_button" class="button danger-quiet compact-button" type="button">Delete</button>
+                    </div>
+
+                    <div id="validation_banner" class="validation-banner" role="status">
+                        <span class="status-symbol" aria-hidden="true">✓</span>
+                        <span id="validation_text">Layout valid</span>
+                    </div>
+
+                    <div class="workbench">
+                        <div id="display_stage" class="display-stage">
+                            <div
+                                id="display_panel"
+                                class="display-panel"
+                                role="application"
+                                aria-label="Editable display preview. Use arrow keys to move selected gauges."
+                                tabindex="0"
+                            >
+                                <div class="safe-area" aria-hidden="true"></div>
+                                <div id="widget_layer" class="widget-layer"></div>
+                            </div>
+                        </div>
+                        <div class="canvas-caption">
+                            <span id="panel_dimensions">466 × 466 px</span>
+                            <span>Exact coordinate space · AMOLED black</span>
+                        </div>
+                    </div>
+
+                    <p class="keyboard-hint">
+                        Select a gauge, then use arrow keys to nudge. Hold Shift for 8 px. Shift-click selects more than one.
+                    </p>
+                </section>
+
+                <aside class="inspector-pane" aria-label="Properties inspector">
+                    <div class="section-heading inspector-heading">
+                        <div>
+                            <span class="eyebrow">Inspector</span>
+                            <h2 id="inspector_title">Nothing selected</h2>
+                        </div>
+                        <span id="selection_kind" class="kind-chip" hidden></span>
+                    </div>
+                    <div id="inspector_content" class="inspector-content"></div>
+                </aside>
+            </main>
+
+            <section id="system_drawer" class="system-drawer" hidden aria-label="System status">
+                <div class="system-section">
+                    <span class="eyebrow">Host</span>
+                    <p id="host_versions">…</p>
+                </div>
+                <div class="system-section">
+                    <span class="eyebrow">Protected store</span>
+                    <p id="secret_store_status">…</p>
+                </div>
+                <div class="system-section device-status-section">
+                    <span class="eyebrow">Attached serial devices</span>
+                    <p id="device_summary">…</p>
+                    <div id="device_list"></div>
+                </div>
+            </section>
+
+            <footer class="statusbar">
+                <button id="system_toggle" class="status-button" type="button" aria-expanded="false" aria-controls="system_drawer">
+                    <span class="connection-dot" aria-hidden="true"></span>
+                    <span id="connection_label">Checking devices…</span>
+                </button>
+                <span id="draft_status" class="draft-status">Local draft ready</span>
+            </footer>
+        </div>
+
+        <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+        <input id="import_file" type="file" accept="application/json,.json" hidden />
         <script src="renderer.js"></script>
     </body>
 </html>
