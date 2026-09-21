@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate the committed nanopb sources from `schema/*.proto` (D-059).
 
-    schema/control.proto (+ .options) -> schema/generated/control.pb.{c,h}
-    schema/usb.proto     (+ .options) -> schema/generated/usb.pb.{c,h}
+    schema/control.proto      (+ .options) -> schema/generated/control.pb.{c,h}
+    schema/usb.proto          (+ .options) -> schema/generated/usb.pb.{c,h}
+    schema/provisioning.proto (+ .options) -> schema/generated/provisioning.pb.{c,h}
 
 Usage:
 
@@ -61,9 +62,9 @@ VENDORED_PB_H = os.path.join(
     REPO_ROOT, "lib_firmware", "components", "nanopb", "include", "pb.h"
 )
 
-# Order matters: usb.proto imports control.proto, and both are generated in one
-# protoc invocation so the import resolves without a second proto_path.
-PROTO_FILES = ("control.proto", "usb.proto")
+# Order matters: usb.proto and provisioning.proto import control.proto, and all are
+# generated in one protoc invocation so the import resolves without a second proto_path.
+PROTO_FILES = ("control.proto", "usb.proto", "provisioning.proto")
 GENERATED_SUFFIXES = (".pb.h", ".pb.c")
 
 EXIT_OK = 0

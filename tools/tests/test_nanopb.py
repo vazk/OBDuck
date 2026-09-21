@@ -29,7 +29,10 @@ COMPONENT = os.path.join(
 )
 MANIFEST = os.path.join(COMPONENT, "VENDOR.json")
 GENERATED = os.path.join(support.SCHEMA_DIR, "generated")
-GENERATED_FILES = ("control.pb.h", "control.pb.c", "usb.pb.h", "usb.pb.c")
+GENERATED_FILES = (
+    "control.pb.h", "control.pb.c", "usb.pb.h", "usb.pb.c",
+    "provisioning.pb.h", "provisioning.pb.c",
+)
 
 
 def pinned_tag():

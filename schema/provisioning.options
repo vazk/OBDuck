@@ -1,0 +1,34 @@
+# nanopb options for provisioning.proto.
+#
+# Every bytes, string and repeated field gets a fixed max_size or max_count, so decoding a
+# bundle performs no dynamic allocation. tools/check_proto_options.py fails if a field is
+# added without a bound here, or if a line names a field that does not exist.
+#
+# For a string, max_size is the character budget PLUS ONE, because nanopb's char array carries
+# the terminator. Bytes budgets are exact.
+#
+#     16 B  every stable ID and the project ID (docs/14-wire-format.md)
+#     32 B  every key: the broadcast key and each pair root
+#      6 B  a factory Wi-Fi MAC
+#
+# signal_dictionary is 8192 bytes. The largest dictionary the Gauge parser accepts is one topic
+# of 16 slots in 8 groups; with every name and unit at its maximum length that is about 5 KB of
+# canonical text, and today's is 1.8 KB. The dictionary model bounds every field but `source`,
+# so this is a ceiling with headroom rather than a derived maximum.
+#
+# roster is 8 entries: a project has 2 to 8 Gauges (PROJECT.md).
+#
+# hardware matches BundleManifest.target_hardware in usb.options, so one value has one size.
+
+obduck.provisioning.RosterEntry.device_id                    max_size:16
+obduck.provisioning.RosterEntry.factory_mac                  max_size:6
+obduck.provisioning.RosterEntry.pair_root                    max_size:32
+
+obduck.provisioning.ProvisioningBundle.project_id            max_size:16
+obduck.provisioning.ProvisioningBundle.device_id             max_size:16
+obduck.provisioning.ProvisioningBundle.hardware              max_size:33
+obduck.provisioning.ProvisioningBundle.broadcast_key         max_size:32
+obduck.provisioning.ProvisioningBundle.signal_dictionary     max_size:8192
+obduck.provisioning.ProvisioningBundle.hub_device_id         max_size:16
+obduck.provisioning.ProvisioningBundle.hub_pair_root         max_size:32
+obduck.provisioning.ProvisioningBundle.roster                max_count:8

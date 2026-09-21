@@ -1560,3 +1560,68 @@ argument for nanopb, and it does not outweigh the rest.
 
 Nothing is deployed, so this costs nothing now. If a different body is ever needed, D-053's
 protocol major is the mechanism, and a change before the first release is a number.
+
+## D-067 — The MVP provisioning bundle carries identity, keys, roster, channel and dictionary
+
+`17-mvp-usb-protocol.md` specified the provisioning transaction but not what the bundle it
+transfers contains, beyond "only the records and secrets that device needs". `CommitProvision`
+could therefore verify bytes and activate nothing, and R3 could not write a validator. Step 5
+provisions real keys through this path (D-060), so the gap sat on the critical path to the
+first radio test.
+
+**The bundle is one bounded protobuf message, `ProvisioningBundle` in
+`schema/provisioning.proto`, encoded by nanopb on the firmware and ts-proto on the Console
+exactly as `usb.proto` is. Format 1 carries, for every device: the bundle format, the project ID
+and revision, the target's stable ID, role and hardware string, the ESP-NOW channel, the
+broadcast application key, and the canonical signal dictionary. A Gauge's bundle adds the Hub's
+stable ID and exactly one pair root, the one it shares with the Hub. A Hub's bundle adds the
+roster: one entry per Gauge carrying its stable ID, factory MAC, role and pair root.**
+
+The dictionary travels as its canonical `obduck/sigdict-canonical/v1` text, and the receiving
+device computes its identity from the bytes rather than trusting a declared hash. A Gauge whose
+dictionary disagrees with its Hub's finds out at join, when the authenticated `JoinAccept` binds
+`dict_id` to the Hub's hash (`14-wire-format.md`), and refuses to render: invariant 1, enforced
+where it always was. A dictionary change therefore means re-provisioning each Gauge over USB.
+Pushing the dictionary from the Hub over `ctl` would avoid that, but needs a control message
+that is not specified, and would have put a second decision and a new protocol surface on the
+critical path. It is deferred, not rejected.
+
+A Gauge's bundle does not carry the Hub's radio MAC. `MVP.md` has Gauges learn it from receive
+metadata on the group-authenticated `ProjectBeacon`, and a MAC written at provisioning would be
+a second source for one fact. It does carry the Hub's stable ID, because the pair-root KDF
+(D-044, `pair_root_kdf_v1.json`) takes both device IDs.
+
+**Least privilege is structural, not a check.** A Gauge's bundle has no field that can hold a
+roster or another device's pair root, and no bundle carries a secret its device does not use.
+MVP's Console authority is physical USB possession, so no bundle carries `project_admin_key`.
+
+**Format 1 deliberately omits four things, each deferred rather than rejected:**
+
+- **The vehicle profile and the telemetry plan.** Neither has a runtime format; step 2's vehicle
+  half defines them, and they join this message as new fields then. Until it does, the Hub
+  publishes from a simulated source, as the Gauge already does.
+- **The display layout.** A layout is its own object type (`OBJECT_TYPE_DISPLAY_BUNDLE`),
+  installed by its own staged transfer, and its format is not frozen. `MVP.md`'s project model
+  lists a layout *reference* per device for this reason.
+- **Permissions.** In MVP they are a function of role: `MVP.md` grants a display no
+  state-changing command at all. Storing a derived value would create a second copy that could
+  disagree with its source. A field is added when a permission exists that can be granted.
+
+**`CommitProvision` refuses a bundle unless all of these hold**, which is what
+`17-mvp-usb-protocol.md` transaction step 5 means by "all nested fields validate":
+
+- it decodes within the bounds in `provisioning.options`, and its format is one this build
+  supports;
+- its target stable ID, role and hardware match the device, its project ID and revision match
+  the manifest, and the revision is not below the active one;
+- it carries exactly its role's sections: a Gauge bundle has a Hub ID and one pair root and no
+  roster, a Hub bundle has a roster and neither of the Gauge fields;
+- every key is 32 bytes and not all zero, every stable ID is 16 bytes and not all zero, roster
+  IDs are unique and none is the Hub's own, and every MAC is six bytes, unicast and not all zero;
+- the channel is 1 to 11, the set `16-v1-wireless-provisioning.md` treats as usable in every
+  deployment region;
+- the dictionary parses as canonical v1.
+
+The dictionary parser lives in `gauge_ui` today, and the Hub needs it too. The validator
+therefore takes it as an injected interface, like the digest and staging store in
+`dispatcher.hpp`, rather than making the provisioning component depend on a display component.

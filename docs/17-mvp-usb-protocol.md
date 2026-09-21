@@ -218,6 +218,40 @@ ID/revision, encoded byte length, decoded limits, and SHA-256 of the exact trans
 The bundle is declarative data; no scripts, bytecode, native modules, or downloadable shaders
 are permitted.
 
+### Bundle contents — format 1
+
+The bundle is the protobuf message `ProvisioningBundle` in
+[`../schema/provisioning.proto`](../schema/provisioning.proto), bounded by its `.options` file
+and generated for both endpoints like the rest of this protocol (D-067).
+
+| Carried | Hub | Gauge |
+|---|---|---|
+| Bundle format, project ID and revision | yes | yes |
+| Its own stable ID, role and hardware string | yes | yes |
+| ESP-NOW channel, 1 to 11 | yes | yes |
+| Broadcast application key, 32 bytes | yes | yes |
+| Canonical signal dictionary text, `obduck/sigdict-canonical/v1` | yes | yes |
+| The Hub's stable ID | — | yes |
+| One pair root, 32 bytes, shared with the Hub | — | yes |
+| Roster: per Gauge, stable ID, factory MAC, role and pair root | yes | — |
+
+A device computes the dictionary's identity from the bytes it receives. It never trusts a
+declared hash. A Gauge whose dictionary disagrees with its Hub's learns so at join and refuses
+to render.
+
+A Gauge does not receive the Hub's radio MAC here. It learns it from the authenticated
+`ProjectBeacon`, as [`../rollout/MVP.md`](../rollout/MVP.md) describes.
+
+Format 1 carries no vehicle profile, telemetry plan, display layout, permissions or
+`project_admin_key`. The first two have no runtime format yet. A layout is its own object,
+installed by its own transfer. MVP permissions follow from role, and MVP Console authority is
+physical USB possession.
+
+`CommitProvision` refuses a bundle unless it decodes within bounds, targets this device, is not
+a rollback, carries exactly its role's sections, holds only non-zero 32-byte keys, non-zero
+16-byte stable IDs and unicast 6-byte MACs, names a channel from 1 to 11, and carries a
+dictionary that parses. Roster IDs must be unique and must not repeat the Hub's own.
+
 ### Transaction sequence
 
 1. `Hello` confirms target identity/capacity and returns any pending transaction.

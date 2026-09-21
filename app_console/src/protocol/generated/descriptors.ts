@@ -147,6 +147,28 @@ const OBDUCK_CTL_STATUS_REPORT: MessageSpec = {
 const OBDUCK_CTL_STOP_LOG_COMMAND: MessageSpec = {
 };
 
+const OBDUCK_PROVISIONING_PROVISIONING_BUNDLE: MessageSpec = {
+    1: { name: "format_version", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "project_id", wire_types: [2], shape: "bytes", bound: 16 },
+    3: { name: "project_revision", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "device_id", wire_types: [2], shape: "bytes", bound: 16 },
+    5: { name: "role", wire_types: [0], shape: "scalar", bits: 32 },
+    6: { name: "hardware", wire_types: [2], shape: "string", bound: 32 },
+    7: { name: "espnow_channel", wire_types: [0], shape: "scalar", bits: 32 },
+    8: { name: "broadcast_key", wire_types: [2], shape: "bytes", bound: 32 },
+    9: { name: "signal_dictionary", wire_types: [2], shape: "bytes", bound: 8192 },
+    10: { name: "hub_device_id", wire_types: [2], shape: "bytes", bound: 16 },
+    11: { name: "hub_pair_root", wire_types: [2], shape: "bytes", bound: 32 },
+    12: { name: "roster", wire_types: [2], shape: "repeated", message: "obduck.provisioning.RosterEntry", bound: 8 },
+};
+
+const OBDUCK_PROVISIONING_ROSTER_ENTRY: MessageSpec = {
+    1: { name: "device_id", wire_types: [2], shape: "bytes", bound: 16 },
+    2: { name: "factory_mac", wire_types: [2], shape: "bytes", bound: 6 },
+    3: { name: "role", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "pair_root", wire_types: [2], shape: "bytes", bound: 32 },
+};
+
 const OBDUCK_USB_ABORT_PROVISION_REQUEST: MessageSpec = {
     1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
 };
@@ -334,6 +356,8 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.ctl.StartLogCommand": OBDUCK_CTL_START_LOG_COMMAND,
     "obduck.ctl.StatusReport": OBDUCK_CTL_STATUS_REPORT,
     "obduck.ctl.StopLogCommand": OBDUCK_CTL_STOP_LOG_COMMAND,
+    "obduck.provisioning.ProvisioningBundle": OBDUCK_PROVISIONING_PROVISIONING_BUNDLE,
+    "obduck.provisioning.RosterEntry": OBDUCK_PROVISIONING_ROSTER_ENTRY,
     "obduck.usb.AbortProvisionRequest": OBDUCK_USB_ABORT_PROVISION_REQUEST,
     "obduck.usb.AbortProvisionResponse": OBDUCK_USB_ABORT_PROVISION_RESPONSE,
     "obduck.usb.AcquisitionAge": OBDUCK_USB_ACQUISITION_AGE,

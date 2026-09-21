@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate the committed Console protobuf sources from `schema/*.proto` (R5).
 
-    schema/control.proto -> app_console/src/protocol/generated/control.ts
-    schema/usb.proto     -> app_console/src/protocol/generated/usb.ts
+    schema/control.proto      -> app_console/src/protocol/generated/control.ts
+    schema/usb.proto          -> app_console/src/protocol/generated/usb.ts
+    schema/provisioning.proto -> app_console/src/protocol/generated/provisioning.ts
 
 Usage:
 
@@ -52,7 +53,7 @@ DEFAULT_OUT_DIR = os.path.join(
 CONSOLE_DIR = os.path.join(REPO_ROOT, "app_console")
 VERSIONS_PATH = os.path.join(REPO_ROOT, "versions.json")
 
-PROTO_FILES = ("control.proto", "usb.proto")
+PROTO_FILES = ("control.proto", "usb.proto", "provisioning.proto")
 
 # snakeToCamel=false keeps `human_detail` spelled as the wire spells it, which is
 # also what app_console's lint rule requires of every other identifier.
