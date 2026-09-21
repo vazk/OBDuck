@@ -174,7 +174,9 @@ export const group_ports_by_device = (ports: SerialPortDescriptor[]): UsbDeviceG
 };
 
 /**
- * The interfaces of one device, in the order the Console should probe them with `Hello`.
+ * The interfaces of one device, in the order the Console should probe them: the SLCAN
+ * version query first on each, then `Hello` only where that query did not get an SLCAN
+ * answer (`slcan_identification.ts`).
  *
  * Lowest known USB interface number first, then by path. An unknown interface number sorts
  * last because it carries no information. This is an ordering convention for a probe

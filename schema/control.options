@@ -28,29 +28,29 @@
 obduck.ctl.CtlEnvelope.body                 max_size:200
 
 obduck.ctl.DeviceInfo.device_id             max_size:16
-obduck.ctl.DeviceInfo.fw_version            max_size:32
-obduck.ctl.DeviceInfo.build_id              max_size:48
+obduck.ctl.DeviceInfo.fw_version            max_size:33
+obduck.ctl.DeviceInfo.build_id              max_size:49
 obduck.ctl.DeviceInfo.dictionary_sha256     max_size:32
-obduck.ctl.DeviceInfo.hw_rev                max_size:24
+obduck.ctl.DeviceInfo.hw_rev                max_size:25
 
 obduck.ctl.ObjectManifest.object_id         max_size:32
 obduck.ctl.ObjectManifest.target_device_id  max_size:16
-obduck.ctl.ObjectManifest.target_hw         max_size:32
+obduck.ctl.ObjectManifest.target_hw         max_size:33
 obduck.ctl.ObjectManifest.sha256            max_size:32
 
-obduck.ctl.StartLogCommand.label            max_size:32
+obduck.ctl.StartLogCommand.label            max_size:33
 
 obduck.ctl.CommandRequest.sender_id         max_size:16
 obduck.ctl.CommandRequest.boot_nonce        max_size:16
 
-obduck.ctl.CommandResult.human_detail       max_size:96
+obduck.ctl.CommandResult.human_detail       max_size:97
 
 obduck.ctl.StatusReport.project_id          max_size:16
 obduck.ctl.StatusReport.hub_device_id       max_size:16
 obduck.ctl.StatusReport.boot_nonce          max_size:16
 obduck.ctl.StatusReport.dictionary_sha256   max_size:32
-obduck.ctl.StatusReport.fw_version          max_size:32
+obduck.ctl.StatusReport.fw_version          max_size:33
 
 obduck.ctl.LogStatus.log_id                 max_size:16
-obduck.ctl.LogStatus.label                  max_size:32
+obduck.ctl.LogStatus.label                  max_size:33
 obduck.ctl.LogStatus.dictionary_sha256      max_size:32

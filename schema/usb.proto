@@ -107,6 +107,13 @@ enum ProvisioningState {
 // The device's supported product-protocol range. Reported even when the
 // Console's major is unsupported - that is the whole reason the envelope is
 // frozen across majors.
+// Decode-only view of any response payload. Every response message carries `status` as
+// field 1, so a receiver that does not know the message, or a refusal built without the
+// success fields, reads or writes exactly this. Never a message type of its own.
+message ResponsePreamble {
+    ResponseStatus status = 1;
+}
+
 message ProtocolRange {
     uint32 min_major = 1;
     uint32 max_major = 2;

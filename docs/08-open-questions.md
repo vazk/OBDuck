@@ -51,8 +51,8 @@ Hub runtime/logging state. See [`10-display-ui.md`](10-display-ui.md).
 ## Questions that still block MVP/V1 details
 
 1. Which initial STI signals are passive, and which require OBD/SSM/UDS polling?
-2. Does nanopb meet the measured RT size, latency, and zero-allocation gates, or does RT use
-   the fixed-layout fallback? Execute the standalone two-board plan in
+2. Closed by D-066: RT uses the fixed layout. What remains open on evidence is whether the
+   selected stack meets the timing, memory and RF gates of the standalone two-board plan in
    [`../rollout/PROTOCOL-BENCH.md`](../rollout/PROTOCOL-BENCH.md).
 3. Which runtime and commissioning ESP-NOW channels pass installed-car RF tests?
 4. Is MVP logging stored on an SD breakout or internal flash, and which storage is selected

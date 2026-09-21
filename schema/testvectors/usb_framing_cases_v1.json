@@ -129,6 +129,22 @@
       "crc_value_hex": "cd3e",
       "decoded_record_hex": "4f440100220004000000000002000000082a3ecd",
       "cobs_wire_record_hex": "044f440102220204010101010202010105082a3ecd00"
+    },
+    {
+      "name": "run_of_254_at_the_end",
+      "description": "A decoded record whose final 254 bytes carry no zero, ending exactly on a full COBS block: one zero payload byte, 252 nonzero payload bytes, and a CRC with no zero byte. Both endpoints' encoders emit the 0xff block and then a trailing 0x01 code byte for the empty final block; both decoders also accept the shorter form without it. Pinned here so a third implementation has the boundary to match.",
+      "header": {
+        "message_type": 2,
+        "flags": 1,
+        "request_id": 286331153,
+        "major": 1,
+        "minor": 0,
+        "payload_length": 253
+      },
+      "payload_hex": "0002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfd",
+      "crc_value_hex": "ef11",
+      "decoded_record_hex": "4f4401000200010011111111fd0000000002030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfd11ef",
+      "cobs_wire_record_hex": "044f4401020202010611111111fd010101ff02030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfd11ef0100"
     }
   ]
 }

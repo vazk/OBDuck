@@ -2,12 +2,10 @@
 
 // The one place this component knows the RT body exists.
 //
-// SignalSnapshot::apply_group() takes primitives - an age, a bitmap and a float array -
-// precisely so the interpreter does not depend on step 4's unfinished decision. The
-// fixed-layout candidate in `wire` is implemented; nanopb is still a live alternative
-// (MVP-PLAN.md step 4), and "only one RT encoding is enabled in product firmware". Putting
-// the coupling in a header of its own means that decision costs one adapter, not a rewrite
-// of the render path.
+// SignalSnapshot::apply_group() takes primitives - an age, a bitmap and a float array - so
+// the interpreter does not depend on the wire type at all. D-066 selected the fixed layout
+// in `wire`; keeping the coupling in a header of its own still means a future body change
+// costs one adapter, not a rewrite of the render path.
 //
 // Both directions are here. apply_rt_group() is the receive path a Gauge uses in step 5.
 // to_rt_group() converts a simulated group into the same struct the Hub would publish, so

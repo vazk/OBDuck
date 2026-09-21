@@ -5,9 +5,9 @@
 //
 // This is why MVP-PLAN.md puts step 3 before the protocol bench. The display track needs
 // something that behaves like the Hub's telemetry - several groups, different rates,
-// per-group ages - and step 4 has not yet chosen between nanopb and the fixed-layout
-// candidate. So the source produces the shape the interpreter consumes, and the adapter
-// from whatever step 4 selects is one function (see rt_adapter.hpp).
+// per-group ages - without the radio. So the source produces the shape the interpreter
+// consumes, and the adapter to the fixed RT layout (D-066) is one function (see
+// rt_adapter.hpp).
 //
 // It is a pure function of time. Nothing reads a clock, nothing allocates, nothing is
 // random: sample(t) returns the same thing for the same t, in this process and the next.

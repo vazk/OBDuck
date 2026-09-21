@@ -3,22 +3,23 @@
 # Dual-build: ESP-IDF first, then the host build. The source list appears once so the two
 # builds cannot drift.
 #
-# It depends on nothing. The record framing, the payload codec, the dispatcher's authority
-# rules and the telemetry backpressure slot are all pure byte and state logic, which is what
-# lets the whole of gate G2 be verified on a laptop as CLAUDE.md requires. Crypto and storage
-# enter through the Digest and StagingStore interfaces in dispatcher.hpp; a driver never
-# enters this component.
+# Its one dependency is the nanopb component: the payload codec is the generated
+# schema/generated/usb.pb.* behind the typed structs in messages.hpp (D-059). The record
+# framing, the dispatcher's authority rules and the telemetry backpressure slot are pure byte
+# and state logic, which is what lets the whole of gate G2 be verified on a laptop as
+# CLAUDE.md requires. Crypto and storage enter through the Digest and StagingStore interfaces
+# in dispatcher.hpp; a driver never enters this component.
 
 if(ESP_PLATFORM)
     idf_component_register(
         SRCS
             "src/framing.cpp"
             "src/message_types.cpp"
-            "src/pb.cpp"
             "src/messages.cpp"
             "src/dispatcher.cpp"
             "src/telemetry.cpp"
         INCLUDE_DIRS "include"
+        PRIV_REQUIRES nanopb
     )
     return()
 endif()
@@ -26,11 +27,13 @@ endif()
 obduck_host_library(obduck_usb_protocol
     src/framing.cpp
     src/message_types.cpp
-    src/pb.cpp
     src/messages.cpp
     src/dispatcher.cpp
     src/telemetry.cpp
 )
+
+# PRIVATE: only messages.cpp sees nanopb; the public headers expose none of it.
+target_link_libraries(obduck_usb_protocol PRIVATE obduck_nanopb)
 
 obduck_add_host_test(usb_framing_test
     SOURCES test/usb_framing_test.cpp

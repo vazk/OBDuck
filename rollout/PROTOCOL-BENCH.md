@@ -1,13 +1,12 @@
-# Protocol bench — nanopb, ESP-NOW, and secure transport
+# Protocol bench — the fixed-layout RT body, ESP-NOW, and secure transport
 
 ## Outcome
 
-Select the MVP RT encoding and validate the common radio/crypto/control stack before CAN,
-logging, or display code depends on it. The output is measured evidence, committed wire
-vectors, and either:
-
-- **nanopb accepted for RT and CTL**, or
-- **nanopb retained for CTL while RT adopts the generated fixed-layout fallback**.
+Measure and validate the selected radio/crypto/control stack on two boards before CAN,
+logging, or display code depends on it. The RT encoding is already selected: D-066 fixes
+the fixed-layout body in `docs/14-wire-format.md` and keeps nanopb for `ctl`. The output is
+measured evidence — timing, memory, protected-packet behaviour, simultaneous RT/CTL load,
+and RF — recorded in a decision-log entry, plus the two boards passing the committed vectors.
 
 This is a software milestone, not another product release.
 
@@ -24,10 +23,9 @@ The specification decisions are D-044 through D-046. Passing their executable fi
 corpus is the entry condition; the Markdown decisions alone are not. Console TypeScript is
 not a radio endpoint and is not required to implement these packets.
 
-Vector classes 3–5 are intentionally not an entry condition: they encode the selected RT
-representation, which is the decision this bench makes. The bench generates/finalizes those
-vectors for the winning representation and cannot close until the host firmware codec and
-both physical boards pass them.
+Vector classes 3–5 are authored from the frozen fixed layout before the bench runs (D-066);
+they are an entry condition like classes 1, 2 and 6–8. The bench cannot close until the host
+firmware codec and both physical boards pass them.
 
 ## Hardware
 
@@ -45,8 +43,8 @@ bidirectional traffic, native LMK behavior, packet loss, and pairwise CTL latenc
 
 ## Fixed test configuration
 
-- Pin exact ESP-IDF, nanopb, protobuf generator, TypeScript generator, and optional
-  `espressif/esp-now` component versions.
+- Pin exact ESP-IDF, nanopb (for `ctl`), protobuf generator, TypeScript generator, and
+  optional `espressif/esp-now` component versions.
 - Use the conservative ESP-NOW v1 application-payload ceiling of 250 bytes even when both
   boards support v2 frames.
 - Application RT and CTL use ChaCha20-Poly1305 with transmitted epoch/counter replay state.
@@ -61,18 +59,18 @@ bidirectional traffic, native LMK behavior, packet loss, and pairwise CTL latenc
 
 ### Codec and protected-packet corpus
 
-Generate 0-, 1-, 8-, and 16-value telemetry messages, sparse and full presence masks,
-multiple acquisition ages, counter/epoch boundaries, NaN/Inf, and worst-case protobuf
-varints. Record separately:
+Generate 0-, 1-, 8-, and 16-value telemetry bodies, sparse and full presence masks,
+multiple acquisition groups and ages, counter/epoch boundaries, and NaN/Inf. Record
+separately:
 
-- protobuf body size;
+- RT body size;
 - complete application packet size, including `NetHeader` and 16-byte AEAD tag;
 - encode, encrypt, authenticate/decrypt, and decode latency;
 - task stack high-water mark, static message size, heap activity, and firmware-size delta.
 
-The host-built firmware codec and both boards decode the committed corpus. If encoders are
-required to produce one canonical byte sequence, state and test that additional rule rather
-than assuming protobuf serialization is canonical. A diagnostic TypeScript decoder may be
+The host-built firmware codec and both boards decode the committed corpus. The fixed layout
+has exactly one byte sequence for a given body, and the vectors pin it. A diagnostic
+TypeScript decoder may be
 useful later, but it is not bench acceptance and does not become Console product code by
 accident.
 
@@ -122,7 +120,7 @@ may take longer under load, but it must not block or visibly stall RT.
 
 ## Acceptance gates
 
-- Full 16-value nanopb body ≤ **180 bytes**.
+- Full 16-value RT body ≤ **180 bytes**; the fixed layout is 93 bytes of body for one group.
 - Complete protected ESP-NOW application payload ≤ **250 bytes**.
 - Encode and encrypt on the sender, and authenticate/decode on the receiver, each ≤ **1 ms**
   at the selected production clock configuration; report p50, p95, p99, and maximum.
@@ -142,8 +140,8 @@ may take longer under load, but it must not block or visibly stall RT.
 
 Commit the report and vectors under `schema/testvectors/` and add a new decision-log entry
 with dependency versions, packet-size distribution, timing distribution, memory/code-size
-cost, RF results, and the selected RT encoding. Do not keep both RT encodings enabled in the
-product firmware.
+cost, and RF results. There is one RT encoding in the product firmware; the bench confirms
+its numbers, it does not reopen the choice.
 
 Two boards close the codec and transport decision. They do **not** replace the later MVP RF
 validation with three and eventually eight Gauges in their installed vehicle positions.

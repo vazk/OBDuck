@@ -1162,13 +1162,14 @@ Two things stop it closing, and neither is code in this work package.
    V1 wireless provisioning is a separate protocol in `16-v1-wireless-provisioning.md` rather
    than a radio alias of these types. Confirm it or say the opposite; it is a safety surface
    either way.
-4. **nanopb and ts-proto were not adopted, and the integration method is still open.**
-   `versions.json` records that nanopb 0.4.9.2 is not on the Espressif registry and ships no
-   `idf_component.yml`. Rather than decide that packaging question inside a protocol gate, both
-   endpoints use a small bounded hand-written codec whose output is checked byte for byte
-   against `protoc --encode`. The swap is therefore mechanical and already has a test. Somebody
-   still has to choose the integration method and record it in `versions.json`; nothing was
-   installed and no version pin was changed by this work.
+4. ~~**nanopb and ts-proto were not adopted, and the integration method is still open.**~~
+   **Closed for the firmware, open for the Console.** At the time of this entry both endpoints
+   used a small bounded hand-written codec whose output was checked byte for byte against
+   `protoc --encode`, and the integration question was left out of a protocol gate on purpose.
+   D-059 then vendored the runtime and D-065 recorded how the generator is obtained, and the
+   firmware's swap was carried out in `a4a1008` as predicted: mechanical, against the same
+   vectors. The Console still carries `proto_wire.ts` and `ts-proto` is still not installed.
+   See *Corrective packages R1, R4 and R5* below.
 
 ### Skipped
 
@@ -1180,7 +1181,7 @@ Two things stop it closing, and neither is code in this work package.
 | `GetCanMode`/`SetCanMode`/`SetDiagnosticPoller` payloads | Not in the G2 families. The *authority* around them is implemented and tested, which is what the gate asks for |
 | Provisioning UI, project model, serial I/O | Step 6. `UsbClient` owns no I/O by design |
 | A radio transport for this protocol | G1 owns the radio. `TransportOrigin::RADIO` exists so the refusal can be tested, not because anything routes product records over ESP-NOW |
-| Generated nanopb/ts-proto code | See *Decisions needed* 4 |
+| Generated nanopb/ts-proto code | See *Decisions needed* 4. Since superseded: the firmware encodes with generated nanopb as of `a4a1008`; the Console's half is outstanding |
 
 ### Unverified
 
@@ -1992,6 +1993,96 @@ permanently stale. Refusing it is this component's judgement, not a written rule
 <!-- END:step3-gauge-bringup -->
 
 <!-- SECTION:open-issues -->
+## Corrective packages R1, R4 and R5 — 2026-09-20
+
+The [2026-09-20 review](FINAL-REVIEW-2026-09-20.md) of commit `6602d72` was scheduled as five
+packages in `MVP-PLAN.md`. This entry records what was executed, on which branch, and what each
+piece does *not* prove. R2 and R3 have not started.
+
+**Method, held to throughout.** One defect per commit. The test that catches it was written
+first and watched fail, then the fix made it pass. `make ci` was green before each commit was
+called done. Where a fix was a decision rather than a defect, the `D-nnn` and the current-state
+rewrite landed together in one commit, as `CLAUDE.md` requires.
+
+### Before the packages
+
+| Commit | What |
+|---|---|
+| `5cb4c94` | Made a fresh CI run trustworthy: the schema job installs PyYAML, the vendored mbedTLS manifest check is executed rather than merely present, and `tools/ci/idf_compile_check` builds every shippable shared component for esp32s3. Without it a shared component could be host-clean and never compiled for the target while both products stayed green |
+| `e932eea` | D-062, D-063 and D-064 with their specification rewrites |
+| `5d65c6d` | The packages themselves |
+
+### R1 — small correctness fixes, complete
+
+Ten commits, `1aa5680` through `a6d41d2`, in the order the package lists them.
+
+| Commit | Defect closed |
+|---|---|
+| `1aa5680` | The schema model accepted a slot above 15 and emitted a 32-slot bound, against D-055's 16 |
+| `e61cc7a` | The lock refused a legal retirement, and `--check` passed on a registry missing a slot |
+| `a44ecd3` | A tombstone's canonical form (D-062), proved by feeding the generator's own output to the C++ parser |
+| `bf775eb` | A receiver kept rendering a member that an emitted acquisition group omitted (D-063) |
+| `89b5a65` | The Console opened negotiation on a Hello reply that had refused it |
+| `d97a981` | A persisted epoch that could not be read yielded a sequencer that still issued nonces |
+| `0a7160e` | Request IDs were predictable, and the result cache's comment claimed a guarantee it did not give (D-064) |
+| `c94c3b9` | `TelemetryPublisher` could tear an event between the acquisition and USB tasks. Proved red three times out of three before the fix, then a lock-free triple buffer |
+| `0325528` | A ten-byte varint could overflow, and out-of-domain integers were accepted |
+| `a6d41d2` | Not a defect: the end-to-end retirement fixture the package exits on |
+
+`aff2e27` sits inside this range and records D-065, that the nanopb generator runs from a
+fetched checkout because no pip route to the pinned version exists.
+
+### R4 — the RT decision, design half only
+
+`469e32e` records D-066: the RT body *is* the fixed layout, nanopb stays on the `ctl` plane,
+and the bench measures the selected stack rather than choosing between two. The bench document,
+`MVP.md`, `docs/12`, `docs/14`, `docs/08` and the firmware comments were rewritten to match, so
+the repository no longer carries two RT representations without a decision.
+
+**Not done, and it is the larger half.** Vector classes 3 to 5 from the frozen layout, and the
+two-board timing, memory, protected-packet, simultaneous-load and RF measurements. No board has
+been attached. Nothing here is a measurement.
+
+### R5 — hardening and cleanup, four of five items
+
+On branch `r5-parallel`, from `f7cf2e1`.
+
+| Commit | Item |
+|---|---|
+| `63180fc` | The Console client exceeded the pipelining cap it had negotiated, never timed a request out, and lost a state-changing request across a reconnect |
+| `f11c5e4` | Secret-store writes reported success before the bytes were durable, and two concurrent writers raced on one temporary filename |
+| `7dc9ee8` | A Hello probe was sent at an SLCAN interface. It is now identified by its own version query first, and probed only when the reply says it is not SLCAN |
+| `049c29e` | The terminal 254-byte COBS boundary, the case where a maximal run ends the payload, was not in the framing corpus |
+| `a4a1008` | The firmware's half of the codec cutoff |
+
+**The codec cutoff, what it actually changed.** `messages.cpp` no longer walks the wire: it
+converts between the typed structs and the generated nanopb structs. `pb.hpp` and `pb.cpp` are
+deleted and the bounded field types move to `bounded.hpp`. Two schema changes were forced and
+are worth knowing about:
+
+1. **A string's `max_size` is its character budget plus one.** nanopb sizes a `char` array with
+   room for a terminator, so a 96-character `human_detail` is `max_size: 97`. Reading one of
+   those numbers as the protocol's bound understates every string field by one character. The
+   bound the protocol states did not move.
+2. **`usb.proto` gained `ResponsePreamble`.** The hand-written decoder could read a bare status
+   submessage with no enclosing message; nanopb needs the message to exist. It is decode-only
+   and is never a message type of its own.
+
+`decode_response_preamble()` now requires the status to be present, which is what it always
+meant. The rejected corpus encodes `ResponseStatus` on its own, so the test nests it as field 1
+before reading it back — otherwise the case would pass for the wrong reason, a missing preamble
+rather than the 97-character string it is named for.
+
+### What none of this proves
+
+- **No hardware.** Nothing in R1, R4 or R5 has run on a board. R4's decision is a decision, not
+  a measurement.
+- **The two endpoints are not proved to agree by talking to each other.** They are proved to
+  agree with the same committed `protoc` vectors. Until the Console's half of the cutoff lands,
+  they reach those vectors by different code.
+- **`r5-parallel` is not merged and nothing is pushed.** There is still no git remote, so none
+  of this has ever been through a hosted CI run.
+
 ## Cross-cutting issues and things needing attention
 
 ### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20

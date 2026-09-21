@@ -35,7 +35,8 @@ is attached and never decides that a port is a Hub.
 Console does not guess from serial-port order". On macOS `node-serialport` exposes no
 `pnpId`, so no interface number and no interface name reach the Console, and the Hub's two
 CDC interfaces are indistinguishable before one is opened. The Console therefore identifies
-an interface by opening it and sending `Hello`, using the grouping and probe order
+an interface by opening it, sending the harmless SLCAN version query first, and sending `Hello`
+only if it did not answer as SLCAN (`src/serial/slcan_identification.ts`), using the grouping and probe order
 `../serial/port_discovery.ts` already provides. The requirement is still correct for Linux,
 Windows and anyone with a USB inspector; it is a specification defect only in stating it as
 though it works everywhere. Recorded in the G2 section of

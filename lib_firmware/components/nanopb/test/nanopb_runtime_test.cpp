@@ -33,7 +33,7 @@ namespace {
 constexpr std::size_t CTL_ENVELOPE_BODY_MAX = 200;   // one ESP-NOW packet, control.options
 constexpr std::size_t DEVICE_ID_BYTES = 16;          // docs/14-wire-format.md
 constexpr std::size_t SHA256_BYTES = 32;
-constexpr std::size_t FW_VERSION_MAX = 32;
+constexpr std::size_t FW_VERSION_MAX = 33;              // 32 characters plus nanopb's terminator
 constexpr std::size_t PROVISION_CHUNK_MAX = 1024;    // docs/17-mvp-usb-protocol.md step 3
 
 }  // namespace

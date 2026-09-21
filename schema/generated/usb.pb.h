@@ -59,12 +59,20 @@ typedef enum _obduck_usb_ProvisioningState {
 typedef struct _obduck_usb_ResponseStatus {
     obduck_ctl_StatusCode status;
     uint32_t detail_code;
-    char human_detail[96];
+    char human_detail[97];
 } obduck_usb_ResponseStatus;
 
 /* The device's supported product-protocol range. Reported even when the
  Console's major is unsupported - that is the whole reason the envelope is
- frozen across majors. */
+ frozen across majors.
+ Decode-only view of any response payload. Every response message carries `status` as
+ field 1, so a receiver that does not know the message, or a refusal built without the
+ success fields, reads or writes exactly this. Never a message type of its own. */
+typedef struct _obduck_usb_ResponsePreamble {
+    bool has_status;
+    obduck_usb_ResponseStatus status;
+} obduck_usb_ResponsePreamble;
+
 typedef struct _obduck_usb_ProtocolRange {
     uint32_t min_major;
     uint32_t max_major;
@@ -84,7 +92,7 @@ typedef struct _obduck_usb_SizeLimits {
 typedef struct _obduck_usb_HelloRequest {
     uint32_t console_protocol_major;
     uint32_t console_protocol_minor;
-    char console_version[32];
+    char console_version[33];
 } obduck_usb_HelloRequest;
 
 typedef PB_BYTES_ARRAY_T(6) obduck_usb_HelloResponse_factory_wifi_mac_t;
@@ -95,8 +103,8 @@ typedef struct _obduck_usb_HelloResponse {
     bool has_status;
     obduck_usb_ResponseStatus status;
     obduck_ctl_DeviceRole device_kind;
-    char hardware_revision[24];
-    char firmware_version[32];
+    char hardware_revision[25];
+    char firmware_version[33];
     bool has_supported;
     obduck_usb_ProtocolRange supported;
     obduck_usb_ProvisioningState provisioning_state;
@@ -138,7 +146,7 @@ typedef PB_BYTES_ARRAY_T(32) obduck_usb_BundleManifest_sha256_t;
 typedef struct _obduck_usb_BundleManifest {
     uint32_t bundle_format_version;
     obduck_usb_BundleManifest_target_device_id_t target_device_id; /* 16 bytes */
-    char target_hardware[32];
+    char target_hardware[33];
     obduck_usb_BundleManifest_project_id_t project_id; /* 16 bytes */
     uint32_t project_revision;
     uint64_t encoded_size;
@@ -313,6 +321,7 @@ extern "C" {
 
 
 
+
 #define obduck_usb_HelloResponse_device_kind_ENUMTYPE obduck_ctl_DeviceRole
 #define obduck_usb_HelloResponse_provisioning_state_ENUMTYPE obduck_usb_ProvisioningState
 
@@ -340,6 +349,7 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define obduck_usb_ResponseStatus_init_default   {_obduck_ctl_StatusCode_MIN, 0, ""}
+#define obduck_usb_ResponsePreamble_init_default {false, obduck_usb_ResponseStatus_init_default}
 #define obduck_usb_ProtocolRange_init_default    {0, 0, 0}
 #define obduck_usb_SizeLimits_init_default       {0, 0, 0, 0, 0}
 #define obduck_usb_HelloRequest_init_default     {0, 0, ""}
@@ -365,6 +375,7 @@ extern "C" {
 #define obduck_usb_AcquisitionAge_init_default   {0, 0, 0}
 #define obduck_usb_TelemetryEvent_init_default   {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default}, 0, {obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default}, 0, 0}
 #define obduck_usb_ResponseStatus_init_zero      {_obduck_ctl_StatusCode_MIN, 0, ""}
+#define obduck_usb_ResponsePreamble_init_zero    {false, obduck_usb_ResponseStatus_init_zero}
 #define obduck_usb_ProtocolRange_init_zero       {0, 0, 0}
 #define obduck_usb_SizeLimits_init_zero          {0, 0, 0, 0, 0}
 #define obduck_usb_HelloRequest_init_zero        {0, 0, ""}
@@ -394,6 +405,7 @@ extern "C" {
 #define obduck_usb_ResponseStatus_status_tag     1
 #define obduck_usb_ResponseStatus_detail_code_tag 2
 #define obduck_usb_ResponseStatus_human_detail_tag 3
+#define obduck_usb_ResponsePreamble_status_tag   1
 #define obduck_usb_ProtocolRange_min_major_tag   1
 #define obduck_usb_ProtocolRange_max_major_tag   2
 #define obduck_usb_ProtocolRange_max_minor_tag   3
@@ -491,6 +503,12 @@ X(a, STATIC,   SINGULAR, UINT32,   detail_code,       2) \
 X(a, STATIC,   SINGULAR, STRING,   human_detail,      3)
 #define obduck_usb_ResponseStatus_CALLBACK NULL
 #define obduck_usb_ResponseStatus_DEFAULT NULL
+
+#define obduck_usb_ResponsePreamble_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1)
+#define obduck_usb_ResponsePreamble_CALLBACK NULL
+#define obduck_usb_ResponsePreamble_DEFAULT NULL
+#define obduck_usb_ResponsePreamble_status_MSGTYPE obduck_usb_ResponseStatus
 
 #define obduck_usb_ProtocolRange_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   min_major,         1) \
@@ -695,6 +713,7 @@ X(a, STATIC,   SINGULAR, UINT32,   sequence,          6)
 #define obduck_usb_TelemetryEvent_ages_MSGTYPE obduck_usb_AcquisitionAge
 
 extern const pb_msgdesc_t obduck_usb_ResponseStatus_msg;
+extern const pb_msgdesc_t obduck_usb_ResponsePreamble_msg;
 extern const pb_msgdesc_t obduck_usb_ProtocolRange_msg;
 extern const pb_msgdesc_t obduck_usb_SizeLimits_msg;
 extern const pb_msgdesc_t obduck_usb_HelloRequest_msg;
@@ -722,6 +741,7 @@ extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define obduck_usb_ResponseStatus_fields &obduck_usb_ResponseStatus_msg
+#define obduck_usb_ResponsePreamble_fields &obduck_usb_ResponsePreamble_msg
 #define obduck_usb_ProtocolRange_fields &obduck_usb_ProtocolRange_msg
 #define obduck_usb_SizeLimits_fields &obduck_usb_SizeLimits_msg
 #define obduck_usb_HelloRequest_fields &obduck_usb_HelloRequest_msg
@@ -750,30 +770,31 @@ extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_USB_USB_PB_H_MAX_SIZE             obduck_usb_WriteProvisionChunkRequest_size
 #define obduck_usb_AbortProvisionRequest_size    18
-#define obduck_usb_AbortProvisionResponse_size   109
+#define obduck_usb_AbortProvisionResponse_size   110
 #define obduck_usb_AcquisitionAge_size           14
-#define obduck_usb_BeginProvisionRequest_size    160
-#define obduck_usb_BeginProvisionResponse_size   139
-#define obduck_usb_BundleManifest_size           137
+#define obduck_usb_BeginProvisionRequest_size    161
+#define obduck_usb_BeginProvisionResponse_size   140
+#define obduck_usb_BundleManifest_size           138
 #define obduck_usb_CommitProvisionRequest_size   63
-#define obduck_usb_CommitProvisionResponse_size  117
+#define obduck_usb_CommitProvisionResponse_size  118
 #define obduck_usb_GetProvisionStatusRequest_size 18
-#define obduck_usb_GetProvisionStatusResponse_size 178
+#define obduck_usb_GetProvisionStatusResponse_size 179
 #define obduck_usb_GetStatusRequest_size         0
-#define obduck_usb_GetStatusResponse_size        294
-#define obduck_usb_HelloRequest_size             45
-#define obduck_usb_HelloResponse_size            289
+#define obduck_usb_GetStatusResponse_size        296
+#define obduck_usb_HelloRequest_size             46
+#define obduck_usb_HelloResponse_size            292
 #define obduck_usb_ProtocolRange_size            18
-#define obduck_usb_ResponseStatus_size           105
+#define obduck_usb_ResponsePreamble_size         108
+#define obduck_usb_ResponseStatus_size           106
 #define obduck_usb_SizeLimits_size               30
 #define obduck_usb_SubscribeTelemetryRequest_size 40
-#define obduck_usb_SubscribeTelemetryResponse_size 153
+#define obduck_usb_SubscribeTelemetryResponse_size 154
 #define obduck_usb_TelemetryEvent_size           857
 #define obduck_usb_TelemetrySignal_size          19
 #define obduck_usb_UnsubscribeTelemetryRequest_size 0
-#define obduck_usb_UnsubscribeTelemetryResponse_size 109
+#define obduck_usb_UnsubscribeTelemetryResponse_size 110
 #define obduck_usb_WriteProvisionChunkRequest_size 1051
-#define obduck_usb_WriteProvisionChunkResponse_size 115
+#define obduck_usb_WriteProvisionChunkResponse_size 116
 
 #ifdef __cplusplus
 } /* extern "C" */

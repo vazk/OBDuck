@@ -23,13 +23,12 @@ It depends on [`link`](../link) for `LINK_MAX_PAYLOAD_BYTES` and nothing else. T
 belongs where the tightest link defines it (250 bytes, ESP-NOW v1), and `wire` still does not
 know which link is underneath — invariant 9.
 
-**What is not here:** `ctl` fragmentation and object transfer, and any choice between the two
-RT candidates. MVP-PLAN.md step 4 still decides whether RT is nanopb or the fixed layout
-`rt.hpp` implements; `frame.hpp` carries an opaque body either way.
+**What is not here:** `ctl` fragmentation and object transfer. `frame.hpp` carries an opaque
+body; `rt.hpp` is the RT body D-066 selected.
 
 ## The RT body
 
-`rt.hpp` is the fixed-layout candidate from `14-wire-format.md`: a 9-byte body header
+`rt.hpp` is the fixed layout from `14-wire-format.md` (D-066): a 9-byte body header
 (`dict_id`, `topic_id`, `t_us` as `u48`, `n_groups`) followed by `n_groups` acquisition
 groups, each 4 bytes of header — `age_ms` then `present` — and then one `f32` per present
 slot in ascending slot order.

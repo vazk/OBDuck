@@ -215,62 +215,32 @@ telemetry plan, then starts RT automatically. `SetStreaming` is a current-boot o
 it is not persisted. A restart returns to automatic RT startup, does not change the Hub's
 separate CAN transmit mode, and never starts logging.
 
-## Nanopb protocol spike
+## RT encoding and the protocol bench
 
-Use nanopb for both RT and command messages unless measurements fail the gates below.
+D-066 selects the fixed-layout RT body in
+[`../docs/14-wire-format.md`](../docs/14-wire-format.md) and keeps nanopb for `ctl`. The
+earlier plan to measure a nanopb RT candidate against a fixed fallback is closed: the fixed
+layout was implemented and vector-pinned first, no nanopb RT message was ever written, and the
+candidate sketched here carried one age per value where the frozen body carries one per
+acquisition group, so the two were never comparable encodings of one model.
 
-**A topic carries at most 16 slots, and 16 is the width under both candidates.** The
-fixed-layout fallback's `present` bitmap is 16 bits, not 32, so the bench measures one payload
-shape instead of comparing two different ones. The arithmetic decides it: a 32-slot nanopb
-message is roughly 221 bytes of body, which fails the ≤ 180-byte gate below before the bench
-runs, so 32 was never a live option for the comparison. A topic is a grouping, not a ceiling
-on how many signals the system carries — a dictionary may hold several topics, and the
-suggested initial signal set fits inside one.
+**A topic carries at most 16 slots (D-055).** The `present` bitmap is 16 bits, so a 16-signal
+single-group frame is 105 bytes on the wire and three groups carrying the same signals are
+113 bytes, both well inside the 250-byte ESP-NOW v1 ceiling.
 
-The candidate RT message:
+The bench in [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) therefore measures the stack that
+exists rather than choosing one. Its gates are:
 
-```proto
-message TelemetryFrame {
-  uint32 protocol_major = 1;
-  uint32 protocol_minor = 2;
-  fixed64 schema_id     = 3;  // truncated content hash, stable across sessions
-  fixed64 monotonic_us  = 4;
-  uint32 topic_id       = 5;
-  uint32 sequence       = 6;
-  fixed32 present       = 7;
-  repeated float  values = 8 [packed = true];
-  repeated uint32 age_ms = 9 [packed = true];
-}
-```
-
-`present` is declared `fixed32` only because protobuf has no 16-bit scalar; the defined
-bitmap is the low 16 bits and the rest are unused.
-
-For 16 values, packed floats cost 66 bytes including tag and length. Sixteen typical ages
-cost roughly 18–34 bytes. With the scalar header, the application message should remain
-around 120–145 bytes. The spike must measure the complete protected buffer handed to
-`esp_now_send()`, including the official component and application-AEAD overhead, against the
-conservative 250-byte ESP-NOW v1 ceiling.
-
-Set nanopb `max_count: 16` for both arrays so they compile to static storage; no allocation is
-allowed in the RT path. The 16 is a static-allocation bound — the compile-time array size that
-keeps `malloc` out of the RT path — not an encoding limit.
-
-### Spike gates
-
-- Encoded protobuf payload <= **180 bytes** for a full 16-slot topic, and the complete protected
-  `esp_now_send()` payload <= **250 bytes**.
-- Encode on A and decrypt/decode on C each <= **1 ms** at production clock settings.
+- Full 16-slot RT body ≤ **180 bytes**, and the complete protected `esp_now_send()` payload
+  ≤ **250 bytes**. The fixed layout meets both by construction; the gate stays as the ceiling
+  any later change must respect.
+- Encode and protect on A, and authenticate and decode on C, each ≤ **1 ms** at production
+  clock settings, reported as p50, p95, p99 and maximum.
 - Zero dynamic allocation after startup.
-- The firmware codec passes the committed golden vectors and two-board interoperability
-  tests. The Console does not implement the ESP-NOW RT packet format merely for this spike.
-- Unknown optional fields are ignored; protocol-major mismatch is rejected before decoding
-  an operational command.
+- The firmware codec passes the committed vectors and the two-board interoperability tests.
+  The Console does not implement the ESP-NOW RT packet format.
+- A protocol-major mismatch is refused before decoding; a higher minor is accepted (D-053).
 - A 60 Hz stream plus pairwise status/echo traffic meets the RF acceptance tests below.
-
-If nanopb fails, retain protobuf for commands and replace only `TelemetryFrame` with a small
-fixed codec — same 16 slots, same 16-bit `present` bitmap, about 105 bytes for a single
-acquisition group. Do not pre-emptively maintain two encodings.
 
 ## Separate protocol bench
 
@@ -344,7 +314,7 @@ between product milestones.
 2. Vehicle profile, schema/code generator, firmware host-vector runner, Console USB-test
    foundation, and a host-side CAN replay fixture.
 3. Display bring-up with simulated values.
-4. Complete the separate two-board nanopb/ESP-NOW protocol bench and record its decision.
+4. Complete the separate two-board protocol bench and record its measurements.
 5. A broadcasts one topic to one display, then three displays.
 6. MVP Console: project management, USB provisioning, and decoded live telemetry.
 7. Console-only commands and encrypted Gauge status reconciliation.
@@ -359,6 +329,6 @@ between product milestones.
 - Console streaming and logging start/stop commands are idempotent and visibly acknowledged.
 - Gauges receive RT after a normal Hub power cycle without a Console or Bridge present;
   a previous current-boot streaming stop is not persisted.
-- The system passes the nanopb size/performance gates and RF validation above.
+- The system passes the RT size/performance gates and RF validation above.
 - A lost radio stream produces a clear no-data display within 500 ms.
 - No Wi-Fi networking, device B, display data wire, CAN FD, TPMS, or ECU-write code is present.

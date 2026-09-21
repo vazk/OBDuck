@@ -10,8 +10,14 @@
 // encoded value exceeds its bound is a decode failure — never a truncation, because a
 // truncated device id that still compares equal to something is how the wrong unit gets
 // provisioned.
+//
+// The codec underneath is nanopb (D-059), through the generated schema/generated/usb.pb.h.
+// These structs are the typed face the dispatcher and the tests use; messages.cpp converts
+// between them and the generated structs and lets nanopb do the bytes. The wire bytes in
+// schema/testvectors/usb_messages_v1.json come from protoc, so both are checked against
+// the protobuf compiler rather than against each other.
 
-#include "obduck/usb_protocol/pb.hpp"
+#include "obduck/usb_protocol/bounded.hpp"
 
 #include <cstddef>
 #include <cstdint>

@@ -14,7 +14,7 @@ two run the same vector corpus because they are the two product-USB endpoints (D
 |---|---|
 | `framing.hpp` | COBS, CRC-16/CCITT-FALSE, the 16-byte `UsbHeader`, the ordered receive validation, and `RecordReceiver` |
 | `message_types.hpp` | The frozen message registry and the per-type properties the dispatcher enforces |
-| `pb.hpp` | A bounded protobuf reader/writer — varint, fixed32, length-delimited, nothing else |
+| `bounded.hpp` | The fixed-capacity bytes and string field types the payload structs are built from |
 | `messages.hpp` | The G2 payloads from `schema/usb.proto`: response preamble, Hello, GetStatus, the provisioning transaction, telemetry |
 | `dispatcher.hpp` | Authority, the negotiation gate, request idempotency, and the provisioning state machine |
 | `telemetry.hpp` | The single-slot backpressure publisher |
@@ -59,12 +59,17 @@ to send. `usb_authority_v1.json` pins the table; the Console runs the same file.
 
 ## Generated code
 
-There is none. `pb.hpp` is a hand-written bounded codec rather than nanopb output, because
-[`../../../versions.json`](../../../versions.json) records that nanopb's integration method is
-still an open decision and nanopb is not installed on this bench. The wire bytes are anchored
-to `protoc --encode` output in `schema/testvectors/usb_messages_v1.json`, so both directions
-are checked against the protobuf compiler rather than against the Console. When nanopb is
-adopted it is verified against the same file and the swap is mechanical.
+The payload codec is nanopb (D-059, D-065): `messages.cpp` converts between the typed structs
+in `messages.hpp` and the generated `schema/generated/usb.pb.h`, and `pb_encode`/`pb_decode`
+do the bytes. The bounds in `schema/usb.options` are what nanopb enforces — a bytes field over
+its size, a string over its budget, a repeated field over its count, a wrong wire type, a
+truncated varint — and they are the same numbers the typed structs are sized from, checked by
+`tools/check_proto_options.py`. Nothing outside `messages.cpp` includes a nanopb header, which
+is why the component links `obduck_nanopb` privately.
+
+The wire bytes are anchored to `protoc --encode` output in
+`schema/testvectors/usb_messages_v1.json`, so both this codec and the Console's are checked
+against the protobuf compiler rather than against each other.
 
 ## Tests
 

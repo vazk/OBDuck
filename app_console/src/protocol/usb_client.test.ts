@@ -94,20 +94,36 @@ const telemetry_payload = (sequence: number, value: number, dropped: number): Ui
     return encoded;
 };
 
-const negotiate = (client: UsbClient): number => {
+const negotiate = (
+    client: UsbClient,
+    limits: { max_pipelined_requests?: number } = {}
+): number => {
     const request = client.begin_request(MESSAGE_TYPE.HELLO, new Uint8Array(0));
     if (!request.ok) {
         throw new Error(`Hello was refused: ${request.reason}`);
     }
-    client.consume(device_record(MESSAGE_TYPE.HELLO, request.request_id, hello_payload()));
+    const payload = hello_payload({
+        limits: {
+            max_record_payload: MAX_PAYLOAD_SIZE,
+            max_provision_chunk: 1024,
+            max_bundle_bytes: 4096,
+            max_pipelined_requests: limits.max_pipelined_requests ?? 1,
+            max_telemetry_signals: 32
+        }
+    });
+    client.consume(device_record(MESSAGE_TYPE.HELLO, request.request_id, payload));
     return request.request_id;
 };
 
 // Like negotiate(), for a client whose ids come from a scripted draw list: the Hello draw
 // is consumed from the front of that list first.
-const negotiate_with_draws = (client: UsbClient, draws: number[]): void => {
+const negotiate_with_draws = (
+    client: UsbClient,
+    draws: number[],
+    limits: { max_pipelined_requests?: number } = {}
+): void => {
     draws.unshift(0x7777);
-    negotiate(client);
+    negotiate(client, limits);
 };
 
 describe("Hello negotiation", () => {
@@ -259,7 +275,7 @@ describe("request identity", () => {
         // awaiting its response is not reused within the connection.
         const draws = [0, 5, 5, 9];
         const client = new UsbClient({ random_request_id: () => draws.shift() ?? 0x1234 });
-        negotiate_with_draws(client, draws);
+        negotiate_with_draws(client, draws, { max_pipelined_requests: 2 });
         const first = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
         expect((first as { request_id: number }).request_id).toBe(5);
         const second = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
@@ -280,7 +296,7 @@ describe("request identity", () => {
 
     it("issues nonzero ids and never reuses one inside a connection", () => {
         const client = new UsbClient();
-        negotiate(client);
+        negotiate(client, { max_pipelined_requests: 64 });
         const seen = new Set<number>();
         for (let index = 0; index < 50; index += 1) {
             const request = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
@@ -314,6 +330,81 @@ describe("request identity", () => {
         expect(client.pending_count).toBe(1);
         client.abandon_request(id);
         expect(client.pending_count).toBe(0);
+        expect(client.retry_request(id)).toBeNull();
+    });
+});
+
+describe("request lifecycle", () => {
+    it("refuses a request beyond the negotiated pipelining cap", () => {
+        // docs/17: ordinary queries may be pipelined up to the device-advertised limit, which
+        // is one if omitted. The stub device advertises one, so the second outstanding
+        // request is refused here rather than answered BUSY by the device.
+        const client = new UsbClient();
+        negotiate(client);
+        const first = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        expect(first.ok).toBe(true);
+        const second = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        expect(second.ok).toBe(false);
+        expect((second as { reason: string }).reason).toContain("pipelin");
+        // Answering the first frees the slot.
+        client.consume(device_record(MESSAGE_TYPE.GET_STATUS,
+            (first as { request_id: number }).request_id, new Uint8Array(0)));
+        expect(client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0)).ok).toBe(true);
+    });
+
+    it("expires a request that outlives its timeout and then treats its answer as unsolicited", () => {
+        // A timeout is a Console-side outcome. The client owns no timer, so the caller
+        // supplies the clock and asks what expired; nothing here invents a device status.
+        let now = 0;
+        const client = new UsbClient({ now_ms: () => now, request_timeout_ms: 500 });
+        negotiate(client);
+        const request = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        const id = (request as { request_id: number }).request_id;
+        now = 499;
+        expect(client.expire_requests()).toStrictEqual([]);
+        now = 500;
+        expect(client.expire_requests()).toStrictEqual([id]);
+        expect(client.pending_count).toBe(0);
+        const late = client.consume(device_record(MESSAGE_TYPE.GET_STATUS, id, new Uint8Array(0)));
+        expect(late[0]?.kind).toBe("discarded");
+        expect((late[0] as { reason: string }).reason).toBe("unsolicited_response");
+    });
+
+    it("keeps a state-changing request across a reconnect so it can be retried with the same bytes", () => {
+        // docs/17: a state-changing request may be retried after a USB reconnect inside the
+        // same Hub boot, with the same request id and identical payload. A reset therefore
+        // interrupts such a request rather than forgetting it; queries are simply dropped.
+        const client = new UsbClient();
+        negotiate(client);
+        const query = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        client.consume(device_record(MESSAGE_TYPE.GET_STATUS,
+            (query as { request_id: number }).request_id, new Uint8Array(0)));
+        const mutation = client.begin_request(MESSAGE_TYPE.SUBSCRIBE_TELEMETRY, new Uint8Array([8, 50]));
+        const id = (mutation as { request_id: number }).request_id;
+        const first_bytes = (mutation as { record: Uint8Array }).record;
+
+        client.connection_reset();
+        expect(client.pending_count).toBe(0);
+        expect(client.interrupted_count).toBe(1);
+        // Not before negotiation: the new connection has not proved it is the same major.
+        expect(client.retry_request(id)).toBeNull();
+
+        negotiate(client);
+        const retry = client.retry_request(id);
+        expect(retry).not.toBeNull();
+        expect(Array.from(retry as Uint8Array)).toStrictEqual(Array.from(first_bytes));
+        expect(client.pending_count).toBe(1);
+        expect(client.interrupted_count).toBe(0);
+    });
+
+    it("drops a pending query at reset and does not offer it for retry", () => {
+        const client = new UsbClient();
+        negotiate(client);
+        const query = client.begin_request(MESSAGE_TYPE.GET_STATUS, new Uint8Array(0));
+        const id = (query as { request_id: number }).request_id;
+        client.connection_reset();
+        negotiate(client);
+        expect(client.interrupted_count).toBe(0);
         expect(client.retry_request(id)).toBeNull();
     });
 });

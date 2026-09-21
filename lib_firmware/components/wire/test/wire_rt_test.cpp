@@ -1,4 +1,4 @@
-// The RT plane body - the fixed-layout candidate, and D-055's 16-slot bound.
+// The RT plane body - the frozen fixed layout (D-066), and D-055's 16-slot bound.
 //
 // The numbers asserted here are the ones docs/14-wire-format.md states: a 16-signal
 // single-group frame is 105 bytes, three groups carrying the same 16 signals are 113, and

@@ -1,8 +1,8 @@
 #pragma once
 
-// The RT plane body - the fixed-layout candidate.
+// The RT plane body - the frozen fixed layout (D-066).
 //
-// Normative: docs/14-wire-format.md section "RT plane - fixed-layout candidate", and D-055
+// Normative: docs/14-wire-format.md section "RT plane - frozen fixed layout", and D-055
 // for the 16-slot bound.
 //
 // Body header, 9 bytes:

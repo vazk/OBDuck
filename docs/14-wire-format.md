@@ -5,11 +5,10 @@ accepted.** Where a frozen byte-level rule disagrees with another document, this
 Candidate encodings and conditional profiles are not silently made mandatory by appearing
 here; they must pass their stated spike/trigger and then receive committed test vectors.
 
-The MVP protocol spike still decides whether RT is nanopb or the fixed-layout candidate
-below. Until that result is recorded, the RT tables are the optimized fallback specification,
-not authorization to skip the nanopb measurement. CTL object semantics, beacon framing, the
+The RT body is the fixed layout below (D-066). The protocol bench measures the selected
+stack on two boards; it does not choose an encoding. CTL object semantics, beacon framing, the
 16-slot topic bound, the dictionary's canonical serialization, and the stable
-bootstrap/version requirements apply regardless of which RT body encoding wins.
+bootstrap/version requirements are independent of the RT body in any case.
 
 It exists because the earlier sketches were internally inconsistent in ways that would have
 shipped: a header labelled 16 bytes whose fields summed to 14, a nonce specified as
@@ -200,7 +199,7 @@ The first encrypted byte is `beacon_kind`:
 | `0x02` | `StatusBeacon` |
 
 Unknown kinds are ignored after successful authentication. Both bodies below are fixed and
-independent of the nanopb-versus-fixed RT decision.
+independent of the RT body layout.
 
 ### `ProjectBeacon` — 76-byte plaintext body
 
@@ -250,7 +249,7 @@ freshness, but pairwise `GetStatus` is authoritative when an enrolled-insider fo
 excluded. A beacon never changes receiver state beyond freshness/UI indications and candidate
 peer discovery.
 
-## RT plane — fixed-layout candidate
+## RT plane — frozen fixed layout
 
 Encrypted body of an `rt` frame:
 
@@ -271,13 +270,10 @@ Then `n_groups` × acquisition group:
 
 ### A topic carries at most 16 slots
 
-**16 is a durable invariant and applies under either RT candidate**, which is why `present`
-is a `u16` rather than a `u32`. The number is a static-allocation bound — the compile-time
-array size that keeps the RT path free of `malloc` — not an encoding limit; either encoding
-could carry either width, and fixing one number is what makes the protocol bench a
-measurement rather than a formality. At 32 slots the nanopb candidate would fail the bench's
-own ≤ 180-byte gate before it ran; at 16 both candidates are measured on the same payload
-shape.
+**16 is a durable invariant (D-055)**, which is why `present` is a `u16` rather than a
+`u32`. The number is a static-allocation bound — the compile-time array size that keeps the
+RT path free of `malloc` — not an encoding limit, and it was fixed before the encoding was
+selected so that the bench measured one payload shape.
 
 A topic is a grouping, not a ceiling on how many signals the system carries: a dictionary may
 hold several topics. The bound also closes an invariant-7 trap — slots are append-only and
@@ -331,7 +327,7 @@ negligible, and the consequence is a dictionary change that fails to trigger a r
 does not rescue it: a tripwire that fails to trip is the whole problem.
 
 Two fixes. The obvious one is a 64-bit identifier in every frame; 8 bytes is affordable.
-**The fixed-layout candidate uses:**
+**The RT body uses:**
 
 - The dictionary's true identity is the **full SHA-256 of its canonical serialization** — the
   frozen `obduck/sigdict-canonical/v1` form specified below.
@@ -671,12 +667,11 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
 1. **Nonce construction** — `(src, epoch, counter)` → 12-byte nonce, including epoch
    rollover and counter-exhaustion cases.
 2. **AEAD** — fixed key, nonce, AAD and plaintext → exact expected ciphertext and tag.
-3. **Selected RT encode/decode** — nanopb golden messages if the spike passes; otherwise a
-   fixed-layout multi-group frame with sparse `present` bitmaps, byte-exact.
+3. **RT encode/decode** — fixed-layout multi-group frames with sparse `present` bitmaps,
+   byte-exact, authored from the frozen layout (D-066).
 4. **Endianness and float** — a frame containing `+0.0`, `-0.0`, NaN, ±Inf, denormals, and
    values near `f32` precision boundaries.
-5. **Time width** — values across the 32-bit boundary using the representation selected by
-   the RT spike; the fixed fallback uses `u48`.
+5. **Time width** — `u48` values across the 32-bit boundary.
 6. **Replay window** — ordered, reordered, duplicate, and stale-epoch sequences with
    expected accept/reject verdicts, plus an epoch advance: accepted, window reset, and a
    counter already seen under the previous epoch accepted again under the new one.
