@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { create_display_document } from "../domain/defaults";
 import type { DisplayDocument, GaugeInstance, SignalCatalogEntry } from "../domain/model";
@@ -105,6 +107,11 @@ describe("compile_display_document", () => {
             { signal_name: "engine_rpm", resolution: "resolved", dictionary_unit: "rpm", value_type: "f32" },
             { signal_name: "mil_on", resolution: "resolved", dictionary_unit: "bool", value_type: "bool" }
         ]);
+        const golden = JSON.parse(readFileSync(
+            resolve(process.cwd(), "..", "schema/testvectors/display_layout_ir_v1.json"),
+            "utf8"
+        )) as unknown;
+        expect(first.ir).toEqual(golden);
     });
 
     it("preserves an unresolved future signal by name and reports the validation warning", () => {

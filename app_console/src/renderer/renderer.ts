@@ -18,6 +18,14 @@ import {
 } from "../display_studio/editor/editor_session";
 import { InMemoryDisplayService } from "../display_studio/services/in_memory_display_service";
 import { SIGNAL_CATALOG, SIGNAL_CATALOG_ID } from "../display_studio/signals/catalog";
+import {
+    apply_editor_edit_result,
+    next_widget_identity,
+    parse_valid_local_draft,
+    replace_local_draft,
+    suppress_click_after_drag,
+    type DragCompletion
+} from "./editor_workflow";
 
 interface RendererSerialPort {
     path: string;
@@ -70,7 +78,10 @@ interface DragState {
     moved: boolean;
 }
 
-const DISPLAY_SERVICE = new InMemoryDisplayService({ signals: SIGNAL_CATALOG });
+const DISPLAY_SERVICE = new InMemoryDisplayService({
+    signals: SIGNAL_CATALOG,
+    signal_dictionary_id: SIGNAL_CATALOG_ID
+});
 const LOCAL_DRAFT_PREFIX = "obduck.display-draft.";
 const THEME_KEY = "obduck.theme";
 const MAX_LABEL_LENGTH = 15;
@@ -80,11 +91,11 @@ const saved_revisions = new Map<string, number>();
 let active_profile_id = Object.keys(DISPLAY_PROFILES)[0] as DisplayProfileId;
 let active_session: EditorSession;
 let preview_scenario: PreviewScenario = "normal";
-let next_widget_number = 1;
 let toast_timeout: ReturnType<typeof setTimeout> | undefined;
 let validation_generation = 0;
 let drag_state: DragState | null = null;
 let suppress_next_widget_click = false;
+let save_in_flight = false;
 
 const required_element = <ElementType extends HTMLElement>(id: string): ElementType => {
     const element = document.getElementById(id);
@@ -235,11 +246,7 @@ const load_local_document = (profile_id: DisplayProfileId): DisplayDocument | nu
         return null;
     }
     try {
-        const candidate = JSON.parse(serialized) as DisplayDocument;
-        if (candidate.display_profile_id !== profile_id || !Array.isArray(candidate.views)) {
-            return null;
-        }
-        return candidate;
+        return parse_valid_local_draft(serialized, profile_id, { signals: SIGNAL_CATALOG });
     } catch {
         return null;
     }
@@ -286,18 +293,11 @@ const show_toast = (message: string): void => {
 };
 
 const apply_edit = (result: EditorEditResult, success_message?: string): boolean => {
-    if (!result.changed) {
-        if (result.reason !== "no_change") {
-            show_toast(result.reason.replaceAll("_", " "));
-        }
-        return false;
-    }
-    persist_local_draft();
-    render_editor();
-    if (success_message !== undefined) {
-        show_toast(success_message);
-    }
-    return true;
+    return apply_editor_edit_result(result, {
+        persist: persist_local_draft,
+        render: render_editor,
+        notify: show_toast
+    }, success_message);
 };
 
 const normal_signal_value = (signal_name: string): number | boolean => {
@@ -433,7 +433,7 @@ const clear_drag_preview = (): void => {
 };
 
 const begin_widget_drag = (widget_id: string, event: PointerEvent): void => {
-    if (event.button !== 0) {
+    if (event.button !== 0 || drag_state !== null) {
         return;
     }
     if (event.shiftKey) {
@@ -475,15 +475,21 @@ const move_widget_drag = (event: PointerEvent): void => {
     });
 };
 
-const finish_widget_drag = (event: PointerEvent): void => {
+const finish_widget_drag = (event: PointerEvent, completion: DragCompletion): void => {
     if (drag_state === null || drag_state.pointer_id !== event.pointerId) {
+        return;
+    }
+    if (completion === "cancel") {
+        suppress_next_widget_click = false;
+        drag_state = null;
+        clear_drag_preview();
         return;
     }
     const profile = get_display_profile(active_profile_id)!;
     const panel_delta_x = (event.clientX - drag_state.start_x) * profile.width_px / drag_state.panel_width;
     const panel_delta_y = (event.clientY - drag_state.start_y) * profile.height_px / drag_state.panel_height;
     const moved = drag_state.moved;
-    suppress_next_widget_click = moved;
+    suppress_next_widget_click = suppress_click_after_drag(completion, moved);
     drag_state = null;
     clear_drag_preview();
     if (moved) {
@@ -860,6 +866,7 @@ const render_controls = (): void => {
     required_element<HTMLButtonElement>("bring_front_button").disabled = !selection_exists;
     required_element<HTMLButtonElement>("send_back_button").disabled = !selection_exists;
     required_element<HTMLButtonElement>("paste_button").disabled = state.clipboard_widget_count === 0;
+    required_element<HTMLButtonElement>("save_button").disabled = save_in_flight;
     const view = active_view();
     const profile = get_display_profile(active_profile_id)!;
     required_element<HTMLElement>("widget_count").textContent =
@@ -890,7 +897,7 @@ const default_widget_bounds = (kind: GaugeKind, profile: DisplayProfile, offset:
 const add_gauge = (kind: GaugeKind): void => {
     const profile = get_display_profile(active_profile_id)!;
     const signal = default_signal_for_kind(kind);
-    const id_number = next_widget_number++;
+    const identity = next_widget_identity(active_state().document, kind);
     const labels: Record<GaugeKind, string> = {
         dial: "NEW DIAL",
         number: "NEW VALUE",
@@ -898,7 +905,7 @@ const add_gauge = (kind: GaugeKind): void => {
         lamp: "NEW LAMP"
     };
     const widget = make_widget(
-        `${kind}-${String(id_number)}`,
+        identity.id,
         kind,
         labels[kind],
         signal.name,
@@ -907,25 +914,35 @@ const add_gauge = (kind: GaugeKind): void => {
         10,
         10
     );
-    widget.bounds = default_widget_bounds(kind, profile, (id_number % 5) * 12);
+    widget.bounds = default_widget_bounds(kind, profile, (identity.number % 5) * 12);
     apply_edit(active_session.add_widget(widget), `${labels[kind]} added`);
 };
 
 const save_draft = async (): Promise<void> => {
-    const document_state = active_state().document;
-    const expected_revision = saved_revisions.get(document_state.id);
-    const result = await DISPLAY_SERVICE.save_document({
-        document: document_state,
-        ...(expected_revision === undefined ? {} : { expected_revision })
-    });
-    if (!result.ok) {
-        show_toast(`Save failed: ${result.error.kind.replaceAll("_", " ")}`);
+    if (save_in_flight) {
         return;
     }
-    saved_revisions.set(document_state.id, result.value.revision);
-    required_element<HTMLElement>("draft_status").textContent =
-        `Saved revision ${String(result.value.revision)} · mock service`;
-    show_toast("Draft saved in this Console session");
+    save_in_flight = true;
+    required_element<HTMLButtonElement>("save_button").disabled = true;
+    const document_state = active_state().document;
+    const expected_revision = saved_revisions.get(document_state.id);
+    try {
+        const result = await DISPLAY_SERVICE.save_document({
+            document: document_state,
+            ...(expected_revision === undefined ? {} : { expected_revision })
+        });
+        if (!result.ok) {
+            show_toast(`Save failed: ${result.error.kind.replaceAll("_", " ")}`);
+            return;
+        }
+        saved_revisions.set(document_state.id, result.value.revision);
+        required_element<HTMLElement>("draft_status").textContent =
+            `Saved revision ${String(result.value.revision)} · mock service`;
+        show_toast("Draft saved in this Console session");
+    } finally {
+        save_in_flight = false;
+        required_element<HTMLButtonElement>("save_button").disabled = false;
+    }
 };
 
 const export_document = (): void => {
@@ -954,11 +971,26 @@ const import_document = async (file: File): Promise<void> => {
             show_toast(first_error?.message ?? "This project uses an unknown display profile");
             return;
         }
+        const replaced = replace_local_draft(
+            {
+                get_item: (key) => window.localStorage.getItem(key),
+                set_item: (key, value) => window.localStorage.setItem(key, value)
+            },
+            local_draft_key(profile.id),
+            candidate,
+            () => window.confirm(
+                "Replace the autosaved draft for this display profile? This cannot be undone."
+            )
+        );
+        if (!replaced) {
+            show_toast("Import cancelled · existing draft kept");
+            return;
+        }
         active_profile_id = profile.id;
         active_session = new EditorSession(candidate);
         sessions.set(profile.id, active_session);
         required_element<HTMLSelectElement>("display_profile").value = profile.id;
-        persist_local_draft();
+        required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
         render_editor();
         show_toast("Editable project imported");
     } catch (error: unknown) {
@@ -1174,8 +1206,8 @@ const bind_static_controls = (): void => {
     });
     const panel = required_element<HTMLElement>("display_panel");
     panel.addEventListener("pointermove", move_widget_drag);
-    panel.addEventListener("pointerup", finish_widget_drag);
-    panel.addEventListener("pointercancel", finish_widget_drag);
+    panel.addEventListener("pointerup", (event) => finish_widget_drag(event, "pointer_up"));
+    panel.addEventListener("pointercancel", (event) => finish_widget_drag(event, "cancel"));
     document.addEventListener("keydown", handle_keyboard_shortcuts);
 };
 

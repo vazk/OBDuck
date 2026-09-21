@@ -287,7 +287,7 @@ bool check_gauge_ui() {
              screen_state_name(plan.screen));
     // Invariant 1 in one line: no dictionary, nothing rendered.
     return parse_status == ParseStatus::INVALID_ARGUMENT &&
-           plan.screen == ScreenState::DICTIONARY_UNKNOWN;
+           plan.screen == ScreenState::DICTIONARY_UPDATING;
 }
 
 struct Check {

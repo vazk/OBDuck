@@ -91,6 +91,12 @@ export interface DisplayCompilationFailedError {
     issues: readonly DisplayValidationIssue[];
 }
 
+export interface DisplaySignalDictionaryMismatchError {
+    kind: "signal_dictionary_mismatch";
+    requested_signal_dictionary_id: string;
+    available_signal_dictionary_id: string;
+}
+
 export interface DisplayCompilationNotFoundError {
     kind: "compilation_not_found";
     compilation_id: string;
@@ -108,6 +114,7 @@ export type DisplayServiceError =
     | DisplayDocumentIdInvalidError
     | DisplayDocumentRevisionConflictError
     | DisplayCompilationFailedError
+    | DisplaySignalDictionaryMismatchError
     | DisplayCompilationNotFoundError
     | DisplayCompilationNotInstalledError;
 
@@ -138,7 +145,10 @@ export interface DisplayService {
     ): Promise<
         DisplayServiceResult<
             DisplayCompilation,
-            DisplayDocumentNotFoundError | DisplayDocumentRevisionConflictError | DisplayCompilationFailedError
+            DisplayDocumentNotFoundError
+                | DisplayDocumentRevisionConflictError
+                | DisplayCompilationFailedError
+                | DisplaySignalDictionaryMismatchError
         >
     >;
     install_compilation(

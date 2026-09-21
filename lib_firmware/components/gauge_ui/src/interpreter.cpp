@@ -52,8 +52,12 @@ const char* screen_state_name(ScreenState state) {
             return "OK";
         case ScreenState::DEGRADED:
             return "DEGRADED";
-        case ScreenState::DICTIONARY_UNKNOWN:
-            return "DICTIONARY_UNKNOWN";
+        case ScreenState::DICTIONARY_UPDATING:
+            return "DICTIONARY_UPDATING";
+        case ScreenState::INCOMPATIBLE:
+            return "INCOMPATIBLE";
+        case ScreenState::WAITING_FOR_VEHICLE:
+            return "WAITING_FOR_VEHICLE";
         case ScreenState::NO_SIGNAL:
             return "NO_SIGNAL";
     }
@@ -70,12 +74,18 @@ std::size_t RenderPlan::dirty_count() const {
     return count;
 }
 
-void LayoutInterpreter::set_view(const View& view) {
+LayoutValidationResult LayoutInterpreter::set_view(const View& view) {
+    if (view.widget_count > MAX_WIDGETS_PER_VIEW) {
+        LayoutValidationResult result;
+        result.error = LayoutValidationError::WIDGET_LIMIT_EXCEEDED;
+        return result;
+    }
     has_layout_ = false;
     current_view_index_ = 0;
     view_ = view;
     invalidate();
     resolve();
+    return {};
 }
 
 LayoutValidationResult LayoutInterpreter::set_layout(const DisplayLayout& layout) {
@@ -140,6 +150,15 @@ void LayoutInterpreter::set_dictionary(const SignalDictionary* dictionary) {
     resolve();
 }
 
+void LayoutInterpreter::set_incompatible(bool incompatible) {
+    if (incompatible_ == incompatible) {
+        return;
+    }
+    incompatible_ = incompatible;
+    invalidate();
+    resolve();
+}
+
 void LayoutInterpreter::set_pixel_shift(int8_t shift_x, int8_t shift_y) {
     shift_x_ = shift_x;
     shift_y_ = shift_y;
@@ -157,7 +176,7 @@ void LayoutInterpreter::resolve() {
     // Invariant 1. Without a dictionary bound to an authenticated identity there is nothing
     // to resolve against, and guessing is the failure this whole indirection exists to
     // prevent.
-    if (dictionary_ == nullptr || !dictionary_->is_renderable()) {
+    if (incompatible_ || dictionary_ == nullptr || !dictionary_->is_renderable()) {
         return;
     }
 
@@ -216,7 +235,7 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
     const bool shift_moved =
         !have_previous_ || previous_shift_x_ != shift_x_ || previous_shift_y_ != shift_y_;
 
-    const bool renderable = dictionary_ != nullptr && dictionary_->is_renderable();
+    const bool renderable = !incompatible_ && dictionary_ != nullptr && dictionary_->is_renderable();
 
     // Anything that is not a live value makes the screen degraded, whether it is an
     // unresolved name or a stale group. docs/09-versioning.md asks for a persistent badge
@@ -230,6 +249,8 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
         render.label = widget.label;
         render.decimals = widget.decimals;
         render.unit = "";
+        const GaugeStyle* style = style_for_widget(static_cast<uint8_t>(index));
+        render.colors = style == nullptr ? GaugeColors() : style->colors;
 
         if (!renderable) {
             // Invariant 1, screen wide. No unit, no value, no last reading.
@@ -279,14 +300,22 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
             values_differ(previous_value_[index], render.value, widget.dirty_epsilon);
         render.dirty = shift_moved || state_changed || value_changed;
 
-        previous_state_[index] = render.state;
-        previous_value_[index] = render.value;
+        // These arrays describe what the device was last told to PAINT, not merely what the
+        // interpreter last evaluated. Updating them for a skipped sub-epsilon change would
+        // let many small steps drift arbitrarily far from the value still on screen.
+        if (render.dirty) {
+            previous_state_[index] = render.state;
+            previous_value_[index] = render.value;
+        }
     }
 
-    if (!renderable) {
-        plan_out.screen = ScreenState::DICTIONARY_UNKNOWN;
-    } else if (!snapshot.has_seen_frame() ||
-               snapshot.elapsed_since_frame_ms(now_ms) > frame_timeout_ms_) {
+    if (incompatible_) {
+        plan_out.screen = ScreenState::INCOMPATIBLE;
+    } else if (!renderable) {
+        plan_out.screen = ScreenState::DICTIONARY_UPDATING;
+    } else if (!snapshot.has_seen_frame()) {
+        plan_out.screen = ScreenState::WAITING_FOR_VEHICLE;
+    } else if (snapshot.elapsed_since_frame_ms(now_ms) > frame_timeout_ms_) {
         plan_out.screen = ScreenState::NO_SIGNAL;
     } else if (any_not_value) {
         plan_out.screen = ScreenState::DEGRADED;

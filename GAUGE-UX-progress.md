@@ -9,8 +9,9 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 ## Current status
 
 - Completed phases: Phase 1 — Console domain model and validation; Phase 2 — deterministic
-  bundle intermediate representation and mock service boundary; Phase 3 — editor and preview.
-- Active phase: Phase 4 — firmware layout parity.
+  bundle intermediate representation and mock service boundary; Phase 3 — editor and preview;
+  Phase 4 — firmware layout parity at the pre-hardware gate.
+- Next phase: Phase 5 — board profiles and physical bring-up.
 - Starting commit: `f7cf2e1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
@@ -107,13 +108,32 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   references/bounds/scales/strings/counts, dictionary mismatches, navigation wrapping, and
   rejection without replacing the active layout.
 - Updated `app_console/README.md` with the current Display Studio scope and exact launch commands.
+- Closed every item from the temporary Gauge UX review report. Dirty thresholds now accumulate
+  against the last painted value; malformed legacy views are refused atomically; import, reload,
+  ID allocation, rejected inspector edits, cancelled drags, double saves, dictionary identity, and
+  service input ownership all have focused regressions.
+- Added missing editor-operation and every-validator-code coverage, plus a mechanical test that
+  compares Console limits and panel extents with the C++ sources.
+- Recorded D-067 and updated `docs/10-display-ui.md` with the bounded non-wire semantic model. The
+  temporary `GAUGE-UX-BUGS.md` was removed after all findings were closed.
+- Added `GaugeColors` by value to every widget render plan and applied background, foreground,
+  accent, muted, warning, and label styling in the LVGL adapter for dial, number, bar, and lamp.
+- Added explicit dictionary-updating, incompatible, waiting-for-vehicle, no-signal, degraded, and
+  normal screen states with safe blanking and LVGL status overlays.
+- Replaced logging-only gestures with queued next/previous/menu actions. The application consumes
+  them after LVGL returns, switches the interpreter locally, and rebuilds the active root as a cut;
+  follow-group notification remains an explicit later `ctl` integration point.
+- Converted the Gauge bring-up configuration to a validated two-view `DisplayLayout` exercising all
+  four widget kinds and default/local navigation.
+- Added `schema/testvectors/display_layout_ir_v1.json`, asserted exact TypeScript compiler output,
+  and consumed the same fixture in the C++ host suite to validate and interpret its default view.
 
 ## In progress
 
-Phase 3 is complete. Phase 4 is in progress: the bounded semantic layout model, validation, and
-multi-view interpreter are implemented and host-tested. LVGL style application, device-side view
-tree switching/gesture callbacks, the additional screen-level lifecycle states, and cross-language
-golden fixtures remain.
+Phase 4 is complete at its intended pre-hardware boundary. All host-testable behavior and the
+device-adapter source changes are present. The LVGL/panel/touch files are still excluded from the
+firmware build by the existing Phase 5 gate, so no claim is made that those sources compile against
+the final dependency pins or work on a physical board.
 
 ## Design context
 
@@ -149,8 +169,9 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
-- Focused Gauge UX tests: 5 files, 31 tests passed.
-- Full Console suite after the Phase 4 limit parity change: 17 files, 255 tests passed.
+- Focused review regressions passed before the full suite, including editor workflow, service,
+  compiler-golden, firmware-limit parity, and C++ layout/interpreter coverage.
+- Full Console suite after the Phase 4 review fixes: 19 files, 282 tests passed.
 - Phase 4 focused Console validation/compiler suite: 2 files, 12 tests passed.
 - Firmware host suite after the Phase 4 layout/interpreter slice: 24 tests passed, including the
   new `gauge_layout_validation_test`.
@@ -175,6 +196,7 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `app_console/src/display_studio/domain/defaults.ts`
 - `app_console/src/display_studio/domain/validation.ts`
 - `app_console/src/display_studio/domain/validation.test.ts`
+- `app_console/src/display_studio/domain/firmware_parity.test.ts`
 - `app_console/src/display_studio/compiler/ir.ts`
 - `app_console/src/display_studio/compiler/compile.ts`
 - `app_console/src/display_studio/compiler/compile.test.ts`
@@ -189,6 +211,8 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `app_console/src/renderer/index.html`
 - `app_console/src/renderer/renderer.css`
 - `app_console/src/renderer/renderer.ts`
+- `app_console/src/renderer/editor_workflow.ts`
+- `app_console/src/renderer/editor_workflow.test.ts`
 - `app_console/src/main/console_window.ts`
 - `app_console/scripts/bundle_renderer.mjs`
 - `app_console/scripts/capture_renderer.cjs`
@@ -198,6 +222,8 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `.impeccable.md`
 - `versions.json`
 - `docs/07-libraries.md`
+- `docs/00-decisions.md`
+- `docs/10-display-ui.md`
 - `tools/gen_schema.py`
 - `tools/tests/test_generated_builds.py`
 - `tools/tests/test_generator.py`
@@ -209,11 +235,17 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `lib_firmware/components/gauge_ui/src/layout.cpp`
 - `lib_firmware/components/gauge_ui/src/interpreter.cpp`
 - `lib_firmware/components/gauge_ui/test/gauge_layout_validation_test.cpp`
+- `lib_firmware/components/gauge_ui/test/gauge_layout_test.cpp`
 - `lib_firmware/components/gauge_ui/CMakeLists.txt`
+- `fw_gauge/main/display/gauge_lvgl.hpp`
+- `fw_gauge/main/display/gauge_lvgl.cpp`
+- `fw_gauge/main/gauge_main.cpp`
+- `schema/testvectors/display_layout_ir_v1.json`
+- `tools/ci/idf_compile_check/main/compile_check_main.cpp`
 
 ## Next exact action
 
-Continue Phase 4 by carrying `GaugeStyle` colors into the LVGL object tree and replacing the
-logging-only gesture callback with a device-layer view-controller callback that rebuilds the
-already-installed next/previous view locally. Keep device transfer, bundle bytes, and physical
-display claims out of scope until the later format decision and hardware bring-up gates are met.
+Begin Phase 5 by reconciling and pinning the LVGL/panel/touch dependencies, then verify the actual
+board revisions and pin maps before enabling the excluded display sources. Compile first, then bring
+up one named board at a time and record physical evidence. Keep DisplayBundle bytes and installation
+out of scope until the later format decision.

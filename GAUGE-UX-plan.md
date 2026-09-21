@@ -131,8 +131,25 @@ Exit:
 
 ### Phase 4 — Firmware layout parity
 
-Status: in progress. The bounded multi-view/style model, semantic validation, and interpreter
-navigation are implemented; LVGL style/view integration and state/golden coverage remain.
+Status: complete at the pre-hardware gate. The host-tested model, semantic validation, lifecycle
+states, style-bearing render plans, navigation policy, LVGL adapter changes, and cross-language
+golden are implemented. Compiling and observing the excluded display sources remains Phase 5.
+
+#### Phase 4 quality gate — review findings
+
+Completed in this order so new work did not build on known-bad behavior:
+
+1. Fix dirty-epsilon accumulation against the last painted value and make legacy `set_view()`
+   reject an oversized public `widget_count` without replacing the active view.
+2. Prevent import data loss, generate collision-free widget IDs after draft reload, restore rejected
+   inspector values, validate local drafts before opening them, and make cancelled drags harmless.
+3. Bind mock compilation to the selected dictionary identity and clone all constructor-owned
+   validation inputs.
+4. Add the missing validator/editor/service branch coverage identified by the review.
+5. Record the selected non-wire layout limits and add a cross-language drift check instead of
+   relying on copied-number comments.
+6. Remove `GAUGE-UX-BUGS.md` only after every item is fixed, tested, or re-filed as an explicit
+   future task.
 
 Evolve the host-tested C++ model and renderer to consume everything emitted by Phase 2.
 

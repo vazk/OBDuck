@@ -215,4 +215,85 @@ describe("EditorSession", () => {
         expect(session.undo()).toEqual({ changed: false, reason: "nothing_to_undo" });
         expect(session.state().can_undo).toBe(false);
     });
+
+    it("selects another authored view and clears widget selection", () => {
+        const base = document_with([widget("first", 0, 0)]);
+        const session = new EditorSession({
+            ...base,
+            views: [
+                base.views[0]!,
+                { id: "view-2", name: "Second", widgets: [widget("second", 20, 20)] }
+            ]
+        });
+        session.select_widgets(["first"]);
+
+        expect(session.select_view("view-2")).toEqual({ changed: true });
+        expect(session.state()).toMatchObject({
+            selected_view_id: "view-2",
+            selected_widget_ids: []
+        });
+        expect(session.select_view("missing")).toEqual({ changed: false, reason: "view_not_found" });
+    });
+
+    it("covers every alignment mode", () => {
+        const expected: Readonly<Record<string, readonly number[]>> = {
+            left: [10, 10],
+            right: [70, 90],
+            horizontal_center: [40, 50],
+            top: [20, 20],
+            bottom: [80, 60],
+            vertical_center: [50, 40]
+        };
+
+        Object.entries(expected).forEach(([alignment, coordinates]) => {
+            const session = new EditorSession(document_with([
+                widget("one", 10, 20, 40, 30),
+                widget("two", 90, 60, 20, 50)
+            ]));
+            session.select_widgets(["one", "two"]);
+            expect(session.align_selection(alignment as Parameters<EditorSession["align_selection"]>[0]))
+                .toEqual({ changed: true });
+            const bounds = session.state().document.views[0]!.widgets.map((item) => item.bounds);
+            const actual = alignment === "left" || alignment === "right" || alignment === "horizontal_center"
+                ? bounds.map((item) => item.x)
+                : bounds.map((item) => item.y);
+            expect(actual).toEqual(coordinates);
+        });
+    });
+
+    it("distributes vertically, sends layers backward, and moves without grid snap", () => {
+        const session = new EditorSession(document_with([
+            widget("one", 10, 10, 40, 40),
+            widget("two", 60, 80, 40, 40),
+            widget("three", 110, 210, 40, 40)
+        ]));
+        session.select_widgets(["one", "two", "three"]);
+        expect(session.distribute_selection("vertical")).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((item) => item.bounds.y))
+            .toEqual([10, 110, 210]);
+
+        session.select_widgets(["two", "three"]);
+        expect(session.reorder_selection("back")).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((item) => item.id))
+            .toEqual(["two", "three", "one"]);
+        expect(session.move_selection(3, 4, false)).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.slice(0, 2).map((item) => item.bounds))
+            .toEqual([
+                { x: 63, y: 114, width: 40, height: 40 },
+                { x: 113, y: 214, width: 40, height: 40 }
+            ]);
+    });
+
+    it("drops undo snapshots beyond the configured history limit", () => {
+        const session = new EditorSession(document_with([]), { history_limit: 2 });
+        expect(session.rename_document("B")).toEqual({ changed: true });
+        expect(session.rename_document("C")).toEqual({ changed: true });
+        expect(session.rename_document("D")).toEqual({ changed: true });
+
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.state().document.name).toBe("C");
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.state().document.name).toBe("B");
+        expect(session.undo()).toEqual({ changed: false, reason: "nothing_to_undo" });
+    });
 });

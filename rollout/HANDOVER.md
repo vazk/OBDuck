@@ -41,7 +41,7 @@ Expected result, all passing:
 |---|---|
 | Host C++ tests | 24 executables, 296 cases, after the vendored mbedTLS manifest check |
 | Schema tests | 149 tests |
-| Console tests | 17 files, 269 tests |
+| Console tests | 19 files, 282 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
 
 These numbers are the integrated state on `main`. The firmware build may need to run outside a
@@ -57,10 +57,13 @@ The two formerly parallel tracks are now merged on `main`. There is still no git
 | `9bd3a22` | Gauge UX phases 1 and 2: Console display-authoring model, compiler IR, signal catalog and mock service | `GAUGE-UX-plan.md` and `GAUGE-UX-progress.md` hold its plan and its resumable log |
 | `b6604ff` | Merge of packages R4 and R5: RT decision, Console protocol hardening and firmware codec cutoff | The six-commit `r5-parallel` track was merged after the Gauge UX checkpoint |
 
-Gauge UX Phase 3 is complete. Its editor-session mechanics live under
+Gauge UX Phase 4 is complete at its pre-hardware boundary. Its editor-session mechanics live under
 `app_console/src/display_studio/editor/`, and the sandboxed light/dark editor shell is in
-`app_console/src/renderer/`. `GAUGE-UX-progress.md` records the exact capability boundary and
-remaining hardware limitations.
+`app_console/src/renderer/`. The Console compiler and C++ interpreter share a committed golden,
+the firmware model has bounded semantic validation and explicit safe display states, and the
+reported editor/service/runtime defects have regression tests. `GAUGE-UX-progress.md` records the
+exact capability boundary and remaining hardware limitations. The LVGL/panel/touch sources remain
+excluded until Phase 5 pins their dependencies and verifies each board revision.
 
 `make help` lists every command. CI runs the same commands, so a private invocation will
 drift from CI.
