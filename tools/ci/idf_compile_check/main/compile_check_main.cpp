@@ -18,6 +18,7 @@
 #include "obduck/link/link.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/provisioning/bundle.hpp"
+#include "obduck/provisioning/config_store.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/wire/frame.hpp"
@@ -302,6 +303,42 @@ public:
     }
 };
 
+// Two RAM slots, enough to prove the store compiles, links and round-trips on the target.
+// The device's real storage is flash partitions; that is R3 work in fw_hub and fw_gauge.
+class RamSlots : public obduck::provisioning::SlotStorage {
+public:
+    std::size_t slot_bytes() const override {
+        return sizeof(bytes_[0]);
+    }
+    bool erase(uint8_t slot) override {
+        if (slot >= 2) {
+            return false;
+        }
+        std::memset(bytes_[slot], 0xFF, sizeof(bytes_[slot]));
+        return true;
+    }
+    bool write(uint8_t slot, std::size_t offset, const uint8_t* data, std::size_t length) override {
+        if (slot >= 2 || offset > sizeof(bytes_[0]) || length > sizeof(bytes_[0]) - offset) {
+            return false;
+        }
+        std::memcpy(bytes_[slot] + offset, data, length);
+        return true;
+    }
+    bool read(uint8_t slot, std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (slot >= 2 || offset > sizeof(bytes_[0]) || length > sizeof(bytes_[0]) - offset) {
+            return false;
+        }
+        std::memcpy(out, bytes_[slot] + offset, length);
+        return true;
+    }
+
+private:
+    uint8_t bytes_[2][256] = {};
+};
+
+RamSlots g_slots;
+uint8_t g_store_work[256] = {};
+
 bool check_provisioning() {
     using obduck::provisioning::BundleError;
     const RefuseAnyDictionary dictionary;
@@ -311,7 +348,20 @@ bool check_provisioning() {
         obduck::provisioning::validate_bundle(empty, 0, expected, dictionary, g_bundle);
     ESP_LOGI(TAG, "provisioning: empty bundle %s",
              obduck::provisioning::bundle_error_name(result.error));
-    return result.error == BundleError::FORMAT_UNSUPPORTED;
+
+    g_slots.erase(0);
+    g_slots.erase(1);
+    obduck::provisioning::ConfigStore store(g_slots, g_store_work, sizeof(g_store_work));
+    store.recover();
+    const uint8_t config[] = {1, 2, 3, 4};
+    const bool committed =
+        store.commit(config, sizeof(config), 7) == obduck::provisioning::StoreError::OK;
+    obduck::provisioning::ConfigStore rebooted(g_slots, g_store_work, sizeof(g_store_work));
+    rebooted.recover();
+    ESP_LOGI(TAG, "provisioning: store commit %s, revision after reboot %u",
+             committed ? "OK" : "FAILED", static_cast<unsigned>(rebooted.active_revision()));
+    return result.error == BundleError::FORMAT_UNSUPPORTED && committed &&
+           rebooted.active_revision() == 7;
 }
 
 struct Check {

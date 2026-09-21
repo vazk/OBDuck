@@ -1,4 +1,4 @@
-# Component: provisioning - the per-device bundle and, later, the configuration store (R3).
+# Component: provisioning - the per-device bundle and the configuration store (R3).
 #
 # D-067 defines the bundle; docs/17-mvp-usb-protocol.md defines the transaction that carries
 # it. Everything here is pure logic over caller-owned storage, so the whole of it builds and
@@ -10,19 +10,24 @@
 
 if(ESP_PLATFORM)
     idf_component_register(
-        SRCS "src/bundle.cpp"
+        SRCS "src/bundle.cpp" "src/config_store.cpp"
         INCLUDE_DIRS "include"
-        REQUIRES nanopb
+        REQUIRES nanopb crypto
     )
     return()
 endif()
 
-obduck_host_library(obduck_provisioning src/bundle.cpp)
-target_link_libraries(obduck_provisioning PUBLIC obduck_nanopb)
+obduck_host_library(obduck_provisioning src/bundle.cpp src/config_store.cpp)
+target_link_libraries(obduck_provisioning PUBLIC obduck_nanopb PRIVATE obduck_crypto)
 
 # The test links gauge_ui for its canonical dictionary parser, to prove the injected check
 # is wired to the real thing. The component itself does not depend on gauge_ui.
 obduck_add_host_test(provisioning_bundle_test
     SOURCES test/provisioning_bundle_test.cpp
     LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
+)
+
+obduck_add_host_test(provisioning_config_store_test
+    SOURCES test/provisioning_config_store_test.cpp
+    LIBRARIES obduck_provisioning
 )
