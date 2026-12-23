@@ -53,13 +53,13 @@ the same files.
 
 Starts on the Hub's simulated source. Its exit needs WP5's real signals.
 
-**Decide first.** Each blocks code below.
+**Decide first.** Each blocks code below. The receive-queue question moved to WP1 §1.4, because
+the radio runner needs it.
 
 | Question | Recommendation |
 |---|---|
 | **A Gauge's logical address.** The roster in `schema/provisioning.proto` has no logical address, and a Gauge's bundle has none of its own. `RadioSession::add_peer()` needs one, and `docs/11` lists it as a roster field | Add `logical_address` to `RosterEntry` and the Gauge's own address to its bundle, assigned by the Console from `0x20`. It stays in bundle format 1 as an appended field, never renumbered |
 | **A half-stale group.** `bridge_rx` ages a group by its strictest member, so a member still inside its own maximum age shows stale | Invariant 2 is per acquisition group. A stale group blanks every member, and the dictionary checker warns when one group's members declare different maximum ages |
-| **The receive queue drops the newest frame of any plane when full.** `RX_QUEUE_DEPTH = 16`, one queue for all planes | One queue per plane. RT and beacons: latest wins, the oldest is dropped. ctl: FIFO with its own depth, so RT bursts never push out a command |
 | **Project revision at join.** Adding a Gauge bumps the revision; existing Gauges keep the older one | A Gauge joins a Hub of the same project whose revision is not lower than its own. The Hub accepts any roster member regardless of the revision that member holds |
 
 Then:
