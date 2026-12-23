@@ -39,9 +39,9 @@ Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 33 executables, 456 cases, after the vendored mbedTLS manifest check |
-| Schema tests | 168 tests |
-| Console tests | 23 files, 313 tests |
+| Host C++ tests | 41 executables, after the vendored mbedTLS manifest check |
+| Schema and tool tests | 232 tests |
+| Console tests | 327 tests |
 | Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 on ESP-IDF 5.5.5 with no compiler warnings. The first configure fetches esp_tinyusb, tinyusb, LVGL and the panel and touch drivers from the Espressif registry |
 
 These numbers were run on 2026-11-08 against the working tree. Everything since `45251bc` is
@@ -107,8 +107,10 @@ before you debug a build failure. These six caused real failures in recent sessi
 | Gate G2, USB product protocol | Implemented in both endpoints and passing. The gate is not closed |
 | Step 3, Gauge bring-up | Met on hardware (2026-12-22), on one Waveshare 1.43 with a CO5300 panel. The pins are signed off by the owner without a meter, on the vendor's sources. The demo renders at about 40 to 45 fps from simulated values with two partial buffers in internal SRAM; a signal the dictionary lacks shows N/A alone; a held group shows NO DATA while the rest update; touch and swipes work. Open: an I2C read error from the touch controller about every 4 s, and pixel shift seen only in the log. `fw_gauge/README.md` § *Bring-up* is the procedure |
 | Step 1, passive CAN capture | Receive half built and host-tested, and run on the board with no bus attached (2026-10-25): USB, SLCAN commands and the transmit refusals work, and a driver crash on `F` was found and fixed. On the car (2026-12-22, ignition on, engine off) it received live traffic: about 1,080 frames per second across 17 IDs at 500 kbit/s, with no errors, drops or malformed lines. No capture was recorded. Listen-only TWAI on GPIO4/GPIO5, LAWICEL SLCAN on a named TinyUSB CDC interface, the mode ladder with modes 1 and 2 refused because no `TX_ENABLE` gate is fitted. See `fw_hub/README.md` for flashing and the car procedure. Open: the gate and its scope check, a recorded capture for step 2, and the reference-adapter cross-check. The default build now carries the Console product protocol on the second USB interface; `fw_hub/README.md` describes the diagnostics build that keeps the log |
-| Steps 4, 5, 6, 7, 8, 9 | Not started |
-| Decision D-069 | The MVP gains a receive-only Bridge as step 4b, after the protocol bench, and step 2's vehicle half follows it. The rollout and current-state documents are rewritten to match. Nothing is built yet |
+| Step 4, the protocol bench | Built (`b405923`) and run on both boards (2026-12-22): role A on the Hub, role B on the Gauge board. Passed: vector classes 1 to 8 on both boards (81 of 81), body 77 B and frame at most 250 B, encode and seal p99 0.37 ms and open and decode p99 0.39 ms at 240 MHz and -O2, hostile inputs refused with no restart, p99 inter-arrival 33.7 ms and no gap over 125 ms in 38 minutes at 60 Hz, heap unchanged over that run. Open: the full one-hour run, the pairwise ctl gate (D-074, D-076; being built), and the zero-allocation gate's wording, because the only allocations are the Wi-Fi driver's, per frame and freed |
+| Step 4b, the receive-only Bridge | Built (`1e13a5e`) and run on hardware (2026-12-22): the Hub broadcasts simulated RT, and a second Nano (MAC 44:bd:8d:7a:a0:e0) as Bridge, provisioned by the tool at revision 2, showed the Hub's values, dictionary identity and per-group ages through `watch`, and a held group as stale. Open: the run with the Hub on its own power rather than the Mac, and the Hub switched off |
+| Steps 5, 6, 7, 8, 9 | Not started |
+| Decisions D-069 to D-073 | D-069 adds the receive-only Bridge as step 4b; D-070 keeps the Gauge's built-in USB port; D-071 drives both 1.43 panel controllers; D-072 lets the Hub reboot into its bootloader over USB; D-073 uses ESP-IDF's `esp_now` API directly. D-074 (ctl transport) and D-076 (fixed ESP-NOW PMK) are approved and being recorded with their implementation; D-075 (Echo) waits for the owner |
 | Checkpoint and review record | Commit `6602d72`, tag `mvp-checkpoint-2026-09-20`, is the tree as reviewed; `bed3252` adds the review record |
 | CI trustworthiness | Commit `5cb4c94`: the schema job installs PyYAML, the mbedTLS manifest is executed, and a compile check builds every shippable shared component for esp32s3 |
 | Decisions D-062 to D-065 | `e932eea` records D-062 to D-064 with their specification rewrites; D-065 records how the nanopb generator is really obtained |
@@ -228,6 +230,9 @@ halves, per `CLAUDE.md`.
 
 | Question | Blocks | Why it matters |
 |---|---|---|
+| The bench's zero-allocation gate counts the Wi-Fi driver's own per-frame allocations, which are freed at once and do not grow | Closing step 4 | Reword the gate to "none in our code, and no growth", or accept the driver's |
+| A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | Whether a group's staleness blanks all its members (invariant 2 is per acquisition group) or each signal keeps its own age limit |
+| The radio receive queue drops the newest frame of any plane when full | Step 5 | Latest-wins for RT and FIFO for ctl would sit above `link`, in the session |
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. A `D-nnn` must say whether the bound is one topic or a sum across topics |
 | No MVP step installs a layout, though MVP acceptance requires adding one without a firmware rebuild | Step 9 | Gauge UX phases 6 and 7 are the only work that delivers it, and `MVP-PLAN.md` does not schedule them |
 | Whether a Gauge's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the project revision and existing Gauges keep the older one |
@@ -253,12 +258,11 @@ The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle w
    diagnostics build and the compile check build without warnings.
 2. **What is left of the first bench session:** metering CTX on the Hub while RESET is held.
    Step 3 and R3 are complete, and both boards flash without buttons.
-3. **Step 4, the protocol bench**, once step 3 and G1 close: an ESP-NOW link, bench firmware on
-   both boards, and a host tool for the timing report. The link uses ESP-IDF's `esp_now` API
-   directly (D-073). The measurements
-   become a `D-nnn`, which is R4's remaining half.
-4. **Step 4b, the receive-only Bridge.** The Hub publishes simulated RT and the bench's second
-   board serves it to the laptop.
+3. **Finish step 4.** The ctl transport (D-074, D-076) is being built; then the bench's pairwise
+   gate and the PMK checks on the boards, a full one-hour run, and the measurements recorded as
+   a `D-nnn`, which is R4's remaining half. The zero-allocation gate needs rewording first: the
+   Wi-Fi driver allocates per frame and frees, and nothing grows.
+4. **Finish step 4b:** the Hub on its own power, then switched off while `watch` runs.
 5. **Step 5 on the simulated source**, then step 2's vehicle half, which needs a recorded
    capture from the car, then step 5's exit on real signals.
 

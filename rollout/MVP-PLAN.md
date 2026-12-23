@@ -372,6 +372,14 @@ can — but it can narrow it.
   distribution, timing distribution, and memory and code-size cost. The encoding itself is
   D-066 and is not reopened here.
 
+**Status (2026-12-22).** Run on both boards. Met: vector classes 1 to 8 on both boards, the size
+gates, both 1 ms timing gates at 240 MHz and -O2 (they failed at the tail at 160 MHz and -Og),
+hostile inputs refused, and at 60 Hz a p99 inter-arrival of 33.7 ms with no gap over 125 ms in a
+38-minute run. Not met: the one-hour run, the pairwise ctl gate, which waits for D-074 and D-076
+to be built, and the zero-allocation gate, which counts the Wi-Fi driver's own per-frame
+allocations; nothing grows, and the gate's wording needs deciding. The channel pre-screen shortlists
+1, 10 and 3; channel 6 was the worst on the bench.
+
 ---
 
 ## Step 4b — The receive-only Bridge
@@ -388,12 +396,13 @@ board, running product firmware instead of test-peer firmware.
   per-acquisition-group ages, starting automatically after safe startup (D-049).
 - `fw_bridge`: receive RT, authenticate it with the broadcast key, decode it against the
   provisioned dictionary, track per-group freshness, and serve `SubscribeTelemetry` and
-  `TelemetryEvent` on its product USB interface, with a development log on the second.
+  `TelemetryEvent` on the built-in USB-Serial-JTAG port, with a diagnostics build that gives the
+  port to the log instead (D-070).
 - A Bridge role in the provisioning bundle and in the command-line tool (D-069).
 - A `watch` command in the tool that subscribes and prints live values with their ages. The
   Console's own live view is step 6.
-- The decode and freshness logic host-tested over `link_loopback`; only the radio and TinyUSB
-  glue is device-only.
+- The decode and freshness logic host-tested over `link_loopback`; only the radio and USB glue is
+  device-only.
 
 **Exit**
 
@@ -404,6 +413,12 @@ board, running product firmware instead of test-peer firmware.
 - The Bridge's firmware has no radio send path.
 - `ExecuteCommand` sent to the Bridge is refused and changes no Hub state.
 - `fw_bridge` builds in `make firmware-build`.
+
+**Status (2026-12-22).** Built and run on hardware with a second Nano as the Bridge. Met: `watch`
+shows the Hub's values, dictionary identity and per-group ages; a held group shows no data while
+others update; no radio send path, enforced by a symbol check in `make firmware-build`; the
+build. ExecuteCommand's refusal is proven on the host. Not yet shown: the Hub on its own power
+rather than the laptop's, and the Hub switched off.
 
 ---
 

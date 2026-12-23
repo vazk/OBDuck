@@ -2683,6 +2683,49 @@ timeouts during the write were not looked at.
 **Opening the port without touching DTR and RTS** does not reset the chip; opening it with both
 set low resets it into the application. The touch counters were read the first way.
 
+## Step 4 bench and step 4b Bridge on the boards — 2026-12-22
+
+**The bench** (`b405923`, `090d9a7`) ran on the Hub's Nano as role A and the Gauge board as role B,
+both flashed without buttons. The owner's sessions were driven by a script holding both ports, in
+`bench.py capture`'s log format.
+
+- Both boards passed all 81 cases of vector classes 1 to 8. The radio formats agree on hardware,
+  not only on the host.
+- At ESP-IDF's 160 MHz and -Og, encode and seal passed but open and decode failed the 1 ms gate at
+  the tail: p99 0.96 ms, max 1.76 ms. At 240 MHz and -O2, the Gauge's production settings, encode
+  and seal ran at p99 0.37 ms and open and decode at p99 0.39 ms, max 0.63 ms, over 130,000 frames.
+  Open costs about twice seal, because `aead_open` runs two passes (the handover's code-review item 2);
+  that is now a measured cost.
+- 38 minutes at 60 Hz: p99 inter-arrival 33.7 ms, longest gap 125 ms. Live-data loss was about 6 %,
+  with bursts of at most 5 frames; the report's "missing" count also includes the counters the
+  beacons consume. The first 0.3 s of the long capture held stale records left in board B's USB
+  buffer from before the capture, which looked like a 43-second outage; the report tool should drop
+  records buffered before a capture starts.
+- Every traced allocation came from `wifi_malloc`: 8 bytes per send on A, a frame-sized buffer per
+  receive on B, each freed. Free heap was identical at the start and end of the 38-minute run on both
+  boards. The gate as written counts these; it needs rewording to "none in our code, and no growth".
+- The channel scan heard 9 networks on channel 6, the bench's, and one at -33 dBm on channel 7.
+  The sweep delivered every probe on channels 1, 2, 3, 4, 10, 12 and 13, and lost probes on 6, where
+  the signal was also 19 dB weaker than on channel 1. Shortlist for step 9: 1, 10, 3.
+- Known report-tool defects, left: keys cut at 19 characters, the widest per-second line can lose its
+  trailing fields, and records buffered before a capture are counted.
+
+**The Bridge** (`1e13a5e`) ran on a second Nano, MAC 44:bd:8d:7a:a0:e0, which arrived running
+Espressif's default TinyUSB image, so its first flash needed BOOT and RESET. The Hub, reflashed
+without buttons, kept its revision-2 configuration and began broadcasting. The tool provisioned the
+Bridge as `bridge-1` at revision 2, and `watch` showed the Hub's values with the Hub's times and
+per-group ages, the dictionary identity matching the Hub's, and the held group as STALE with its age
+climbing and its values as `--`, while the other groups updated. Flashing it, esptool's watchdog reset
+raised "Device error" as the board left the bus, after all three images had verified; flash_board.py
+reports that as a failure.
+
+**Choices the Bridge build made where the specification is silent, to record:** dict_id is bound from
+the Hub's ProjectBeacon, because a receive-only Bridge never joins; 500 ms with no RT frame makes
+every group stale; a group is stale on its strictest member's max age while each signal's own value
+stays shown until its own max age, so a half-stale group can show STALE beside numbers; times and
+ages are the Hub's. The simulated source sweeps every signal from 0 to 100, so RPM never passes 100
+and the voltage reaches 99 V.
+
 ## R3 on the Hub, and button-free flashing for it — 2026-12-22
 
 **The Hub's default build ran on a board for the first time, and looked hung.** Neither port
