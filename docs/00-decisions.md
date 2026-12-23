@@ -1775,3 +1775,29 @@ of the board, and of FT3168 touch, stands.**
   separate board profiles and are unaffected.
 - The display-profile IDs already distinguish `WAVESHARE_143_SH8601` and `WAVESHARE_143_CO5300`,
   so a layout can target either.
+
+## D-072 — The Hub reboots into its ROM bootloader on a 1200-baud open of its second interface
+
+The Hub's TinyUSB device takes the S3's built-in USB-Serial-JTAG port, because the Hub needs two
+interfaces, SLCAN and the product protocol (D-038, D-070), and the built-in port is one. With
+that port gone, the host cannot reset the chip into download mode, and every flash needed the
+board's BOOT and RESET buttons. The owner asked for flashing without them.
+
+**When the host sets the Hub's second interface to 1200 baud, the Hub drops off the USB bus,
+hands its internal USB PHY back to the USB-Serial-JTAG controller, and restarts into the ROM's
+download mode. `tools/flash_board.py` sends that request, finds the bootloader's port by the
+chip's MAC, which the Hub's own ports carry as their serial number, and flashes. The behaviour is
+on by default and a Kconfig option turns it off.**
+
+- It is the convention Arduino uses for native-USB boards, and no tool here sets that rate
+  otherwise. Only the directly attached host can ask, which is the same authority MVP already
+  grants it (D-047).
+- The Hub stops capturing and stops RT while it waits in the bootloader, as for any reset, and
+  starts again on the watchdog reset after flashing or on a power cycle. Its CAN TX pin is not
+  driven by the ROM, so CTX depends on the pull-up the bench procedure checks, as at any reset.
+- The disconnect comes first because without it the host never saw the Hub leave: it kept the
+  TinyUSB device it had enumerated and never enumerated the bootloader behind it (2026-12-22).
+- The bootloader's port is matched by MAC, not by name: two boards plugged into the same socket
+  get the same port name, and the Gauge's port was once mistaken for the Hub's that way.
+- A build that must never be rebooted over USB turns it off; that decision belongs with V1's
+  production configuration.

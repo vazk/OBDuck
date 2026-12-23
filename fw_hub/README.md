@@ -93,6 +93,18 @@ are visible through the product protocol instead: a provisioning refusal names i
 (`STAGING_WRITE_FAILED`, `STAGING_UNAVAILABLE`), and `GetStatus` reports `storage_fault` and
 `configuration_fault`. Early boot messages, before USB starts, go to UART0 too.
 
+### Product-debug build
+
+The default build's log goes to UART0, which this board does not bring out, so a fault in the
+product protocol is invisible. The product-debug variant keeps the product protocol on the
+second interface and gives the first to the log instead of SLCAN:
+
+```
+idf.py -C fw_hub -B build/fw_hub_debug -DSDKCONFIG=$PWD/build/fw_hub_debug/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.product_debug" -DIDF_TARGET=esp32s3 build
+```
+
+No CAN tool can reach the Hub in this build.
+
 ### Diagnostics build
 
 When you need the status lines and `ESP_LOG` output on a port, build the diagnostics variant.
@@ -160,17 +172,22 @@ ESP-IDF version pinned in [`../versions.json`](../versions.json). The first conf
 esp_tinyusb and tinyusb from the Espressif component registry, so it needs the network once.
 After changing `sdkconfig.defaults` or `partitions.csv`, delete `fw_hub/sdkconfig`.
 
-Because TinyUSB owns the USB port, the USB-Serial-JTAG port that `idf.py flash` normally
-resets through does not exist while the Hub runs. Put the board in download mode by hand:
-hold **BOOT**, tap **RESET**, release **BOOT**. Then:
+Flash it with the repository's script, from the repository root, with no buttons:
 
 ```
-idf.py -C fw_hub -B build/fw_hub -p /dev/cu.usbmodemXXXX flash
+. ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/fw_hub
 ```
 
-using the port that appears in download mode. Then tap **RESET**: on this board esptool's own
-reset after flashing can land back in download mode (`boot:0x0 (DOWNLOAD…)` on the
-USB-Serial-JTAG port).
+TinyUSB owns the USB port, so the chip's built-in USB-Serial-JTAG port that esptool normally
+resets through does not exist while the Hub runs. The script sets the Hub's second interface
+to 1200 baud instead, and the firmware drops off the bus and reboots into its ROM bootloader
+(D-072). The script finds the bootloader's port by the chip's MAC and flashes, then restarts
+the chip with the watchdog, because on this board the RTS reset lands back in the bootloader.
+The same command flashes `build/fw_hub_log` or `build/fw_hub_debug`.
+
+An image older than D-072 cannot be asked. Hold **BOOT**, tap **RESET**, release **BOOT**,
+and pass the bootloader's port: `python tools/flash_board.py build/fw_hub --port
+/dev/cu.usbmodemXXXX`.
 
 A crash shows up only in the status line's `last reset` field, and only in the diagnostics
 build, because the panic message goes to UART0, which this board does not bring out.

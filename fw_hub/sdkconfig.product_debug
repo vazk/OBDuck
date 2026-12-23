@@ -1,0 +1,4 @@
+# Overlay for a product-debug build: the Console product protocol on the second USB CDC
+# interface, as in the default build, and the ESP-IDF log on the first instead of SLCAN.
+# Combine with sdkconfig.defaults; see README.md.
+CONFIG_OBDUCK_HUB_FIRST_CDC_LOG=y

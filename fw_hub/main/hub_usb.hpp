@@ -15,8 +15,10 @@
 // In the default build, failures reach the owner through the protocol's human_detail: the
 // partitions missing, a staging write failing, and a commit's reason for refusing, all named.
 //
-// Taking the native USB PHY for TinyUSB removes the USB-Serial-JTAG port. Flashing therefore
-// needs the board put into download mode by hand: hold BOOT, tap RESET, release BOOT.
+// Taking the native USB PHY for TinyUSB removes the USB-Serial-JTAG port, so the host cannot
+// reset the chip into download mode by itself. Instead, opening the second interface at 1200
+// baud reboots the Hub into its ROM bootloader (D-072), and tools/flash_board.py does that and
+// then flashes. Without that, hold BOOT, tap RESET, release BOOT.
 
 #include "obduck/usb_transport/product_session.hpp"
 

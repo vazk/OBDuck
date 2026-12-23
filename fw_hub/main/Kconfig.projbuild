@@ -24,4 +24,32 @@ menu "OBDuck Hub"
                 diagnostics recipe.
     endchoice
 
+    choice OBDUCK_HUB_FIRST_CDC
+        prompt "First USB CDC interface carries"
+        default OBDUCK_HUB_FIRST_CDC_SLCAN
+        help
+            SLCAN, normally. A product-debug build gives the first interface to the ESP-IDF
+            log instead, so the product protocol on the second can be watched while it
+            runs: this board brings out no UART, so otherwise the log of a build with the
+            product protocol is never seen. That build has no SLCAN.
+
+        config OBDUCK_HUB_FIRST_CDC_SLCAN
+            bool "LAWICEL SLCAN"
+
+        config OBDUCK_HUB_FIRST_CDC_LOG
+            bool "ESP-IDF log output (product-debug build)"
+            depends on OBDUCK_HUB_SECOND_CDC_PRODUCT
+            help
+                Set by sdkconfig.product_debug. No CAN tool can reach the Hub in this build.
+    endchoice
+
+    config OBDUCK_HUB_BOOTLOADER_TOUCH
+        bool "Reboot into the ROM bootloader on a 1200-baud open of the second interface"
+        default y
+        help
+            D-072. Lets tools/flash_board.py flash the Hub without the BOOT and RESET
+            buttons: TinyUSB has taken the S3's built-in USB-Serial-JTAG port, so the host
+            cannot reset the chip into download mode by itself. Only the directly attached
+            host can ask. Turn it off for a build that must not be rebooted over USB.
+
 endmenu

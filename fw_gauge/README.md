@@ -144,7 +144,8 @@ log there instead, so build the **diagnostics** variant, from the repository roo
 . ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge_log -DSDKCONFIG=$PWD/build/fw_gauge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_gauge/sdkconfig.defaults;$PWD/fw_gauge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
 ```
 
-Flash it with esptool directly, because the reset matters:
+Flash it with `python tools/flash_board.py build/fw_gauge_log`, from the repository root, or
+with esptool directly, because the reset matters:
 
 ```
 cd build/fw_gauge_log && python -m esptool --chip esp32s3 -p /dev/cu.usbmodemXXXX -b 460800 --before default_reset --after watchdog_reset write_flash @flash_args

@@ -2,10 +2,14 @@
 
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
+#include "esp_timer.h"
 #include "obduck/usb_transport/tinyusb_output.hpp"
 #include "sdkconfig.h"
 #include "tinyusb.h"
 #include "tinyusb_cdc_acm.h"
+#include "soc/rtc_cntl_reg.h"
+#include "soc/soc.h"
 #include "tinyusb_console.h"
 
 #include <cstdio>
@@ -94,7 +98,11 @@ const char* STRING_DESCRIPTORS[STR_COUNT] = {
     "OBDuck",
     "OBDuck Hub (MVP prototype)",
     serial_string,
+#if CONFIG_OBDUCK_HUB_FIRST_CDC_LOG
+    "OBDuck Hub log (product debug)",
+#else
     "OBDuck Hub SLCAN",
+#endif
 #if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     "OBDuck Hub log (development)",
 #else
@@ -108,6 +116,7 @@ ProductLineStateHandler product_line_state_handler = nullptr;
 
 obduck::usb_transport::TinyUsbCdcOutput product_output_instance{SECOND_CDC};
 
+#if !CONFIG_OBDUCK_HUB_FIRST_CDC_LOG
 void on_slcan_rx(int itf, cdcacm_event_t* event) {
     (void)event;
     uint8_t buffer[64];
@@ -123,6 +132,7 @@ void on_slcan_rx(int itf, cdcacm_event_t* event) {
         }
     }
 }
+#endif
 
 // The product interface's callbacks exist only where the second interface carries it. The
 // diagnostics build gives that interface to the log instead and registers neither.
@@ -149,6 +159,56 @@ void on_product_line_state(int itf, cdcacm_event_t* event) {
         product_line_state_handler(event->line_state_changed_data.dtr);
     }
 }
+#endif
+
+#if CONFIG_OBDUCK_HUB_BOOTLOADER_TOUCH
+
+// D-072. Opening the second interface at 1200 baud reboots the Hub into its ROM bootloader, so
+// a laptop can flash it without the BOOT and RESET buttons; tools/flash_board.py does it. Only
+// the directly attached host can ask, and no tool here sets that rate otherwise.
+constexpr uint32_t BOOTLOADER_TOUCH_BAUD = 1200;
+// Lets the host's SET_LINE_CODING finish before the device it was talking to disappears.
+constexpr uint64_t BOOTLOADER_TOUCH_DELAY_US = 100 * 1000;
+
+esp_timer_handle_t bootloader_timer = nullptr;
+bool bootloader_requested = false;
+bool bootloader_disconnected = false;
+
+// How long the Hub stays off the bus before the PHY changes hands. The host has to see it leave:
+// without that it keeps the TinyUSB device it enumerated and never enumerates the bootloader's
+// port behind it. Seen on the bench: the old ports stayed and answered nothing.
+constexpr uint64_t BOOTLOADER_DISCONNECT_US = 300 * 1000;
+
+// Two stages on one timer. The first drops off the bus. The second, once the host has noticed,
+// gives the internal USB PHY back and restarts into the ROM's download mode.
+void bootloader_stage(void*) {
+    if (!bootloader_disconnected) {
+        bootloader_disconnected = true;
+        tud_disconnect();
+        esp_timer_start_once(bootloader_timer, BOOTLOADER_DISCONNECT_US);
+        return;
+    }
+    // TinyUSB took the internal PHY for the OTG controller, and that choice lives in the RTC
+    // domain, so it would survive the restart and leave the ROM's download mode with no USB.
+    // Handing the PHY back to hardware control gives it to the USB-Serial-JTAG controller, which
+    // the ROM talks through. Then the next boot is forced into download mode.
+    CLEAR_PERI_REG_MASK(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL);
+    REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
+    esp_restart();
+}
+
+void on_second_line_coding(int itf, cdcacm_event_t* event) {
+    (void)itf;
+    // macOS sends the line coding several times as a port opens and closes; one is enough.
+    if (event->line_coding_changed_data.p_line_coding->bit_rate != BOOTLOADER_TOUCH_BAUD ||
+        bootloader_timer == nullptr || bootloader_requested) {
+        return;
+    }
+    bootloader_requested = true;
+    ESP_LOGW(TAG, "1200 baud on the second interface: rebooting into the ROM bootloader");
+    esp_timer_start_once(bootloader_timer, BOOTLOADER_TOUCH_DELAY_US);
+}
+
 #endif
 
 void fill_serial_string() {
@@ -188,7 +248,9 @@ bool start(SlcanReceiveHandler slcan_receive, ProductReceiveHandler product_rece
 
     tinyusb_config_cdcacm_t slcan_config = {};
     slcan_config.cdc_port = SLCAN_CDC;
+#if !CONFIG_OBDUCK_HUB_FIRST_CDC_LOG
     slcan_config.callback_rx = &on_slcan_rx;
+#endif
     if (tinyusb_cdcacm_init(&slcan_config) != ESP_OK) {
         ESP_LOGE(TAG, "SLCAN CDC init failed");
         return false;
@@ -196,6 +258,16 @@ bool start(SlcanReceiveHandler slcan_receive, ProductReceiveHandler product_rece
 
     tinyusb_config_cdcacm_t second_config = {};
     second_config.cdc_port = SECOND_CDC;
+#if CONFIG_OBDUCK_HUB_BOOTLOADER_TOUCH
+    esp_timer_create_args_t timer_args = {};
+    timer_args.callback = &bootloader_stage;
+    timer_args.name = "hub_bootloader";
+    if (esp_timer_create(&timer_args, &bootloader_timer) == ESP_OK) {
+        second_config.callback_line_coding_changed = &on_second_line_coding;
+    } else {
+        ESP_LOGE(TAG, "no timer for the bootloader touch; flashing needs the buttons");
+    }
+#endif
 #if !CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     second_config.callback_rx = &on_product_rx;
     second_config.callback_line_state_changed = &on_product_line_state;
@@ -204,6 +276,12 @@ bool start(SlcanReceiveHandler slcan_receive, ProductReceiveHandler product_rece
         ESP_LOGE(TAG, "second CDC init failed");
         return false;
     }
+#if CONFIG_OBDUCK_HUB_FIRST_CDC_LOG
+    if (tinyusb_console_init(SLCAN_CDC) != ESP_OK) {
+        ESP_LOGE(TAG, "log redirect failed");
+        return false;
+    }
+#endif
 #if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     if (tinyusb_console_init(SECOND_CDC) != ESP_OK) {
         ESP_LOGE(TAG, "log redirect failed");
