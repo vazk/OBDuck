@@ -2845,6 +2845,30 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The ctl stream state machine — 2026-12-23
+
+`CtlTransport` runs streams over caller-owned slots, to D-079 and the review's fixes. 44 host
+tests run two real sessions over `link_loopback`, with time in the test's hand and a filter that
+drops chosen frames after authentication. Before the fixes, 13 of them failed, among them the
+review's P0 case: a lost single-fragment response to a multi-fragment request. They now pass,
+under ASan and UBSan too.
+
+- **Every response acknowledged.** The responder resends until the initiator's `CLOSE COMPLETE`
+  arrives. An `ACK` never acknowledges a response's last fragment, so that fragment keeps being
+  resent, and keeps drawing the `CLOSE`, until it is answered.
+- **Closed streams answer again.** A stream closed with a bare `CLOSE` sends it again on a
+  repeated data frame. A responder resending three fragments at once drew three `CLOSE`s, so
+  pending `CLOSE`s for one stream coalesce. Nothing runs twice: a lost refusal draws the same
+  refusal, and the responder ran once.
+- **Only `poll()` sends.** That moved one test's premise. A peer's restart shows only to a side
+  that heard its old epoch, and the Hub's first `ACK` now leaves on the next poll rather than
+  inside the receive call.
+- **At 10 % loss, with reordering and duplication,** all 44 exchanges completed under each of five
+  seeds, and every responder stream ended once the deadlines passed.
+
+Not proven: anything on a board, the RT-first order (that is the runner's, §1.4), and costs. A
+slot is about 2.2 KB: a 1051-byte outgoing buffer and a 1055-byte incoming one.
+
 ## The ctl fragment codec — 2026-12-23
 
 `lib_firmware/components/ctl_transport/fragment.*` parses and encodes the 11-byte header, the

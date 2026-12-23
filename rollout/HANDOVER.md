@@ -28,9 +28,11 @@ session ended.
   D-077 left: a final message of 208 to 210 bytes past its last full fragment ends with an empty
   `DATA|CLOSE`. **D-079** follows a review of the first implementation: every response is
   acknowledged by a bare `CLOSE`, a closed stream's `CLOSE` is sent again on a repeat, and the
-  PMK-mismatch check becomes an observation. **The ctl fragment codec is committed and passes
-  class 13; the streams are written but wait on the review's fixes** (`execution/01-ctl-transport.md`
-  §1.3). Neither the envelope dispatch nor the bench's pairwise cases exist.
+  PMK-mismatch check becomes an observation. **The ctl fragment codec and the stream state
+  machine are committed** (`execution/01-ctl-transport.md` §1.2 and §1.3), host-tested with 44
+  cases that include every loss and phase case the review listed. **Next is §1.4**: the radio
+  runner, the per-plane receive queues (a decision for the owner first) and transactional peer
+  installation. Neither the envelope dispatch nor the bench's pairwise cases exist.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
   500 ms.

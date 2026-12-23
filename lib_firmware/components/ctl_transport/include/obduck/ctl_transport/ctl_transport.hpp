@@ -1,0 +1,413 @@
+#pragma once
+
+// The ctl transport: streams of fragments over radio_session's one protected ctl frame.
+//
+// Normative: docs/14-wire-format.md section "CTL plane" (D-074, D-077 to D-079). A stream either
+// completes and verifies, or fails explicitly with a close code. Nothing here retries forever
+// or fails silently.
+//
+// WHAT A STREAM IS. The initiator opens it with a request; the responder answers with the
+// final message, its response. The request ends with plain DATA, and the response ends with
+// DATA|CLOSE. The response acknowledges the request, and the initiator's bare CLOSE COMPLETE
+// acknowledges every response (D-079), so a single-fragment exchange is three frames. Longer
+// messages travel as 211-byte fragments, up to 4 in flight; the receiver acknowledges DATA
+// frames and NACKs a gap. A stream closed with a bare CLOSE sends it again when the peer
+// repeats a data frame, so a lost answer is recovered and nothing runs twice.
+//
+// WHAT IS NOT HERE. The meaning of a message: CtlEnvelope, the critical rule, permissions and
+// rate limits are ctl_dispatch's, which answers through Responder. A one-way message, an
+// object, needs V1's staging sink, so this build closes one UNSUPPORTED. ESP-NOW is not here
+// either: the transport knows radio_session and nothing below it (invariant 9).
+//
+// TIME AND CHANCE ARE INJECTED. Every call takes `now_us` from the caller's monotonic clock,
+// and stream IDs come from an injected random source. A host test therefore drives every
+// timer and every ID, and a failure replays exactly.
+//
+// RT FIRST (invariant 4). Only poll() sends. Everything else changes state and queues work, so
+// the task that owns the radio decides the order once: received frames, then RT, then poll().
+// Frames leave through a budget of 4, refilled by on_rt_sent() and every 1/60 s without RT
+// (D-077 rule 10).
+//
+// ALLOCATION. None. Stream state lives in slots the caller provides, so the Hub can afford
+// more than a Gauge; the peer table and the queue of bare CLOSEs are fixed.
+//
+// THREADS. One task owns the transport and calls every method. radio_session hands frames
+// up in its receive task; the device glue copies them into a queue that task drains.
+
+#include "obduck/ctl_transport/fragment.hpp"
+#include "obduck/radio_session/radio_session.hpp"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace obduck {
+namespace ctl_transport {
+
+// The largest message this build sends or receives: five fragments. A CtlEnvelope carrying a
+// 1024-byte echo is 1045 bytes. 1051 is the most a five-fragment final message holds: four
+// full fragments and 207 bytes after the close record.
+constexpr std::size_t MAX_MESSAGE_FRAGMENTS = 5;
+constexpr std::size_t MAX_MESSAGE_BYTES =
+    (MAX_MESSAGE_FRAGMENTS - 1) * FRAGMENT_PAYLOAD_BYTES + CLOSING_PAYLOAD_BYTES;
+
+// A received message lands at 211 x k, so its buffer holds five whole fragments.
+constexpr std::size_t RECEIVE_BUFFER_BYTES = MAX_MESSAGE_FRAGMENTS * FRAGMENT_PAYLOAD_BYTES;
+
+// docs/14 section "Bounds".
+constexpr uint32_t STREAMS_PER_PEER_PER_DIRECTION = 2;
+constexpr uint32_t WINDOW_FRAGMENTS = 4;
+constexpr uint32_t MAX_RETRANSMISSIONS = 4;
+constexpr uint64_t RETRANSMIT_FIRST_US = 60000;
+constexpr uint64_t RETRANSMIT_CAP_US = 240000;
+constexpr uint64_t SINGLE_FRAGMENT_DEADLINE_US = 500000;
+constexpr uint64_t MULTI_FRAGMENT_BASE_US = 2000000;
+constexpr uint64_t PER_FRAGMENT_US = 100000;
+constexpr uint64_t MAX_STREAM_US = 60000000;
+
+// D-077 rule 10.
+constexpr uint32_t BUDGET_FRAMES = 4;
+constexpr uint64_t BUDGET_REFILL_US = 16667;
+
+// D-077 rule 6.
+constexpr std::size_t CLOSED_MEMORY_PER_PEER = 8;
+constexpr uint64_t CLOSED_MEMORY_US = 2000000;
+
+// Bare CLOSEs waiting for budget. One that cannot be queued is dropped and counted: the peer
+// then times out, which is explicit, and a repeated final fragment draws the CLOSE again.
+constexpr std::size_t PENDING_CLOSE_CAPACITY = 8;
+
+// What happened to a stream this side initiated.
+struct Completion {
+    uint8_t peer_address = 0;
+    uint16_t stream_id = 0;
+    // A CloseCode, or a code from a later minor this build does not know.
+    uint16_t code = 0;
+    // On COMPLETE: the response. Valid only for the duration of the handler.
+    const uint8_t* response = nullptr;
+    std::size_t response_length = 0;
+    uint32_t retransmissions = 0;
+    uint64_t opened_at_us = 0;
+    uint64_t closed_at_us = 0;
+};
+
+// A raw function pointer and a context, not std::function, which may allocate.
+using CompletionHandler = void (*)(void* context, const Completion& completion);
+
+// Returns a uniformly random 32-bit value. On a device, esp_random().
+using RandomSource = uint32_t (*)(void* context);
+
+// A complete request, as the responder sees it. Valid only for the duration of the call.
+struct Request {
+    // The peer the frames authenticated as: its keys, so its identity, are proven. Its
+    // permissions are not (invariant 6); deciding them is the responder's job.
+    const radio_session::Peer* peer = nullptr;
+    uint16_t stream_id = 0;
+    // The CRITICAL flag on the stream's OPEN.
+    bool critical = false;
+    const uint8_t* message = nullptr;
+    std::size_t length = 0;
+    uint64_t now_us = 0;
+};
+
+// How a responder answers. Exactly one of respond() and refuse(); neither is INTERNAL_ERROR.
+class Reply {
+public:
+    Reply(uint8_t* buffer, std::size_t capacity) : buffer_(buffer), capacity_(capacity) {
+    }
+
+    // Where the response is written, up to capacity() bytes.
+    uint8_t* buffer() {
+        return buffer_;
+    }
+
+    std::size_t capacity() const {
+        return capacity_;
+    }
+
+    // The response is the first `length` bytes of buffer().
+    void respond(std::size_t length);
+
+    // No response: the stream closes with `code`, a transport outcome such as UNSUPPORTED or
+    // RATE_LIMITED. An application refusal is a response, not this.
+    void refuse(CloseCode code);
+
+    bool answered() const {
+        return answered_;
+    }
+
+    bool refused() const {
+        return refused_;
+    }
+
+    std::size_t length() const {
+        return length_;
+    }
+
+    CloseCode code() const {
+        return code_;
+    }
+
+private:
+    uint8_t* buffer_ = nullptr;
+    std::size_t capacity_ = 0;
+    bool answered_ = false;
+    bool refused_ = false;
+    std::size_t length_ = 0;
+    CloseCode code_ = CloseCode::COMPLETE;
+};
+
+class Responder {
+public:
+    Responder() = default;
+    virtual ~Responder() = default;
+
+    Responder(const Responder& other) = delete;
+    Responder& operator=(const Responder& other) = delete;
+
+    virtual void on_request(const Request& request, Reply& reply) = 0;
+};
+
+enum class OpenStatus : uint8_t {
+    OK = 0,
+    // No free slot, or this peer already has its two streams open in this direction.
+    BUSY = 1,
+    TOO_LARGE = 2,
+    // No pair key with that logical address.
+    UNKNOWN_PEER = 3,
+    INVALID_ARGUMENT = 4
+};
+
+const char* open_status_name(OpenStatus status);
+
+enum class StreamRole : uint8_t { INITIATOR = 0, RESPONDER = 1 };
+
+enum class StreamPhase : uint8_t {
+    FREE = 0,
+    // Initiator: sending the request; no response yet.
+    REQUESTING = 1,
+    // Initiator: a multi-fragment response is arriving.
+    RECEIVING_RESPONSE = 2,
+    // Responder: a multi-fragment request is arriving.
+    COLLECTING = 3,
+    // Responder: sending the response until the initiator's bare CLOSE acknowledges it.
+    RESPONDING = 4
+};
+
+// One outgoing fragment's retransmission state.
+struct OutgoingFragment {
+    uint8_t sends = 0;
+    bool acknowledged = false;
+    // Send at the next chance the window and the budget allow.
+    bool due = false;
+    uint64_t retransmit_at_us = 0;
+};
+
+// One stream's state. The caller provides the storage and the transport owns the contents.
+// About 2.2 KB each: one outgoing and one incoming message buffer.
+struct StreamSlot {
+    StreamPhase phase = StreamPhase::FREE;
+    StreamRole role = StreamRole::INITIATOR;
+    uint8_t peer_address = 0;
+    uint16_t stream_id = 0;
+    bool critical = false;
+    uint64_t opened_at_us = 0;
+    uint64_t deadline_us = 0;
+
+    // The message this side sends.
+    uint8_t outgoing[MAX_MESSAGE_BYTES] = {};
+    std::size_t outgoing_length = 0;
+    uint32_t outgoing_total = 0;
+    // True for a response, which ends DATA|CLOSE; false for a request, which ends DATA.
+    bool outgoing_final = false;
+    // A response that ends with an empty DATA|CLOSE after a short DATA (D-078).
+    bool outgoing_empty_close = false;
+    OutgoingFragment fragments[MAX_MESSAGE_FRAGMENTS];
+    uint32_t attempts = 0;
+    uint32_t attempt_limit = 0;
+    // An initiator sends only its OPEN until that is acknowledged (D-077 rule 6).
+    bool window_open = false;
+    uint32_t retransmissions = 0;
+
+    // The message this side receives, each fragment at 211 x k.
+    uint8_t incoming[RECEIVE_BUFFER_BYTES] = {};
+    uint32_t incoming_total = 0;
+    uint32_t incoming_have = 0;
+    std::size_t incoming_last_length = 0;
+    bool incoming_last_closes = false;
+    CloseRecord incoming_close;
+    // The data length of a short fragment at frag_total - 2, or 0 (D-078).
+    std::size_t incoming_short_length = 0;
+
+    bool ack_due = false;
+    bool nack_due = false;
+
+    CompletionHandler handler = nullptr;
+    void* handler_context = nullptr;
+};
+
+struct TransportCounters {
+    uint32_t frames_received = 0;
+    uint32_t frames_malformed = 0;
+    uint32_t frames_sent = 0;
+    // A send radio_session refused; the frame stays due.
+    uint32_t send_failures = 0;
+    uint32_t streams_opened = 0;
+    uint32_t streams_accepted = 0;
+    // Every stream this side closed, by code; codes past the registry land in the last cell.
+    uint32_t closed[CLOSE_CODE_COUNT + 1] = {};
+    uint32_t retransmissions = 0;
+    uint32_t acks_sent = 0;
+    uint32_t nacks_sent = 0;
+    uint32_t closes_sent = 0;
+    uint32_t unknown_stream_frames = 0;
+    // Frames for a remembered closed stream that drew nothing.
+    uint32_t closed_stream_frames = 0;
+    // Bare CLOSEs sent again for a closed stream whose peer repeated a data frame.
+    uint32_t closes_redrawn = 0;
+    uint32_t pending_close_drops = 0;
+    // A frame was due and the budget was empty.
+    uint32_t budget_waits = 0;
+    uint32_t peer_restarts = 0;
+
+    uint32_t closed_with(CloseCode code) const {
+        return closed[static_cast<std::size_t>(code)];
+    }
+};
+
+class CtlTransport {
+public:
+    // `slots` is the caller's storage for `slot_count` concurrent streams, both directions and
+    // all peers together.
+    CtlTransport(radio_session::RadioSession& session, StreamSlot* slots, std::size_t slot_count);
+
+    CtlTransport(const CtlTransport& other) = delete;
+    CtlTransport& operator=(const CtlTransport& other) = delete;
+
+    void set_random(RandomSource source, void* context);
+
+    void set_responder(Responder* responder) {
+        responder_ = responder;
+    }
+
+    // Opens a stream to a peer and queues its request. The handler runs exactly once, when
+    // the stream closes for any reason. Nothing is sent until poll().
+    OpenStatus request(uint8_t peer_address, const uint8_t* message, std::size_t length,
+                       bool critical, CompletionHandler handler, void* context, uint64_t now_us,
+                       uint16_t* stream_id_out = nullptr);
+
+    // Abandons a stream this side opened: the handler runs, and poll() tells the peer
+    // CANCELLED.
+    bool cancel(uint8_t peer_address, uint16_t stream_id, uint64_t now_us);
+
+    // One authenticated ctl frame, from Receiver::on_ctl().
+    void on_frame(const radio_session::RxMeta& meta, const radio_session::Peer& peer,
+                  const uint8_t* body, std::size_t length, uint64_t now_us);
+
+    // Timers, the budget refill, and the only place anything is sent.
+    void poll(uint64_t now_us);
+
+    // RT just left: the budget refills to 4 (D-077 rule 10). Sends nothing.
+    void on_rt_sent(uint64_t now_us);
+
+    std::size_t open_streams() const;
+
+    const TransportCounters& counters() const {
+        return counters_;
+    }
+
+    void reset_counters() {
+        counters_ = TransportCounters();
+    }
+
+private:
+    struct ClosedStream {
+        uint16_t stream_id = 0;
+        uint16_t code = 0;
+        uint64_t closed_at_us = 0;
+        // This side ended the stream with a bare CLOSE, which a repeated data frame draws
+        // again (D-079 rule 2).
+        bool close_sent = false;
+    };
+
+    struct PeerState {
+        bool in_use = false;
+        uint8_t address = 0;
+        bool epoch_known = false;
+        uint16_t epoch = 0;
+        ClosedStream closed[CLOSED_MEMORY_PER_PEER];
+        uint8_t next_closed = 0;
+    };
+
+    struct PendingClose {
+        bool in_use = false;
+        uint8_t peer_address = 0;
+        uint16_t stream_id = 0;
+        uint16_t code = 0;
+    };
+
+    PeerState* peer_state(uint8_t address);
+    StreamSlot* find_stream(uint8_t peer_address, uint16_t stream_id);
+    StreamSlot* free_slot();
+    uint32_t streams_with(uint8_t peer_address, StreamRole role) const;
+    ClosedStream* remembered(uint8_t peer_address, uint16_t stream_id, uint64_t now_us);
+    void remember(uint8_t peer_address, uint16_t stream_id, uint16_t code, bool close_sent,
+                  uint64_t now_us);
+    bool pick_stream_id(uint8_t peer_address, uint64_t now_us, uint16_t& stream_id_out);
+    uint16_t initiator_bit(uint8_t initiator, uint8_t other) const;
+
+    void queue_close(uint8_t peer_address, uint16_t stream_id, uint16_t code);
+    void prepare_outgoing(StreamSlot& slot, const uint8_t* message, std::size_t length,
+                          bool final_message);
+    std::size_t fragment_length(const StreamSlot& slot, uint32_t index) const;
+    uint64_t response_deadline(const StreamSlot& slot, uint64_t start) const;
+
+    void open_responder_stream(const radio_session::Peer& peer, const Fragment& fragment,
+                               uint64_t now_us);
+    void on_stream_frame(StreamSlot& slot, const radio_session::Peer& peer,
+                         const Fragment& fragment, uint64_t now_us);
+    // Stores one DATA fragment. Returns COMPLETE when it was new or repeated and fits, or the
+    // close code that ends the stream.
+    CloseCode store_fragment(StreamSlot& slot, const Fragment& fragment, bool& duplicate_out);
+    bool incoming_complete(const StreamSlot& slot) const;
+    // The received message's length, or false when D-078's short fragment has no empty close.
+    bool incoming_length(const StreamSlot& slot, std::size_t& length_out) const;
+    uint32_t lowest_missing(const StreamSlot& slot) const;
+    uint32_t highest_received(const StreamSlot& slot) const;
+    void on_ack(StreamSlot& slot, const AckRecord& ack, uint64_t now_us);
+    void on_nack(StreamSlot& slot, const NackRecord& nack);
+    void request_arrived(StreamSlot& slot, const radio_session::Peer& peer, uint64_t now_us);
+    void response_arrived(StreamSlot& slot, uint64_t now_us);
+
+    // Ends a stream with `code`: tells the peer with a bare CLOSE carrying `close_to_send`
+    // unless it is negative, remembers the ID, frees the slot, and runs an initiator's handler.
+    void finish(StreamSlot& slot, uint16_t code, int32_t close_to_send, uint64_t now_us,
+                const uint8_t* response = nullptr, std::size_t response_length = 0);
+    void peer_restarted(uint8_t peer_address, uint64_t now_us);
+
+    void run_timers(uint64_t now_us);
+    void service(uint64_t now_us);
+    bool send_frame(uint8_t peer_address, std::size_t length);
+    bool send_control(StreamSlot& slot);
+    bool send_due_fragment(StreamSlot& slot, uint64_t now_us, bool& sent_out);
+
+    radio_session::RadioSession& session_;
+    StreamSlot* slots_ = nullptr;
+    std::size_t slot_count_ = 0;
+    Responder* responder_ = nullptr;
+    RandomSource random_ = nullptr;
+    void* random_context_ = nullptr;
+
+    PeerState peers_[radio_session::MAX_CTL_PEERS];
+    PendingClose pending_[PENDING_CLOSE_CAPACITY];
+
+    uint32_t budget_ = BUDGET_FRAMES;
+    bool refill_started_ = false;
+    uint64_t last_refill_us_ = 0;
+    std::size_t next_slot_ = 0;
+
+    TransportCounters counters_;
+    uint8_t frame_[MAX_FRAGMENT_BYTES] = {};
+};
+
+}  // namespace ctl_transport
+}  // namespace obduck

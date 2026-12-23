@@ -18,7 +18,7 @@ bench gates.
 | The spec | `docs/14` § *CTL plane* | Normative for D-074 and D-077 to D-079; nothing left "not yet specified" |
 | Vector class 13 | `schema/testvectors/radio_ctl_fragment_v1.json`, checked by `tools/tests/test_ctl_fragment_vector.py` | 30 valid frames, 32 refusals, none provisional |
 | Fragment codec | `lib_firmware/components/ctl_transport/fragment.*` | Committed; passes all of class 13 |
-| Streams | `lib_firmware/components/ctl_transport/ctl_transport.*` | Written to D-077 and D-078. Its 27 tests pass, under ASan and UBSan too, but they are not registered with CTest. Not committed. Needs D-079 and the review's fixes (§1.3) |
+| Streams | `lib_firmware/components/ctl_transport/ctl_transport.*` | Committed, to D-079 and the review's fixes. 44 registered tests pass, under ASan and UBSan too |
 | Echo | `schema/control.proto`, registry values 7 and 8 | Schema only |
 | PMK | `link_espnow` sets `OBDuck-PMK-v1` on every start | Proven only to compile. What a mismatch does is to be observed (D-079) |
 | LMK | `RadioSession::add_peer()` derives it into `Peer::lmk`; `EspNowLink::add_peer(mac, lmk)` installs one | No firmware calls either |
@@ -108,42 +108,47 @@ The largest `CtlEnvelope`, by nanopb's generated bound, is 1045 bytes.
 
 **Changes to what is written:**
 
-- [ ] **Register `ctl_transport_test` with CTest**, linking `obduck_ctl_transport`,
+- [x] **Register `ctl_transport_test` with CTest**, linking `obduck_ctl_transport`,
   `obduck_link_loopback` and `obduck_vectors`.
-- [ ] **D-079 rule 1: every response acknowledged.** The initiator queues `CLOSE COMPLETE`
+- [x] **D-079 rule 1: every response acknowledged.** The initiator queues `CLOSE COMPLETE`
   after any whole response. The responder stays in `RESPONDING` and resends on the schedule
   until the `CLOSE`, with the deadline counted from the first send. Remove the shortcut that
   closes a responder when an `ACK` covers every fragment.
-- [ ] **D-079 rule 2: the closed-stream answer.** A repeated data frame for a stream closed with
+- [x] **D-079 rule 2: the closed-stream answer.** A repeated data frame for a stream closed with
   a sent `CLOSE` draws it again. Remove the rule-7 rerun.
-- [ ] **D-079 rule 3:** a bare `CLOSE COMPLETE` to an initiator waiting for a response is
+- [x] **D-079 rule 3:** a bare `CLOSE COMPLETE` to an initiator waiting for a response is
   `MALFORMED`, not an empty success.
-- [ ] **D-079 rule 4:** a repeated frame that still shows a gap schedules a `NACK`.
-- [ ] **D-079 rule 5:** every resend, whether a timer or a `NACK` prompted it, counts against the
+- [x] **D-079 rule 4:** a repeated frame that still shows a gap schedules a `NACK`.
+- [x] **D-079 rule 5:** every resend, whether a timer or a `NACK` prompted it, counts against the
   limit of 4.
-- [ ] **A malformed frame with the `CLOSE` bit** closes a known stream `MALFORMED` and is never
+- [x] **A malformed frame with the `CLOSE` bit** closes a known stream `MALFORMED` and is never
   answered.
-- [ ] **Sending only from `poll()`.** `request()`, `on_frame()`, `cancel()` and `on_rt_sent()`
+- [x] **Sending only from `poll()`.** `request()`, `on_frame()`, `cancel()` and `on_rt_sent()`
   change state and send nothing. `on_rt_sent()` refills the budget, and the runner in §1.4
   decides when `poll()` runs, after RT.
 
 **Tests.** The 27 existing ones, plus these, each seen failing before its fix:
 
-- [ ] A multi-fragment request whose single-fragment response is lost once: success, and the
+- [x] A multi-fragment request whose single-fragment response is lost once: success, and the
   responder ran it once.
-- [ ] The same response lost every time: a bounded, explicit failure.
-- [ ] A lost final `CLOSE`, for a single-fragment response and for a multi-fragment one: drawn
+- [x] The same response lost every time: a bounded, explicit failure.
+- [x] A lost final `CLOSE`, for a single-fragment response and for a multi-fragment one: drawn
   again, and both sides close `COMPLETE`.
-- [ ] A lost refusal: the repeated `OPEN` draws the same refusal.
-- [ ] One case per cell of the frame table above.
-- [ ] Each request fragment lost once; each response fragment lost once; `ACK` loss; `NACK`
+- [x] A lost refusal: the repeated `OPEN` draws the same refusal.
+- [x] One case per cell of the frame table above.
+- [x] Each request fragment lost once; each response fragment lost once; `ACK` loss; `NACK`
   loss followed by a duplicate out-of-order fragment; a short burst; one fragment `NACK`ed again
   and again without the clock moving.
-- [ ] A malformed `CLOSE` (a short record, invalid flags with the `CLOSE` bit), to a known stream
+- [x] A malformed `CLOSE` (a short record, invalid flags with the `CLOSE` bit), to a known stream
   and to an unknown one: never answered.
-- [ ] The budget exhausted while control replies and retransmissions are queued.
-- [ ] The 10 % loss run under several seeds, not one.
-- [ ] Nothing sends outside `poll()`.
+- [x] The budget exhausted while control replies and retransmissions are queued.
+- [x] The 10 % loss run under several seeds, not one.
+- [x] Nothing sends outside `poll()`.
+
+Two things the fixes turned up. Under D-079 rule 2, a responder that resends every
+unacknowledged fragment of a response at once drew one `CLOSE` per fragment, so pending `CLOSE`s
+for one stream now coalesce. And a peer's restart shows only to a side that heard its old epoch,
+so the restart test now lets one exchange happen first.
 
 **Commit:** *Build the ctl stream state machine and its adversarial tests.*
 
