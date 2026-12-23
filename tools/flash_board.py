@@ -26,7 +26,10 @@ The two boards reach their bootloader differently:
   same socket, two boards' bootloaders get the same name.
 
 Either way the reset after writing is the watchdog: on these boards the RTS reset brings the
-chip back up in the bootloader. Run it with ESP-IDF's Python, which has esptool and pyserial.
+chip back up in the bootloader. The watchdog restarts the chip while esptool still holds its
+port, so esptool can exit with an error as the board leaves the bus. Once every image has
+verified, that error is reported as the reset it is, and the flash as a success; an error any
+earlier is a failure. Run it with ESP-IDF's Python, which has esptool and pyserial.
 """
 
 import argparse
@@ -41,6 +44,12 @@ OBDUCK_TINYUSB_PID = 0x4001
 TOUCH_BAUD = 1200
 BOOTLOADER_WAIT_S = 10.0
 POLL_S = 0.25
+
+# What esptool 4 and 5 print as write_flash ends: once per image after its hash matched the
+# file, once when every image is written, and once as the watchdog reset begins.
+VERIFIED_LINE = "Hash of data verified."
+LEAVING_LINE = "Leaving..."
+WATCHDOG_LINE = "Hard resetting with a watchdog..."
 
 
 def board_for_build(build_dir):
@@ -151,11 +160,54 @@ def touch(device):
         pass
 
 
+def image_count(build_dir):
+    """How many images the build's flash_args writes: each is an offset, such as 0x10000,
+    then a file; the options before them hold no offset."""
+    with open(os.path.join(build_dir, "flash_args"), encoding="utf-8") as handle:
+        return sum(1 for token in handle.read().split() if token.lower().startswith("0x"))
+
+
+def reset_after_verifying(output, images):
+    """Whether esptool got as far as its watchdog reset, after writing every image and
+    checking each one's hash against its file.
+
+    The watchdog restarts the chip while esptool still holds its port, so the port can vanish
+    under it and esptool exits with an error: seen as "Device error" on the bench. That error
+    says nothing about the flash, which was verified before the reset began. An error before
+    that line is a real failure, whatever its wording, and so is a run in which fewer hashes
+    were verified than flash_args has images."""
+    lines = [line.strip() for line in output]
+    if WATCHDOG_LINE not in lines:
+        return False
+    before_reset = lines[:lines.index(WATCHDOG_LINE)]
+    return (images > 0 and before_reset.count(VERIFIED_LINE) == images
+            and LEAVING_LINE in before_reset)
+
+
 def esptool(build_dir, port, before):
     command = [sys.executable, "-m", "esptool", "--chip", "esp32s3", "-p", port, "-b", "460800",
                "--before", before, "--after", "watchdog_reset", "write_flash", "@flash_args"]
     print(f"flashing {build_dir} through {port}", flush=True)
-    return subprocess.call(command, cwd=build_dir)
+    # esptool's output is passed through as it comes and kept, so the verdict below can be
+    # read from it. Unbuffered, or its progress would arrive in blocks.
+    output = []
+    with subprocess.Popen(command, cwd=build_dir, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace",
+                          env=dict(os.environ, PYTHONUNBUFFERED="1")) as process:
+        for line in process.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            output.append(line)
+        status = process.wait()
+    if status == 0:
+        return 0
+    if reset_after_verifying(output, image_count(build_dir)):
+        print("every image verified; esptool's error came from the watchdog reset: "
+              "board reset; it left the bus as expected", flush=True)
+        return 0
+    print(f"flashing failed: esptool exited with {status} before every image was written and "
+          "verified", file=sys.stderr)
+    return status
 
 
 def flash_gauge(build_dir, explicit_port):

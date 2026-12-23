@@ -1,10 +1,12 @@
-"""tools/flash_board.py picks the right board and the right port.
+"""tools/flash_board.py picks the right board and the right port, and says whether it worked.
 
 The part worth testing without a board is the choosing: which board a build is for, which
 ports are a Hub's, and which bootloader port belongs to the Hub that was just asked to reboot.
-Getting that wrong flashes one board's image onto the other.
+Getting that wrong flashes one board's image onto the other. The verdict is read from
+esptool's output, which a fake stands in for here.
 """
 
+import io
 import os
 import tempfile
 import unittest
@@ -223,6 +225,155 @@ class BridgeFlashTests(unittest.TestCase):
             self.assertEqual(flash_board.main([self.build, "--port", "/dev/cu.usbmodem9"]), 0)
             list_ports.assert_not_called()
         esptool.assert_called_once_with(self.build, "/dev/cu.usbmodem9", "no_reset")
+
+
+class FakeEsptool:
+    """Stands in for the esptool process: prints `lines` and exits with `status`. Nothing is
+    run and no port is opened."""
+
+    def __init__(self, lines, status):
+        self.stdout = io.StringIO("".join(line + "\n" for line in lines))
+        self.returncode = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.stdout.close()
+        return False
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def poll(self):
+        return self.returncode
+
+    def kill(self):
+        pass
+
+
+# esptool 4.13's write_flash of the three images in a build's flash_args, as far as the last
+# one verifying, then the after-write watchdog reset. Its messages are the same in esptool 5.
+CONNECTED = [
+    "esptool.py v4.13.0",
+    "Serial port /dev/cu.usbmodem2101",
+    "Connecting...",
+    "Chip is ESP32-S3 (QFN56) (revision v0.2)",
+    "Uploading stub...",
+    "Running stub...",
+    "Stub running...",
+    "Changing baud rate to 460800",
+    "Changed.",
+    "Configuring flash size...",
+    "Flash will be erased from 0x00000000 to 0x00005fff...",
+    "Flash will be erased from 0x00010000 to 0x000f8fff...",
+    "Flash will be erased from 0x00008000 to 0x00008fff...",
+]
+BOOTLOADER_WRITTEN = [
+    "Compressed 21456 bytes to 13371...",
+    "Writing at 0x00000000... (100 %)",
+    "Wrote 21456 bytes (13371 compressed) at 0x00000000 in 0.4 seconds (effective 429.1 kbit/s)...",
+]
+APP_WRITTEN = [
+    "Compressed 1015632 bytes to 623120...",
+    "Writing at 0x00010000... (2 %)",
+    "Writing at 0x000f4e1c... (100 %)",
+    "Wrote 1015632 bytes (623120 compressed) at 0x00010000 in 9.8 seconds (effective 829.1 kbit/s)...",
+]
+PARTITION_TABLE_WRITTEN = [
+    "Compressed 3072 bytes to 128...",
+    "Writing at 0x00008000... (100 %)",
+    "Wrote 3072 bytes (128 compressed) at 0x00008000 in 0.0 seconds (effective 512.3 kbit/s)...",
+]
+VERIFIED = "Hash of data verified."
+EVERY_IMAGE_VERIFIED = (CONNECTED + BOOTLOADER_WRITTEN + [VERIFIED] + APP_WRITTEN + [VERIFIED]
+                        + PARTITION_TABLE_WRITTEN + [VERIFIED] + ["", "Leaving..."])
+WATCHDOG_RESET = ["Hard resetting with a watchdog..."]
+# Seen on the bench as the Bridge left the bus (rollout/MVP-PLAN-implementation-notes.md).
+# The wording depends on the OS and on where esptool was when the port went; the verdict
+# must not.
+PORT_GONE = [
+    "",
+    "A serial exception error occurred: write failed: [Errno 83] Device error",
+    "Note: This error originates from pySerial. It is likely not a problem with esptool, "
+    "but with the hardware connection or drivers.",
+]
+
+
+class ResetAfterWritingTests(unittest.TestCase):
+    """esptool's watchdog reset restarts the chip while esptool still holds its port, so the
+    port vanishes under it and esptool exits with an error after every image has verified.
+    That is the board doing what it was told. An error any earlier is a failed flash."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.build = os.path.join(self.root.name, "fw_gauge")
+        os.makedirs(self.build)
+        with open(os.path.join(self.build, "flash_args"), "w", encoding="utf-8") as handle:
+            handle.write("--flash_mode dio --flash_freq 80m --flash_size 2MB\n"
+                         "0x0 bootloader/bootloader.bin\n"
+                         "0x10000 obduck_gauge.bin\n"
+                         "0x8000 partition_table/partition-table.bin\n")
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def flash(self, lines, status):
+        """Runs the tool on the Gauge build through a named port, with esptool replaced by
+        `lines` and `status`. Returns the exit status, stdout and stderr."""
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+        with mock.patch.object(flash_board.subprocess, "Popen",
+                               return_value=FakeEsptool(lines, status)) as popen, \
+                mock.patch.object(flash_board, "list_ports") as list_ports, \
+                mock.patch("sys.stdout", stdout), mock.patch("sys.stderr", stderr):
+            result = flash_board.main([self.build, "--port", "/dev/cu.usbmodem2101"])
+        list_ports.assert_not_called()
+        popen.assert_called_once()
+        return result, stdout.getvalue(), stderr.getvalue()
+
+    def test_an_error_from_the_watchdog_reset_after_every_image_verified_is_success(self):
+        result, out, _ = self.flash(EVERY_IMAGE_VERIFIED + WATCHDOG_RESET + PORT_GONE, 1)
+        self.assertEqual(result, 0)
+        self.assertIn("board reset; it left the bus as expected", out)
+        # esptool's own output still reaches the terminal, error included.
+        self.assertIn(VERIFIED, out)
+        self.assertIn("Device error", out)
+
+    def test_a_clean_exit_is_success_with_no_note(self):
+        result, out, _ = self.flash(EVERY_IMAGE_VERIFIED + WATCHDOG_RESET, 0)
+        self.assertEqual(result, 0)
+        self.assertNotIn("left the bus", out)
+
+    def test_an_image_that_fails_verification_is_a_failure(self):
+        lines = (CONNECTED + BOOTLOADER_WRITTEN + [VERIFIED] + APP_WRITTEN
+                 + ["File  md5: 5ab8e0b1d4c1b0a6fbb1d6e2b07d9f0a",
+                    "Flash md5: 0d2c8e5ee0e5ab1c35a14c2a16ef1e3b",
+                    "MD5 of 0xFF is 8d5f9a3be0bd7e86e3a6a5c4e0f4c0a1",
+                    "",
+                    "A fatal error occurred: MD5 of file does not match data in flash!"])
+        result, out, err = self.flash(lines, 2)
+        self.assertEqual(result, 2)
+        self.assertNotIn("left the bus as expected", out)
+        self.assertIn("flashing failed", err)
+
+    def test_the_board_leaving_the_bus_before_every_image_verified_is_a_failure(self):
+        # The same port error as the reset's, but in the middle of writing the application.
+        lines = CONNECTED + BOOTLOADER_WRITTEN + [VERIFIED] + APP_WRITTEN[:2] + PORT_GONE
+        result, out, err = self.flash(lines, 1)
+        self.assertEqual(result, 1)
+        self.assertNotIn("left the bus as expected", out)
+        self.assertIn("flashing failed", err)
+
+    def test_an_image_that_was_never_verified_is_not_taken_for_one_that_was(self):
+        # Three images in flash_args and two hashes checked: esptool never said the
+        # partition table was verified, so the reset's error is not excused.
+        lines = (CONNECTED + BOOTLOADER_WRITTEN + [VERIFIED] + APP_WRITTEN + [VERIFIED]
+                 + PARTITION_TABLE_WRITTEN + ["", "Leaving..."] + WATCHDOG_RESET + PORT_GONE)
+        result, out, err = self.flash(lines, 1)
+        self.assertEqual(result, 1)
+        self.assertNotIn("left the bus as expected", out)
+        self.assertIn("flashing failed", err)
 
 
 if __name__ == "__main__":
