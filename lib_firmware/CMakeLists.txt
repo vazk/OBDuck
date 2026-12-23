@@ -50,6 +50,16 @@ add_subdirectory(components/nanopb)
 # nothing that draws. Listed after `wire` and `crypto`, which it links.
 add_subdirectory(components/gauge_ui)
 
+# The Hub's CAN channel: the mode ladder (docs/15-can-modes.md) over a hardware-neutral
+# controller seam, and LAWICEL SLCAN on top of it (D-038). MVP-PLAN.md step 1. The TWAI
+# implementation of the controller, `can_twai`, is device-only and is not listed here.
+add_subdirectory(components/can)
+add_subdirectory(components/slcan)
+
+# The product protocol as a session over a byte stream: reassembly, whole replies, and the
+# commit-then-restart ordering of docs/17 transaction step 6. Links usb_protocol.
+add_subdirectory(components/usb_transport)
+
 # The per-device provisioning bundle (D-068), its validation, the configuration store and
 # the commit-path activator, R3. Listed after nanopb and usb_protocol, which it links
 # publicly, and after gauge_ui, whose parser its test uses.

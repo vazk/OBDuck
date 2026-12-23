@@ -19,9 +19,14 @@
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/provisioning/bundle.hpp"
 #include "obduck/provisioning/config_store.hpp"
+#include "obduck/provisioning/staging_store.hpp"
 #include "obduck/provisioning/usb_activator.hpp"
+#include "obduck/provisioning_flash/partition_storage.hpp"
+#include "obduck/product_stack/product_stack.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
+#include "obduck/usb_transport/product_pump.hpp"
+#include "obduck/usb_transport/product_session.hpp"
 #include "obduck/wire/frame.hpp"
 #include "obduck/wire/net_header.hpp"
 #include "obduck/wire/nonce.hpp"
@@ -38,6 +43,10 @@
 #include <cstring>
 
 namespace {
+
+// Named so its member function can be referenced; product_pump.hpp's class is not a
+// template and this is the shortest way to make the linker resolve it.
+using ProductPumpHolder = obduck::usb_transport::ProductPump;
 
 const char* TAG = "compile_check";
 
@@ -255,6 +264,58 @@ bool check_usb_protocol() {
     return reply.has_record && reply.status == static_cast<uint32_t>(StatusCode::OK);
 }
 
+// usb_transport and product_stack. A session over a discarding output answers one record;
+// product_stack::start() and the pump are only referenced, because actually starting them
+// needs partitions and a USB stack this image does not have.
+class DiscardingOutput : public obduck::usb_transport::ByteOutput {
+public:
+    bool queue(const uint8_t* bytes, std::size_t length) override {
+        (void)bytes;
+        total_ = total_ + length;
+        return true;
+    }
+    void flush() override {}
+    std::size_t total() const {
+        return total_;
+    }
+
+private:
+    std::size_t total_ = 0;
+};
+
+bool check_usb_transport() {
+    using namespace obduck::usb_protocol;
+
+    UsbHeader header;
+    header.message_type = static_cast<uint16_t>(MessageType::GET_STATUS);
+    header.flags = FLAG_REQUEST;
+    header.request_id = 2;
+    header.payload_length = 0;
+    const std::size_t record_length =
+        encode_record(header, nullptr, 0, g_usb_record, sizeof(g_usb_record));
+
+    CountingDigest digest;
+    DispatcherConfig config;
+    config.staging = &g_staging;
+    config.digest = &digest;
+    static Dispatcher dispatcher(config);
+    DiscardingOutput output;
+    static obduck::usb_transport::ProductSession session(dispatcher, output);
+    session.receive(g_usb_record, record_length);
+
+    // Taking the addresses makes the linker resolve the pump and the stack without running them.
+    volatile const void* product_start = reinterpret_cast<const void*>(&obduck::product_stack::start);
+    (void)product_start;
+    volatile const void* find_partitions =
+        reinterpret_cast<const void*>(&obduck::provisioning_flash::find_partitions);
+    (void)find_partitions;
+    volatile const void* pump_start = reinterpret_cast<const void*>(&ProductPumpHolder::start);
+    (void)pump_start;
+
+    ESP_LOGI(TAG, "usb_transport: session answered with %u bytes", static_cast<unsigned>(output.total()));
+    return output.total() != 0;
+}
+
 bool check_nanopb() {
     obduck_usb_HelloRequest request = obduck_usb_HelloRequest_init_zero;
     request.console_protocol_major = 1;
@@ -393,6 +454,7 @@ const Check CHECKS[] = {
     {"beacon", check_beacon},
     {"boot_identity", check_boot_identity},
     {"usb_protocol", check_usb_protocol},
+    {"usb_transport", check_usb_transport},
     {"nanopb", check_nanopb},
     {"gauge_ui", check_gauge_ui},
     {"provisioning", check_provisioning},

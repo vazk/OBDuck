@@ -93,7 +93,14 @@ same target on Linux and macOS.
 | [`beacon`](components/beacon) | D-046 plane `0x03` — both fixed bodies, receive verdicts, peer binding, cadence and rate limit |
 | [`boot_identity`](components/boot_identity) | D-045 `boot_nonce` validation and the duplicate-result cache |
 | [`usb_protocol`](components/usb_protocol) | The D-047 Console USB product protocol: COBS + CRC-16 framing, `UsbHeader`, ordered validation, dispatcher authority |
+| [`usb_transport`](components/usb_transport) | The product protocol as a session over a byte stream: record reassembly, whole-reply transmit, connection edges, and the docs/17 commit-then-restart order. Its FreeRTOS pump is the device-only half |
+| [`provisioning`](components/provisioning) | The bundle's validation, the two-slot configuration store, the flash staging slot with its persistent transaction, and what a device reports about itself at boot |
+| [`provisioning_flash`](components/provisioning_flash) | **Device only.** The provisioning stores' storage interfaces over `esp_partition` |
+| [`product_stack`](components/product_stack) | **Device only.** Assembles the provisioning and product-protocol components from the partitions and the chip's identity, so the two products share one wiring |
 | [`vectors`](components/vectors) | Host-test support that reads the committed JSON corpus, so no test carries its own copy of the expected bytes |
+| [`can`](components/can) | The classic CAN frame, the docs/15 mode ladder and transmit policy, and `Bus` over a hardware-neutral `Controller` |
+| [`slcan`](components/slcan) | LAWICEL SLCAN over `can::Bus` (D-038) |
+| [`can_twai`](components/can_twai) | **Device only.** `can::Controller` on the ESP32-S3 TWAI peripheral. Holds no policy, so it has no host test and is not in the host build |
 
 `link_espnow` and `link_usb` are the other two implementations named in
 [`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 3. They are not written

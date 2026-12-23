@@ -48,7 +48,11 @@ to send. `usb_authority_v1.json` pins the table; the Console runs the same file.
   stand-in, because what is under test is that a commit whose digest does not match is
   refused, not the strength of the hash.
 - **Storage.** Staging arrives through `StagingStore`. `MemoryStagingStore<N>` is for host
-  tests and bring-up; firmware supplies a flash-backed one.
+  tests and bring-up; firmware supplies a flash-backed one
+  ([`provisioning::FlashStagingStore`](../provisioning/include/obduck/provisioning/staging_store.hpp)),
+  and that store's `open_transaction`, `record_progress` and `recover_transaction` are what
+  make a transaction survive a reboot. A staging failure is reported through the response's
+  `human_detail`, naming the operation that failed.
 - **Transport.** Nothing here opens a USB device, and nothing knows it is on USB. That is
   invariant 9 and it is what lets the whole gate be verified on a laptop.
 - **Commands (step 7) and logs (step 8).** Their type numbers are in the registry and the

@@ -100,16 +100,53 @@ public:
     virtual void finish(uint8_t* out_32) = 0;
 };
 
+// A transaction as the staging slot remembers it across a reboot (docs/17 transaction steps
+// 3 and 4: "After disconnect or reboot, the Console resumes only if these match").
+struct StagedTransaction {
+    TransactionId transaction_id;
+    BundleManifest manifest;
+    uint32_t next_offset = 0;
+};
+
 // The inactive staging slot. Firmware backs this with flash; the host tests back it with
 // memory. Either way the active configuration is untouched until commit succeeds
 // (invariant 14).
+//
+// Whether a transaction outlives a power cut is this object's decision, not the
+// dispatcher's. The three hooks below default to "nothing survives", which is exactly
+// what a memory-backed slot is; a flash-backed slot persists the manifest and the progress
+// and answers recover_transaction() after the next boot.
+//
+// open_transaction() must make the previous transaction gone before it reports success;
+// a slot that cannot do that returns false and the dispatcher reports the failure.
 class StagingStore {
 public:
     virtual ~StagingStore() = default;
     virtual std::size_t capacity() const = 0;
-    virtual void clear() = 0;
+    // Deletes the staged bytes and any persisted transaction. False when storage failed.
+    virtual bool clear() = 0;
     virtual bool write(std::size_t offset, const uint8_t* data, std::size_t length) = 0;
     virtual bool read(std::size_t offset, uint8_t* out, std::size_t length) const = 0;
+
+    // A new transaction replaces whatever is staged.
+    virtual bool open_transaction(const TransactionId& transaction_id,
+                                  const BundleManifest& manifest) {
+        (void)transaction_id;
+        (void)manifest;
+        return clear();
+    }
+
+    // `next_offset` bytes are staged. Called after the bytes were written.
+    virtual bool record_progress(uint32_t next_offset) {
+        (void)next_offset;
+        return true;
+    }
+
+    // A transaction a previous boot persisted, if one is pending.
+    virtual bool recover_transaction(StagedTransaction& out) const {
+        (void)out;
+        return false;
+    }
 };
 
 // A fixed-size in-memory staging slot for host tests and bring-up.
@@ -120,10 +157,11 @@ public:
         return CAPACITY;
     }
 
-    void clear() override {
+    bool clear() override {
         for (std::size_t index = 0; index < CAPACITY; ++index) {
             bytes_[index] = 0;
         }
+        return true;
     }
 
     bool write(std::size_t offset, const uint8_t* data, std::size_t length) override {
@@ -220,6 +258,10 @@ public:
         // Diagnostics for tests and logs; never sent on the wire.
         uint32_t status = 0;
         uint16_t message_type = 0;
+        // True for the response to a CommitProvision that just activated a new configuration
+        // (not an idempotent repeat). The transport must queue this record, and may restart
+        // the device only after it has (docs/17 transaction step 6).
+        bool configuration_activated = false;
     };
 
     explicit Dispatcher(const DispatcherConfig& config);
@@ -292,6 +334,8 @@ private:
                      const uint8_t* record, std::size_t record_length);
 
     bool staged_digest_matches(const Sha256& expected, std::size_t length);
+    // Ends the staged transaction, whether it committed, was aborted or was refused.
+    void drop_staging();
 
     struct CacheEntry {
         bool used = false;
@@ -318,6 +362,8 @@ private:
     uint32_t staged_next_offset_ = 0;
     uint32_t last_chunk_offset_ = 0;
     uint32_t last_chunk_length_ = 0;
+    // The last drop_staging() could not erase the slot.
+    bool staging_fault_ = false;
     // The transaction whose commit already activated, so a repeat commit is idempotent
     // rather than a second activation.
     bool has_committed_transaction_ = false;

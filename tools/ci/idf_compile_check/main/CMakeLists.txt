@@ -18,4 +18,10 @@ idf_component_register(
         nanopb
         gauge_ui
         provisioning
+        provisioning_flash
+        usb_transport
+        product_stack
+        can
+        slcan
+        can_twai
 )

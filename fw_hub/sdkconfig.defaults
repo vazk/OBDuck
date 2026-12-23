@@ -4,3 +4,22 @@
 # is a value nobody can explain when it causes trouble.
 
 CONFIG_IDF_TARGET="esp32s3"
+
+# Two TinyUSB CDC-ACM interfaces: SLCAN and, by default, the Console product interface
+# (main/hub_usb.hpp). A diagnostics build puts the development log on the second one instead;
+# see main/Kconfig.projbuild and sdkconfig.diagnostics.
+CONFIG_TINYUSB_CDC_ENABLED=y
+CONFIG_TINYUSB_CDC_COUNT=2
+
+# A product record is at most 2076 bytes and ByteOutput queues one whole or not at all, so the
+# TX FIFO must hold a complete record. RX likewise, for a Console writing a whole chunk.
+CONFIG_TINYUSB_CDC_TX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_RX_BUFSIZE=4096
+
+# The provisioning partitions (partitions.csv).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# TinyUSB takes the native USB PHY, so the USB-Serial-JTAG port the S3 enables as a
+# secondary console by default no longer exists. Log output goes to the log CDC instead.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

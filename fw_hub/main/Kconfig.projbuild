@@ -1,0 +1,27 @@
+menu "OBDuck Hub"
+
+    choice OBDUCK_HUB_SECOND_CDC
+        prompt "Second USB CDC interface carries"
+        default OBDUCK_HUB_SECOND_CDC_PRODUCT
+        help
+            esp_tinyusb allows two CDC interfaces and interface 0 is SLCAN. The second carries
+            either the Console product protocol (what a provisioned Hub needs) or the ESP-IDF
+            log (what bring-up needs). SLCAN is never multiplexed with either.
+
+        config OBDUCK_HUB_SECOND_CDC_PRODUCT
+            bool "Console product protocol"
+            help
+                The default: the Hub can be provisioned over USB and reports failures to the
+                Console through the protocol's human_detail. The ESP-IDF log goes to UART0,
+                which this board does not bring out, so it is not visible.
+
+        config OBDUCK_HUB_SECOND_CDC_LOG
+            bool "ESP-IDF log output (diagnostics build)"
+            help
+                The second interface carries the status lines and ESP_LOG output instead. The
+                product protocol is not reachable in this build, so a Hub running it cannot be
+                provisioned; flash the default image for that. Used by fw_hub/README.md's
+                diagnostics recipe.
+    endchoice
+
+endmenu

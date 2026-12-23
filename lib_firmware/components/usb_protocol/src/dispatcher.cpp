@@ -48,6 +48,20 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
     if (staging_ != nullptr && device_.max_bundle_bytes == 0) {
         device_.max_bundle_bytes = static_cast<uint32_t>(staging_->capacity());
     }
+    // A transaction that survived a reboot is pending again: docs/17 says only commit, abort
+    // or a confirmed replacing BeginProvision end it, and Hello must report it. The retry
+    // window for a duplicate chunk does not survive; the Console resumes through
+    // GetProvisionStatus after a reboot (transaction step 4).
+    if (staging_ != nullptr) {
+        StagedTransaction recovered;
+        if (staging_->recover_transaction(recovered) &&
+            static_cast<uint64_t>(recovered.next_offset) <= recovered.manifest.encoded_size) {
+            staged_transaction_id_ = recovered.transaction_id;
+            staged_manifest_ = recovered.manifest;
+            staged_next_offset_ = recovered.next_offset;
+            staging_active_ = true;
+        }
+    }
 }
 
 void Dispatcher::connection_reset() {
@@ -61,6 +75,19 @@ void Dispatcher::connection_reset() {
     cache_next_ = 0;
     // Staging deliberately survives: transaction ids are what provide persistence across a
     // reconnect, and clearing staging here would turn a cable bump into a restart from zero.
+}
+
+void Dispatcher::drop_staging() {
+    staging_fault_ = (staging_ != nullptr) && !staging_->clear();
+    if (staging_fault_) {
+        // The transaction is over in this boot either way; the fault is what GetStatus reports
+        // until the next boot has looked at what the flash really holds.
+        device_.storage_fault = true;
+    }
+    staging_active_ = false;
+    staged_next_offset_ = 0;
+    last_chunk_offset_ = 0;
+    last_chunk_length_ = 0;
 }
 
 Dispatcher::Reply Dispatcher::make_reply(uint16_t message_type, uint32_t request_id,
@@ -415,7 +442,8 @@ Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& val
                                  static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD));
     }
     if (staging_ == nullptr) {
-        return make_status_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0);
+        return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                  "STAGING_UNAVAILABLE");
     }
     if (!is_identifier_16(request.transaction_id) || !request.has_manifest) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
@@ -458,13 +486,19 @@ Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& val
             return make_status_reply(type, request_id, StatusCode::BUSY,
                                      static_cast<uint32_t>(DetailCode::TRANSACTION_BUSY));
         } else {
-            staging_->clear();
             staging_active_ = false;
         }
     }
 
     if (!resumed) {
-        staging_->clear();
+        // Replaces whatever was staged, here or across a reboot. A slot that could not do
+        // that holds nothing a transaction can trust, so nothing is reported as open.
+        if (!staging_->open_transaction(request.transaction_id, manifest)) {
+            staging_active_ = false;
+            staged_next_offset_ = 0;
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_OPEN_FAILED");
+        }
         staged_transaction_id_ = request.transaction_id;
         staged_manifest_ = manifest;
         staged_next_offset_ = 0;
@@ -521,13 +555,20 @@ Dispatcher::Reply Dispatcher::handle_write_chunk(const ValidationResult& validat
             return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                      static_cast<uint32_t>(DetailCode::DECLARED_SIZE_MISMATCH));
         }
+        // Bounds were settled at BeginProvision, so a write failure here is storage, not
+        // space: named for the operator, because no detail code can say which step failed.
         if (!staging_->write(request.offset, request.data.data(), length)) {
-            return make_status_reply(type, request_id, StatusCode::OUT_OF_SPACE,
-                                     static_cast<uint32_t>(DetailCode::BUNDLE_TOO_LARGE));
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_WRITE_FAILED");
+        }
+        const uint32_t advanced = request.offset + static_cast<uint32_t>(length);
+        if (!staging_->record_progress(advanced)) {
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_PROGRESS_FAILED");
         }
         last_chunk_offset_ = request.offset;
         last_chunk_length_ = static_cast<uint32_t>(length);
-        staged_next_offset_ = request.offset + static_cast<uint32_t>(length);
+        staged_next_offset_ = advanced;
     } else if (request.offset == last_chunk_offset_ && last_chunk_length_ != 0) {
         // A chunk at the immediately previous offset with identical bytes is an idempotent
         // retry; overlap with different bytes fails.
@@ -542,7 +583,8 @@ Dispatcher::Reply Dispatcher::handle_write_chunk(const ValidationResult& validat
                 (length - compared < COMPARE_BLOCK_BYTES) ? (length - compared)
                                                           : COMPARE_BLOCK_BYTES;
             if (!staging_->read(request.offset + compared, staged, block)) {
-                return make_status_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0);
+                return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                          "STAGING_READ_FAILED");
             }
             for (std::size_t index = 0; index < block; ++index) {
                 if (staged[index] != request.data.data()[compared + index]) {
@@ -648,6 +690,7 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
     }
 
     CommitProvisionResponse response;
+    bool activated = false;
 
     if (!staging_active_) {
         // Commit of the already-active transaction/revision is idempotent.
@@ -674,11 +717,10 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
                                       static_cast<std::size_t>(staged_next_offset_))) {
         // The staged bytes are not what the manifest declared. The active configuration is
         // untouched and staging is dropped rather than left looking committable.
-        staging_->clear();
-        staging_active_ = false;
-        staged_next_offset_ = 0;
-        return make_status_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
-                                 static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH));
+        drop_staging();
+        return make_refusal_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
+                                  static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH),
+                                  "STAGED_BYTES_MISMATCH");
     } else {
         // The bytes are exactly what the manifest named. Whether they are an acceptable
         // configuration is the activator's decision (D-068), and a build without one refuses
@@ -693,9 +735,7 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
 
         // The transaction is over either way. A refused bundle does not become acceptable on
         // a retry, and after a storage failure only a reconnecting Hello can say what runs.
-        staging_->clear();
-        staging_active_ = false;
-        staged_next_offset_ = 0;
+        drop_staging();
         if (!activation.activated) {
             return make_refusal_reply(type, request_id, activation.status,
                                       activation.detail_code, activation.reason);
@@ -710,13 +750,14 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
         ++device_.state_revision;
         committed_transaction_id_ = staged_transaction_id_;
         has_committed_transaction_ = true;
-        staging_active_ = false;
-        staged_next_offset_ = 0;
-        staging_->clear();
 
         response.status.status = static_cast<uint32_t>(StatusCode::OK);
         response.activated_project_revision = device_.project_revision;
         response.already_active = false;
+        // The product transport restarts after this response is queued (docs/17 step 6), which
+        // is how the device starts running what it just activated.
+        response.reboot_required = true;
+        activated = true;
     }
 
     uint8_t payload[MAX_PROVISION_RESPONSE_ENCODED] = {};
@@ -726,6 +767,7 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
     }
     Reply reply = make_reply(type, request_id, payload, payload_length);
     reply.status = static_cast<uint32_t>(StatusCode::OK);
+    reply.configuration_activated = activated;
     return reply;
 }
 
@@ -745,13 +787,11 @@ Dispatcher::Reply Dispatcher::handle_abort_provision(const ValidationResult& val
     // Abort never touches the active slot, and it never clears a *different* transaction's
     // staging just because the Console asked about one that is not there.
     if (staging_active_ && bounded_equal(staged_transaction_id_, request.transaction_id)) {
-        if (staging_ != nullptr) {
-            staging_->clear();
+        drop_staging();
+        if (staging_fault_) {
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_CLEAR_FAILED");
         }
-        staging_active_ = false;
-        staged_next_offset_ = 0;
-        last_chunk_offset_ = 0;
-        last_chunk_length_ = 0;
         response.staging_cleared = true;
     }
 

@@ -1,0 +1,22 @@
+# Hub partition table.
+#
+# The default table's nvs, phy_init and factory app stay at their usual places, then the three
+# provisioning partitions. The factory app is 1 MB; the Hub's image is about 300 kB, and the
+# board's 16 MB chip stays configured as the default 2 MB until something needs more
+# (sdkconfig.defaults says why not to change it casually).
+#
+# Sizing, from the bundle limit in schema/provisioning.options:
+#   obduck_provisioning_ProvisioningBundle_size   = 8883 bytes (nanopb's worst case)
+#   a configuration slot (provisioning::ConfigStore): 52 header + 8883 = 8935 -> 3 sectors
+#   staging: 1 metadata sector + 3 data sectors (8883 bytes fit in 12288)
+#
+# lib_firmware/components/product_stack asserts these at compile time and at boot, so a table that
+# shrinks is a build or a storage fault, not corruption.
+#
+# Name,        Type, SubType, Offset,   Size,    Flags
+nvs,           data, nvs,     0x9000,   0x6000,
+phy_init,      data, phy,     0xf000,   0x1000,
+factory,       app,  factory, 0x10000,  0x100000,
+prov_a,        data, 0x40,    0x110000, 0x3000,
+prov_b,        data, 0x40,    0x113000, 0x3000,
+prov_stage,    data, 0x41,    0x116000, 0x4000,

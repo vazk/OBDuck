@@ -1,0 +1,21 @@
+# Gauge partition table.
+#
+# The default layout's nvs and phy_init, a factory app sized for the display stack, and the
+# three provisioning partitions. The image is about 0.7 MB with LVGL and the display code,
+# and sdkconfig.defaults sets 16 MB flash; the factory app is 3 MB, so there is room to grow
+# before this table needs touching.
+#
+# Sizing of the provisioning partitions comes from the bundle limit in
+# schema/provisioning.options and is shared with the Hub (lib_firmware/components/product_stack
+# checks it at compile time and at boot):
+#   obduck_provisioning_ProvisioningBundle_size = 8883 bytes
+#   a configuration slot: 52 header + 8883 -> 3 sectors each
+#   staging: 1 metadata sector + 3 data sectors
+#
+# Name,        Type, SubType, Offset,   Size,    Flags
+nvs,           data, nvs,     0x9000,   0x6000,
+phy_init,      data, phy,     0xf000,   0x1000,
+factory,       app,  factory, 0x10000,  0x300000,
+prov_a,        data, 0x40,    0x310000, 0x3000,
+prov_b,        data, 0x40,    0x313000, 0x3000,
+prov_stage,    data, 0x41,    0x316000, 0x4000,

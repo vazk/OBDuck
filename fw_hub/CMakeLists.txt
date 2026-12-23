@@ -1,9 +1,5 @@
 # ESP-IDF application: Hub (device A).
 #
-# UNVERIFIED. ESP-IDF is not installed on the machine this file was written on, so this
-# project has never been configured or compiled. It is written to the ESP-IDF 5.x project
-# layout; treat the first real `idf.py build` as the thing that proves it.
-#
 # Build through the root Makefile: `make firmware-build`.
 
 cmake_minimum_required(VERSION 3.16)

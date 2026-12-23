@@ -10,14 +10,14 @@
 
 if(ESP_PLATFORM)
     idf_component_register(
-        SRCS "src/bundle.cpp" "src/config_store.cpp" "src/usb_activator.cpp"
+        SRCS "src/bundle.cpp" "src/config_store.cpp" "src/usb_activator.cpp" "src/staging_store.cpp" "src/device_state.cpp" "src/buffered_digest.cpp"
         INCLUDE_DIRS "include"
         REQUIRES nanopb crypto usb_protocol
     )
     return()
 endif()
 
-obduck_host_library(obduck_provisioning src/bundle.cpp src/config_store.cpp src/usb_activator.cpp)
+obduck_host_library(obduck_provisioning src/bundle.cpp src/config_store.cpp src/usb_activator.cpp src/staging_store.cpp src/device_state.cpp src/buffered_digest.cpp)
 # usb_protocol is PUBLIC because UsbBundleActivator implements its interface in a public
 # header. The dependency runs this way only: usb_protocol never includes anything here.
 target_link_libraries(obduck_provisioning PUBLIC obduck_nanopb obduck_usb_protocol PRIVATE obduck_crypto)
@@ -29,10 +29,35 @@ obduck_add_host_test(provisioning_bundle_test
     LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
 )
 
+obduck_add_host_test(provisioning_device_state_test
+    SOURCES test/provisioning_device_state_test.cpp
+    LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
+)
+target_include_directories(provisioning_device_state_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+
 obduck_add_host_test(provisioning_config_store_test
     SOURCES test/provisioning_config_store_test.cpp
     LIBRARIES obduck_provisioning
 )
+
+# Power cuts at every byte of the staging store and of a whole transaction on top of it.
+# Links gauge_ui for the same reason the activator test does.
+obduck_add_host_test(provisioning_staging_test
+    SOURCES test/provisioning_staging_test.cpp
+    LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
+)
+target_include_directories(provisioning_staging_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+
+# A complete device behind a pseudo-terminal: the firmware's real provisioning stack with a
+# simulated flash and a pty for USB, so the real command-line tool can be driven against it
+# with no board attached (app_console/src/provisioning/provision_e2e.test.ts). A tool, not a
+# test: it is built and left for the Console's end-to-end test to run.
+add_executable(provision_device_sim test/provision_device_sim.cpp)
+target_include_directories(provision_device_sim PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+target_link_libraries(provision_device_sim PRIVATE obduck_provisioning obduck_usb_transport
+                      obduck_gauge_ui obduck_vectors)
+target_compile_features(provision_device_sim PRIVATE cxx_std_17)
+target_compile_options(provision_device_sim PRIVATE ${OBDUCK_HOST_WARNINGS})
 
 # End to end: USB records through the real dispatcher into the real activator, validator and
 # store, then a reboot. Links gauge_ui read-only, for the parser the Gauge actually runs.

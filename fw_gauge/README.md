@@ -22,23 +22,29 @@ mutation is part of this target.
 
 ```
 CMakeLists.txt          ESP-IDF project; points EXTRA_COMPONENT_DIRS at ../lib_firmware/components
+partitions.csv          the factory app and the three provisioning partitions
 sdkconfig.defaults      applied on first configure; sdkconfig itself is generated and ignored
-main/gauge_main.cpp     app_main: wires the pipeline, and nothing else
-main/display/           the device-only rendering layer. NOT BUILT BY DEFAULT - see below
+main/
+  gauge_main.cpp        app_main: wires the pipeline, and nothing else
+  gauge_usb.cpp         TinyUSB descriptors and the two CDC interfaces (product protocol, log)
+  idf_component.yml     LVGL, the panel and touch drivers and esp_tinyusb, pinned exactly (see ../versions.json)
+  display/
+    board_pins.hpp      the pin map and the owner's sign-off
+    panel.cpp           panel identification and QSPI bring-up
+    touch_ft3168.cpp    the FT3168 touch controller
+    gauge_lvgl.cpp      LVGL 9 rendering of a RenderPlan
 ```
 
 `set(COMPONENTS main crypto)` in `CMakeLists.txt` limits the build to `main` and its
 dependency closure. `main` requires `gauge_ui`, so `gauge_ui`, `wire` and `crypto` are all
-compiled and linked into the image — this is the first product application for which that is
-true of `wire`.
+compiled and linked into the image.
 
 ## Where the host/device split falls
 
 Everything that decides **what** to draw is in
-[`../lib_firmware/components/gauge_ui`](../lib_firmware/components/gauge_ui) with 79 host test
-cases behind it: the runtime dictionary, the layout interpreter, per-acquisition-group
-freshness, the burn-in policy and the simulated signal source. This directory holds only the
-parts that need a board.
+[`../lib_firmware/components/gauge_ui`](../lib_firmware/components/gauge_ui), host-tested: the
+runtime dictionary, the layout interpreter, per-acquisition-group freshness, the burn-in policy
+and the simulated signal source. This directory holds only the parts that need a board.
 
 `main/gauge_main.cpp` is the wiring. It **embeds the canonical dictionary text as bytes and
 parses it at boot** — it does not `#include` the generated C structs. That is invariant 8: a
@@ -46,10 +52,41 @@ Gauge that resolved layouts through compile-time structs could only ever render 
 that existed when it was built. In step 5 the same bytes arrive over `ctl` and the only line
 that changes is where the pointer comes from.
 
-The demo view names one signal the embedded dictionary does not carry (`oil_pressure_kpa`).
-On a board that widget shows unavailable while the rest of the screen keeps working, which is
-`docs/09-versioning.md`'s "degrade per widget, not per screen". The positive half of the same
-proof lives in `gauge_layout_test`, because it has to be testable without a board.
+## What the demo shows
+
+The bring-up view is built to make each of step 3's exit criteria visible on the panel. The
+pipeline runs at 50 Hz from a simulated source through the real RT encoding.
+
+| On the panel | Why it is there |
+|---|---|
+| RPM dial sweeping on a 7 s sine | Smooth rendering from two partial buffers in internal SRAM |
+| `OIL` reading `N/A` | `oil_pressure_kpa` is not in the embedded dictionary: that widget degrades, the rest of the view does not (`docs/09-versioning.md`) |
+| `COOLANT` reading `NO DATA` for about 8 s of every 30 s, while RPM and speed keep moving | Its acquisition group alone is held stale; the frames keep flowing. Invariant 2's hard case |
+| The whole picture stepping by a pixel or two every 30 s | Burn-in pixel shift. Shipping cadence is three minutes (`gauge_ui`); the demo runs it faster so it can be seen |
+
+A horizontal swipe changes view locally. A long press logs a menu request.
+
+The positive half of the dictionary proof, a layout rendering a signal added after the firmware
+was built, is `gauge_layout_test`, because it has to be testable without a board.
+
+## The display stack
+
+- **Two partial buffers of 466 × 40 px (37,280 B each, 74,560 B total) in internal SRAM**,
+  `LV_DISPLAY_RENDER_MODE_PARTIAL`, DMA to the panel — not one 434 KB framebuffer in PSRAM.
+  `docs/03-hardware.md`: PSRAM bandwidth is the constraint, not memory size.
+- **Small dirty regions.** Each widget is its own LVGL object and only the ones the `RenderPlan`
+  marks dirty are touched; styles are set only when they change, because setting one
+  invalidates the whole object. A layout declares a `dirty_epsilon` per widget — 25 rpm on a
+  tachometer — so noise below display resolution repaints nothing.
+- **Two panel controllers.** The product ships with SH8601 or CO5300 and the firmware reads the
+  panel ID at boot. See [`../docs/10-display-ui.md`](../docs/10-display-ui.md). An ID it does
+  not recognise is refused, and nothing is sent to the panel.
+- **Partial areas are rounded to even boundaries.** Both controllers need it.
+- **Pixel-shift burn-in mitigation** moves one root container, so a shift costs one repaint.
+- **Gestures** come from LVGL 9's `LV_EVENT_GESTURE`; no recogniser is written. A view change is
+  local and instant and never round-trips through device A.
+
+`esp-bsp` was checked first, as `docs/07-libraries.md` requires, and has no BSP for this board.
 
 ## Build
 
@@ -57,76 +94,102 @@ proof lives in `gauge_layout_test`, because it has to be testable without a boar
 make firmware-build
 ```
 
-from the repository root, with ESP-IDF sourced. Builds this application and `fw_hub` with the
-version pinned in [`../versions.json`](../versions.json), and reports `SKIPPED` — building
-nothing — when `idf.py` is not on PATH.
+from the repository root, with ESP-IDF sourced. Builds this application, `fw_hub` and the
+compile check with the version pinned in [`../versions.json`](../versions.json). The first
+configure fetches LVGL and the drivers from the Espressif component registry, so it needs the
+network once. To build only this application:
 
-## The display stack is not built by default
+```
+. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -DIDF_TARGET=esp32s3 build
+```
 
-`main/display/` holds the SH8601 panel bring-up, the FT3168 touch and the LVGL 9 gauge
-rendering. **It is written but never compiled**, because it needs three ESP Component Registry
-components and every dependency version in this repository is pinned in `versions.json`.
-Writing those versions into a manifest here would create a second source of truth for them, so
-the manifest is not written.
+Use the `esp-idf-v5.5.5` checkout. `~/esp/esp-idf` is 6.0.1, where this does not build.
 
-**`esp-bsp` was checked first**, as `docs/07-libraries.md` requires. It does not cover this
-board: `espressif/esp-bsp` carries 26 BSPs and none is a Waveshare AMOLED, and the
-`waveshareteam/Waveshare-ESP32-components` BSP set has 1.32″, 1.75″, 1.8″, 2.06″ and 2.16″
-AMOLED boards but **no 1.43″**. There is likewise no FT3168 touch driver in the registry; the
-FocalTech-family `esp_lcd_touch_ft5x06` is used on the assumption that the FT3168 shares the
-FT5x06/FT6x36 touch-register layout, **which has not been verified on hardware**.
+`sdkconfig` is generated once and then left alone. After changing `sdkconfig.defaults`, delete
+`fw_gauge/sdkconfig` so the change takes effect.
 
-### Turning it on
+## Bring-up
 
-1. Record these pins in `versions.json` (latest releases read from the registry on
-   2026-09-20; none is installed or compiled here):
+Nothing has run on a board. Everything in this section is what is expected to happen, not what
+has been seen.
 
-   | Component | Version |
-   |---|---|
-   | `lvgl/lvgl` | `9.6.0` |
-   | `espressif/esp_lcd_sh8601` | `2.0.1` |
-   | `espressif/esp_lcd_touch_ft5x06` | `1.1.1` |
+### 1. Sign off the pins
 
-   `docs/07-libraries.md` names `waveshare/esp_lcd_sh8601` (latest `2.0.0`) instead. Both
-   expose `esp_lcd_new_panel_sh8601` and the same config macros, so the code builds against
-   either — but the two should be made to agree.
+The display stays off until you say the pins are right. Without the sign-off the firmware
+boots, logs a banner saying so every 30 seconds, reports what it would have drawn, and
+configures no panel or touch GPIO.
 
-2. Create `main/idf_component.yml`:
+1. Confirm the board is a Waveshare **ESP32-S3-Touch-AMOLED-1.43**.
+2. Compare [`main/display/board_pins.hpp`](main/display/board_pins.hpp) with the
+   [vendor schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.43/ESP32-S3-Touch-AMOLED-1.43-Schematic.pdf).
+   The file gives each pin's source.
+3. Where you can reach a signal with a meter, check it. I2C is the easiest: header J3 pin 3 is
+   SCL (GPIO48) and pin 5 is SDA (GPIO47). The panel's FPC connector is fine pitch, so the QSPI
+   lines may not be practical to probe; the panel ID read at first boot is then the evidence
+   that they are right.
+4. Uncomment `#define OBDUCK_GAUGE_PINS_VERIFIED` in that file and rebuild. That line is you
+   saying you checked. Nothing else may set it.
 
-   ```yaml
-   dependencies:
-     lvgl/lvgl: "9.6.0"
-     espressif/esp_lcd_sh8601: "2.0.1"
-     espressif/esp_lcd_touch_ft5x06: "1.1.1"
-   ```
+### 2. Flash and read the log
 
-3. Fill in `main/display/board_pins.hpp` from the board **schematic** and define
-   `OBDUCK_GAUGE_PINS_VERIFIED`. Every pin constant in that file is `-1` and the build
-   refuses to proceed until somebody has checked them, because
-   `docs/10-display-ui.md` records that the published pinout table lists a GPIO that does not
-   exist on ESP32-S3 and double-assigns two others. Driving a QSPI clock onto what is really
-   the SD card's chip select is hardware damage, not a failed build.
+The USB-C connector is wired straight to the S3's native USB pins, and this firmware uses them
+for its own TinyUSB device, with two CDC interfaces. So there is no USB-Serial-JTAG port and
+`idf.py` cannot reset into the bootloader by itself. Put the board in download mode by hand:
+hold **BOOT**, tap **RESET**, release **BOOT**. Then flash, using the port that appears in
+download mode (it is the ROM's own USB port, separate from this firmware's two):
 
-4. Uncomment the three marked lines in `main/CMakeLists.txt`.
+```
+. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -p /dev/cu.usbmodemXXXX flash
+```
 
-### What that code does, for review
+Tap **RESET** after flashing so the board runs the new image.
 
-- **Two partial buffers of 466 × 40 px (37,280 B each, 74,560 B total) in internal SRAM**,
-  `LV_DISPLAY_RENDER_MODE_PARTIAL`, DMA to the panel — not one 434 KB framebuffer in PSRAM.
-  `docs/03-hardware.md`: PSRAM bandwidth is the constraint, not memory size.
-- **Small dirty regions from the start.** Each widget is its own LVGL object and only the ones
-  the `RenderPlan` marks dirty are touched. A layout declares a `dirty_epsilon` per widget —
-  25 rpm on a tachometer — so noise below display resolution repaints nothing.
-- **Pixel-shift burn-in mitigation** is applied by moving one root container, so a shift costs
-  one full repaint every few minutes and nothing in between. True-black background and dimmed
-  static chrome are from the same list in `docs/10-display-ui.md`.
-- **Gestures** come from LVGL 9's `LV_EVENT_GESTURE`; no recogniser is written. A view change
-  is local and instant and never round-trips through device A.
+Once it is running, `ls /dev/cu.usbmodem*` shows two ports from this firmware:
 
-## Status
+| Port (by descriptor name) | Carries |
+|---|---|
+| `OBDuck Gauge Console` | The Console product protocol, used by the provisioning tool below |
+| `OBDuck Gauge log` | The log: status lines and `ESP_LOG` output. Open it with `python -m serial.tools.miniterm <port> 115200` |
 
-- `make firmware-build` compiles and links this application for `esp32s3` with ESP-IDF
-  v5.5.5, zero warnings, `obduck_gauge.bin` 0x2ee90 bytes.
-- **No board has ever run it.** There is no ESP32-S3 attached to the machine this was written
-  on. Everything under `main/display/` is additionally *uncompiled*, and the pin map is
-  deliberately blank.
+On macOS the descriptor names are not shown: open a port and look for the log's status lines
+to tell the two apart, or run the tool's `status` command against each. UART0 on header J10
+(GPIO43 TX, GPIO44 RX) carries the log during boot, before USB starts, and panics at any
+time, so a reset loop may need a UART adapter on J10 to see why.
+
+To provision a board on the bench, follow [`fw_hub/README.md`](../fw_hub/README.md#provisioning):
+one command per device, Gauges before the Hub, using the `OBDuck Gauge Console` port. The
+Gauge's hardware string is `waveshare-amoled-143` and it reports its factory Wi-Fi MAC in
+`Hello`. Provisioning persists the bundle and survives a reboot; the renderer still draws
+from the embedded dictionary until step 5 wires the provisioned one in.
+
+### 3. What you should see
+
+On the log port, three lines every 5 seconds, and they are the measurements step 3 asks for:
+
+```
+status: internal RAM free ... B (lowest ... B, largest DMA block ... B), stack free ... B
+panel: SH8601 RDID 0x86 0x.. 0x..; frames ..., average ... ms, worst ... ms, flush timeouts 0
+touch: responding, reg A3=0x.. A6=0x.. A8=0x.., presses ..., last (x, y), read errors 0
+```
+
+| Check | You should see | If you do not |
+|---|---|---|
+| Panel identified | `panel ID: RDID1=0x.. -> SH8601` or `CO5300` | `PANEL REFUSED` gives the three ID bytes. Record them: this is a variant nobody has qualified. `RDID1 read 0xFF` means it assumed CO5300 and the line may simply be undriven |
+| Picture appears | Black background, RPM dial, numbers | Dark screen with an identified panel: check the `display init failed` line. Colours swapped: `rgb_ele_order` in `panel.cpp`. Picture shifted sideways by about 6 px: the controller was misidentified, see the ID line |
+| Smooth rendering | RPM dial moves without tearing or stutter; `panel:` average well under 20 ms; log says `2 x 37280 B partial buffers in internal SRAM` | Note the average and worst times. Frame times near 20 ms or more mean the pixel path is too slow; `flush timeouts` above 0 means transfers are being lost |
+| A signal the dictionary lacks | `OIL` shows `N/A` and everything else keeps working | Something has broken the per-widget degrade. Log the plan and stop |
+| One group held stale | Every 30 s the log says `holding coolant_c's acquisition group`; about 2 s later `COOLANT` shows `NO DATA` while RPM and speed keep moving; it recovers when the log says `releasing` | If RPM and speed stop too, the whole feed stopped and the check proves nothing. If `COOLANT` keeps a number, that is an invariant 2 failure: stop and report it |
+| Pixel shift | Log `burn-in shift to (x, y)` every 30 s and the picture moves by up to 2 px | No log line: the policy is not running. Log line but no movement: the root container is not being moved |
+| Touch | `touch: responding`. Swiping left or right changes view, and a long press logs `long press requested the device menu` | `NOT RESPONDING` or `no touch controller answered at 0x38`: check I2C. Responding but gestures do nothing: watch `presses` and `last (x, y)`. Present but insensitive: see `touch_ft3168.hpp`, which names the likely cause |
+| Stable over time | `lowest` free RAM steady, `stack free` above 1 KB, no reset | A reset loop is a crash: the panic is on UART0 (header J10). Save it |
+
+Rotation is not settled by any of this. The vendor's demo rotates its picture 90° in software
+and this firmware does not, so the picture may come up sideways relative to how the module is
+mounted. Record how it comes up.
+
+## What this does not prove
+
+Compiling proves the code compiles. **No board has run this.** Everything in the table above is
+unobserved: the panel ID values, the init sequences, whether the partial buffers are smooth
+enough, the FT3168 register-map assumption, and the touch coordinates. Step 3's exit criteria
+are met only when they are seen on the panel and recorded.

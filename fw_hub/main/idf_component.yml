@@ -1,0 +1,10 @@
+# Managed components for the Hub, fetched by the ESP-IDF component manager on first configure.
+#
+# Exact versions only. versions.json is the record of what is pinned and why; a version here
+# that does not match it is a defect, and tools/tests/test_versions_pins.py fails on one.
+dependencies:
+  idf: ">=5.5"
+  # TinyUSB device stack: the SLCAN and log CDC interfaces (hub_usb.cpp).
+  espressif/esp_tinyusb: "==2.4.0"
+  # esp_tinyusb asks for ">=0.17.0~2"; pinned here so the stack under it cannot move either.
+  espressif/tinyusb: "==0.21.0~2"

@@ -5,9 +5,23 @@
 //
 // Nothing here decides what a gauge shows. The runtime dictionary, the layout interpreter,
 // freshness, the burn-in policy and the simulated source all live in
-// lib_firmware/components/gauge_ui and are covered by 79 host test cases. This file wires
-// them together, hands the resulting RenderPlan to the display layer, and does the one job
-// that genuinely needs a board.
+// lib_firmware/components/gauge_ui and are covered by its host tests. This file wires them
+// together, hands the resulting RenderPlan to the display layer, and does the one job that
+// genuinely needs a board.
+//
+// THE DISPLAY LAYER IS COMPILED EVERY TIME AND RUNS ONLY AFTER THE OWNER SIGNS OFF.
+//
+// board_pins.hpp says why. On the unsigned path app_main never calls into display/, so no
+// panel or touch GPIO is configured, no QSPI or I2C bus is started and LVGL is never
+// initialised. The pipeline below still runs and reports its plan on the console.
+//
+// PROVISIONING IS HERE, AND IT DOES NOT TOUCH THE DISPLAY.
+//
+// app_main starts the Console product protocol over USB (gauge_usb.cpp) and the provisioning
+// stores (lib_firmware/components/product_stack) before anything else, and on the signed and
+// the unsigned path alike. The bundle it persists is not what the renderer below reads: this
+// pass makes a Gauge provisionable. Rendering from the provisioned dictionary is step 5, and
+// this file's demo pipeline stays on the embedded one until then.
 //
 // THE DICTIONARY IS LOADED AT RUNTIME, NOT COMPILED IN.
 //
@@ -38,16 +52,24 @@
 #include "obduck/gauge_ui/snapshot.hpp"
 #include "obduck/wire/rt.hpp"
 
+#include "gauge_usb.hpp"
+#include "obduck/product_stack/product_stack.hpp"
+#include "obduck/usb_protocol/messages.hpp"
+#include "provisioning.pb.h"
+
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include <cstring>
+#include "esp_heap_caps.h"
 
-#if defined(OBDUCK_GAUGE_DISPLAY)
+#include "display/board_pins.hpp"
 #include "display/gauge_lvgl.hpp"
-#endif
+#include "display/panel.hpp"
+#include "display/touch_ft3168.hpp"
+
+#include <cstring>
 
 namespace {
 
@@ -69,12 +91,41 @@ constexpr uint8_t DEMO_TOPIC_ID = 1;
 // flags mean a tick that changed nothing costs no pixels.
 constexpr uint32_t TICK_PERIOD_MS = 20;
 
+// Step 3's exit needs one acquisition group held stale while the others keep publishing, on
+// the panel, and repeating so it can be watched without a button. coolant_c's group is held
+// for the last 10 s of every 30 s; its max_age_ms is 2000, so its widget shows NO DATA for
+// about 8 s of each cycle while RPM and speed keep moving. Named by signal, through the
+// dictionary, for the same reason everything else is.
+const char* const STALE_HOLD_SIGNAL = "coolant_c";
+constexpr uint32_t STALE_HOLD_PERIOD_MS = 30000;
+constexpr uint32_t STALE_HOLD_DURATION_MS = 10000;
+
+// The shipping cadence is every three minutes. Step 3 needs the shift to be seen, so the
+// bring-up demo runs it faster. The policy and its default stay in gauge_ui.
+constexpr uint32_t BRINGUP_PIXEL_SHIFT_PERIOD_MS = 30000;
+
+constexpr uint32_t STATUS_PERIOD_MS = 5000;
+constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
+
 SignalDictionary g_dictionary;
 SignalSnapshot g_snapshot;
 SimulatedSource g_source;
 LayoutInterpreter g_interpreter;
 PixelShift g_pixel_shift;
 DisplayLayout g_layout;
+
+// The sign-off, read through volatile on purpose. board::PINS_VERIFIED is a compile-time
+// false until the owner signs off, so a plain `if` lets the optimiser delete the whole display
+// path, and the linker then never pulls in display/ or LVGL. The build would still pass, while
+// proving nothing about any of it, and the image the owner signs off would not be the image
+// that was built. This changes what gets linked and nothing about what runs.
+const volatile bool g_pins_signed_off = obduck_gauge::board::PINS_VERIFIED;
+
+// True only once the owner has signed off and the panel came up. Every call into display/
+// after app_main's bring-up is behind this.
+bool g_display_ready = false;
+uint8_t g_stale_hold_group = GROUP_INVALID;
+bool g_stale_hold_engaged = false;
 
 constexpr uint8_t DIAL_STYLE = 0;
 constexpr uint8_t NUMBER_STYLE = 1;
@@ -144,9 +195,9 @@ Widget lamp(const char* signal_name, const char* unit, const char* label, int16_
 
 // The bring-up view. Four widgets across three acquisition groups, plus one signal this
 // dictionary does not carry.
-void build_demo_layout() {
+void build_demo_layout(DisplayProfileId profile) {
     g_layout = DisplayLayout();
-    g_layout.display_profile = DisplayProfileId::WAVESHARE_143_SH8601;
+    g_layout.display_profile = profile;
     g_layout.follow_group = false;
 
     for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::NUMBER, WidgetKind::BAR,
@@ -246,7 +297,6 @@ bool load_embedded_dictionary() {
     return true;
 }
 
-#if defined(OBDUCK_GAUGE_DISPLAY)
 void handle_display_action() {
     obduck_gauge::display::DisplayAction action;
     if (!obduck_gauge::display::lvgl_take_action(action)) {
@@ -283,7 +333,85 @@ void handle_display_action() {
         ESP_LOGI(TAG, "follow-group notification pending ctl integration");
     }
 }
-#endif
+
+// Unmissable, and repeated, because the first copy scrolls away during boot.
+void log_unverified_banner() {
+    ESP_LOGE(TAG, "****************************************************************");
+    ESP_LOGE(TAG, "* DISPLAY OFF: the board pins have not been signed off.");
+    ESP_LOGE(TAG, "* Nothing has been driven on any panel, touch or display GPIO.");
+    ESP_LOGE(TAG, "* Check fw_gauge/main/display/board_pins.hpp against THIS unit:");
+    ESP_LOGE(TAG, "*   board  Waveshare ESP32-S3-Touch-AMOLED-1.43");
+    ESP_LOGE(TAG, "*   QSPI   CS 9, CLK 10, D0-D3 11-14, RESET 21");
+    ESP_LOGE(TAG, "*   touch  I2C SDA 47, SCL 48, address 0x38");
+    ESP_LOGE(TAG, "* Then uncomment #define OBDUCK_GAUGE_PINS_VERIFIED in that file");
+    ESP_LOGE(TAG, "* and rebuild. fw_gauge/README.md, Bring-up, has the full procedure.");
+    ESP_LOGE(TAG, "****************************************************************");
+}
+
+void log_display_failed_notice() {
+    ESP_LOGE(TAG, "display did not come up: running without it. The reason is earlier in "
+                  "this log, or reset the board to see it again.");
+}
+
+void find_stale_hold_group() {
+    const SignalDescriptor* descriptor =
+        g_dictionary.descriptor_for_slot(g_dictionary.slot_for_name(STALE_HOLD_SIGNAL));
+    if (descriptor == nullptr) {
+        ESP_LOGW(TAG, "%s is not in this dictionary: the stale-group demo is off",
+                 STALE_HOLD_SIGNAL);
+        return;
+    }
+    g_stale_hold_group = descriptor->group_index;
+}
+
+// Holds one group stale by not publishing it. The frames keep flowing and simply stop
+// mentioning it, which is the case a frame-level timeout cannot see (invariant 2).
+void drive_stale_hold(uint32_t now) {
+    if (g_stale_hold_group == GROUP_INVALID) {
+        return;
+    }
+    const bool hold = hold_window_active(now, STALE_HOLD_PERIOD_MS, STALE_HOLD_DURATION_MS);
+    if (hold == g_stale_hold_engaged) {
+        return;
+    }
+    g_stale_hold_engaged = hold;
+    g_source.set_group_enabled(g_stale_hold_group, !hold);
+    ESP_LOGI(TAG, "stale-group demo: %s %s's acquisition group", hold ? "holding" : "releasing",
+             STALE_HOLD_SIGNAL);
+}
+
+void report_status() {
+    ESP_LOGI(TAG, "status: internal RAM free %u B (lowest %u B, largest DMA block %u B), stack "
+                  "free %u B",
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(
+                 heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+             static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+
+    if (!g_display_ready) {
+        return;
+    }
+
+    obduck_gauge::display::DisplayStats stats;
+    obduck_gauge::display::lvgl_take_stats(stats);
+    const obduck_gauge::display::PanelIdentity& panel = obduck_gauge::display::panel_identity();
+    ESP_LOGI(TAG, "panel: %s RDID 0x%02x 0x%02x 0x%02x%s; frames %u, average %.1f ms, worst "
+                  "%.1f ms, flush timeouts %u",
+             obduck_gauge::display::panel_controller_name(panel.controller), panel.id1, panel.id2,
+             panel.id3, panel.assumed_from_no_response ? " (assumed: ID1 read 0xFF)" : "",
+             static_cast<unsigned>(stats.frames), static_cast<double>(stats.average_us) / 1000.0,
+             static_cast<double>(stats.worst_us) / 1000.0,
+             static_cast<unsigned>(stats.flush_timeouts));
+
+    const obduck_gauge::display::TouchStatus& touch = obduck_gauge::display::touch_status();
+    ESP_LOGI(TAG, "touch: %s, reg A3=0x%02x A6=0x%02x A8=0x%02x, presses %u, last (%u, %u), read "
+                  "errors %u",
+             touch.responding ? "responding" : "NOT RESPONDING", touch.reg_a3, touch.reg_a6,
+             touch.reg_a8, static_cast<unsigned>(touch.presses),
+             static_cast<unsigned>(touch.last_x), static_cast<unsigned>(touch.last_y),
+             static_cast<unsigned>(touch.read_errors));
+}
 
 // One pass of the pipeline: simulate, encode, decode, apply, evaluate.
 //
@@ -291,6 +419,8 @@ void handle_display_action() {
 // body a real Hub will publish, so step 5 replaces one function - where the bytes come from
 // - rather than discovering that the display path never saw a wire format.
 void tick(uint32_t now) {
+    drive_stale_hold(now);
+
     SampleGroup samples[MAX_ACQUISITION_GROUPS];
     const std::size_t count = g_source.sample(now, samples, MAX_ACQUISITION_GROUPS);
 
@@ -332,39 +462,76 @@ void tick(uint32_t now) {
     RenderPlan plan;
     g_interpreter.evaluate(g_snapshot, now, plan);
 
-#if defined(OBDUCK_GAUGE_DISPLAY)
-    obduck_gauge::display::lvgl_apply(plan);
-    obduck_gauge::display::lvgl_tick();
-    handle_display_action();
-#else
-    // No display stack in this build. Report the plan instead of drawing it, once a second,
-    // so a bring-up run on a bare board still says what a screen would have shown.
-    static uint32_t last_report_ms = 0;
-    if (now - last_report_ms >= 1000) {
-        last_report_ms = now;
-        ESP_LOGI(TAG, "screen %s, %u/%u widgets dirty", screen_state_name(plan.screen),
-                 static_cast<unsigned>(plan.dirty_count()),
-                 static_cast<unsigned>(plan.widget_count));
-        for (std::size_t index = 0; index < plan.widget_count; index++) {
-            const WidgetRender& render = plan.widgets[index];
-            const View& view = g_interpreter.current_view();
-            if (render.state == WidgetState::VALUE) {
-                ESP_LOGI(TAG, "  %-24s %10.2f %-6s age %u ms",
-                         view.widgets[index].signal_name, static_cast<double>(render.value),
-                         render.unit, static_cast<unsigned>(render.age_ms));
-            } else {
-                ESP_LOGI(TAG, "  %-24s %10s", view.widgets[index].signal_name,
-                         widget_state_name(render.state));
+    if (g_display_ready) {
+        obduck_gauge::display::lvgl_apply(plan);
+        obduck_gauge::display::lvgl_tick();
+        handle_display_action();
+    } else {
+        // No display. Report the plan instead of drawing it, once a second, so a bring-up
+        // run on a bare board still says what a screen would have shown.
+        static uint32_t last_report_ms = 0;
+        if (now - last_report_ms >= 1000) {
+            last_report_ms = now;
+            ESP_LOGI(TAG, "screen %s, %u/%u widgets dirty", screen_state_name(plan.screen),
+                     static_cast<unsigned>(plan.dirty_count()),
+                     static_cast<unsigned>(plan.widget_count));
+            for (std::size_t index = 0; index < plan.widget_count; index++) {
+                const WidgetRender& render = plan.widgets[index];
+                const View& view = g_interpreter.current_view();
+                if (render.state == WidgetState::VALUE) {
+                    ESP_LOGI(TAG, "  %-24s %10.2f %-6s age %u ms",
+                             view.widgets[index].signal_name, static_cast<double>(render.value),
+                             render.unit, static_cast<unsigned>(render.age_ms));
+                } else {
+                    ESP_LOGI(TAG, "  %-24s %10s", view.widgets[index].signal_name,
+                             widget_state_name(render.state));
+                }
             }
         }
     }
-#endif
+
+    static uint32_t last_status_ms = 0;
+    if (now - last_status_ms >= STATUS_PERIOD_MS) {
+        last_status_ms = now;
+        report_status();
+    }
+
+    static uint32_t last_notice_ms = 0;
+    if (!g_display_ready && now - last_notice_ms >= DISPLAY_OFF_NOTICE_PERIOD_MS) {
+        last_notice_ms = now;
+        if (g_pins_signed_off) {
+            log_display_failed_notice();
+        } else {
+            log_unverified_banner();
+        }
+    }
 }
 
 }  // namespace
 
+// The hardware string a provisioning bundle's `hardware` field must equal. Hello reports it in
+// `hardware_revision`, the one field the protocol has for it, so it must fit 24 characters.
+const char* const GAUGE_HARDWARE_STRING = "waveshare-amoled-143";
+
 extern "C" void app_main(void) {
     ESP_LOGI(TAG, "OBDuck Gauge - step 3 bring-up, simulated values, no radio");
+
+    // The product stack first, so a Gauge whose display never comes up can still be
+    // provisioned. Nothing in this path touches the display, and no GPIO of the panel or
+    // touch controller is configured by it.
+    obduck::product_stack::Config product;
+    product.device_kind = obduck::usb_protocol::DEVICE_ROLE_GAUGE;
+    product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
+    product.hardware = GAUGE_HARDWARE_STRING;
+    product.task_name = "gauge_product";
+    product.output = &obduck_gauge::usb::product_output();
+    if (!obduck::product_stack::start(product)) {
+        ESP_LOGE(TAG, "product protocol did not start");
+    }
+    if (!obduck_gauge::usb::start(&obduck::product_stack::received,
+                                  &obduck::product_stack::line_state)) {
+        ESP_LOGE(TAG, "USB did not start; no Console product or log interface");
+    }
 
     if (!load_embedded_dictionary()) {
         // Invariant 1. A Gauge with no dictionary it can prove it understands does not fall
@@ -372,9 +539,31 @@ extern "C" void app_main(void) {
         ESP_LOGE(TAG, "no renderable dictionary: rendering nothing (invariant 1)");
     }
 
-    build_demo_layout();
+    // The sign-off. Everything in display/ is behind this branch: until the owner has signed
+    // off, not one panel or touch GPIO is configured and no bus is started.
+    DisplayProfileId profile = DisplayProfileId::WAVESHARE_143_SH8601;
+    if (g_pins_signed_off) {
+        const esp_err_t display_status = obduck_gauge::display::lvgl_init();
+        if (display_status == ESP_OK) {
+            g_display_ready = true;
+            if (obduck_gauge::display::panel_identity().controller ==
+                obduck_gauge::display::PanelController::CO5300) {
+                profile = DisplayProfileId::WAVESHARE_143_CO5300;
+            }
+        } else {
+            // Not ESP_ERROR_CHECK: a reboot loop would hide the reason, and the rest of the
+            // Gauge has no need of the display to keep running.
+            ESP_LOGE(TAG, "display init failed: %s", esp_err_to_name(display_status));
+            log_display_failed_notice();
+        }
+    } else {
+        log_unverified_banner();
+    }
+
+    build_demo_layout(profile);
     g_source.attach(g_dictionary);
     configure_demo_waveforms();
+    find_stale_hold_group();
 
     const LayoutValidationResult layout_status = g_interpreter.set_layout(g_layout);
     if (!layout_status.ok()) {
@@ -382,19 +571,21 @@ extern "C" void app_main(void) {
         return;
     }
     g_interpreter.set_dictionary(&g_dictionary);
-    g_pixel_shift.configure(DEFAULT_PIXEL_SHIFT_RADIUS, DEFAULT_PIXEL_SHIFT_PERIOD_MS);
+    g_pixel_shift.configure(DEFAULT_PIXEL_SHIFT_RADIUS, BRINGUP_PIXEL_SHIFT_PERIOD_MS);
     g_pixel_shift.advance(now_ms());
 
     ESP_LOGI(TAG, "%u of %u widgets resolved through the dictionary",
              static_cast<unsigned>(g_interpreter.resolved_widget_count()),
              static_cast<unsigned>(g_interpreter.current_view().widget_count));
 
-#if defined(OBDUCK_GAUGE_DISPLAY)
-    ESP_ERROR_CHECK(obduck_gauge::display::lvgl_init());
-    ESP_ERROR_CHECK(obduck_gauge::display::lvgl_build_view(g_interpreter.current_view()));
-#else
-    ESP_LOGW(TAG, "built without the display stack: see fw_gauge/README.md");
-#endif
+    if (g_display_ready) {
+        const esp_err_t view_status =
+            obduck_gauge::display::lvgl_build_view(g_interpreter.current_view());
+        if (view_status != ESP_OK) {
+            ESP_LOGE(TAG, "building the view failed: %s", esp_err_to_name(view_status));
+            g_display_ready = false;
+        }
+    }
 
     while (true) {
         tick(now_ms());

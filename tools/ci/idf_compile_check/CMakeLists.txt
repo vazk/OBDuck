@@ -1,10 +1,10 @@
 # ESP-IDF compile check for every shippable shared component.
 #
 # The two product applications compile only their own dependency closures: fw_hub reaches
-# link and crypto, fw_gauge additionally reaches wire and gauge_ui. usb_protocol, nanopb,
-# beacon, boot_identity and pair_keys are therefore not compiled by the target toolchain in
-# either product build, and host-clean code could stop compiling for esp32s3 while both
-# products stayed green. This application exists so that cannot happen: its `main` requires
+# link, crypto, can, slcan and can_twai; fw_gauge reaches link, crypto, wire and gauge_ui.
+# usb_protocol, nanopb, beacon, boot_identity and pair_keys are therefore not compiled by the
+# target toolchain in either product build, and host-clean code could stop compiling for
+# esp32s3 while both products stayed green. This application exists so that cannot happen: its `main` requires
 # every component that will ever ship, and tools/ci/build_firmware.sh builds it alongside the
 # products.
 #

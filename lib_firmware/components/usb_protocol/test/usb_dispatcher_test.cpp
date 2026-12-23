@@ -14,6 +14,8 @@
 
 #include "obduck_test.hpp"
 
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -383,6 +385,332 @@ Answer commit_bundle(Fixture& fixture, const TransactionId& transaction,
 }  // namespace
 
 // --- the shared authority corpus --------------------------------------------
+
+// --- staging persistence and the commit-reboot handshake -------------------------------------
+
+namespace {
+
+// A staging slot that can fail on demand and remembers a transaction across a "reboot",
+// which is the shape a flash-backed one has. The real flash store has its own suite in
+// lib_firmware/components/provisioning; this pins what the dispatcher does with the seam.
+class ScriptedStaging : public StagingStore {
+public:
+    std::size_t capacity() const override {
+        return bytes.size();
+    }
+
+    bool clear() override {
+        if (fail_clear) {
+            return false;
+        }
+        for (uint8_t& byte : bytes) {
+            byte = 0;
+        }
+        has_record = false;
+        return true;
+    }
+
+    bool write(std::size_t offset, const uint8_t* data, std::size_t length) override {
+        if (fail_write || offset + length > bytes.size()) {
+            return false;
+        }
+        std::copy(data, data + length, bytes.begin() + static_cast<std::ptrdiff_t>(offset));
+        return true;
+    }
+
+    bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (offset + length > bytes.size()) {
+            return false;
+        }
+        std::copy(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+                  bytes.begin() + static_cast<std::ptrdiff_t>(offset + length), out);
+        return true;
+    }
+
+    bool open_transaction(const TransactionId& transaction_id,
+                          const BundleManifest& manifest) override {
+        if (fail_open || !clear()) {
+            return false;
+        }
+        record.transaction_id = transaction_id;
+        record.manifest = manifest;
+        record.next_offset = 0;
+        has_record = true;
+        return true;
+    }
+
+    bool record_progress(uint32_t next_offset) override {
+        if (fail_progress) {
+            return false;
+        }
+        record.next_offset = next_offset;
+        return true;
+    }
+
+    bool recover_transaction(StagedTransaction& out) const override {
+        if (!has_record) {
+            return false;
+        }
+        out = record;
+        return true;
+    }
+
+    std::vector<uint8_t> bytes = std::vector<uint8_t>(STAGING_CAPACITY, 0);
+    StagedTransaction record;
+    bool has_record = false;
+    bool fail_open = false;
+    bool fail_write = false;
+    bool fail_progress = false;
+    bool fail_clear = false;
+};
+
+struct StagingDevice {
+    ScriptedStaging staging;
+    TestDigest digest;
+    TestActivator activator;
+    std::unique_ptr<Dispatcher> dispatcher;
+
+    explicit StagingDevice(const DeviceState& state) {
+        reboot(state);
+    }
+
+    void reboot(const DeviceState& state) {
+        DispatcherConfig config;
+        config.origin = TransportOrigin::LOCAL_USB;
+        config.device = state;
+        config.staging = &staging;
+        config.digest = &digest;
+        config.activator = &activator;
+        dispatcher.reset(new Dispatcher(config));
+    }
+};
+
+std::string human_detail_of(const Answer& answer) {
+    ResponseStatus preamble;
+    if (!decode_response_preamble(answer.payload.data(), answer.payload.size(), preamble)) {
+        return "<undecodable>";
+    }
+    return std::string(preamble.human_detail.data(), preamble.human_detail.length());
+}
+
+}  // namespace
+
+OBDUCK_TEST(a_pending_transaction_recovered_at_boot_is_reported_and_resumes) {
+    const std::vector<uint8_t> bundle(1500, 0x5a);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x70);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+
+    StagingDevice device(state);
+    Answer hello = exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                            encode_payload_hello(), console_peer());
+    OBDUCK_CHECK_EQ(hello.status, static_cast<uint32_t>(StatusCode::OK));
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+             encode_chunk(transaction, 0, bundle.data(), 1024), console_peer());
+    OBDUCK_CHECK_EQ(device.staging.record.next_offset, 1024u);
+
+    // The next boot builds a new dispatcher over the same store and finds the transaction.
+    device.reboot(state);
+    OBDUCK_CHECK(device.dispatcher->staging_active());
+    OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), 1024u);
+
+    hello = exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 10,
+                     encode_payload_hello(), console_peer());
+    HelloResponse response;
+    OBDUCK_CHECK(decode_hello_response(hello.payload.data(), hello.payload.size(), response));
+    OBDUCK_CHECK_EQ(response.provisioning_state,
+                    static_cast<uint32_t>(PROVISIONING_STATE_PENDING_TRANSACTION));
+    OBDUCK_CHECK(response.pending_transaction_id.equals(transaction));
+
+    // The duplicate-chunk retry window does not survive a reboot: the Console asks where to
+    // continue instead of re-sending the last chunk blind, which is transaction step 4.
+    const Answer blind_retry =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 11,
+                 encode_chunk(transaction, 0, bundle.data(), 1024), console_peer());
+    OBDUCK_CHECK_EQ(blind_retry.detail, static_cast<uint32_t>(DetailCode::NON_CONTIGUOUS_CHUNK));
+
+    const Answer rest =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 12,
+                 encode_chunk(transaction, 1024, bundle.data() + 1024, bundle.size() - 1024),
+                 console_peer());
+    OBDUCK_CHECK_EQ(rest.status, static_cast<uint32_t>(StatusCode::OK));
+    const Answer commit =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 13,
+                 encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(commit.status, static_cast<uint32_t>(StatusCode::OK));
+    OBDUCK_CHECK(!device.staging.has_record);
+}
+
+OBDUCK_TEST(a_staging_failure_at_each_step_is_named_in_human_detail_and_nothing_is_reported_open) {
+    const std::vector<uint8_t> bundle(600, 0x6b);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x71);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+
+    {
+        StagingDevice device(state);
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+        device.staging.fail_open = true;
+        const Answer begin = exchange(*device.dispatcher,
+                                      static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+                                      encode_begin(transaction, manifest, false), console_peer());
+        OBDUCK_CHECK_EQ(begin.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(begin), std::string("STAGING_OPEN_FAILED"));
+        OBDUCK_CHECK(!device.dispatcher->staging_active());
+    }
+    {
+        StagingDevice device(state);
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+                 encode_begin(transaction, manifest, false), console_peer());
+        device.staging.fail_write = true;
+        const Answer chunk = exchange(*device.dispatcher,
+                                      static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+                                      encode_chunk(transaction, 0, bundle.data(), 100), console_peer());
+        OBDUCK_CHECK_EQ(chunk.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(chunk), std::string("STAGING_WRITE_FAILED"));
+        OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), 0u);
+    }
+    {
+        StagingDevice device(state);
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+                 encode_begin(transaction, manifest, false), console_peer());
+        device.staging.fail_progress = true;
+        const Answer chunk = exchange(*device.dispatcher,
+                                      static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+                                      encode_chunk(transaction, 0, bundle.data(), 100), console_peer());
+        OBDUCK_CHECK_EQ(chunk.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(chunk), std::string("STAGING_PROGRESS_FAILED"));
+        // The progress the device claims is what it knows durably, nothing more.
+        OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), 0u);
+    }
+    {
+        StagingDevice device(state);
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+                 encode_begin(transaction, manifest, false), console_peer());
+        device.staging.fail_clear = true;
+        AbortProvisionRequest abort_request;
+        abort_request.transaction_id = transaction;
+        uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+        std::size_t length = 0;
+        OBDUCK_CHECK(encode_abort_provision_request(abort_request, buffer, sizeof(buffer), length));
+        const Answer aborted = exchange(*device.dispatcher,
+                                        static_cast<uint16_t>(MessageType::ABORT_PROVISION), 3,
+                                        std::vector<uint8_t>(buffer, buffer + length), console_peer());
+        OBDUCK_CHECK_EQ(aborted.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(aborted), std::string("STAGING_CLEAR_FAILED"));
+        OBDUCK_CHECK(device.dispatcher->device().storage_fault);
+    }
+    {
+        // No staging slot at all: every board this runs on has the partitions, so this is
+        // the case of a build whose partition table was flashed wrong, and it says so.
+        DeviceState no_staging_state = make_hub_state();
+        DispatcherConfig config;
+        config.device = no_staging_state;
+        Dispatcher dispatcher(config);
+        exchange(dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1, encode_payload_hello(),
+                 console_peer());
+        const Answer begin = exchange(dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION),
+                                      2, encode_begin(transaction, manifest, false), console_peer());
+        OBDUCK_CHECK_EQ(begin.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(begin), std::string("STAGING_UNAVAILABLE"));
+    }
+}
+
+OBDUCK_TEST(a_digest_mismatch_at_commit_names_the_failure_and_drops_the_staged_bytes) {
+    const std::vector<uint8_t> bundle(600, 0x6b);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x72);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+    Fixture fixture;
+    fixture.complete_hello();
+    stage_bundle(fixture, transaction, manifest, bundle);
+    // Corrupt the staged bytes, as a flipped flash cell would.
+    uint8_t flipped = 0;
+    OBDUCK_CHECK(fixture.staging().read(100, &flipped, 1));
+    flipped = static_cast<uint8_t>(flipped ^ 0x40u);
+    OBDUCK_CHECK(fixture.staging().write(100, &flipped, 1));
+
+    const Answer commit = commit_bundle(fixture, transaction, manifest);
+    OBDUCK_CHECK_EQ(commit.status, static_cast<uint32_t>(StatusCode::INTEGRITY_FAILED));
+    OBDUCK_CHECK_EQ(commit.detail, static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH));
+    OBDUCK_CHECK_EQ(human_detail_of(commit), std::string("STAGED_BYTES_MISMATCH"));
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+    OBDUCK_CHECK(fixture.activator().staged.empty());
+}
+
+OBDUCK_TEST(only_a_commit_that_activates_is_marked_for_the_transports_restart) {
+    const std::vector<uint8_t> bundle(600, 0x6b);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x73);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+
+    // Through the dispatcher's own entry point, so the flag is observed where the transport
+    // reads it: on the Reply that carries the commit response.
+    const auto send_commit = [&](Dispatcher& dispatcher, uint32_t request_id) {
+        UsbHeader header;
+        header.message_type = static_cast<uint16_t>(MessageType::COMMIT_PROVISION);
+        header.flags = FLAG_REQUEST;
+        header.request_id = request_id;
+        const std::vector<uint8_t> payload = encode_commit(transaction, manifest, false);
+        header.payload_length = static_cast<uint32_t>(payload.size());
+        std::vector<uint8_t> wire(MAX_WIRE_RECORD_SIZE, 0);
+        wire.resize(encode_record(header, payload.data(), payload.size(), wire.data(), wire.size()));
+        RecordReceiver receiver;
+        ReceiveOutcome outcome;
+        for (const uint8_t byte : wire) {
+            const ReceiveOutcome stepped = receiver.push(byte);
+            if (stepped.status != ReceiveStatus::NEED_MORE) {
+                outcome = stepped;
+            }
+        }
+        return dispatcher.handle(outcome, console_peer());
+    };
+
+    Fixture fixture;
+    fixture.complete_hello();
+    stage_bundle(fixture, transaction, manifest, bundle);
+
+    const Dispatcher::Reply activated = send_commit(fixture.dispatcher(), 300);
+    OBDUCK_CHECK(activated.has_record);
+    OBDUCK_CHECK(activated.configuration_activated);
+    // The wire says the same thing: a Console knows a reconnect is coming.
+    RecordReceiver receiver;
+    ReceiveOutcome outcome;
+    for (std::size_t index = 0; index < activated.record_length; ++index) {
+        const ReceiveOutcome stepped = receiver.push(activated.record[index]);
+        if (stepped.status == ReceiveStatus::RECORD) {
+            outcome = stepped;
+        }
+    }
+    CommitProvisionResponse committed;
+    OBDUCK_CHECK(decode_commit_provision_response(outcome.validation.payload,
+                                                  outcome.validation.payload_length, committed));
+    OBDUCK_CHECK(committed.reboot_required);
+    OBDUCK_CHECK(!committed.already_active);
+
+    const Dispatcher::Reply repeated = send_commit(fixture.dispatcher(), 301);
+    OBDUCK_CHECK(repeated.has_record);
+    OBDUCK_CHECK(!repeated.configuration_activated);
+
+    // A refusal never asks for a restart either.
+    const std::vector<uint8_t> second_bundle(100, 0x12);
+    const TransactionId second = make_transaction_id(0x74);
+    const BundleManifest second_manifest = make_manifest(state, second_bundle, 2);
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 305,
+             encode_begin(second, second_manifest, false), console_peer());
+    const Dispatcher::Reply incomplete = send_commit(fixture.dispatcher(), 306);
+    OBDUCK_CHECK(incomplete.has_record);
+    OBDUCK_CHECK(!incomplete.configuration_activated);
+}
 
 OBDUCK_TEST(the_registry_properties_match_the_shared_vector_file) {
     const JsonValue types = load_vector("usb_authority_v1.json").at("types");

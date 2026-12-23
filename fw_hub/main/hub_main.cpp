@@ -1,30 +1,250 @@
-// Hub (device A) application entry point.
+// Hub (device A) application entry point. MVP-PLAN.md step 1: passive CAN capture over SLCAN.
 //
-// W0 scaffold only. Its whole job right now is to prove that an ESP-IDF application links
-// against a shared lib_firmware component, which is rollout/MVP-PLAN.md's W0 exit criterion.
+// Keep this file thin. It wires three things together and decides nothing:
 //
-// Keep this file thin. Acquisition, dictionary, transport, manager, security and logger
-// logic belongs in lib_firmware so it builds and unit-tests on the host against
-// link_loopback (CLAUDE.md, and PROJECT.md invariant 9). Anything written here instead is
-// code that can only be tested on hardware.
+//   TWAI controller  ->  receive queue  ->  can_rx task  ->  slcan::Session  ->  SLCAN CDC
+//   SLCAN CDC  ->  TinyUSB task  ->  slcan::Session  ->  can::Bus  ->  TWAI controller
 //
-// Nothing here touches CAN. docs/15-can-modes.md requires the Hub to power on in
-// listen-only behind a hardware TX gate (invariant 5); that is step 1 work, not W0.
+// Every rule about what may be transmitted lives in lib_firmware `can` and `slcan`, where it
+// is host-tested. Anything written here instead is code that can only be tested on hardware
+// (CLAUDE.md, PROJECT.md invariant 9).
+//
+// Invariant 5 on this board. The Hub powers on in CAN mode 0, listen-only. No TX gate is
+// fitted (board_pins.hpp), so the gates read disabled and modes 1 and 2 cannot be entered:
+// nothing on this build can make the Hub transmit. Nothing here requests a mode change at
+// all. The product protocol does not change that: its dispatcher answers SetCanMode and
+// SetDiagnosticPoller UNSUPPORTED in this build (usb_protocol's is_implemented_in_g2), and the
+// product_stack component holds no path to `can` at all.
 
-#include "obduck/link/link.hpp"
+#include "board_pins.hpp"
+#include "hub_usb.hpp"
+
+#include "obduck/can/bus.hpp"
+#include "obduck/can/mode.hpp"
+#include "obduck/can_twai/can_twai.hpp"
+#include "obduck/product_stack/product_stack.hpp"
+#include "obduck/slcan/slcan.hpp"
+#include "obduck/usb_protocol/messages.hpp"
+#include "provisioning.pb.h"
 
 #include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_system.h"
+#include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#include <new>
 
 namespace {
 
 const char* TAG = "hub";
 
+constexpr std::size_t RECEIVE_QUEUE_DEPTH = 256;
+constexpr uint32_t STATUS_INTERVAL_MS = 10000;
+
+// SLCAN `V` answer: hardware 01 is the MVP prototype board, software 01 is this step 1 build.
+constexpr uint8_t SLCAN_HARDWARE_VERSION = 0x01;
+constexpr uint8_t SLCAN_SOFTWARE_VERSION = 0x01;
+
+QueueHandle_t receive_queue = nullptr;
+SemaphoreHandle_t session_lock = nullptr;
+
+// Constructed once in app_main and never destroyed. Static storage, not the heap, so the
+// objects outlive every task that uses them by construction.
+alignas(obduck::can_twai::TwaiController) unsigned char controller_storage[sizeof(
+    obduck::can_twai::TwaiController)];
+alignas(obduck::can::Bus) unsigned char bus_storage[sizeof(obduck::can::Bus)];
+alignas(obduck::slcan::Session) unsigned char session_storage[sizeof(obduck::slcan::Session)];
+
+obduck::can_twai::TwaiController* controller = nullptr;
+obduck::can::Bus* bus = nullptr;
+obduck::slcan::Session* session = nullptr;
+
+// Why the chip last reset. This board brings out no UART, so a panic's own message is never
+// seen; the status line carrying the reason is how a crash shows up at all.
+esp_reset_reason_t last_reset_reason = ESP_RST_UNKNOWN;
+
+const char* reset_reason_name(esp_reset_reason_t reason) {
+    switch (reason) {
+        case ESP_RST_POWERON:
+            return "power-on";
+        case ESP_RST_SW:
+            return "software";
+        case ESP_RST_PANIC:
+            return "PANIC";
+        case ESP_RST_INT_WDT:
+            return "INTERRUPT WATCHDOG";
+        case ESP_RST_TASK_WDT:
+            return "TASK WATCHDOG";
+        case ESP_RST_WDT:
+            return "WATCHDOG";
+        case ESP_RST_BROWNOUT:
+            return "BROWNOUT";
+        case ESP_RST_EXT:
+            return "reset pin";
+        case ESP_RST_USB:
+            return "usb";
+        default:
+            return "other";
+    }
+}
+
+uint32_t frames_received = 0;
+uint32_t frames_dropped = 0;
+
+// No gate is fitted, so there is no sense input and no permission to transmit. Fitting the
+// gate means reading its sense GPIO here, and the assertion makes that impossible to skip.
+static_assert(!obduck_hub::board::TX_GATE_FITTED,
+              "TX gate fitted: read its sense GPIO in read_gates() before modes 1 and 2 exist");
+
+obduck::can::Gates read_gates() {
+    obduck::can::Gates gates;
+    gates.tx_gate_enabled = false;
+    gates.unrestricted_permitted = false;
+    return gates;
+}
+
+void write_to_slcan(void* context, const uint8_t* bytes, std::size_t length) {
+    (void)context;
+    // A line that does not fit is dropped whole. The tool sees a missing frame, not a
+    // corrupted stream.
+    obduck_hub::usb::slcan_queue(bytes, length);
+}
+
+void on_slcan_bytes(const uint8_t* bytes, std::size_t length) {
+    xSemaphoreTake(session_lock, portMAX_DELAY);
+    session->receive_bytes(bytes, length);
+    obduck_hub::usb::slcan_flush();
+    xSemaphoreGive(session_lock);
+}
+
+void can_rx_task(void* argument) {
+    (void)argument;
+    obduck::can_twai::ReceivedFrame item;
+    while (true) {
+        if (xQueueReceive(receive_queue, &item, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        xSemaphoreTake(session_lock, portMAX_DELAY);
+        const uint32_t dropped = controller->take_dropped_count();
+        if (dropped > 0) {
+            frames_dropped = frames_dropped + dropped;
+            session->note_receive_overrun();
+        }
+        // Drain what is already waiting under one lock and one flush. At 500 kbit/s a busy
+        // bus delivers a frame every few hundred microseconds; a flush per frame would spend
+        // the USB bandwidth on packet overhead.
+        do {
+            frames_received = frames_received + 1;
+            session->deliver_frame(item.frame, item.timestamp_ms);
+        } while (xQueueReceive(receive_queue, &item, 0) == pdTRUE);
+        obduck_hub::usb::slcan_flush();
+        xSemaphoreGive(session_lock);
+    }
+}
+
+void status_task(void* argument) {
+    (void)argument;
+    while (true) {
+        vTaskDelay(pdMS_TO_TICKS(STATUS_INTERVAL_MS));
+        xSemaphoreTake(session_lock, portMAX_DELAY);
+        const obduck::can::Gates gates = read_gates();
+        if (bus->reconcile_gates(gates)) {
+            ESP_LOGW(TAG, "TX gate disabled: CAN mode fell back to LISTEN_ONLY");
+        }
+        const obduck::can::Mode mode = bus->mode();
+        const bool open = bus->is_open();
+        const bool listen_only = bus->is_listen_only();
+        const obduck::can::ControllerStatus status = bus->controller_status();
+        const uint32_t received = frames_received;
+        const uint32_t dropped = frames_dropped;
+        const uint32_t refused = session->refused_transmit_count();
+        xSemaphoreGive(session_lock);
+
+        ESP_LOGI(TAG,
+                 "can mode %s, tx gate %s, channel %s%s, rx %lu, dropped %lu, refused tx %lu, "
+                 "errors%s%s%s%s, slcan host %s, last reset %s",
+                 obduck::can::mode_name(mode), gates.tx_gate_enabled ? "enabled" : "disabled",
+                 open ? "open" : "closed", open ? (listen_only ? " listen-only" : " normal") : "",
+                 static_cast<unsigned long>(received), static_cast<unsigned long>(dropped),
+                 static_cast<unsigned long>(refused), status.error_warning ? " warning" : "",
+                 status.error_passive ? " passive" : "", status.bus_off ? " bus-off" : "",
+                 (status.error_warning || status.error_passive || status.bus_off) ? "" : " none",
+                 obduck_hub::usb::slcan_connected() ? "connected" : "absent",
+                 reset_reason_name(last_reset_reason));
+    }
+}
+
+uint16_t serial_from_mac() {
+    uint8_t mac[6] = {};
+    if (esp_read_mac(mac, ESP_MAC_BASE) != ESP_OK) {
+        return 0;
+    }
+    return static_cast<uint16_t>((mac[4] << 8) | mac[5]);
+}
+
 }  // namespace
 
 extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "OBDuck Hub - W0 scaffold, no vehicle or radio function yet");
-    ESP_LOGI(TAG, "link layer: mtu %u bytes, address width %u bytes, send status names as %s",
-             static_cast<unsigned>(obduck::link::LINK_MAX_PAYLOAD_BYTES),
-             static_cast<unsigned>(obduck::link::LINK_ADDRESS_BYTES),
-             obduck::link::status_name(obduck::link::Status::OK));
+    // First thing, before USB or anything slower: drive the TX pin recessive. From reset to
+    // here nothing in firmware holds it; from here on firmware does.
+    obduck::can_twai::TwaiController::park_tx_pin(obduck_hub::board::CAN_TX_GPIO);
+    last_reset_reason = esp_reset_reason();
+
+    receive_queue = xQueueCreate(RECEIVE_QUEUE_DEPTH, sizeof(obduck::can_twai::ReceivedFrame));
+    session_lock = xSemaphoreCreateMutex();
+    if (receive_queue == nullptr || session_lock == nullptr) {
+        ESP_LOGE(TAG, "out of memory at startup; CAN stays off");
+        return;
+    }
+
+    obduck::can_twai::Pins pins;
+    pins.tx_gpio = obduck_hub::board::CAN_TX_GPIO;
+    pins.rx_gpio = obduck_hub::board::CAN_RX_GPIO;
+    controller = new (controller_storage) obduck::can_twai::TwaiController(pins, receive_queue);
+    bus = new (bus_storage) obduck::can::Bus(*controller);
+
+    obduck::slcan::Identity identity;
+    identity.hardware_version = SLCAN_HARDWARE_VERSION;
+    identity.software_version = SLCAN_SOFTWARE_VERSION;
+    identity.serial_number = serial_from_mac();
+    session = new (session_storage) obduck::slcan::Session(*bus, identity, write_to_slcan, nullptr);
+
+#if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
+    // Diagnostics build: no product protocol, the second interface is the log.
+    if (!obduck_hub::usb::start(on_slcan_bytes, nullptr, nullptr)) {
+        ESP_LOGE(TAG, "USB did not start; no SLCAN interface");
+        return;
+    }
+#else
+    // Before USB starts, because the task that answers requests must exist before the first
+    // byte can arrive. A failure here is logged; SLCAN still starts.
+    obduck::product_stack::Config product;
+    product.device_kind = obduck::usb_protocol::DEVICE_ROLE_HUB;
+    product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
+    product.hardware = obduck_hub::board::HARDWARE_STRING;
+    product.task_name = "hub_product";
+    product.output = &obduck_hub::usb::product_output();
+    if (!obduck::product_stack::start(product)) {
+        ESP_LOGE(TAG, "product protocol did not start");
+    }
+    if (!obduck_hub::usb::start(on_slcan_bytes, &obduck::product_stack::received,
+                                &obduck::product_stack::line_state)) {
+        ESP_LOGE(TAG, "USB did not start; no SLCAN or product interface");
+        return;
+    }
+#endif
+
+    xTaskCreate(can_rx_task, "can_rx", 4096, nullptr, 6, nullptr);
+    xTaskCreate(status_task, "hub_status", 4096, nullptr, 2, nullptr);
+
+    ESP_LOGI(TAG, "OBDuck Hub - passive CAN capture over SLCAN, product protocol on the "
+                  "second interface");
+    ESP_LOGI(TAG, "can mode %s at power-on; tx gate %s; CAN TX GPIO%d, RX GPIO%d",
+             obduck::can::mode_name(bus->mode()),
+             obduck_hub::board::TX_GATE_FITTED ? "fitted" : "NOT FITTED, modes 1 and 2 refused",
+             obduck_hub::board::CAN_TX_GPIO, obduck_hub::board::CAN_RX_GPIO);
 }

@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OBDuck CAN monitor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%276%27 fill=%27%231f6feb%27/%3E%3C/svg%3E">
+<style>
+:root {
+    --bg: #f6f7f9;
+    --panel: #ffffff;
+    --text: #1b1f24;
+    --muted: #5f6b7a;
+    --line: #dde2e8;
+    --accent: #1f6feb;
+    --ok: #1a7f37;
+    --warn: #9a6700;
+    --bad: #cf222e;
+    --changed: #fff1b8;
+    --changed-text: #5c4200;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #0f1216;
+        --panel: #171b21;
+        --text: #e6e9ee;
+        --muted: #93a0b0;
+        --line: #2a3139;
+        --accent: #4c94ff;
+        --ok: #3fb950;
+        --warn: #d29922;
+        --bad: #f85149;
+        --changed: #5a4a12;
+        --changed-text: #ffe9a8;
+    }
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+header {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+header h1 { font-size: 17px; margin: 0; font-weight: 650; }
+header .sub { color: var(--muted); font-size: 13px; }
+.pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    font-weight: 600;
+    font-size: 13px;
+}
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.ok .dot { background: var(--ok); }
+.warn .dot { background: var(--warn); }
+.bad .dot { background: var(--bad); }
+main { padding: 18px 20px 40px; max-width: 1200px; margin: 0 auto; }
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+.card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+}
+.card .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+.card .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.card .value.small { font-size: 16px; }
+.card .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.value.ok { color: var(--ok); }
+.value.warn { color: var(--warn); }
+.value.bad { color: var(--bad); }
+section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-bottom: 18px;
+}
+section h2 { font-size: 15px; margin: 0 0 10px; display: flex; align-items: baseline; gap: 10px; }
+section h2 .hint { color: var(--muted); font-weight: 400; font-size: 12px; }
+.signals { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.signal {
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    position: relative;
+}
+.signal .name { font-weight: 600; }
+.signal .reading { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.signal .reading.nodata { color: var(--muted); font-size: 18px; letter-spacing: 0.06em; }
+.signal .meta { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+.signal .tag {
+    display: inline-block;
+    font-size: 11px;
+    color: var(--warn);
+    border: 1px solid var(--warn);
+    border-radius: 4px;
+    padding: 0 5px;
+    margin-top: 4px;
+}
+.signal button.remove {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    border: none;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 16px;
+}
+form.add {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: end;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--line);
+}
+form.add label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+input, select, button {
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 5px 8px;
+}
+input.narrow { width: 70px; }
+input.mid { width: 110px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; cursor: pointer; }
+.empty { color: var(--muted); }
+.signals > .empty { grid-column: 1 / -1; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; }
+td.mono, .bytes { font-family: var(--mono); }
+tr.row { cursor: pointer; }
+tr.row:hover td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+tr.stale td { color: var(--muted); }
+.byte { display: inline-block; width: 2.4ch; text-align: center; border-radius: 3px; margin-right: 2px; }
+.byte.changed { background: var(--changed); color: var(--changed-text); }
+.toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.scroll { overflow-x: auto; }
+pre.log {
+    font-family: var(--mono);
+    font-size: 12px;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-all;
+    color: var(--muted);
+    max-height: 220px;
+    overflow-y: auto;
+}
+.banner {
+    border: 1px solid var(--warn);
+    color: var(--warn);
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+.banner.hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+    <h1>OBDuck CAN monitor</h1>
+    <span id="connection" class="pill"><span class="dot"></span><span id="connection-text">Starting</span></span>
+    <span class="sub" id="ports"></span>
+</header>
+<main>
+    <div id="banner" class="banner hidden"></div>
+
+    <div class="cards">
+        <div class="card"><div class="label">Valid frames</div><div class="value" id="valid">0</div><div class="note" id="malformed"></div></div>
+        <div class="card"><div class="label">Frames / s</div><div class="value" id="rate">0</div><div class="note" id="bitrate"></div></div>
+        <div class="card"><div class="label">Distinct IDs</div><div class="value" id="id-count">0</div><div class="note">since this page's monitor started</div></div>
+        <div class="card"><div class="label">Controller</div><div class="value small" id="flags">-</div><div class="note" id="flags-note">SLCAN status flags</div></div>
+        <div class="card"><div class="label">Hub CAN mode</div><div class="value small" id="mode">-</div><div class="note" id="gate"></div></div>
+        <div class="card"><div class="label">Hub</div><div class="value small" id="hub">-</div><div class="note" id="hub-note"></div></div>
+    </div>
+
+    <section>
+        <h2>Candidate signals <span class="hint">your decodes; nothing here is a measured STI signal</span></h2>
+        <div class="signals" id="signals"></div>
+        <form class="add" id="add-form">
+            <label>Name<input id="f-name" class="mid" placeholder="battery?" required></label>
+            <label>ID (hex)<input id="f-id" class="narrow" placeholder="hex" required></label>
+            <label>Ext<select id="f-ext"><option value="0">11-bit</option><option value="1">29-bit</option></select></label>
+            <label>Start byte<input id="f-start" class="narrow" type="number" min="0" max="7" value="0"></label>
+            <label>Length<select id="f-len"><option>1</option><option>2</option></select></label>
+            <label>Order<select id="f-order"><option value="big">big-endian</option><option value="little">little-endian</option></select></label>
+            <label>Signed<select id="f-signed"><option value="0">no</option><option value="1">yes</option></select></label>
+            <label>Scale<input id="f-scale" class="narrow" value="1"></label>
+            <label>Offset<input id="f-offset" class="narrow" value="0"></label>
+            <label>Unit<input id="f-unit" class="narrow" placeholder="V"></label>
+            <button class="primary" type="submit">Add</button>
+        </form>
+    </section>
+
+    <section>
+        <h2>Frames by ID <span class="hint">highlighted bytes changed in the last second; click a row to decode it</span></h2>
+        <div class="toolbar">
+            <input id="filter" placeholder="filter by ID">
+            <label><input type="checkbox" id="changing-only"> only IDs with changing bytes</label>
+        </div>
+        <div class="scroll">
+            <table>
+                <thead><tr><th>ID</th><th>Rate</th><th>Count</th><th>DLC</th><th>Data</th><th>Age</th></tr></thead>
+                <tbody id="ids"><tr><td colspan="6" class="empty">No frames yet.</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section>
+        <h2>Hub log <span class="hint">the development log interface</span></h2>
+        <pre class="log" id="log"></pre>
+    </section>
+</main>
+<script>
+const STORAGE_KEY = "obduck-can-monitor-signals";
+// A decoded value older than this shows NO DATA, never a frozen last reading (invariant 2).
+const SIGNAL_MAX_AGE_S = 1.0;
+
+let signals = loadSignals();
+let lastState = null;
+
+function loadSignals() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    } catch (error) {
+        return [];
+    }
+}
+
+function saveSignals() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(signals));
+    } catch (error) {
+        // Private windows may refuse storage; the signals then last for this page only.
+    }
+}
+
+function setText(id, text) {
+    document.getElementById(id).textContent = text;
+}
+
+function setClass(id, base, extra) {
+    document.getElementById(id).className = extra ? `${base} ${extra}` : base;
+}
+
+function hex2(value) {
+    return value.toString(16).toUpperCase().padStart(2, "0");
+}
+
+function decode(signal, entry) {
+    const bytes = entry.data.slice(signal.start, signal.start + signal.length);
+    if (bytes.length !== signal.length) {
+        return null;
+    }
+    const ordered = signal.order === "little" ? bytes.slice().reverse() : bytes;
+    let raw = ordered.reduce((sum, byte) => sum * 256 + byte, 0);
+    const bits = 8 * signal.length;
+    if (signal.signed && raw >= 2 ** (bits - 1)) {
+        raw -= 2 ** bits;
+    }
+    return raw * signal.scale + signal.offset;
+}
+
+function renderSignals(state) {
+    const container = document.getElementById("signals");
+    if (signals.length === 0) {
+        container.innerHTML = '<div class="empty">No signals yet. Pick an ID below whose bytes change with what you want, then add a decode.</div>';
+        return;
+    }
+    const byKey = new Map(state.ids.map(entry => [entry.key, entry]));
+    container.innerHTML = "";
+    signals.forEach((signal, index) => {
+        const key = (signal.extended ? "X" : "S") + signal.id.toUpperCase();
+        const entry = byKey.get(key);
+        const value = entry && entry.age_s <= SIGNAL_MAX_AGE_S ? decode(signal, entry) : null;
+        const card = document.createElement("div");
+        card.className = "signal";
+        const reading = value === null
+            ? '<div class="reading nodata">NO DATA</div>'
+            : `<div class="reading">${formatValue(value)} <span style="font-size:15px">${escapeHtml(signal.unit)}</span></div>`;
+        const age = entry ? `${entry.age_s.toFixed(1)} s ago` : "never seen";
+        card.innerHTML = `
+            <button class="remove" title="Remove" data-index="${index}">×</button>
+            <div class="name">${escapeHtml(signal.name)}</div>
+            ${reading}
+            <div class="meta">0x${escapeHtml(signal.id.toUpperCase())} bytes ${signal.start}..${signal.start + signal.length - 1} ${signal.order === "little" ? "LE" : "BE"}${signal.signed ? " signed" : ""} × ${signal.scale} + ${signal.offset} · ${age}</div>
+            <span class="tag">candidate, unverified</span>`;
+        container.appendChild(card);
+    });
+}
+
+function formatValue(value) {
+    return Math.abs(value) >= 100 ? value.toFixed(0) : value.toFixed(2);
+}
+
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+}
+
+function renderIds(state) {
+    const filter = document.getElementById("filter").value.trim().toUpperCase();
+    const changingOnly = document.getElementById("changing-only").checked;
+    const rows = state.ids.filter(entry => {
+        if (filter && !entry.id_hex.includes(filter)) {
+            return false;
+        }
+        return !changingOnly || entry.changed.some(Boolean);
+    });
+    const body = document.getElementById("ids");
+    if (rows.length === 0) {
+        body.innerHTML = `<tr><td colspan="6" class="empty">${state.ids.length === 0 ? "No frames yet." : "No ID matches."}</td></tr>`;
+        return;
+    }
+    body.innerHTML = rows.map(entry => {
+        const data = entry.remote
+            ? '<span class="empty">remote frame</span>'
+            : entry.data.map((byte, i) => `<span class="byte${entry.changed[i] ? " changed" : ""}">${hex2(byte)}</span>`).join("");
+        return `<tr class="row${entry.stale ? " stale" : ""}" data-id="${entry.id_hex}" data-ext="${entry.extended ? 1 : 0}">
+            <td class="mono">${entry.id_hex}${entry.extended ? " (29)" : ""}</td>
+            <td>${entry.rate_hz.toFixed(1)} Hz</td>
+            <td>${entry.count}</td>
+            <td>${entry.dlc}</td>
+            <td class="bytes">${data}</td>
+            <td>${entry.stale ? "stale " : ""}${entry.age_s.toFixed(1)} s</td>
+        </tr>`;
+    }).join("");
+}
+
+function renderStatus(state) {
+    const slcan = state.slcan;
+    let connClass = "bad";
+    let connText = "Hub not found";
+    if (slcan.state === "open") {
+        const flowing = state.frames_per_s > 0;
+        connClass = flowing ? "ok" : "warn";
+        connText = flowing ? "Connected, receiving" : "Connected, bus quiet";
+    } else if (slcan.state === "opening") {
+        connClass = "warn";
+        connText = "Opening";
+    } else if (slcan.state === "disconnected") {
+        connText = "Disconnected";
+    }
+    document.getElementById("connection").className = `pill ${connClass}`;
+    setText("connection-text", connText);
+    const ports = [];
+    if (slcan.port) ports.push(`SLCAN ${slcan.port}`);
+    if (state.log.port) ports.push(`log ${state.log.port}`);
+    if (slcan.version) ports.push(`version ${slcan.version}`);
+    setText("ports", ports.join(" · ") || slcan.detail || "");
+
+    setText("valid", state.valid_frames.toLocaleString());
+    setText("malformed", `${state.malformed_lines} malformed, ${state.bells} refused (BELL)`);
+    setText("rate", state.frames_per_s.toLocaleString());
+    setText("bitrate", `at ${(state.bitrate / 1000).toLocaleString()} kbit/s`);
+    setText("id-count", state.ids.length);
+
+    if (state.flags && slcan.state === "open") {
+        const names = state.flags.names;
+        setText("flags", names.length ? names.join(", ") : "OK");
+        setClass("flags", "value small", names.length ? (names.includes("error passive") || names.includes("bus error") ? "bad" : "warn") : "ok");
+        setText("flags-note", `F${state.flags.hex}, ${state.flags_age_s} s ago`);
+    } else {
+        setText("flags", "-");
+        setClass("flags", "value small", "");
+        setText("flags-note", "SLCAN status flags");
+    }
+
+    const hub = state.hub_status;
+    if (hub) {
+        setText("mode", hub.mode.replace("_", "-").toLowerCase());
+        setClass("mode", "value small", hub.mode === "LISTEN_ONLY" ? "ok" : "warn");
+        setText("gate", `TX gate ${hub.tx_gate} · channel ${hub.channel}`);
+        setText("hub", `rx ${hub.rx.toLocaleString()} · dropped ${hub.dropped}`);
+        setClass("hub", "value small", hub.dropped > 0 ? "warn" : "");
+        setText("hub-note", `errors ${hub.errors} · last reset ${hub.last_reset || "?"} · ${state.hub_status_age_s} s ago`);
+    } else {
+        setText("mode", "-");
+        setText("gate", state.log.port ? "waiting for the 10 s status line" : "log port not found");
+        setText("hub", "-");
+        setText("hub-note", "");
+    }
+
+    const banner = document.getElementById("banner");
+    let warning = "";
+    if (hub && hub.last_reset && /PANIC|WATCHDOG|BROWNOUT/.test(hub.last_reset)) {
+        warning = `The Hub last reset because of: ${hub.last_reset}. Note what you did just before.`;
+    } else if (slcan.state === "open" && state.flags && state.flags.names.length && state.valid_frames === 0) {
+        warning = "Controller errors and no frames: wrong bitrate, CANH and CANL swapped, or the bus is not connected.";
+    }
+    banner.textContent = warning;
+    banner.className = warning ? "banner" : "banner hidden";
+
+    document.getElementById("log").textContent = state.log.tail.join("\n");
+}
+
+async function poll() {
+    try {
+        const response = await fetch("/state", {cache: "no-store"});
+        lastState = await response.json();
+        renderStatus(lastState);
+        renderSignals(lastState);
+        renderIds(lastState);
+    } catch (error) {
+        document.getElementById("connection").className = "pill bad";
+        setText("connection-text", "Monitor not running");
+    }
+}
+
+document.getElementById("ids").addEventListener("click", event => {
+    const row = event.target.closest("tr.row");
+    if (!row) return;
+    document.getElementById("f-id").value = row.dataset.id;
+    document.getElementById("f-ext").value = row.dataset.ext;
+    document.getElementById("f-name").focus();
+});
+
+document.getElementById("signals").addEventListener("click", event => {
+    const button = event.target.closest("button.remove");
+    if (!button) return;
+    signals.splice(Number(button.dataset.index), 1);
+    saveSignals();
+    if (lastState) renderSignals(lastState);
+});
+
+document.getElementById("add-form").addEventListener("submit", event => {
+    event.preventDefault();
+    const id = document.getElementById("f-id").value.trim().replace(/^0x/i, "");
+    if (!/^[0-9a-fA-F]{1,8}$/.test(id)) {
+        alert("ID must be hex digits, up to 8 of them");
+        return;
+    }
+    const start = Number(document.getElementById("f-start").value);
+    const length = Number(document.getElementById("f-len").value);
+    if (start < 0 || start + length > 8) {
+        alert("The byte range must fit inside 8 data bytes");
+        return;
+    }
+    signals.push({
+        name: document.getElementById("f-name").value.trim(),
+        id: id.toUpperCase().replace(/^0+(?=.)/, ""),
+        extended: document.getElementById("f-ext").value === "1",
+        start,
+        length,
+        order: document.getElementById("f-order").value,
+        signed: document.getElementById("f-signed").value === "1",
+        scale: Number(document.getElementById("f-scale").value) || 1,
+        offset: Number(document.getElementById("f-offset").value) || 0,
+        unit: document.getElementById("f-unit").value.trim(),
+    });
+    saveSignals();
+    if (lastState) renderSignals(lastState);
+});
+
+poll();
+setInterval(poll, 250);
+</script>
+</body>
+</html>

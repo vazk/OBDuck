@@ -1,7 +1,48 @@
-# Defaults applied on first configure. `sdkconfig` itself is generated and gitignored.
+# Defaults applied on first configure. `sdkconfig` itself is generated and gitignored, so a
+# change here reaches an existing checkout only after that file is deleted.
 #
-# Keep this file to settings the Gauge actually needs. The display, PSRAM and LVGL buffer
-# settings docs/10-display-ui.md calls for belong to step 3, measured on the real panel -
-# not guessed here.
+# Keep this file to settings the Gauge actually needs. Each one below has a source: the
+# vendor schematic, the vendor's demo for this board, or docs/10-display-ui.md.
 
 CONFIG_IDF_TARGET="esp32s3"
+
+# 16 MB W25Q128JVSI (schematic, U1). The vendor demo's own sdkconfig says 4 MB, which is wrong
+# for this board and only harmless for a demo.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+
+# The factory app and the three provisioning partitions (partitions.csv).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Two TinyUSB CDC-ACM interfaces: the Console product protocol and the development log, both at
+# once (main/gauge_usb.hpp). A Gauge has no SLCAN, so there is no trade to make between them.
+# A product record is at most 2076 bytes and is queued whole or not at all, so the FIFOs hold one.
+CONFIG_TINYUSB_CDC_ENABLED=y
+CONFIG_TINYUSB_CDC_COUNT=2
+CONFIG_TINYUSB_CDC_TX_BUFSIZE=4096
+CONFIG_TINYUSB_CDC_RX_BUFSIZE=4096
+
+# TinyUSB takes the native USB PHY, so the USB-Serial-JTAG port the S3 enables as a secondary
+# console by default no longer exists. The log goes to the second CDC interface; panics and
+# everything before USB starts go to UART0, on header J10.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# ESP32-S3R8: 8 MB octal PSRAM in the package (schematic, U4). The rendering buffers do NOT
+# live here - docs/10-display-ui.md's whole argument is that PSRAM bandwidth is the constraint
+# - but the wrong mode here stops the board booting.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# LVGL renders on app_main's task, in the arc and label code. The 3.5 KB default is a stack
+# overflow. Sized generously for a first run; the status line reports what is really used.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+
+# LVGL: RGB565 (docs/10-display-ui.md's 2 B per pixel), and a refresh period matching the
+# application's 20 ms tick. The 33 ms default would cap the needle at 25 Hz on a 50 Hz loop.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_DEF_REFR_PERIOD=20
+
+# The demo's value labels. See display/gauge_lvgl.cpp for why the default size is not enough.
+CONFIG_LV_FONT_MONTSERRAT_24=y
