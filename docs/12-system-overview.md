@@ -191,7 +191,7 @@ flowchart LR
 | Rate | 20–60 Hz, continuous | Rare, bursty |
 | Delivery | **Lossy by design** — latest wins, never retransmit | **Reliable, bounded** — completes and verifies, or fails explicitly |
 | Addressing | Broadcast, `dst = 0x00` | Unicast by project-assigned logical address |
-| Queue | **Depth-1, overwrite on full.** Never block | Windowed, backpressured, rate-capped |
+| Queue | **Latest wins, never block.** A receiver keeps the newest 4 frames and drops the oldest (D-080) | **FIFO of 16 on receive**, never displaced by RT (D-080); windowed, backpressured, rate-capped |
 | Crypto | Group key AEAD — **authenticates the group, not the sender** | Purpose-separated keys derived from a provisioned pair root |
 | Authority | **Advisory only. May never trigger an action.** | Where anything consequential happens |
 

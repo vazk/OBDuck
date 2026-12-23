@@ -31,8 +31,7 @@ session ended.
   PMK-mismatch check becomes an observation. **The ctl fragment codec and the stream state
   machine are committed** (`execution/01-ctl-transport.md` §1.2 and §1.3), host-tested with 44
   cases that include every loss and phase case the review listed. **Next is §1.4**: the radio
-  runner, the per-plane receive queues (a decision for the owner first) and transactional peer
-  installation. Neither the envelope dispatch nor the bench's pairwise cases exist.
+  runner, the per-plane receive queues D-080 decided, and transactional peer installation. Neither the envelope dispatch nor the bench's pairwise cases exist.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
   500 ms.
@@ -139,7 +138,6 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 | The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | Reword to "none in our code, and no growth", or accept the driver's |
 | A Gauge has no logical address: `RosterEntry` in `provisioning.proto` has none, nor does a Gauge's own bundle, and `RadioSession::add_peer()` needs one | Step 5 | `docs/11` lists the logical address as a roster field; bundle format 1 left it out |
 | A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | Invariant 2 is per acquisition group; whether a stale group blanks every member |
-| The radio receive queue drops the newest frame of any plane when full | Step 5 | Latest-wins for RT and FIFO for ctl, above `link` |
 | Whether a device's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the revision; existing Gauges keep the older one. A Bridge is added at the current revision |
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current 32 cites a bitmap width D-055 replaced with 16 |
 | No MVP step installs a layout | Step 9 | See item 8 above |

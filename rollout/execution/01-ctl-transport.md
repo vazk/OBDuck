@@ -157,7 +157,7 @@ so the restart test now lets one exchange happen first.
 The firmware glue every device reuses: the bench first, then `fw_hub` and `fw_gauge` in steps 5
 and 7.
 
-- [ ] **Decide: the receive queues** (moved here from WP4). Recommendation:
+- [x] **Decide: the receive queues** (moved here from WP4). D-080, as recommended:
   - the ESP-NOW receive callback reads the cleartext plane byte and files the frame by plane;
   - RT and beacons go to latest-wins queues, which drop the oldest frame;
   - ctl goes to a FIFO with its own depth and an overflow counter;
@@ -166,8 +166,8 @@ and 7.
 
   The callback stays minimal and never blocks. A flood that claims the ctl plane can still
   fill the ctl queue before authentication; that is a radio denial of service, which nothing
-  at this layer prevents. Recorded as a `D-nnn`, which also closes that row of the handover's
-  open decisions.
+  at this layer prevents. Depths: RT 4, beacons 4, ctl 16. Arrival times are for measurement;
+  the transport's timers keep the task's own forward-only clock.
 - [ ] **A radio runner.** One task, one order on every cycle:
   1. hand received frames to `RadioSession::receive()`, which feeds ctl to the transport;
   2. if RT is due, send it and call `on_rt_sent()`;

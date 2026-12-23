@@ -2199,3 +2199,36 @@ The owner approved these answers on 2026-12-23.
 `14-wire-format.md` § *CTL plane* is rewritten for rules 1 to 6, and its PMK paragraph for
 rule 7, as is the `link_espnow` comment that names the PMK check. Vector class 13 gains a
 refusal: a `DATA|CLOSE` that carries a failure code.
+
+## D-080 — Received radio frames queue by plane
+
+`link_espnow` copies each received frame into one 16-deep queue shared by every plane, and a
+full queue drops the newest frame. Two things go wrong. A burst of RT can push out a ctl frame,
+which the ctl transport then recovers only by retransmission. And the RT frame lost is the
+freshest one, when an older one is the one worth losing. The handover listed this as an open
+decision for step 5. The ctl transport's radio runner (`rollout/execution/01-ctl-transport.md`
+§1.4) needs it now. The owner chose this on 2026-12-23, over a single queue that drops its oldest
+frame and over one queue shared by RT and beacons.
+
+**The ESP-NOW receive callback files each frame by plane, into one queue per plane.**
+
+- **Filing.** The callback reads byte 0, the magic, and byte 5, the plane, of the cleartext
+  `NetHeader`, and nothing else. A frame too short to carry them, with another magic, or of an
+  unknown plane is dropped and counted.
+- **RT: a queue of 4, latest wins.** A full queue drops its oldest frame. RT is lossy by design,
+  and a newer frame carries every group's age afresh (invariant 3).
+- **Beacons: a queue of 4, latest wins,** for the same reason.
+- **ctl: a FIFO of 16.** A full queue refuses the arriving frame and counts it. RT never takes
+  its room, and a ctl frame lost there is recovered by the transport's retransmission.
+- **Arrival times.** Each queued frame keeps its arrival time on the device's monotonic clock,
+  so latency is measured from arrival, not from when a task got to the frame. The ctl
+  transport's timers keep the task's own clock, which only moves forward.
+- **Draining.** The task that owns the radio takes every queue's frames. Within a plane they
+  come in arrival order; across planes no order is promised, because nothing depends on one.
+- **What the callback does not do.** It never blocks and authenticates nothing. Authentication
+  stays in `radio_session`, after the queue. A flood that claims the ctl plane can fill the ctl
+  queue before anything checks it. That is a radio denial of service, which no queue prevents,
+  and the overflow counter shows it.
+
+`12-system-overview.md`'s plane table says this in its *Queue* row. The handover's open
+decision on the receive queue is closed by this entry.
