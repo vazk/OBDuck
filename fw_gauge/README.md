@@ -110,10 +110,8 @@ Use the `esp-idf-v5.5.5` checkout. `~/esp/esp-idf` is 6.0.1, where this does not
 
 ## Bring-up
 
-The firmware has run on a board with the display off (2026-12-22): it boots, binds the
-embedded dictionary, and reports the demo's values, the unavailable oil gauge and the stale
-coolant group in its log. Nothing has run with the display on, so everything below about the
-panel and touch is what is expected, not what has been seen.
+Everything below has been seen on one board, a Waveshare 1.43 with a CO5300 panel
+(2026-12-22), except where a row says otherwise.
 
 ### 1. Sign off the pins
 
@@ -181,13 +179,13 @@ touch: responding, reg A3=0x.. A6=0x.. A8=0x.., presses ..., last (x, y), read e
 
 | Check | You should see | If you do not |
 |---|---|---|
-| Panel identified | `panel ID: RDID1=0x.. -> SH8601` or `CO5300` | `PANEL REFUSED` gives the three ID bytes. Record them: this is a variant nobody has qualified. `RDID1 read 0xFF` means it assumed CO5300 and the line may simply be undriven |
-| Picture appears | Black background, RPM dial, numbers | Dark screen with an identified panel: check the `display init failed` line. Colours swapped: `rgb_ele_order` in `panel.cpp`. Picture shifted sideways by about 6 px: the controller was misidentified, see the ID line |
-| Smooth rendering | RPM dial moves without tearing or stutter; `panel:` average well under 20 ms; log says `2 x 37280 B partial buffers in internal SRAM` | Note the average and worst times. Frame times near 20 ms or more mean the pixel path is too slow; `flush timeouts` above 0 means transfers are being lost |
+| Panel identified | `panel ID: RDID1=0x.. -> SH8601` or `CO5300`. The first board reads `RDID1=0xff` and is a CO5300 | `PANEL REFUSED` gives the three ID bytes. Record them: this is a variant nobody has qualified. `RDID1 read 0xFF` means it assumed CO5300 and the line may simply be undriven |
+| Picture appears | Black background, a thick orange dial on a dark track, orange values and slightly dimmer orange labels | Dark screen with an identified panel: check the `display init failed` line. Colours swapped: `rgb_ele_order` in `panel.cpp`. Picture shifted sideways by about 6 px: the controller was misidentified, see the ID line |
+| Smooth rendering | RPM dial moves without tearing or stutter; `panel:` average well under 20 ms (the first board: about 7.5 ms, worst about 14 ms, about 6,500 px per frame); log says `2 x 37280 B partial buffers in internal SRAM` | Note the average and worst times. Frame times near 20 ms or more mean the pixel path is too slow; `flush timeouts` above 0 means transfers are being lost |
 | A signal the dictionary lacks | `OIL` shows `N/A` and everything else keeps working | Something has broken the per-widget degrade. Log the plan and stop |
-| One group held stale | Every 30 s the log says `holding coolant_c's acquisition group`; about 2 s later `COOLANT` shows `NO DATA` while RPM and speed keep moving; it recovers when the log says `releasing` | If RPM and speed stop too, the whole feed stopped and the check proves nothing. If `COOLANT` keeps a number, that is an invariant 2 failure: stop and report it |
-| Pixel shift | Log `burn-in shift to (x, y)` every 30 s and the picture moves by up to 2 px | No log line: the policy is not running. Log line but no movement: the root container is not being moved |
-| Touch | `touch: responding`. Swiping left or right changes view, and a long press logs `long press requested the device menu` | `NOT RESPONDING` or `no touch controller answered at 0x38`: check I2C. Responding but gestures do nothing: watch `presses` and `last (x, y)`. Present but insensitive: see `touch_ft3168.hpp`, which names the likely cause |
+| One group held stale | Every 30 s the log says `holding coolant_c's acquisition group`; about 2 s later `COOLANT` shows `NO DATA` in red while RPM and speed keep moving; it recovers when the log says `releasing` | If RPM and speed stop too, the whole feed stopped and the check proves nothing. If `COOLANT` keeps a number, that is an invariant 2 failure: stop and report it |
+| Pixel shift | Log `burn-in shift to (x, y)` every 30 s and the picture moves by up to 2 px. The first board logs the shifts; nobody has watched the picture move | No log line: the policy is not running. Log line but no movement: the root container is not being moved |
+| Touch | `touch: responding`. Swiping left or right changes view (the demo has two, so both directions reach the other one), and a long press logs `long press requested the device menu`. The first board also logs an I2C read error about every 4 s; touch works through them | `NOT RESPONDING` or `no touch controller answered at 0x38`: check I2C. Responding but gestures do nothing: watch `presses` and `last (x, y)`. Present but insensitive: see `touch_ft3168.hpp`, which names the likely cause |
 | Stable over time | `lowest` free RAM steady, `stack free` above 1 KB, no reset | A reset loop is a crash: the panic is on UART0 (header J10). Save it |
 
 Rotation is not settled by any of this. The vendor's demo rotates its picture 90° in software

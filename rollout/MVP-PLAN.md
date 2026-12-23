@@ -782,15 +782,16 @@ shift, and that a group held stale by the simulated source renders no-data on th
 **Exit.** Step 3's four exit criteria met on hardware and recorded, with what the FT3168
 actually needed written down.
 
-**Status (2026-11-08).** Everything before the first flash is done. Nothing has run on a board.
+**Status (2026-12-22).** Step 3's exit criteria are met on one board, a Waveshare 1.43 with a
+CO5300 panel. Two items stay open, below.
 
 | Item | State |
 |---|---|
 | Fill `board_pins.hpp` from the schematic | Done from the vendor schematic and demo code, which agree on every pin. Confirming each pin on the unit is the owner's, and `OBDUCK_GAUGE_PINS_VERIFIED` stays undefined until then |
 | Record the display pins and add the manifest | Done. Five exact pins in `versions.json`, `fw_gauge/main/idf_component.yml`, checked by `tools/tests/test_versions_pins.py` |
 | Enable the display sources and compile | Done. In every firmware build, no warnings |
-| Flash and run the step-3 demo | Running with the display off (2026-12-22). The log shows the dictionary bound, three of four widgets resolved, the unavailable oil gauge, and the held coolant group going to no data within about 2 s. The panel waits for the owner's pin sign-off |
-| Panel initialisation, the FT3168 assumption, pixel shift, stale group on the panel | Not done. Each has a row in that procedure's table of what to expect |
+| Flash and run the step-3 demo | Done. About 40 to 45 fps from simulated values, average frame 7.5 ms, two partial buffers in internal SRAM. The owner signed off the pins on the vendor's sources; the unit is enclosed, so nothing was metered |
+| Panel initialisation, the FT3168 assumption, pixel shift, stale group on the panel | Panel: a CO5300, ID read 0xFF, picture unshifted. FT3168: works through the FT5x06 driver; presses and swipes register, with an I2C read error about every 4 s, open. Stale group: NO DATA on the panel while the others update. Pixel shift: logged every 30 s, not yet watched on the panel |
 
 ### R3 — The provisioning vertical slice
 

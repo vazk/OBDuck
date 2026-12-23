@@ -79,8 +79,10 @@ that it has assumed so. Anything else is refused: the firmware logs the three ID
 sends the panel nothing. Touch is identified by its answer at `0x38`, with `0xA3`/`0xA6`/`0xA8`
 logged raw, since the FT3168 datasheet publishes no register map.
 
-Which of these a given unit carries, and whether `RDID1` reads back as documented, has not
-been observed on hardware.
+The first unit observed (2026-12-22) reads `RDID1 = 0xFF` and is a CO5300: driven with the
+CO5300 init sequence and its 6-column offset, the picture sits where it should, which an SH8601
+would not. Whether the ID read itself is right, and what an SH8601 unit reads, has not been
+observed.
 
 ## Graphics budget
 

@@ -2640,6 +2640,48 @@ logged. Internal RAM free 240,711 B, lowest 208,680 B; main stack free 7,932 B.
 built-in port with the real tool, including whether the reset on opening the port gets in its
 way; and the Hub, which keeps TinyUSB and the buttons.
 
+## Step 3 on the board, display on — 2026-12-22
+
+The owner signed off the pins without a meter: the unit is in an enclosure, so the evidence is
+the vendor schematic and demo code agreeing on every pin and the unit's factory firmware having
+driven its panel. The firmware's own checks would have caught a wrong pin: it reads the panel ID
+and the touch controller before driving anything further. The sign-off comment says all this.
+
+**Panel.** `RDID1` read 0xFF on all three bytes, so the firmware assumed CO5300 and said so
+loudly. The picture showed no 6-column shift, which a SH8601 driven with CO5300 settings would,
+so the unit is a CO5300. D-036's "definitively SH8601" is wrong for the owner's first board. The
+picture is the right way up and the colours are right; the vendor demo's 90-degree software
+rotation was not needed.
+
+**Touch.** The FT3168 answers at 0x38 (`A3=0x64 A6=0x04 A8=0x11`) and works through the FT5x06
+driver: 15 presses at plausible coordinates, and swipes switch between the demo's two views. An
+I2C read fails about every 4 s, touched or not. The driver's tuning-register writes at init,
+which the vendor demo does not make, are the first suspect.
+
+**The needle stepped, at about 12 fps, and three causes were measured one at a time.** Raising
+the CPU from 160 to 240 MHz and the optimisation level from `-Og` to `-O2` gained only about a
+quarter. Letting LVGL draw the next chunk while the previous one transfers, through LVGL 9's
+flush-wait callback, and keeping the main loop on a fixed 20 ms cadence, took it to about 28
+fps. A new pixels-per-frame counter then showed about 110,000 pixels a frame, half the screen:
+every value update set the indicator's opacity style, and a style change invalidates the whole
+object. Setting it only on change brought a frame to about 6,500 pixels, 7.5 ms on average and
+about 14 ms at worst, and 40 to 45 fps, where the 50 Hz loop and the dirty-epsilon set the
+ceiling. The owner confirmed the needle is smooth. `apply_palette`'s comment had warned about
+exactly this; the opacity call sat outside it.
+
+**Colours, at the owner's request.** LVGL's default arc colours had shown through as navy on
+light grey. The dial is thicker and orange on a dark track, values and labels are orange with
+the labels slightly dimmer, and NO DATA is red. The labels had been drawn at 60% opacity on top
+of their muted colour, under 40% bright in effect; raising the colour alone barely helped until
+the opacity went.
+
+**Provisioning ran with the display on.** The default build after the sign-off drives the panel,
+and the Gauge was provisioned on it: flash writes and rendering coexisted with no reset. Flush
+timeouts during the write were not looked at.
+
+**Opening the port without touching DTR and RTS** does not reset the chip; opening it with both
+set low resets it into the application. The touch counters were read the first way.
+
 ## Gate G1, closed by a clean-clone run — 2026-12-22
 
 The owner chose a clean-clone `make ci` over hosted CI. G1's exit wording in `MVP-PLAN.md` now

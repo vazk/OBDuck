@@ -105,7 +105,7 @@ before you debug a build failure. These six caused real failures in recent sessi
 | Step 2 vehicle half | Not started. It needs the car and the hardware in the procurement list |
 | Gate G1, radio wire format | Closed (2026-12-22). The vectors pass in `make ci` from a clean clone of `main` on ESP-IDF 5.5.5, with no check skipped. The owner chose a clean-clone run over hosted CI |
 | Gate G2, USB product protocol | Implemented in both endpoints and passing. The gate is not closed |
-| Step 3, Gauge bring-up | Code complete and compiling (2026-11-08). The display stack builds in every firmware build, the pin map is filled from the vendor schematic and demo code, and the firmware identifies the panel controller at boot. Not run on a board. `fw_gauge/README.md` § *Bring-up* is the procedure and the list of what to expect |
+| Step 3, Gauge bring-up | Met on hardware (2026-12-22), on one Waveshare 1.43 with a CO5300 panel. The pins are signed off by the owner without a meter, on the vendor's sources. The demo renders at about 40 to 45 fps from simulated values with two partial buffers in internal SRAM; a signal the dictionary lacks shows N/A alone; a held group shows NO DATA while the rest update; touch and swipes work. Open: an I2C read error from the touch controller about every 4 s, and pixel shift seen only in the log. `fw_gauge/README.md` § *Bring-up* is the procedure |
 | Step 1, passive CAN capture | Receive half built and host-tested, and run on the board with no bus attached (2026-10-25): USB, SLCAN commands and the transmit refusals work, and a driver crash on `F` was found and fixed. On the car (2026-12-22, ignition on, engine off) it received live traffic: about 1,080 frames per second across 17 IDs at 500 kbit/s, with no errors, drops or malformed lines. No capture was recorded. Listen-only TWAI on GPIO4/GPIO5, LAWICEL SLCAN on a named TinyUSB CDC interface, the mode ladder with modes 1 and 2 refused because no `TX_ENABLE` gate is fitted. See `fw_hub/README.md` for flashing and the car procedure. Open: the gate and its scope check, a recorded capture for step 2, and the reference-adapter cross-check. The default build now carries the Console product protocol on the second USB interface; `fw_hub/README.md` describes the diagnostics build that keeps the log |
 | Steps 4, 5, 6, 7, 8, 9 | Not started |
 | Decision D-069 | The MVP gains a receive-only Bridge as step 4b, after the protocol bench, and step 2's vehicle half follows it. The rollout and current-state documents are rewritten to match. Nothing is built yet |
@@ -137,7 +137,7 @@ work. There is still no git remote, so no hosted workflow has ever run.
 
 Read this section before you report anything as working.
 
-- Only the step 1 Hub build has run on hardware. Its USB interfaces, SLCAN commands, receive
+- On the Hub, only the step 1 build has run on hardware. Its USB interfaces, SLCAN commands, receive
   path and the 500 kbit/s rate are observed on the car with the ignition on and the engine off.
   Nothing has been observed with the engine running, and nothing has been cross-checked
   against a second adapter. The October image was built with ESP-IDF 6.0.1 as a one-off, because the shared
@@ -150,14 +150,12 @@ Read this section before you report anything as working.
   TX signal is never routed to GPIO4 and the pin is held HIGH, but invariant 5's hardware
   gate is not fitted. Whether CTX is HIGH between reset and `app_main` is unmeasured;
   `fw_hub/README.md` says how to check it before the car.
-- The Gauge application has run on the 1.43 board with the display off (2026-12-22). Its log
-  shows the dictionary bound, the demo's values, the unavailable oil gauge, and the held
-  coolant group going to no data within about 2 s. That is the interpreter's output, not the
-  panel.
-- Everything under `fw_gauge/main/display/` compiles and links and has never run. Unobserved:
-  the panel ID values, both init sequences, the bit-banged ID read, QSPI at 40 MHz, smoothness,
-  frame times, touch, gestures, stack headroom, PSRAM boot, colour order and rotation. The
-  vendor's demo rotates 90 degrees in software and this firmware does not.
+- The Gauge has run on one 1.43 board with the display on (2026-12-22): a CO5300, by its
+  unshifted picture, since its ID read returns 0xFF. Not observed: the SH8601 path, whether
+  the bit-banged ID read is right (0xFF is also what an undriven line reads), the cause of the
+  touch controller's read error about every 4 s, long-term burn-in, and invariant 1 on the
+  panel: an unknown dictionary was seen to block every widget only in the log, before the
+  display was on.
 - The pin map in `main/display/board_pins.hpp` comes from the vendor schematic and demo code,
   which agree on every pin, and nobody has checked it against a board. `OBDUCK_GAUGE_PINS_VERIFIED`
   is the owner's sign-off and is defined nowhere. Until it is, the firmware boots, logs why,
@@ -178,10 +176,10 @@ Read this section before you report anything as working.
   removes a class of divergence. On the host, the real command-line tool has now driven the
   real firmware stack over a pseudo-terminal. No Console or tool has been connected to a
   real board, and the Electron Console's own UI has not driven a session.
-- The FT3168 touch controller is assumed to share the FT5x06 register map. The evidence is the
-  vendor demo's register reads and a Waveshare BSP's note, which is precedent and not proof.
-  The FT5x06 driver also writes tuning registers 0x80 to 0x89 at init and the vendor demo
-  does not: if touch is present but erratic, suspect that first.
+- The FT3168 works through the FT5x06 driver on the first board: it answers at 0x38
+  (`A3=0x64 A6=0x04 A8=0x11`), registers presses at plausible coordinates, and swipes switch
+  views. It also fails an I2C read about every 4 s. The FT5x06 driver writes tuning registers
+  0x80 to 0x89 at init and the vendor demo does not, which is the first suspect.
 
 ## Where to look first in a code review
 
@@ -233,7 +231,7 @@ halves, per `CLAUDE.md`.
 | Question | Blocks | Why it matters |
 |---|---|---|
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. A `D-nnn` must say whether the bound is one topic or a sum across topics |
-| The Gauge firmware drives SH8601 or CO5300 after an ID read; D-036 and `docs/03-hardware.md` say one controller and no detection | Treating step 3 as current state | Waveshare's product page now lists both and its demo selects by ID. Either a `D-nnn` supersedes D-036 and `docs/03` is rewritten, or the firmware refuses anything but SH8601 and `docs/10` is restored. The first board's boot log shows which panel it carries |
+| The Gauge firmware drives SH8601 or CO5300 after an ID read; D-036 and `docs/03-hardware.md` say one controller and no detection | Treating step 3 as current state | The owner's first unit is a CO5300, so D-036's "definitively SH8601" is wrong for it, and an SH8601-only build would refuse the owner's own board. Waveshare's product page lists both and its demo selects by ID. A `D-nnn` superseding D-036, and a rewrite of `docs/03`, are what remain |
 | No MVP step installs a layout, though MVP acceptance requires adding one without a firmware rebuild | Step 9 | Gauge UX phases 6 and 7 are the only work that delivers it, and `MVP-PLAN.md` does not schedule them |
 | Whether a Gauge's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the project revision and existing Gauges keep the older one |
 | Built, with no `D-nnn` yet: the pinned panel driver is `espressif/esp_lcd_sh8601` where D-006 names the Waveshare fork; `Hello.hardware_revision` carries the hardware string, capped at 24 characters; a device restarts if the connection drops while a commit reply is held; bench secrets are a 0600 JSON file because `SecretStore` needs Electron; the Hub's second USB interface is a build-time choice between product protocol and log | Nothing | Each changes or extends something the documents state. Record them, or change them |
@@ -256,13 +254,11 @@ The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle w
 
 1. **Housekeeping is done** (2026-12-22). The work is committed, G1 is closed, and the
    diagnostics build and the compile check build without warnings.
-2. **The first bench session for step 3 and R3.** Started 2026-12-22: the Gauge runs with the
-   display off and flashes without buttons. Next, the owner signs off the pins, the display
-   build is flashed, and `fw_gauge/README.md` § *Bring-up* is walked, recording the panel ID,
-   touch and rotation. That closes step 3 and R2, and the
-   boot log answers the panel-controller question above. Then provision a Gauge and a Hub with
-   the command-line tool and reboot each into its configuration, which closes R3. Meter CTX on
-   the Hub while RESET is held.
+2. **The rest of the first bench session.** On 2026-12-22 step 3 was met on the Gauge, and
+   R3's Gauge half was proved: provisioned by the tool over the built-in port, it kept project,
+   device ID and revision 2 across a reboot, with the display running throughout. Left: the
+   Hub, provisioned by the tool after flashing its default build, which still needs the
+   buttons; and CTX metered on the Hub while RESET is held. Then R3 closes.
 3. **Step 4, the protocol bench**, once step 3 and G1 close: an ESP-NOW link, bench firmware on
    both Nano boards, and a host tool for the timing report. Whether to adopt
    `espressif/esp-now` or use the raw ESP-IDF API needs a decision first. The measurements
