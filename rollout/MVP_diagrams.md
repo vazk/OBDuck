@@ -1,7 +1,7 @@
 # MVP diagrams
 
 These diagrams are a visual companion to [`MVP.md`](MVP.md) and
-[`MVP-PLAN.md`](MVP-PLAN.md). They show only the MVP. Device B, wireless provisioning,
+[`MVP-PLAN.md`](MVP-PLAN.md). They show only the MVP, and do not yet draw its receive-only Bridge (D-069). Bridge relay, wireless provisioning,
 wireless asset delivery, OTA, CAN FD, and ECU programming belong to later rollout stages.
 
 ## 1. Delivery steps and blocking gates

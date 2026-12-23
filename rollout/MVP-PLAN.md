@@ -20,7 +20,7 @@ Device names follow D-043: **A is the Hub**, **B is the Bridge**, **C is the Gau
 
 | | Status |
 |---|---|
-| ESP32-S3-MINI Nano S3-N16R8 | 2 on hand — enough for the Hub prototype and the protocol bench |
+| ESP32-S3-MINI Nano S3-N16R8 | 2 on hand — the Hub prototype and the protocol bench's second board, which becomes the Bridge in step 4b |
 | SN65HVD230 | on hand |
 | Waveshare ESP32-S3-Touch-AMOLED-1.43 | **2 on hand.** Acceptance asks for three — see [The third Gauge](#the-third-gauge). Blocks nothing before step 9 |
 | ESP32-S3 GPIO budget for the Hub | all required pins available — confirmed, so 4-bit SDMMC is not at risk |
@@ -65,6 +65,7 @@ flowchart TD
     G1{{"G1 — verify radio<br/>wire-format gates"}}
     S3["3 — Gauge bring-up<br/>simulated values"]
     S4["4 — protocol bench"]
+    S4B["4b — receive-only Bridge<br/>simulated rt to the laptop"]
     S5["5 — Hub broadcasts rt<br/>to the Gauges"]
     G2{{"G2 — verify MVP USB<br/>product protocol"}}
     S6["6 — MVP Console<br/>project, provision, live view"]
@@ -73,13 +74,16 @@ flowchart TD
     S9["9 — in-car RF<br/>and acceptance"]
 
     W0 --> S1 --> S2 --> G1 --> S4
-    W0 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8 --> S9
+    W0 --> S3 --> S4 --> S4B --> S5 --> S6 --> S7 --> S8 --> S9
     S2 --> S5
     S2 --> G2
     G2 --> S6
 ```
 
 Steps 1–2 (vehicle track) and step 3 (display track) are independent and run in parallel.
+Step 4b (D-069) follows the bench and puts the radio on the laptop through a receive-only
+Bridge before any vehicle data exists. By the owner's choice, step 2's vehicle half runs after
+step 4b, and step 5 may start on the Hub's simulated source; step 5's exit still needs step 2.
 G1's specification half is already frozen and can be implemented during those tracks. Its
 firmware-host verification depends on step 2's schema generator/vector harness and must close
 before step 4 starts. G2 also follows step 2, but it can run in parallel with G1 and step 4;
@@ -192,11 +196,18 @@ written.
 - The Hub's capture is cross-checked against the reference USB-CAN adapter — same bus, same
   frames. This is what makes step 2's data trustworthy.
 
+**Status (2026-12-22).** The receive half is met on the car: the Hub powers up listen-only,
+reports its mode, and live traffic arrives through SLCAN (17 IDs, about 1,080 frames per
+second, ignition on, engine off). No termination is fitted. Not met: the `TX_ENABLE` gate and
+its scope check, because the gate is not on the bench, and the reference-adapter cross-check,
+because no reference adapter is either. No capture has been recorded yet.
+
 ---
 
 ## Step 2 — Vehicle profile and a host-side CAN replay fixture
 
-*Vehicle track. Entry: step 1. Closes open question 1.*
+*Vehicle track. Entry: step 1. Closes open question 1. Its vehicle half is scheduled after
+step 4b (D-069).*
 
 Two halves: the STI `VehicleProfile`, and the schema toolchain that consumes it. The second
 half is on the critical path for the Hub, the Gauge, the Console **and** the protocol bench.
@@ -284,7 +295,7 @@ non-authoritative security semantics are in
 | 1, 2, 6–8 — nonce, AEAD, replay window, pair-root KDF, beacons | **G1, before bench** | Firmware radio rules the bench assumes rather than decides |
 | 3–5 — RT encode/decode, endianness/float, time width | **Authored from the frozen layout before step 4** | D-066 selected the fixed layout, so these are hand-authored like classes 1–8 and are a bench entry condition rather than its output. They are committed and the host codec passes them; the two boards are what remain |
 | 9 — command authority and boot identity | **Step 7** | The Console and Hub are the MVP command endpoints; verify these semantics when the command feature is implemented rather than making Console TypeScript implement radio framing |
-| 10–11 — administrator/runtime-control envelopes and device-management envelope | **V1** | These envelopes exist to be opaque to the Bridge as a courier. MVP has no Bridge; Console↔Hub and Console↔Gauge are direct USB. MVP needs the keys and an authenticated-at-rest roster, not the nested envelope byte format |
+| 10–11 — administrator/runtime-control envelopes and device-management envelope | **V1** | These envelopes exist to be opaque to the Bridge as a courier. MVP's Bridge only receives telemetry and relays nothing (D-069); Console↔Hub and Console↔Gauge are direct USB. MVP needs the keys and an authenticated-at-rest roster, not the nested envelope byte format |
 | 12 — provisioning bootstrap | **V1** | Specific to the displayed-code PAKE flow, which is V1 |
 
 That split is a scope judgement, not a licence to skip work: 10–12 remain V1 deliverables and
@@ -336,8 +347,8 @@ pixel-shift burn-in mitigation before the panel has 100 hours on it, not after.
 *Entry: step 3, G1. Closes open question 2; pre-screens open question 3.*
 
 Execute [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) as written on the two S3-N16R8 boards. Board
-2 runs test-peer firmware; it is test equipment and **does not make the Bridge an MVP
-deliverable**.
+2 runs test-peer firmware during the bench. It is the Bridge hardware: step 4b replaces that
+firmware with the receive-only Bridge.
 
 One addition the bench document does not currently require: a **channel pre-screen**. Scan
 and record candidate ESP-NOW channels on the bench so step 9's in-car run starts from a short
@@ -355,10 +366,44 @@ can — but it can narrow it.
 
 ---
 
+## Step 4b — The receive-only Bridge
+
+*Entry: step 4 and R3's exit. Added by D-069; runs before step 2's vehicle half.*
+
+The first product use of the radio. The Hub broadcasts RT from a simulated source, and a Bridge
+on the laptop's USB shows it with no cable to the car. The Bridge is the protocol bench's second
+board, running product firmware instead of test-peer firmware.
+
+**Artifacts**
+
+- The Hub publishes one topic of simulated values under its provisioned broadcast key, with
+  per-acquisition-group ages, starting automatically after safe startup (D-049).
+- `fw_bridge`: receive RT, authenticate it with the broadcast key, decode it against the
+  provisioned dictionary, track per-group freshness, and serve `SubscribeTelemetry` and
+  `TelemetryEvent` on its product USB interface, with a development log on the second.
+- A Bridge role in the provisioning bundle and in the command-line tool (D-069).
+- A `watch` command in the tool that subscribes and prints live values with their ages. The
+  Console's own live view is step 6.
+- The decode and freshness logic host-tested over `link_loopback`; only the radio and TinyUSB
+  glue is device-only.
+
+**Exit**
+
+- With the Bridge on the laptop and no cable from the laptop to the Hub, `watch` shows the
+  Hub's values, their dictionary identity and per-group ages.
+- A group held stale by the simulated source shows no data while other groups keep updating,
+  and a Hub that is switched off shows no data within 500 ms.
+- The Bridge's firmware has no radio send path.
+- `ExecuteCommand` sent to the Bridge is refused and changes no Hub state.
+- `fw_bridge` builds in `make firmware-build`.
+
+---
+
 ## Step 5 — The Hub broadcasts `rt` to the Gauges
 
-*Entry: steps 2 and 4, plus a working firmware-side USB provisioning transaction and a host
-tool that drives it. One Gauge first, then the full set.*
+*Entry: step 4b, plus a working firmware-side USB provisioning transaction and a host tool
+that drives it. It may start on the Hub's simulated source; its exit needs step 2's real
+signals (D-069). One Gauge first, then the full set.*
 
 The first complete radio path: real STI signals, through the selected RT encoding, over
 ESP-NOW broadcast, rendered on the Gauges brought up in step 3.
@@ -729,6 +774,16 @@ shift, and that a group held stale by the simulated source renders no-data on th
 **Exit.** Step 3's four exit criteria met on hardware and recorded, with what the FT3168
 actually needed written down.
 
+**Status (2026-11-08).** Everything before the first flash is done. Nothing has run on a board.
+
+| Item | State |
+|---|---|
+| Fill `board_pins.hpp` from the schematic | Done from the vendor schematic and demo code, which agree on every pin. Confirming each pin on the unit is the owner's, and `OBDUCK_GAUGE_PINS_VERIFIED` stays undefined until then |
+| Record the display pins and add the manifest | Done. Five exact pins in `versions.json`, `fw_gauge/main/idf_component.yml`, checked by `tools/tests/test_versions_pins.py` |
+| Enable the display sources and compile | Done. In every firmware build, no warnings |
+| Flash and run the step-3 demo | Not done. `fw_gauge/README.md` § *Bring-up* is the procedure |
+| Panel initialisation, the FT3168 assumption, pixel shift, stale group on the panel | Not done. Each has a row in that procedure's table of what to expect |
+
 ### R3 — The provisioning vertical slice
 
 **Purpose.** Make `CommitProvision` do what `17-mvp-usb-protocol.md` says: validate, persist,
@@ -757,7 +812,8 @@ before any wizard exists; power-loss tests at every activation boundary.
 a Gauge provisioned by the tool reboot into the new configuration; power loss at every
 boundary leaves the previous configuration active.
 
-**Status.** The firmware core and the Console's bundle builder are done and proved on the host.
+**Status (2026-11-08).** Done up to the hardware boundary. Everything below is written, and both
+applications compile.
 
 | Item | State |
 |---|---|
@@ -767,10 +823,10 @@ boundary leaves the previous configuration active.
 | Power-loss tests at every activation boundary | Done. A cut at every byte and every erase of a commit leaves exactly the old configuration or exactly the new one |
 | The real SHA-256 injected | Done. The end-to-end test uses it |
 | Commit path wired to validation and persistence | Done. An injected activator; a build without one refuses every commit |
-| Flash-backed inactive staging with persistent transaction metadata | Not done. Staging is in memory, so a reboot mid-transfer means starting the transaction again; bundles are a few kilobytes |
-| Flash slot storage and USB transport in `fw_hub` and `fw_gauge` | Not done. Needs a board to prove, though it compiles without one. The `fw_gauge` half waits on agreement with the Gauge UX track |
+| Flash-backed inactive staging with persistent transaction metadata | Done. `FlashStagingStore`, proved on the host with a power cut at every byte and erase. Its `esp_partition` glue has not run on a board |
+| Flash slot storage and USB transport in `fw_hub` and `fw_gauge` | Done and compiling for both. `provisioning_flash`, `usb_transport` and `product_stack`. The session logic is host-tested; the TinyUSB and flash glue has not run on a board |
 | Bundles built by the Console | Done. `app_console/src/provisioning/bundle_builder.ts` rebuilds the shared vector's protoc bytes exactly, and the firmware accepts those bytes, so what the Console builds the device accepts. It refuses first, on the same rules, anything the device would refuse |
-| The command-line tool that drives the transaction | Half done. It can build bundles. Generating a project's IDs and keys, keeping the bench project's secrets outside the repository, and running the session over a serial port are not written |
+| The command-line tool that drives the transaction | Done. `app_console/src/provisioning/provision_cli.ts`. A test drives it over node-serialport against the real firmware stack on a pseudo-terminal, with a cable bump, a power cut and a lost commit reply |
 
 The exit needs hardware for its last clause: a board provisioned by the tool rebooting into its
 configuration. Everything before that runs on a laptop today.
@@ -851,8 +907,8 @@ equivalent is step 2's host replay fixture built from real captures.
 Per the scope rule in [`README.md`](README.md) — "useful later", "cheap to add", and "the
 abstraction can support it" are not reasons to pull work forward.
 
-- **No Bridge**, including as the protocol bench's second board. That board runs test-peer
-  firmware and is test equipment. `fw_bridge/` exists to settle the naming, not to be built.
+- **No Bridge relay.** MVP's Bridge, step 4b, only receives telemetry (D-069). Relaying
+  commands, logs, configuration or objects through it, and the envelopes that needs, are V1.
 - **No wireless provisioning, PAKE, or `protocomm_security2` spike.** V1.
 - **No admin or device-management envelope byte formats.** V1, for the reason given in G1.
 - **No OTA, Secure Boot, flash encryption, or signed update path.** V1.

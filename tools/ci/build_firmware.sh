@@ -4,8 +4,8 @@
 # The products compile only their own dependency closures, so without the check a shared
 # component can be host-clean and never compiled for esp32s3 while both products stay green.
 #
-# fw_bridge is deliberately absent: rollout/MVP.md lists "no device B" as an explicit MVP
-# non-goal and fw_bridge/ exists to settle naming, not to be built.
+# fw_bridge is absent until rollout/MVP-PLAN.md step 4b builds the receive-only Bridge
+# (D-069). It joins this list then.
 #
 # When ESP-IDF is missing this script SKIPS loudly and exits 0, so a developer without the
 # toolchain is not blocked - but the skip is printed, annotated and written into the CI job

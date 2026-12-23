@@ -1672,3 +1672,49 @@ digest-verified bytes to an injected activator, which the provisioning component
 a build with no activator refuses every commit rather than reporting an activation that
 persists nothing. A first provisioning also adopts the stable ID the manifest assigns, so
 `Hello` reports it for the rest of that boot and not only after the next one.
+
+## D-069 — MVP gains a receive-only Bridge, built after the protocol bench
+
+`MVP.md` excluded device B, and `rollout/README.md` gave MVP two device types. The owner wants
+the Console to see live telemetry over the radio, with no cable to the car, before the vehicle
+work in step 2 and before logging. That is an exception to the rollout scope rule, under which a
+feature moves earlier only when it is needed to prove the stage's outcome. It is recorded as the
+owner's choice of delivery order, not as a change to what the MVP must prove.
+
+**MVP includes a receive-only Bridge: the ESP32-S3-MINI Nano S3-N16R8 of D-037 on the laptop's
+USB. It receives the Hub's group-authenticated RT broadcast, decodes it against its provisioned
+dictionary, and serves it to the Console over the MVP USB product protocol as
+`SubscribeTelemetry` and `TelemetryEvent`, the messages the Hub serves over direct USB. It
+transmits nothing on the radio. It relays no command, log, configuration or object, provisions no
+other device, and holds no pair root, roster or `project_admin_key`.**
+
+- **Provisioning.** Over USB, through the transaction in `17-mvp-usb-protocol.md`. Bundle format 1
+  gains a Bridge role whose bundle carries only the common fields: format, project ID and
+  revision, its own stable ID, role and hardware, the channel, the broadcast key and the canonical
+  dictionary. "Exactly its role's sections" (D-068) then means no Hub ID, pair root or roster. The
+  Hub's roster does not list the Bridge: they have no pairwise relationship, and receiving a
+  broadcast needs none.
+- **Its product interface** answers `Hello`, `GetStatus` for its own state, the provisioning
+  transaction and the telemetry subscription. It refuses `ExecuteCommand`, which exists in MVP
+  only on the Hub's direct USB dispatcher (D-047).
+- **The telemetry is the Hub's, unchanged.** Acquisition times and per-group ages are the Hub's,
+  stamped at acquisition. A group the Bridge has not heard within its declared maximum age is
+  reported stale, never as its last value (invariant 2). A dictionary whose identity differs from
+  the Hub's binding yields no values (invariant 1).
+- **Order.** A new MVP step 4b follows the protocol bench, whose second board is this hardware.
+  The Hub publishes RT from a simulated source under its provisioned broadcast key, as D-068
+  anticipated, until step 2 defines the runtime telemetry plan. Step 5 may start on that source
+  after step 4b; its exit still needs step 2's real signals. Step 2's vehicle half is scheduled
+  after step 4b, and stays an MVP step.
+
+**Why receive-only.** Relaying commands needs the Console/A runtime-control envelope that `V1.md`
+requires to be frozen and vector-tested first (wire-format classes 10 and 11), and pairwise A/B
+links. Delivering objects needs V1's object-transfer service. A receiver needs neither, gains no
+authority, and cannot affect the Hub or the vehicle, because it does not transmit. On the RT plane
+it is trusted exactly as a Gauge is: like every holder of the broadcast key it could forge RT,
+which is why RT is advisory (invariant 12).
+
+What does not change: the Console remains the only Hub runtime-command authority in MVP, over
+direct USB, and Gauges still need neither Console nor Bridge at runtime. The V1 Bridge — command,
+log and object relay, and wireless provisioning — is deferred, not rejected, and extends this one
+rather than replacing it.

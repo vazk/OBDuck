@@ -38,8 +38,8 @@ Use two **ESP32-S3-MINI Nano S3-N16R8** boards:
 | 1 | Device-A candidate: RT publisher, CTL server, project-group sender |
 | 2 | Test peer on future device-B hardware: RT receiver, CTL client/server, echo peer |
 
-The second board may later become the V1 device B, but during this step it runs only test-peer
-firmware. No CAN transceiver, vehicle, display, or device-B product behavior is required.
+The second board becomes the MVP's receive-only Bridge after this step (D-069); during it, it
+runs only test-peer firmware. No CAN transceiver, vehicle, display, or device-B product behavior is required.
 One board is enough for codec microbenchmarks; two are required to measure the actual radio,
 bidirectional traffic, native LMK behavior, packet loss, and pairwise CTL latency.
 

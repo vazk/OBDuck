@@ -34,7 +34,8 @@ hardware/driver variant.
 
 ### Device B — Bridge *(at the laptop)*
 
-**V1 has no CAN hardware and no independent authority.** It is a radio-to-USB tether and
+**B has no CAN hardware and no independent authority.** In MVP it only receives the Hub's
+telemetry and serves it to the Console over USB (D-069). In V1 it is a radio-to-USB tether and
 object-transfer courier for the Console. A later B may add display/storage and host an explicitly
 transferred project-administrator service; authority is not inherent in its role.
 
@@ -517,6 +518,7 @@ numbering:
 | **3** | SH8601/FT3168/LVGL Gauge with simulated values | Display and stale-state behavior work without radio dependencies |
 | **G1** | Firmware radio known-answer tests | KDF, AEAD, replay, and beacon rules are executable before transport code |
 | **4** | Two-board ESP-NOW protocol bench | Measures the selected RT encoding and radio stack |
+| **4b** | Receive-only Bridge; the Hub publishes simulated RT | The Console sees live telemetry over the radio with no cable to the car |
 | **5** | Hub broadcasts real decoded STI signals to the Gauges | End-to-end in-car telemetry path works |
 | **G2** | Firmware C/C++ ↔ Console TypeScript USB corpus and fuzz tests | The two product-USB endpoints agree before UI workflow code depends on them |
 | **6** | MVP Console: project management, protected secrets, USB provisioning, live telemetry | Electron is a working MVP application, not an implicit helper script |
@@ -524,5 +526,7 @@ numbering:
 | **8** | Explicitly commanded logging and direct-USB retrieval | Recoverable product logs work |
 | **9** | Installed-car RF, power-cycle, stale-data, and bus-safety acceptance | The complete MVP meets its measured targets |
 
-V1 work—Bridge product firmware, wireless PAKE provisioning, display-asset transfer, secure
+Step 2's vehicle half runs after 4b; its toolchain half is complete.
+
+V1 work—the Bridge's command, log and object relay, wireless PAKE provisioning, display-asset transfer, secure
 boot/OTA, and automotive production hardware—starts only after this MVP sequence.

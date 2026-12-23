@@ -14,16 +14,18 @@ unless an architectural decision explicitly rejects them.
 - The first and primary reference vehicle is a **2014 Subaru WRX STI** on classic CAN. CAN FD
   is not required. Its DBC, diagnostic requests, fingerprints, and polling constraints are a
   versioned `VehicleProfile` input—not conditions compiled into the common firmware.
-- **MVP has two device types:** A (the Hub) and C (the Gauge).
+- **MVP has three device types:** A (the Hub), C (the Gauge), and a receive-only B (the
+  Bridge) that serves the Hub's telemetry to the Console over USB (D-069).
 - Every display receives telemetry directly over **ESP-NOW**. There is no display CAN bus,
   head display, relay, or POS wire.
 - The only gauge wiring is power and ground. Prototype power distribution is allowed to be
   inelegant; the automotive harness is a V1 deliverable.
-- The laptop connects directly to device A over **USB** in MVP. There is no Wi-Fi network,
+- The laptop connects directly to device A over **USB** in MVP, or receives the Hub's
+  telemetry through the receive-only Bridge. There is no Wi-Fi network,
   SoftAP, or IP path; ESP-NOW still uses the 2.4 GHz Wi-Fi radio.
-- Device B returns in V1 as a small ESP-NOW-to-USB bridge using the same ESP32-S3-MINI Nano
-  S3-N16R8 development board as the MVP A prototype. It is not an authority and has no CAN
-  hardware.
+- Device B uses the same ESP32-S3-MINI Nano S3-N16R8 development board as the MVP A
+  prototype. It is not an authority and has no CAN hardware. In MVP it only receives; V1
+  makes it the courier for commands, logs, layouts and wireless provisioning.
 - Logging is **explicitly started and stopped by the Console** in MVP/V1. A Gauge and ordinary
   Bridge cannot control it. There is no automatic or always-on log. MVP records selected
   decoded signals; raw CAN remains a development capture path through the USB CAN interface.
@@ -42,7 +44,7 @@ unless an architectural decision explicitly rejects them.
   until a real multi-owner or third-party-device requirement exists.
 - RT uses the **fixed layout** and commands use **nanopb** (D-066). The standalone two-node
   protocol bench in [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) measures that stack; its
-  second board is test equipment, not an MVP B.
+  second board is test equipment during the bench and runs the receive-only Bridge afterwards.
 - Reuse the official `espressif/esp-now` component where it genuinely removes tested code.
   V1 wireless provisioning uses ESP-NOW as a custom transport and should evaluate ESP-IDF
   `protocomm_security2`; it does not introduce SoftAP, Bluetooth, or an IP network.
@@ -54,7 +56,7 @@ unless an architectural decision explicitly rejects them.
 |---|---|---|
 | **Protocol bench** | Measure and validate the ESP-NOW/crypto transport with the selected RT layout on two S3-N16R8 boards before product features depend on it | [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) |
 | **MVP** | One complete loop on the 2014 STI: the Electron Console creates and provisions the project, displays live data, controls Hub runtime/logging over USB, and retrieves an explicitly requested log while multiple Gauges render the Hub's ESP-NOW telemetry | [`MVP.md`](MVP.md) — scope and acceptance<br/>[`MVP-PLAN.md`](MVP-PLAN.md) — ordered execution<br/>[`MVP_diagrams.md`](MVP_diagrams.md) — topology and interaction diagrams |
-| **V1** | Durable in-car classic-CAN product: automotive device-A hardware, device B, reliable display-asset delivery, update/recovery, polished provisioning and display UX | [`V1.md`](V1.md) |
+| **V1** | Durable in-car classic-CAN product: automotive device-A hardware, device B as the full courier, reliable display-asset delivery, update/recovery, polished provisioning and display UX | [`V1.md`](V1.md) |
 | **V2** | Optional expansion: physically armed ECU read/write and CAN-FD hardware, only after an exact target requires them | [`V2.md`](V2.md) |
 
 ## Scope rule

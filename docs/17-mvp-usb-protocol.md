@@ -3,7 +3,7 @@
 ## Scope and authority
 
 This document is normative for the MVP product USB link between the Console and a directly
-connected Hub or Gauge. It specifies framing, versioning, message surfaces, provisioning,
+connected Hub, Gauge or receive-only Bridge (D-069). It specifies framing, versioning, message surfaces, provisioning,
 resume behavior, and failure handling.
 
 It does **not** specify SLCAN. On the Hub, these are separate logical USB-CDC interfaces:
@@ -14,7 +14,8 @@ It does **not** specify SLCAN. On the Hub, these are separate logical USB-CDC in
 | Raw-CAN CDC | LAWICEL SLCAN | Existing CAN tools |
 
 SLCAN is never wrapped in this protocol, and product messages are never injected into the
-SLCAN stream. A Gauge exposes only the Console product interface. Interface descriptors must
+SLCAN stream. A Gauge or a Bridge exposes the Console product interface and no SLCAN; a development log
+interface may sit beside it. Interface descriptors must
 name the functions so the Console does not guess from serial-port order.
 
 MVP authorizes secret provisioning through direct physical USB possession. The USB stream is
@@ -224,16 +225,19 @@ The bundle is the protobuf message `ProvisioningBundle` in
 [`../schema/provisioning.proto`](../schema/provisioning.proto), bounded by its `.options` file
 and generated for both endpoints like the rest of this protocol (D-068).
 
-| Carried | Hub | Gauge |
-|---|---|---|
-| Bundle format, project ID and revision | yes | yes |
-| Its own stable ID, role and hardware string | yes | yes |
-| ESP-NOW channel, 1 to 11 | yes | yes |
-| Broadcast application key, 32 bytes | yes | yes |
-| Canonical signal dictionary text, `obduck/sigdict-canonical/v1` | yes | yes |
-| The Hub's stable ID | — | yes |
-| One pair root, 32 bytes, shared with the Hub | — | yes |
-| Roster: per Gauge, stable ID, factory MAC, role and pair root | yes | — |
+| Carried | Hub | Gauge | Bridge |
+|---|---|---|---|
+| Bundle format, project ID and revision | yes | yes | yes |
+| Its own stable ID, role and hardware string | yes | yes | yes |
+| ESP-NOW channel, 1 to 11 | yes | yes | yes |
+| Broadcast application key, 32 bytes | yes | yes | yes |
+| Canonical signal dictionary text, `obduck/sigdict-canonical/v1` | yes | yes | yes |
+| The Hub's stable ID | — | yes | — |
+| One pair root, 32 bytes, shared with the Hub | — | yes | — |
+| Roster: per Gauge, stable ID, factory MAC, role and pair root | yes | — | — |
+
+The Bridge is not in the Hub's roster. It has no pairwise relationship with the Hub, and
+receiving the broadcast needs none (D-069).
 
 A device computes the dictionary's identity from the bytes it receives. It never trusts a
 declared hash. A Gauge whose dictionary disagrees with its Hub's learns so at join and refuses
@@ -295,6 +299,10 @@ bounded signal identifiers/values, and per-acquisition ages. It is a Console vie
 CAN capture. Backpressure drops intermediate live events rather than blocking acquisition or
 radio RT; the next event is current state. The Console resubscribes after reconnect—there is
 no replay of missed live telemetry.
+
+A receive-only Bridge serves the same `SubscribeTelemetry` and `TelemetryEvent` from the Hub's
+radio broadcast. It carries the Hub's acquisition times and ages unchanged, reports a group it
+has not heard within the group's maximum age as stale, and refuses `ExecuteCommand` (D-069).
 
 Product-protocol `GetStatus` (`0x0002`) is the harmless bootstrap operation: it requires no
 known boot nonce and returns the current Hub `boot_nonce`. `ExecuteCommand` carries only the

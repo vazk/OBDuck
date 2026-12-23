@@ -8,7 +8,8 @@ With the car stationary or on a supervised drive, device A reads the 2014 Subaru
 classic CAN bus, publishes a configured set of signals over ESP-NOW, and at least three type-C
 displays render live gauges. The Hub starts RT automatically; only the Console can override
 streaming state or start, stop, and mark a log.
-No laptop is required for the gauges to operate after provisioning.
+No laptop is required for the gauges to operate after provisioning. A receive-only Bridge on
+the laptop shows the same live telemetry in the Console without a cable to the car.
 
 This is a learning and validation build, not production automotive hardware.
 
@@ -19,6 +20,7 @@ This is a learning and validation build, not production automotive hardware.
 2014 STI CAN  <->  device A  -------------------------------->  display C1
                        |                                      ->  display C2
                        |                                      ->  display C3..N
+                       |                                      ->  Bridge B -- USB -- Console
                        |
                        +-- USB -- Console (Electron)
                        +-- local commanded log (SD assumption)
@@ -28,7 +30,8 @@ Each display: power + ground only. No display data cable.
 
 ## Explicit non-goals
 
-- No device B.
+- No Bridge beyond receiving telemetry: no command, log, configuration or object relay through
+  device B, and no wireless provisioning.
 - No Wi-Fi network association, SoftAP, TCP, phone app, or cloud service. ESP-NOW's radio is
   still used.
 - No display CAN bus, head display, POS enumeration, or wired fallback.
@@ -67,6 +70,15 @@ end work belong to V1.
   authenticated status, peer verification, and link maintenance.
 - Layout is assigned by stable device ID. The app provides an `Identify display` action.
 - No transceiver or chain connector.
+
+### Device B prototype
+
+- **ESP32-S3-MINI Nano development board, S3-N16R8**, the same board as the device A
+  prototype and the protocol bench's second board, with no CAN transceiver or gate wiring.
+- USB-C to the laptop: the Console product protocol and a development log.
+- Receives the Hub's RT broadcast and serves the decoded telemetry to the Console. It
+  transmits nothing on the radio and has no authority (D-069).
+- Provisioned over USB with the project identity, channel, broadcast key and dictionary only.
 
 ## Vehicle scope
 
@@ -247,7 +259,7 @@ exists rather than choosing one. Its gates are:
 Run the nanopb and ESP-NOW decision as the standalone two-board step in
 [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md). One S3-N16R8 runs the device-A-side candidate; the
 second, physically identical board is the future device-B hardware running test-peer firmware.
-It is test equipment here and does not add device B to the delivered MVP topology.
+It is test equipment during the bench; afterwards the same board runs the receive-only Bridge.
 
 ## Official `espressif/esp-now` component spike
 
@@ -308,13 +320,18 @@ precedes step 1; its G1 radio wire-format/vector gate blocks step 4; and its G2 
 firmware/TypeScript interoperability gate blocks step 6. Step 2 explicitly owns
 `tools/gen_schema.py`, generated firmware/Console artifacts, the firmware host-vector runner,
 and the shared USB test-harness foundation. These are prerequisites, not floating work to fit
-between product milestones.
+between product milestones. Step 2's toolchain half is complete; its vehicle half runs after
+step 4b (D-069).
 
 1. Passive CAN capture from the STI over USB.
 2. Vehicle profile, schema/code generator, firmware host-vector runner, Console USB-test
    foundation, and a host-side CAN replay fixture.
 3. Display bring-up with simulated values.
 4. Complete the separate two-board protocol bench and record its measurements.
+
+   **4b.** A receive-only Bridge on the laptop shows the Hub's telemetry, simulated until step
+   2, with no cable to the car.
+
 5. A broadcasts one topic to one display, then three displays.
 6. MVP Console: project management, USB provisioning, and decoded live telemetry.
 7. Console-only commands and encrypted Gauge status reconciliation.
@@ -331,4 +348,8 @@ between product milestones.
   a previous current-boot streaming stop is not persisted.
 - The system passes the RT size/performance gates and RF validation above.
 - A lost radio stream produces a clear no-data display within 500 ms.
-- No Wi-Fi networking, device B, display data wire, CAN FD, TPMS, or ECU-write code is present.
+- With the Bridge on the laptop and no cable to the Hub, the Console shows the Hub's live
+  telemetry with its dictionary identity, and a group the Bridge stops hearing shows no data
+  within 500 ms.
+- No Wi-Fi networking, Bridge relay, display data wire, CAN FD, TPMS, or ECU-write code is
+  present.
