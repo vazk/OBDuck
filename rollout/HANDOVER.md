@@ -16,6 +16,8 @@ session ended.
    status paragraph under every step that has started.
 4. [`MVP-PLAN-implementation-notes.md`](MVP-PLAN-implementation-notes.md): what was built, what it
    cost, what surprised, and what it does not prove. The newest sections are nearest the end.
+5. [`execution/README.md`](execution/README.md): the task-level plan for everything below, in work
+   packages WP1 to WP12 and V1-B0 to V1-B7, with a checkbox per task.
 
 ## Where this session stopped
 
@@ -75,6 +77,8 @@ there. The repository has no git remote, so this laptop holds the only copy.
 
 ## What is left, in order
 
+Broken down task by task in [`execution/`](execution/README.md).
+
 1. **Settle the seven open ctl points** (open decisions, below), then **build the ctl transport**:
    a `ctl_transport` component over `RadioSession::send_ctl_frame()` and `Receiver::on_ctl()`,
    tested over `link_loopback` and acting as the firmware runner for vector class 13; then the
@@ -127,6 +131,7 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 |---|---|---|
 | The ctl transport's open points: (1) D-074's index rules read literally also refuse ACK and NACK, which carry 0/0; docs/14 applies them only to DATA frames. (2) How a multi-fragment request ends, `DATA|CLOSE` or plain `DATA`. (3) Which data frames are acknowledged, whether non-final fragments are full, a bare CLOSE's index fields, the answer for an unknown stream (a new code such as `UNKNOWN_STREAM`), how long a closed stream is remembered, how the deadline grows for a multi-fragment response, and which envelope answers GetStatus over radio. (4) Both sides opening the same `stream_id`, the close code when the attempt bound runs out, how the ctl budget refills with no RT, whether `sender_id` must match the authenticated peer, and that `RETRY_EXHAUSTED` cannot occur on a single-fragment request inside its 500 ms deadline. (5) Critical is marked twice, by the flag and by `CtlEnvelope.critical`, and `control.proto` says an unknown non-critical message is ignored where D-074 closes it `UNSUPPORTED`. (6) Echo's `BUSY` means rate limited, where the registry defines it as no free stream slot | Building the ctl transport | Each changes byte-level behaviour; settle with the owner, or record a `D-nnn` as it is built |
 | The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | Reword to "none in our code, and no growth", or accept the driver's |
+| A Gauge has no logical address: `RosterEntry` in `provisioning.proto` has none, nor does a Gauge's own bundle, and `RadioSession::add_peer()` needs one | Step 5 | `docs/11` lists the logical address as a roster field; bundle format 1 left it out |
 | A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | Invariant 2 is per acquisition group; whether a stale group blanks every member |
 | The radio receive queue drops the newest frame of any plane when full | Step 5 | Latest-wins for RT and FIFO for ctl, above `link` |
 | Whether a device's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the revision; existing Gauges keep the older one. A Bridge is added at the current revision |
