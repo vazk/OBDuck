@@ -48,6 +48,8 @@ struct DisplayStats {
     uint32_t average_us = 0;
     uint32_t worst_us = 0;
     uint32_t flush_timeouts = 0;
+    // Pixels sent to the panel per frame, averaged over the window. A full frame is 217,156.
+    uint32_t pixels_per_frame = 0;
 };
 
 // Identifies the panel, brings it up, and brings up LVGL and touch, in the one order that

@@ -131,6 +131,10 @@ const char* g_dictionary_status = "not loaded";
 uint8_t g_stale_hold_group = GROUP_INVALID;
 bool g_stale_hold_engaged = false;
 
+constexpr uint32_t DEMO_ORANGE_RGB = 0xFF8C1Au;
+constexpr uint32_t DEMO_ORANGE_DIM_RGB = 0xD97A1Fu;
+constexpr uint32_t DEMO_NO_DATA_RGB = 0xFF453Au;
+
 constexpr uint8_t DIAL_STYLE = 0;
 constexpr uint8_t NUMBER_STYLE = 1;
 constexpr uint8_t BAR_STYLE = 2;
@@ -208,10 +212,14 @@ void build_demo_layout(DisplayProfileId profile) {
                             WidgetKind::LAMP}) {
         GaugeStyle style;
         style.kind = kind;
-        // Labels and units stay dimmer than values, as the burn-in list asks, but the 44% grey
-        // default was barely readable on the panel (owner, 2026-12-22): an AMOLED renders dark
-        // greys darker still. About 63% keeps them clearly secondary and legible.
-        style.colors.muted_rgb = 0xA0A5A0u;
+        // Orange values and indicators, at the owner's request after the first look at the
+        // panel (2026-12-22): navy on light grey did not read at a glance. Labels and units
+        // are the same orange, a little dimmer, so they stay secondary as the burn-in list
+        // asks. NO DATA is red, because orange now means a live value.
+        style.colors.foreground_rgb = DEMO_ORANGE_RGB;
+        style.colors.accent_rgb = DEMO_ORANGE_RGB;
+        style.colors.muted_rgb = DEMO_ORANGE_DIM_RGB;
+        style.colors.warning_rgb = DEMO_NO_DATA_RGB;
         g_layout.add_style(style);
     }
 
@@ -409,11 +417,12 @@ void report_status() {
     obduck_gauge::display::lvgl_take_stats(stats);
     const obduck_gauge::display::PanelIdentity& panel = obduck_gauge::display::panel_identity();
     ESP_LOGI(TAG, "panel: %s RDID 0x%02x 0x%02x 0x%02x%s; frames %u, average %.1f ms, worst "
-                  "%.1f ms, flush timeouts %u",
+                  "%.1f ms, %u px per frame, flush timeouts %u",
              obduck_gauge::display::panel_controller_name(panel.controller), panel.id1, panel.id2,
              panel.id3, panel.assumed_from_no_response ? " (assumed: ID1 read 0xFF)" : "",
              static_cast<unsigned>(stats.frames), static_cast<double>(stats.average_us) / 1000.0,
              static_cast<double>(stats.worst_us) / 1000.0,
+             static_cast<unsigned>(stats.pixels_per_frame),
              static_cast<unsigned>(stats.flush_timeouts));
 
     const obduck_gauge::display::TouchStatus& touch = obduck_gauge::display::touch_status();
@@ -599,8 +608,11 @@ extern "C" void app_main(void) {
         }
     }
 
+    // A fixed cadence. Sleeping a whole period after each tick made the period the tick's own
+    // work plus 20 ms, which capped the frame rate well below the 50 Hz this loop is for.
+    TickType_t last_wake = xTaskGetTickCount();
     while (true) {
         tick(now_ms());
-        vTaskDelay(pdMS_TO_TICKS(TICK_PERIOD_MS));
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(TICK_PERIOD_MS));
     }
 }

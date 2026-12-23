@@ -45,6 +45,9 @@ static_assert(board::PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + board
 // lines is about 2 ms; this only exists so a lost completion cannot hang the application.
 constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 
+// How much of the muted colour a dial's track keeps, mixed toward the background.
+constexpr lv_opa_t DIAL_TRACK_MIX = LV_OPA_30;
+
 lv_display_t* g_display = nullptr;
 lv_indev_t* g_indev = nullptr;
 uint8_t* g_buffer_a = nullptr;
@@ -64,6 +67,7 @@ uint32_t g_window_frames = 0;
 uint64_t g_window_total_us = 0;
 uint32_t g_window_worst_us = 0;
 uint32_t g_window_flush_timeouts = 0;
+uint64_t g_window_pixels = 0;
 
 struct WidgetObjects {
     lv_obj_t* container = nullptr;
@@ -77,6 +81,8 @@ struct WidgetObjects {
     float range_max = 1.0f;
     uint8_t decimals = 0;
     bool palette_applied = false;
+    // The indicator opacity last set, or -1 before the first. See set_indicator_opa().
+    int16_t indicator_opa = -1;
     WidgetState palette_state = WidgetState::BLOCKED;
     GaugeColors palette_colors;
 };
@@ -94,25 +100,37 @@ bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_e
     return woken == pdTRUE;
 }
 
+// Starts the transfer and returns with it in flight. LVGL then renders the next chunk into the
+// other partial buffer, and calls flush_wait() only when it needs this one back, so drawing
+// and sending overlap. Waiting here instead made every frame the sum of the two.
 void flush_callback(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     // LVGL 9 gives RGB565 in native byte order; the panel wants big-endian over the wire.
     lv_draw_sw_rgb565_swap(pixels, lv_area_get_size(area));
+    g_window_pixels += lv_area_get_size(area);
 
-    // A completion left over from a transfer that timed out must not satisfy this one.
+    // A completion left over from a transfer that timed out must not satisfy the next wait.
     xSemaphoreTake(g_flush_done, 0);
 
     const esp_err_t status = esp_lcd_panel_draw_bitmap(panel_handle(), area->x1, area->y1,
                                                        area->x2 + 1, area->y2 + 1, pixels);
+    g_refresh_flushed = true;
     if (status != ESP_OK) {
         ESP_LOGE(TAG, "draw_bitmap failed: %s", esp_err_to_name(status));
-    } else if (xSemaphoreTake(g_flush_done, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS)) != pdTRUE) {
+        // Nothing is in flight, so there is nothing for flush_wait() to wait for.
+        lv_display_flush_ready(display);
+    }
+}
+
+// LVGL's wait for the transfer above. It runs on the rendering task, never in the SPI ISR,
+// which is what keeps LVGL's flash-resident code out of interrupt context while provisioning
+// writes flash. A flash erase can hold the ISR off for longer than the timeout; that frame is
+// then counted, and the next transfer queues behind the late one in the SPI driver.
+void flush_wait(lv_display_t*) {
+    if (xSemaphoreTake(g_flush_done, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS)) != pdTRUE) {
         // Counted, and reported on the status line. Logging each one would flood the console
         // at frame rate in exactly the situation the owner is trying to diagnose.
         g_window_flush_timeouts++;
     }
-
-    g_refresh_flushed = true;
-    lv_display_flush_ready(display);
 }
 
 // Both controllers need column and row addresses on even boundaries: start even, end odd. The
@@ -199,6 +217,17 @@ void set_widget_text(lv_obj_t* label, const char* text) {
     }
 }
 
+// Setting a style invalidates the whole object, so the indicator's opacity is set only when
+// it changes. Setting it on every value repainted a dial's entire square each frame, about
+// half the screen, where the needle's few degrees were all that had moved.
+void set_indicator_opa(WidgetObjects& objects, lv_opa_t opa) {
+    if (objects.indicator == nullptr || objects.indicator_opa == static_cast<int16_t>(opa)) {
+        return;
+    }
+    objects.indicator_opa = static_cast<int16_t>(opa);
+    lv_obj_set_style_opa(objects.indicator, opa, LV_PART_INDICATOR);
+}
+
 void render_no_value(WidgetObjects& objects, const char* text) {
     // Never a frozen last reading. The indicator is driven to its floor and the number is
     // replaced outright, so nothing on screen can be mistaken for a live value.
@@ -208,8 +237,8 @@ void render_no_value(WidgetObjects& objects, const char* text) {
         } else {
             lv_bar_set_value(objects.indicator, 0, LV_ANIM_OFF);
         }
-        lv_obj_set_style_opa(objects.indicator, LV_OPA_30, LV_PART_INDICATOR);
     }
+    set_indicator_opa(objects, LV_OPA_30);
     set_widget_text(objects.value_label, text);
 }
 
@@ -270,7 +299,12 @@ void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender&
     }
     const lv_color_t state_color = widget_state_color(colors, render.state);
     if (objects.kind == WidgetKind::DIAL) {
-        lv_obj_set_style_arc_color(objects.indicator, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+        // The track is the muted colour mixed toward black rather than drawn translucent, so
+        // repainting it needs no alpha blending. It was the full muted colour, which made the
+        // track brighter than a dimmed indicator could read against.
+        const lv_color_t track =
+            lv_color_mix(rgb_color(colors.muted_rgb), rgb_color(colors.background_rgb), DIAL_TRACK_MIX);
+        lv_obj_set_style_arc_color(objects.indicator, track, LV_PART_MAIN);
         lv_obj_set_style_arc_color(objects.indicator, state_color, LV_PART_INDICATOR);
     } else {
         lv_obj_set_style_bg_color(objects.indicator, rgb_color(colors.muted_rgb), LV_PART_MAIN);
@@ -324,6 +358,7 @@ esp_err_t lvgl_init() {
     }
     lv_display_set_color_format(g_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(g_display, flush_callback);
+    lv_display_set_flush_wait_cb(g_display, flush_wait);
     lv_display_set_buffers(g_display, g_buffer_a, g_buffer_b, PARTIAL_BUFFER_BYTES,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_add_event_cb(g_display, on_invalidate_area, LV_EVENT_INVALIDATE_AREA, nullptr);
@@ -408,6 +443,11 @@ esp_err_t lvgl_build_view(const View& view) {
                 lv_arc_set_bg_angles(objects.indicator, 135, 45);
                 lv_obj_set_clickable(objects.indicator, false);
                 lv_obj_set_style_opa(objects.indicator, LV_OPA_TRANSP, LV_PART_KNOB);
+                // A tenth of the dial's width: the theme's default was too thin to read at a
+                // glance (owner, 2026-12-22).
+                lv_obj_set_style_arc_width(objects.indicator, widget.width / 10, LV_PART_MAIN);
+                lv_obj_set_style_arc_width(objects.indicator, widget.width / 10, LV_PART_INDICATOR);
+                lv_obj_set_style_arc_rounded(objects.indicator, true, LV_PART_INDICATOR);
                 break;
             case WidgetKind::BAR:
                 objects.indicator = lv_bar_create(objects.container);
@@ -436,13 +476,12 @@ esp_err_t lvgl_build_view(const View& view) {
 
         objects.unit_label = lv_label_create(objects.container);
         lv_obj_align(objects.unit_label, LV_ALIGN_BOTTOM_MID, 0, 0);
-        // Dimmed static chrome, from the same burn-in list.
-        lv_obj_set_style_opa(objects.unit_label, LV_OPA_60, LV_PART_MAIN);
+        // Static chrome is dimmed by its colour, the style's muted one, and not again by
+        // opacity: the two together left the labels under 40% grey and barely readable.
         lv_label_set_text(objects.unit_label, "");
 
         objects.name_label = lv_label_create(objects.container);
         lv_obj_align(objects.name_label, LV_ALIGN_TOP_MID, 0, 0);
-        lv_obj_set_style_opa(objects.name_label, LV_OPA_60, LV_PART_MAIN);
         lv_label_set_text(objects.name_label, widget.label);
 
         g_widget_count++;
@@ -534,7 +573,7 @@ void lvgl_apply(const RenderPlan& plan) {
                               static_cast<double>(render.value));
                 set_widget_text(objects.value_label, text);
                 if (objects.indicator != nullptr) {
-                    lv_obj_set_style_opa(objects.indicator, LV_OPA_COVER, LV_PART_INDICATOR);
+                    set_indicator_opa(objects, LV_OPA_COVER);
                     if (objects.kind == WidgetKind::DIAL) {
                         lv_arc_set_value(objects.indicator, scale_to_indicator(objects, render.value));
                     } else {
@@ -567,11 +606,14 @@ void lvgl_take_stats(DisplayStats& stats_out) {
         g_window_frames == 0 ? 0 : static_cast<uint32_t>(g_window_total_us / g_window_frames);
     stats_out.worst_us = g_window_worst_us;
     stats_out.flush_timeouts = g_window_flush_timeouts;
+    stats_out.pixels_per_frame =
+        g_window_frames == 0 ? 0 : static_cast<uint32_t>(g_window_pixels / g_window_frames);
 
     g_window_frames = 0;
     g_window_total_us = 0;
     g_window_worst_us = 0;
     g_window_flush_timeouts = 0;
+    g_window_pixels = 0;
 }
 
 }  // namespace display
