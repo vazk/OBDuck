@@ -2833,6 +2833,18 @@ The stream-ID rule (high bit by logical address) assumes each peer knows the oth
 address. On the radio it does, from the frame header. In the provisioning bundle a Gauge has
 none: the step-5 decision in the handover's open decisions.
 
+## D-078: a hole between D-077's rules 2 and 3 — 2026-12-23
+
+Writing the fragmenter showed that no final message with *L* mod 211 in 208 to 210 can be sent.
+Every fragment but the last must carry 211 bytes, and a `DATA|CLOSE` has room for only 207. One
+fragment is too small and two need 211 in the first. An `EchoResponse` with a 200-byte payload
+is 210 bytes as a `CtlEnvelope`, so the bench's own echo sizes would have hit it. D-077 was
+already committed, and the log is append-only, so the fix is D-078. The owner chose it from three
+options: those bytes travel in a plain `DATA` at `frag_total − 2`, and an empty `DATA|CLOSE`
+follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so the frame check can
+still refuse every other short fragment by itself. Both the C++ codec and the separate Python
+decoder refused the new valid frame before the change.
+
 ## The bench report tool's three faults — 2026-12-23
 
 Fixed by an agent in its own worktree, every new test seen failing first (*Fix the bench report tool: stale records, cut keys, split lines*).

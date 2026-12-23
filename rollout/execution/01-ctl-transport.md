@@ -75,6 +75,10 @@ Tasks:
   and 13, and teach `test_ctl_fragment_vector.py`'s separate decoder the new codes. Show the
   test failing on a corrupted copy.
 - [x] Remove the ctl row from the handover's open decisions.
+- [x] **D-078**, found writing the fragmenter: a final message whose last fragment would carry
+  208 to 210 bytes cannot be encoded under D-077 rules 2 and 3 (a 200-byte echo's response is
+  one). The owner chose an empty closing `DATA|CLOSE` after a plain `DATA` of those bytes.
+  docs/14 and class 13 (one valid frame, two refusals) follow.
 - [ ] `make ci`, then commit: *Settle the ctl transport's open points (D-077)*.
 
 ## 1.2 Fragment codec

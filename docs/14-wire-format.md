@@ -462,7 +462,7 @@ stored in each run header; consumers convert. Device A's RTC supplies `boot_utc`
 
 `ctl` is pairwise, authenticated under the directional `ctl(sender, receiver)` key, and
 reliable within bounds: a stream either completes and verifies, or fails explicitly with a
-reason (D-074, D-077). This section is normative for the fragment header, the flags, the
+reason (D-074, D-077, D-078). This section is normative for the fragment header, the flags, the
 records, the close codes, how a stream runs and ends, the bounds and the message registry.
 
 ### Fragment header
@@ -503,13 +503,18 @@ and `CLOSE`. Each of these is `MALFORMED` and closes the stream:
 - any other combination;
 - on a frame that carries `DATA`: `frag_total == 0`, `frag_index >= frag_total`, `OPEN` on a
   fragment other than 0, `CLOSE` on a fragment other than the message's last, or a fragment
-  other than the last that does not carry exactly 211 bytes of message data;
+  other than the last that does not carry exactly 211 bytes of message data, except as the
+  next paragraph allows;
 - a `frag_total` that differs between fragments of one message;
 - on `ACK`, `NACK` and a bare `CLOSE`: a `frag_index` or `frag_total` other than 0;
 - a `CRITICAL` flag that disagrees with the opening message's `CtlEnvelope.critical`.
 
 Every fragment but a message's last carries exactly 211 bytes, so fragment *k* starts at byte
-211 × *k* of its message.
+211 × *k* of its message. There is one exception (D-078). When the last fragment of a final
+message would carry 208 to 210 bytes, more than fit after a close record, those bytes travel
+in a plain `DATA` fragment at `frag_index = frag_total − 2`, and the message ends with an empty
+`DATA|CLOSE`. Only that fragment may carry 208 to 210 bytes. The stream, not the frame, checks
+that an empty `DATA|CLOSE` follows it. Offsets are unchanged.
 
 ### Records
 
@@ -572,8 +577,9 @@ A message longer than one fragment travels as 211-byte fragments, with up to 4 i
 
 - **How a message ends.** A message that expects an answer, a request, ends with plain `DATA`.
   The stream's final message, which nothing answers with data, ends with `DATA|CLOSE` on its
-  last fragment. When the final message spans more than one fragment, its receiver answers
-  with a bare `CLOSE`: `COMPLETE`, or a failure.
+  last fragment, which is empty when the data's remainder is 208 to 210 bytes (§ *Flags*). When
+  the final message spans more than one fragment, its receiver answers with a bare `CLOSE`:
+  `COMPLETE`, or a failure.
 - **Acknowledgement.** The receiver sends one `ACK` for each `DATA` frame it receives on the
   stream, new or repeated, and a `NACK` as soon as it sees a gap. There are two exceptions. The
   response acknowledges a request's last fragment. The bare `CLOSE` acknowledges a final
@@ -889,7 +895,8 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     the ACK, NACK and close records, reserved flag bits ignored, and the refusals: invalid
     combinations, zero or overrun `frag_total`/`frag_index`, a zero `stream_id`, short or
     over-long records, nonzero fragment fields on a record, an empty `NACK`, `CLOSE` before a
-    message's last fragment, and a short fragment before the last (D-074, D-077).
+    message's last fragment, a short fragment before the last, and the one short fragment D-078
+    allows (D-074, D-077, D-078).
     [`../schema/testvectors/radio_ctl_fragment_v1.json`](../schema/testvectors/radio_ctl_fragment_v1.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP

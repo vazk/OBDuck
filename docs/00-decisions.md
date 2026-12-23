@@ -2101,3 +2101,36 @@ Two consequences of rules already in force are also stated, because class 13 tes
 specified*. The close-code registry gains 12 `UNKNOWN_STREAM` and 13 `RATE_LIMITED`. The
 `CtlEnvelope` comment in `control.proto` is corrected, which changes no field. Vector class 13
 loses its provisional marks and gains frames for codes 12 and 13.
+
+## D-078 — A final message whose last fragment would carry 208 to 210 bytes ends with an empty `DATA|CLOSE`
+
+D-077 rule 2 makes every fragment but a message's last carry exactly 211 bytes. D-077 rule 3
+ends a stream's final message with `DATA|CLOSE`, whose 4-byte close record leaves room for at
+most 207 bytes. Together they cannot encode a final message whose length leaves 208 to 210
+bytes for its last fragment. One fragment holds at most 207 bytes, and two need at least 211
+in the first. The same is true of every length *L* with *L* mod 211 in 208 to 210. This is no
+corner case: an `EchoResponse` carrying a 200-byte payload encodes to a 210-byte
+`CtlEnvelope`. Writing the transport's fragmenter found it. The owner chose this fix on
+2026-12-23, over fixed 207-byte fragments for final messages and over a separate bare `CLOSE`
+after a plain `DATA`.
+
+**When the last fragment of a final message would carry 208 to 210 bytes, those bytes travel
+in a plain `DATA` fragment, and the message ends with one more fragment: an empty
+`DATA|CLOSE` carrying the close record.** A fragment before a message's last may then carry
+fewer than 211 bytes in exactly one place: at `frag_index = frag_total − 2`, carrying 208 to
+210 bytes, followed by an empty `DATA|CLOSE`. Everywhere else D-077 rule 2 stands.
+
+- Offsets do not change. Fragment *k* still starts at byte 211 × *k*, and the empty last
+  fragment adds nothing.
+- The encoding stays unique. A sender uses the extra fragment only for those remainders. A
+  fragment at `frag_total − 2` may carry 208 to 210 bytes or 211. Fewer than 208 would have
+  fitted after the close record, so it is `MALFORMED`, as is any short fragment elsewhere.
+- One check moves from the frame to the stream. The parser cannot see a fragment's
+  successor. So a short fragment at `frag_total − 2` passes the frame check, and the stream
+  refuses it `MALFORMED` unless the message's last fragment is an empty `DATA|CLOSE`. A request
+  never needs this form, because it ends with plain `DATA` and no record.
+- It costs one extra frame for about 1.4 % of final-message lengths, and nothing for the rest.
+
+`14-wire-format.md` § *CTL plane* states the exception where it states D-077 rule 2. Vector
+class 13 gains a valid frame for the short fragment and refusals for a short fragment
+elsewhere.
