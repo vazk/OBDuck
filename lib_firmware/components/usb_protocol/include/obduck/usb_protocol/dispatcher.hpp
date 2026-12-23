@@ -232,6 +232,25 @@ public:
                                       const BundleManifest& manifest) = 0;
 };
 
+// The half of GetStatus only the running application knows: whether RT is flowing, a fault
+// found after boot, and the uptime. The Hub's radio decides `streaming` once its publisher
+// runs; a receive-only Bridge sets it while the Hub's RT is arriving under its bound
+// dictionary (D-069).
+struct LiveStatus {
+    bool streaming = false;
+    // ORed with the boot-time configuration fault, never replacing it.
+    bool configuration_fault = false;
+    uint64_t uptime_us = 0;
+};
+
+// Read on the product task while other tasks update it, so an implementation keeps each field
+// safe to read concurrently: single words, or a snapshot taken under its own lock.
+class StatusSource {
+public:
+    virtual ~StatusSource() = default;
+    virtual LiveStatus live_status() const = 0;
+};
+
 struct DispatcherConfig {
     TransportOrigin origin = TransportOrigin::LOCAL_USB;
     DeviceState device;
@@ -240,6 +259,8 @@ struct DispatcherConfig {
     // Required for CommitProvision to succeed. A build without one refuses commits rather than
     // reporting an activation that persists nothing.
     ConfigurationActivator* activator = nullptr;
+    // Optional. Without one, GetStatus reports the boot-time state.
+    const StatusSource* status_source = nullptr;
 };
 
 // Bounded idempotency cache. docs/17-mvp-usb-protocol.md: during one USB connection the
@@ -351,6 +372,7 @@ private:
     StagingStore* staging_ = nullptr;
     Digest* digest_ = nullptr;
     ConfigurationActivator* activator_ = nullptr;
+    const StatusSource* status_source_ = nullptr;
 
     bool hello_completed_ = false;
     bool telemetry_subscribed_ = false;
@@ -371,6 +393,9 @@ private:
 
     TelemetryPublisher telemetry_;
     uint32_t telemetry_sequence_ = 0;
+    // Where connection_reset() puts the event the previous connection never collected. A
+    // member rather than a local: an event is several hundred bytes of task stack.
+    TelemetryEvent discarded_event_;
 
     CacheEntry cache_[REQUEST_CACHE_ENTRIES];
     std::size_t cache_next_ = 0;

@@ -52,4 +52,36 @@ menu "OBDuck Hub"
             cannot reset the chip into download mode by itself. Only the directly attached
             host can ask. Turn it off for a build that must not be rebooted over USB.
 
+    menu "Simulated RT source (MVP step 4b)"
+
+        config OBDUCK_HUB_SIM_HOLD_S
+            int "Hold one acquisition group stale for this many seconds of each period"
+            default 10
+            range 0 3600
+            help
+                Until step 2 defines the runtime telemetry plan the Hub publishes simulated
+                values (D-069). To show invariant 2 on a receiver, one group stops being
+                published for this long in every period while the others carry on: frames
+                keep flowing and stop mentioning it. 0 never holds a group. The default is
+                longer than the longest max_age_ms in the committed dictionary, 5 s, so every
+                member of the held group goes stale before it comes back.
+
+        config OBDUCK_HUB_SIM_HOLD_PERIOD_S
+            int "The period of the hold, in seconds"
+            default 30
+            range 1 3600
+            help
+                Each period is normal publication first, then the hold at its end, so a Hub
+                that has just booted shows every group before one goes stale.
+
+        config OBDUCK_HUB_SIM_HOLD_GROUP
+            int "The acquisition group to hold, by its index in the dictionary"
+            default -1
+            range -1 7
+            help
+                -1 is the last group the dictionary declares. A group the dictionary does not
+                declare is logged and nothing is held.
+
+    endmenu
+
 endmenu

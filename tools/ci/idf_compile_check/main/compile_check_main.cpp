@@ -9,6 +9,7 @@
 
 #include "obduck/beacon/beacon.hpp"
 #include "obduck/boot_identity/boot_identity.hpp"
+#include "obduck/bridge_rx/bridge_rx.hpp"
 #include "obduck/crypto/crypto.hpp"
 #include "obduck/gauge_ui/burn_in.hpp"
 #include "obduck/gauge_ui/dictionary.hpp"
@@ -18,6 +19,7 @@
 #include "obduck/epoch_store/epoch_store.hpp"
 #include "obduck/epoch_store_nvs/nvs_epoch_cell.hpp"
 #include "obduck/link/link.hpp"
+#include "obduck/link_espnow/espnow_receive_link.hpp"
 #include "obduck/link_espnow/link_espnow.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/provisioning/bundle.hpp"
@@ -27,6 +29,8 @@
 #include "obduck/provisioning_flash/partition_storage.hpp"
 #include "obduck/radio_session/radio_session.hpp"
 #include "obduck/product_stack/product_stack.hpp"
+#include "obduck/product_stack/topic_plan.hpp"
+#include "obduck/rt_publisher/rt_publisher.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_transport/product_pump.hpp"
@@ -525,14 +529,44 @@ bool check_radio_session() {
     return sent == SendStatus::OK && g_rt_receiver.counters().accepted_rt == 1;
 }
 
+// Step 4b: the Hub's simulated publisher, and the Bridge's receiver building an event from a
+// dictionary that never parsed, which must carry no signal at all (invariant 1).
+obduck::gauge_ui::SignalDictionary g_bridge_dictionary;
+obduck::bridge_rx::BridgeReceiver g_bridge_receiver(g_bridge_dictionary, nullptr);
+obduck::usb_protocol::TelemetryEvent g_event;
+
+bool check_step_4b() {
+    obduck::rt_publisher::TopicPlan plan;
+    plan.topic_id = 1;
+    plan.group_count = 1;
+    plan.groups[0].members = 0x0001;
+    plan.groups[0].period_ms = 20;
+    obduck::rt_publisher::SimulatedTopic source;
+    if (!source.attach(plan)) {
+        return false;
+    }
+    obduck::wire::RtGroup groups[obduck::rt_publisher::MAX_GROUPS];
+    const std::size_t count = source.sample(0, groups, obduck::rt_publisher::MAX_GROUPS);
+    obduck::rt_publisher::TopicPlan refused;
+    const obduck::product_stack::PlanStatus status =
+        obduck::product_stack::topic_plan_from_dictionary(g_rt_body, 0, refused);
+    g_bridge_receiver.build_event(0, g_event);
+    ESP_LOGI(TAG, "rt_publisher: %u group(s) due; topic plan from nothing: %s; bridge_rx: %u signal(s)",
+             static_cast<unsigned>(count), obduck::product_stack::plan_status_name(status),
+             static_cast<unsigned>(g_event.signal_count));
+    return count == 1 && status != obduck::product_stack::PlanStatus::OK && g_event.signal_count == 0;
+}
+
 // Device-only components: referenced so the linker resolves them, not run, because they
 // need NVS and Wi-Fi initialised.
 bool check_device_radio() {
     volatile auto start = &obduck::link_espnow::EspNowLink::start;
     (void)start;
+    volatile auto receive_start = &obduck::link_espnow::EspNowReceiveLink::start;
+    (void)receive_start;
     volatile auto open = &obduck::epoch_store_nvs::NvsEpochCell::open;
     (void)open;
-    ESP_LOGI(TAG, "link_espnow, epoch_store_nvs: linked");
+    ESP_LOGI(TAG, "link_espnow (both links), epoch_store_nvs: linked");
     return true;
 }
 
@@ -554,6 +588,7 @@ const Check CHECKS[] = {
     {"gauge_ui", check_gauge_ui},
     {"provisioning", check_provisioning},
     {"radio_session", check_radio_session},
+    {"step_4b", check_step_4b},
     {"device_radio", check_device_radio},
 };
 

@@ -43,10 +43,11 @@ typedef struct _obduck_provisioning_ProvisioningBundle {
  string field invites a terminator or a normalisation that changes them. */
     obduck_provisioning_ProvisioningBundle_signal_dictionary_t signal_dictionary;
     /* A Gauge only. The KDF takes both device IDs, so the Gauge needs the Hub's. It does NOT
- get the Hub's radio MAC: that comes from the authenticated ProjectBeacon. */
+ get the Hub's radio MAC: that comes from the authenticated ProjectBeacon. A Hub's or a
+ Bridge's bundle leaves both empty. */
     obduck_provisioning_ProvisioningBundle_hub_device_id_t hub_device_id; /* 16 bytes */
     obduck_provisioning_ProvisioningBundle_hub_pair_root_t hub_pair_root; /* 32 bytes */
-    /* A Hub only. */
+    /* A Hub only. It lists the Gauges, never a Bridge. */
     pb_size_t roster_count;
     obduck_provisioning_RosterEntry roster[8];
 } obduck_provisioning_ProvisioningBundle;

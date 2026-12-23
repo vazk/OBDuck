@@ -1,4 +1,5 @@
 #include "obduck/usb_protocol/message_types.hpp"
+#include "obduck/usb_protocol/messages.hpp"
 
 namespace obduck {
 namespace usb_protocol {
@@ -87,6 +88,23 @@ bool is_hub_only(uint16_t message_type) {
         case MessageType::OPEN_LOG:
         case MessageType::READ_LOG_CHUNK:
         case MessageType::CLOSE_LOG:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool is_served_by(uint16_t message_type, uint32_t device_kind) {
+    if (!is_hub_only(message_type) || device_kind == DEVICE_ROLE_HUB) {
+        return true;
+    }
+    if (device_kind != DEVICE_ROLE_BRIDGE) {
+        return false;
+    }
+    switch (static_cast<MessageType>(message_type)) {
+        case MessageType::SUBSCRIBE_TELEMETRY:
+        case MessageType::UNSUBSCRIBE_TELEMETRY:
+        case MessageType::TELEMETRY_EVENT:
             return true;
         default:
             return false;

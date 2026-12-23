@@ -16,7 +16,8 @@
 # canonical text, and today's is 1.8 KB. The dictionary model bounds every field but `source`,
 # so this is a ceiling with headroom rather than a derived maximum.
 #
-# roster is 8 entries: a project has 2 to 8 Gauges (PROJECT.md).
+# roster is 8 entries: a project has 2 to 8 Gauges (PROJECT.md). A receive-only Bridge is not
+# a roster entry (D-069), so it takes none of them.
 #
 # hardware matches BundleManifest.target_hardware in usb.options, so one value has one size.
 

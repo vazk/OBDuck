@@ -3,7 +3,9 @@
 //   node dist/provisioning/provision_cli.js init --project ~/.obduck/bench --channel 6
 //   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role gauge --name gauge-1 --port /dev/cu.usbmodem2101
 //   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role hub --port /dev/cu.usbmodem101
+//   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role bridge --name bridge-1 --port /dev/cu.usbmodem3101
 //   node dist/provisioning/provision_cli.js status --port /dev/cu.usbmodem101
+//   node dist/provisioning/provision_cli.js watch --port /dev/cu.usbmodem3101
 //
 // Everything printed is non-secret by construction: keys never leave `ProjectStore` except
 // into the bundle, and the device's `human_detail` names a rule, never a value. D-060: the
@@ -13,10 +15,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
-import type { BundleManifest, HelloResponse } from "../protocol/messages";
-import { DEVICE_ROLE, PROVISIONING_STATE } from "../protocol/usb_constants";
+import type {
+    BundleManifest,
+    GetStatusResponse,
+    HelloResponse,
+    SubscribeTelemetryResponse
+} from "../protocol/messages";
+import { DETAIL_CODE, DEVICE_ROLE, PROVISIONING_STATE } from "../protocol/usb_constants";
 import {
     BUNDLE_FORMAT_VERSION,
+    build_bridge_bundle,
     build_gauge_bundle,
     build_hub_bundle
 } from "./bundle_builder";
@@ -24,6 +32,7 @@ import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
 import { bytes_of_hex, hex_of, ProjectStore } from "./project_store";
 import type { DeviceRecord } from "./project_store";
 import {
+    DeviceRefusedError,
     LinkLostError,
     NotProductPortError,
     PendingTransactionError,
@@ -31,6 +40,7 @@ import {
 } from "./provision_session";
 import type { DeviceLink, ProvisionPlan, SessionOptions } from "./provision_session";
 import { SerialLink } from "./serial_link";
+import { format_event, read_dictionary_labels } from "./telemetry_view";
 
 export const DEFAULT_DICTIONARY_PATH = resolve(
     __dirname,
@@ -83,6 +93,9 @@ const role_name = (kind: number): string => {
     }
     if (kind === DEVICE_ROLE.GAUGE) {
         return "gauge";
+    }
+    if (kind === DEVICE_ROLE.BRIDGE) {
+        return "bridge";
     }
     return `kind-${String(kind)}`;
 };
@@ -185,6 +198,89 @@ const run_status = async (args: Arguments, link: DeviceLink): Promise<void> => {
     }
 };
 
+const describe_status = (status: GetStatusResponse): string => {
+    const report = status.report;
+    if (report === null) {
+        return "status: no report";
+    }
+    return [
+        `streaming=${report.streaming ? "yes" : "no"}`,
+        `configuration_fault=${report.configuration_fault ? "yes" : "no"}`,
+        `storage_fault=${report.storage_fault ? "yes" : "no"}`,
+        `dictionary=${hex_of(report.dictionary_sha256) || "none"}`,
+        `uptime=${(report.uptime_us / 1e6).toFixed(1)}s`
+    ].join(" ");
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * `watch`: subscribes and prints live values with their ages and the dictionary identity
+ * (MVP step 4b). The values are the device's: a Bridge carries the Hub's times and ages
+ * unchanged and marks a group stale itself (D-069). Values are named from the local canonical
+ * dictionary, and the subscription names its SHA-256, so a device holding another dictionary
+ * refuses instead of sending values this tool would mislabel (invariant 1).
+ */
+const run_watch = async (args: Arguments, link: DeviceLink): Promise<number> => {
+    const labels = read_dictionary_labels(await load_dictionary(args));
+    const hz = Number(string_flag(args, "hz", "5"));
+    const seconds = Number(string_flag(args, "seconds", "0"));
+    if (!Number.isInteger(hz) || hz < 1 || hz > 50) {
+        throw new Error("--hz must be 1 to 50");
+    }
+
+    const session = new ProvisionSession(link, session_options(args));
+    let stopping = false;
+    const stop = (): void => {
+        stopping = true;
+    };
+    process.once("SIGINT", stop);
+    try {
+        const hello = await session.connect();
+        write_line(`device: ${describe_hello(hello)}`);
+        if (hello.provisioning_state === PROVISIONING_STATE.FACTORY) {
+            write_line("the device is not provisioned, so it has no dictionary and no telemetry");
+            return 6;
+        }
+        write_line(`status: ${describe_status(await session.get_status())}`);
+
+        let events = 0;
+        session.on_telemetry((event) => {
+            events += 1;
+            write_line(format_event(event, labels));
+        });
+        let granted: SubscribeTelemetryResponse;
+        try {
+            granted = await session.subscribe_telemetry(hz, labels.identity);
+        } catch (error: unknown) {
+            if (error instanceof DeviceRefusedError && error.detail_code === DETAIL_CODE.DICTIONARY_MISMATCH) {
+                write_line(
+                    `the device holds a different dictionary from ${labels.name} ` +
+                        `(${hex_of(labels.identity)}); pass the project's with --dictionary, or re-provision`
+                );
+                return 7;
+            }
+            throw error;
+        }
+        write_line(
+            `dictionary ${labels.name} ${hex_of(granted.dictionary_sha256)}, ` +
+                `${String(granted.granted_hz)} Hz granted; times and ages are the Hub's`
+        );
+
+        const deadline = seconds > 0 ? Date.now() + seconds * 1000 : Number.POSITIVE_INFINITY;
+        while (!stopping && Date.now() < deadline) {
+            await sleep(50);
+        }
+        session.on_telemetry(null);
+        await session.unsubscribe_telemetry().catch(() => undefined);
+        write_line(`watched ${String(events)} event(s)`);
+        return 0;
+    } finally {
+        process.removeListener("SIGINT", stop);
+        await session.close();
+    }
+};
+
 const run_provision = async (args: Arguments, make_link: (path: string) => DeviceLink): Promise<void> => {
     const store = await ProjectStore.open(string_flag(args, "project"));
     const role = string_flag(args, "role");
@@ -219,8 +315,22 @@ const run_provision = async (args: Arguments, make_link: (path: string) => Devic
         record.hardware = hello.hardware_revision;
         record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
         bundle = build_hub_bundle(project_material(store, dictionary), hub_roster(store), hello.hardware_revision);
+    } else if (role === "bridge") {
+        // D-069: the receive-only Bridge. Not in the Hub's roster, so adding one bumps no
+        // revision and needs no Hub re-provisioning; it is provisioned at the current one.
+        if (hello.device_kind !== DEVICE_ROLE.BRIDGE) {
+            throw new Error(`the device on ${port} is a ${role_name(hello.device_kind)}, not a Bridge`);
+        }
+        record = store.bridge(string_flag(args, "name"));
+        record.hardware = hello.hardware_revision;
+        record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
+        bundle = build_bridge_bundle(
+            project_material(store, dictionary),
+            { device_id: bytes_of_hex(record.device_id_hex) },
+            hello.hardware_revision
+        );
     } else {
-        throw new Error(`--role must be hub or gauge, not ${role}`);
+        throw new Error(`--role must be hub, gauge or bridge, not ${role}`);
     }
     await store.save();
 
@@ -261,8 +371,9 @@ const run_provision = async (args: Arguments, make_link: (path: string) => Devic
 const usage = (): void => {
     write_line("usage:");
     write_line("  provision_cli init --project <dir> [--channel 6]");
-    write_line("  provision_cli provision --project <dir> --role hub|gauge [--name <gauge-name>] --port <path> [--replace-pending] [--dictionary <path>]");
+    write_line("  provision_cli provision --project <dir> --role hub|gauge|bridge [--name <device-name>] --port <path> [--replace-pending] [--dictionary <path>]");
     write_line("  provision_cli status --port <path>");
+    write_line("  provision_cli watch --port <path> [--hz 5] [--seconds N] [--dictionary <path>]");
 };
 
 export const run_cli = async (argv: readonly string[], make_link: (path: string) => DeviceLink): Promise<number> => {
@@ -285,6 +396,8 @@ export const run_cli = async (argv: readonly string[], make_link: (path: string)
             case "provision":
                 await run_provision(args, make_link);
                 return 0;
+            case "watch":
+                return await run_watch(args, make_link(string_flag(args, "port")));
             default:
                 usage();
                 return args.command === "help" ? 0 : 2;

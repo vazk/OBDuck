@@ -44,6 +44,10 @@ class BoardForBuildTests(unittest.TestCase):
         self.assertEqual(flash_board.board_for_build("build/protocol_bench_a"), "bench")
         self.assertEqual(flash_board.board_for_build("build/protocol_bench_b/"), "bench")
 
+    def test_a_bridge_build_is_for_the_board_its_mac_names(self):
+        self.assertEqual(flash_board.board_for_build("build/fw_bridge"), "bridge")
+        self.assertEqual(flash_board.board_for_build("build/fw_bridge_log/"), "bridge")
+
 
 class PortSelectionTests(unittest.TestCase):
     def test_only_the_built_in_port_counts_as_usb_serial_jtag(self):
@@ -169,6 +173,56 @@ class BenchFlashTests(unittest.TestCase):
         written = "".join(call.args[0] for call in stderr.write.call_args_list)
         self.assertIn("28:84:85:B0:8A:E4", written)
         self.assertIn("44BD8D7C2E04", written)
+
+
+class BridgeFlashTests(unittest.TestCase):
+    """fw_bridge goes onto the same Nano board as the Hub, and it is reached through its
+    built-in port like the Gauge. With a Gauge and a Hub on the same laptop, only a MAC says
+    which board is meant (D-069, D-070)."""
+
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory()
+        self.build = os.path.join(self.root.name, "fw_bridge")
+        os.makedirs(self.build)
+        with open(os.path.join(self.build, "flash_args"), "w", encoding="utf-8") as handle:
+            handle.write("0x0 bootloader/bootloader.bin\n")
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def test_a_bridge_build_needs_a_mac(self):
+        with mock.patch.object(flash_board, "list_ports") as list_ports, \
+                mock.patch("sys.stderr"):
+            self.assertEqual(flash_board.main([self.build]), 2)
+            list_ports.assert_not_called()
+
+    def test_a_bridge_build_onto_the_board_running_the_bench_is_reset_through_its_built_in_port(self):
+        bench_b = Port("/dev/cu.usbmodem3101", 0x303A, 0x1001, "24:58:7C:DE:01:02")
+        with mock.patch.object(flash_board, "list_ports", return_value=[GAUGE, HUB_SLCAN, HUB_SECOND, bench_b]), \
+                mock.patch.object(flash_board, "touch") as touch, \
+                mock.patch.object(flash_board, "esptool", return_value=0) as esptool, \
+                mock.patch("sys.stdout"):
+            self.assertEqual(flash_board.main([self.build, "--mac", "24:58:7c:de:01:02"]), 0)
+        touch.assert_not_called()
+        esptool.assert_called_once_with(self.build, bench_b.device, "default_reset")
+
+    def test_a_bridge_build_onto_a_board_running_fw_hub_goes_through_its_bootloader(self):
+        listings = [[GAUGE, HUB_SLCAN, HUB_SECOND], [GAUGE], [GAUGE, HUB_BOOTLOADER]]
+        with mock.patch.object(flash_board, "list_ports", side_effect=listings), \
+                mock.patch.object(flash_board, "touch"), \
+                mock.patch.object(flash_board, "esptool", return_value=0) as esptool, \
+                mock.patch.object(flash_board.time, "sleep"), \
+                mock.patch("sys.stdout"):
+            self.assertEqual(flash_board.main([self.build, "--mac", "44:bd:8d:7c:2e:04"]), 0)
+        esptool.assert_called_once_with(self.build, HUB_BOOTLOADER.device, "no_reset")
+
+    def test_a_bridge_build_by_port_alone_is_flashed_through_it(self):
+        # A board put into its bootloader by hand.
+        with mock.patch.object(flash_board, "list_ports") as list_ports, \
+                mock.patch.object(flash_board, "esptool", return_value=0) as esptool:
+            self.assertEqual(flash_board.main([self.build, "--port", "/dev/cu.usbmodem9"]), 0)
+            list_ports.assert_not_called()
+        esptool.assert_called_once_with(self.build, "/dev/cu.usbmodem9", "no_reset")
 
 
 if __name__ == "__main__":

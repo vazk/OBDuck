@@ -52,12 +52,13 @@ export interface ProvisioningBundle {
   signal_dictionary: Uint8Array;
   /**
    * A Gauge only. The KDF takes both device IDs, so the Gauge needs the Hub's. It does NOT
-   * get the Hub's radio MAC: that comes from the authenticated ProjectBeacon.
+   * get the Hub's radio MAC: that comes from the authenticated ProjectBeacon. A Hub's or a
+   * Bridge's bundle leaves both empty.
    */
   hub_device_id: Uint8Array;
   /** 32 bytes */
   hub_pair_root: Uint8Array;
-  /** A Hub only. */
+  /** A Hub only. It lists the Gauges, never a Bridge. */
   roster: RosterEntry[];
 }
 

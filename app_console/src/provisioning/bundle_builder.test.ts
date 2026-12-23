@@ -17,8 +17,8 @@ import {
     string_field
 } from "../protocol/vector_corpus";
 import type { JsonValue } from "../protocol/vector_corpus";
-import { build_gauge_bundle, build_hub_bundle } from "./bundle_builder";
-import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
+import { build_bridge_bundle, build_gauge_bundle, build_hub_bundle } from "./bundle_builder";
+import type { BridgeRecord, GaugeRecord, ProjectMaterial } from "./bundle_builder";
 
 const vector = load_vector("provisioning_bundle_v1.json");
 const accepted = as_array(field_of(vector, "cases"));
@@ -69,6 +69,19 @@ const hub_inputs = (): { project: ProjectMaterial; roster: GaugeRecord[]; hardwa
     };
 };
 
+// A Bridge's bundle carries no Hub ID (D-069), so the vector's fields name none. The project
+// still has one, reserved at creation; any non-zero ID other than the Bridge's own stands in.
+const PROJECT_HUB_ID = bytes_from_hex("404142434445464748494a4b4c4d4e4f");
+
+const bridge_inputs = (): { project: ProjectMaterial; bridge: BridgeRecord; hardware: string } => {
+    const fields = field_of(case_named("bridge_bundle"), "fields");
+    return {
+        project: project_from(fields, PROJECT_HUB_ID),
+        bridge: { device_id: hex(fields, "device_id_hex") },
+        hardware: string_field(fields, "hardware")
+    };
+};
+
 describe("the builder reproduces the protoc bytes the firmware accepts", () => {
     it("builds a Gauge's bundle byte for byte", () => {
         const { project, gauge, hardware } = gauge_inputs();
@@ -84,10 +97,17 @@ describe("the builder reproduces the protoc bytes the firmware accepts", () => {
         );
     });
 
+    it("builds a receive-only Bridge's bundle byte for byte, with no pairwise material", () => {
+        const { project, bridge, hardware } = bridge_inputs();
+        expect(hex_from_bytes(build_bridge_bundle(project, bridge, hardware))).toBe(
+            string_field(case_named("bridge_bundle"), "encoded_hex")
+        );
+    });
+
     it("covers every accepted case in the vector", () => {
         // A case added to the file without a builder test here would prove nothing.
         expect(accepted.map((entry) => string_field(entry, "name")).sort()).toEqual(
-            ["gauge_bundle", "hub_bundle_with_two_gauges"]
+            ["bridge_bundle", "gauge_bundle", "hub_bundle_with_two_gauges"]
         );
     });
 });
@@ -140,6 +160,22 @@ describe("the builder refuses at the desk what the device would refuse at commit
         expect(() => build_hub_bundle(project, [{ ...first, factory_mac: group_mac }], hardware)).toThrow(
             /unicast/u
         );
+    });
+
+    it("refuses a Bridge with the Hub's ID, a bad ID, or a bad project", () => {
+        const { project, bridge, hardware } = bridge_inputs();
+        expect(() => build_bridge_bundle(project, { device_id: project.hub_device_id }, hardware)).toThrow(
+            /Hub's ID/u
+        );
+        expect(() => build_bridge_bundle(project, { device_id: new Uint8Array(16) }, hardware)).toThrow(
+            RangeError
+        );
+        expect(() => build_bridge_bundle({ ...project, espnow_channel: 12 }, bridge, hardware)).toThrow(
+            RangeError
+        );
+        expect(() =>
+            build_bridge_bundle({ ...project, broadcast_key: new Uint8Array(32) }, bridge, hardware)
+        ).toThrow(RangeError);
     });
 
     it("refuses a hardware string the firmware's field cannot hold", () => {

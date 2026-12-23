@@ -41,6 +41,18 @@ valid* (D-048, invariant 6). Both checks run before the payload is parsed and be
 is touched, so a refusal cannot depend on the contents of a message the caller was not allowed
 to send. `usb_authority_v1.json` pins the table; the Console runs the same file.
 
+**Which device serves a Hub-only type** is `is_served_by()`. A Hub serves all of them. The
+receive-only Bridge (D-069) serves the telemetry subscription - `SubscribeTelemetry`,
+`UnsubscribeTelemetry`, `TelemetryEvent` - from the Hub's radio broadcast, and refuses every
+other Hub-only type, `ExecuteCommand` first, as `UNSUPPORTED` with detail `HUB_ONLY`. A Gauge
+serves none. The vector's `hub_only` column is unchanged; the Bridge exception is this
+function's, and `usb_dispatcher_test` covers it.
+
+**The live half of `GetStatus`** - whether RT is flowing, a fault found after boot, the uptime -
+comes from an optional injected `StatusSource`, because only the running application knows it.
+A reconnect discards a telemetry event the previous connection never collected by taking it,
+the consumer's own operation, because the producer keeps publishing across the reconnect.
+
 ## What it deliberately does not own
 
 - **Crypto.** The whole-object digest arrives through the `Digest` interface in

@@ -103,6 +103,26 @@ describe("ProjectStore records", () => {
         expect(store.pair_root_of(second).equals(store.pair_root_of(first))).toBe(false);
     });
 
+    it("gives a new Bridge a fresh ID and no pair root, and leaves the revision alone", async () => {
+        // D-069: the Hub's roster does not list a Bridge, so adding one changes nothing any
+        // other device holds. The Bridge is provisioned at the project's current revision.
+        const store = await ProjectStore.create(join(await scratch_directory(), "bench"), 6);
+        store.gauge("gauge-1");
+        const revision = store.revision;
+
+        const bridge = store.bridge("bridge-1");
+        expect(store.revision).toBe(revision);
+        expect(bridge.role).toBe("bridge");
+        expect(bridge.pair_root_ref).toBeNull();
+        expect(bridge.device_id_hex).toMatch(/^[0-9a-f]{32}$/u);
+        expect(bridge.device_id_hex).not.toBe(store.document.hub_device_id_hex);
+        expect(() => store.pair_root_of(bridge)).toThrow(/no pair root/u);
+        expect(store.bridge("bridge-1")).toBe(bridge);
+        expect(store.gauges().map((record) => record.name)).toEqual(["gauge-1"]);
+        expect(() => store.gauge("bridge-1")).toThrow(/not a Gauge/u);
+        expect(() => store.bridge("gauge-1")).toThrow(/not a Bridge/u);
+    });
+
     it("binds the Hub to the ID reserved when the project was created", async () => {
         const store = await ProjectStore.create(join(await scratch_directory(), "bench"), 6);
         const hub = store.hub_record();

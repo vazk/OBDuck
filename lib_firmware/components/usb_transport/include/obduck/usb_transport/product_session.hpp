@@ -27,6 +27,8 @@
 // someone happens to power-cycle it.
 //
 // Threading: every method is called from one task. A device's pump task owns the session.
+// Telemetry events are produced on another task through the dispatcher's TelemetryPublisher,
+// which is single-producer, single-consumer and lock-free; service() is its consumer.
 
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
@@ -63,7 +65,9 @@ public:
     // persistence across reconnects).
     void set_connected(bool connected);
 
-    // Periodic work: retries a reply still waiting for queue space.
+    // Periodic work: retries a reply still waiting for queue space, then sends the newest
+    // telemetry event to a subscribed Console. An event goes only when no reply is waiting,
+    // so replies keep their order, and one the queue cannot take is dropped.
     void service();
 
     // True once the device may restart: the commit response entered the transmit queue, or
@@ -81,10 +85,17 @@ public:
         return dropped_replies_;
     }
 
+    // Telemetry events the transmit queue had no room for. Dropped, never held: the next one
+    // is current state (docs/17 § Live telemetry and commands).
+    uint32_t dropped_events() const {
+        return dropped_events_;
+    }
+
 private:
     void dispatch(const usb_protocol::ReceiveOutcome& outcome);
     void transmit(const usb_protocol::Dispatcher::Reply& reply);
     void hold(const usb_protocol::Dispatcher::Reply& reply);
+    void send_pending_event();
 
     usb_protocol::Dispatcher& dispatcher_;
     ByteOutput& output_;
@@ -92,10 +103,12 @@ private:
     usb_protocol::PeerContext peer_;
 
     uint8_t held_[usb_protocol::MAX_WIRE_RECORD_SIZE] = {};
+    uint8_t event_[usb_protocol::MAX_WIRE_RECORD_SIZE] = {};
     std::size_t held_length_ = 0;
     bool held_activation_ = false;
     bool restart_due_ = false;
     uint32_t dropped_replies_ = 0;
+    uint32_t dropped_events_ = 0;
 };
 
 }  // namespace usb_transport

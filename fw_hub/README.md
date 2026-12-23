@@ -5,7 +5,7 @@ sole legitimate `rt` publisher, the run logger, and the network manager. See D-0
 for the naming, and [`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 1 for
 the component inventory.
 
-**MVP target.** Built across steps 1, 2, 5, 7 and 8 of
+**MVP target.** Built across steps 1, 2, 4b, 5, 7 and 8 of
 [`../rollout/MVP-PLAN.md`](../rollout/MVP-PLAN.md).
 
 This application stays thin. Acquisition, dictionary, transport, manager, security and logger
@@ -20,9 +20,11 @@ never starts logging or changes CAN transmit mode.
 
 ## What this build does today
 
-Step 1's receive half: passive CAN capture over SLCAN. And R3's provisioning: the Console
+Step 1's receive half: passive CAN capture over SLCAN. R3's provisioning: the Console
 product protocol on the second USB interface, the active configuration and an in-flash staging
-slot on their own partitions, and a restart into a newly committed configuration.
+slot on their own partitions, and a restart into a newly committed configuration. And step
+4b's radio: RT from a simulated source and the two beacons, under the provisioned broadcast
+key, for the receive-only Bridge (see *Radio* below).
 
 - The TWAI controller on GPIO4 (TX) and GPIO5 (RX) feeds an SN65HVD230. The record is
   [`../hardware/mvp-hub/pin-budget.md`](../hardware/mvp-hub/pin-budget.md).
@@ -42,8 +44,9 @@ slot on their own partitions, and a restart into a newly committed configuration
   It does not change CAN state: the dispatcher answers `SetCanMode` and `SetDiagnosticPoller`
   `UNSUPPORTED` in this build, and nothing in the product path reaches `can`.
 
-Not yet: the `TX_ENABLE` gate and modes 1 and 2, and any decoding (step 2). The configuration
-is stored and identified but not yet used: the radio and the telemetry plan are step 5.
+Not yet: the `TX_ENABLE` gate and modes 1 and 2, and any decoding (step 2). The radio
+publishes simulated values, not the bus: the runtime telemetry plan is step 2's, and the
+Gauges' fan-out, join and pairwise ctl are step 5's.
 
 ## Layout
 
@@ -54,9 +57,10 @@ sdkconfig.defaults    applied on first configure; sdkconfig itself is generated 
 sdkconfig.diagnostics overlay for the diagnostics build (below)
 main/
   hub_main.cpp        wiring: TWAI -> SLCAN session -> USB, and the product stack onto its port
+  hub_radio.cpp       step 4b: NVS epoch, ESP-NOW, the RT publisher task, GetStatus's live half
   hub_usb.cpp         TinyUSB descriptors and the two CDC interfaces
   board_pins.hpp      the pin map, the hardware string and whether the TX gate is fitted
-  Kconfig.projbuild   which protocol the second USB interface carries
+  Kconfig.projbuild   which protocol the second USB interface carries; the simulated hold
   idf_component.yml   esp_tinyusb and tinyusb, pinned exactly (see ../versions.json)
 ```
 
@@ -109,7 +113,8 @@ No CAN tool can reach the Hub in this build.
 
 When you need the status lines and `ESP_LOG` output on a port, build the diagnostics variant.
 The second interface becomes the log and the product protocol is not reachable, so a Hub
-running this image cannot be provisioned; flash the default image for that.
+running this image cannot be provisioned; flash the default image for that. It still loads
+the active configuration, so a provisioned Hub publishes RT and its radio status line shows.
 
 ```
 idf.py -C fw_hub -B build/fw_hub_log -DSDKCONFIG=$PWD/build/fw_hub_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
@@ -132,7 +137,10 @@ node app_console/dist/provisioning/provision_cli.js init --project ~/.obduck/ben
 ```
 
 Then one command per device. Gauges first: the Hub's bundle carries the roster, so the Hub
-goes last (`docs/17`). The tool identifies which device is on the port from its `Hello`.
+goes last (`docs/17`). A receive-only Bridge can be added at any point, with `--role bridge
+--name bridge-1`: it is not in the roster, so it changes nothing the Hub holds and bumps no
+revision (D-069, `fw_bridge/README.md`). The tool identifies which device is on the port from
+its `Hello`.
 
 ```
 node app_console/dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role gauge --name gauge-1 --port /dev/cu.usbmodemXXXX
@@ -161,14 +169,51 @@ real flash, which is what this bring-up is for.
 bus is stalled for a few tens of milliseconds at a time while they run; CAN frames can drop
 during provisioning, which happens on the bench, not while driving.
 
+## Radio
+
+MVP step 4b (D-069). With a valid active configuration, the Hub starts publishing as the last
+step of `app_main`, after CAN is up listen-only (D-049):
+
+- **RT**, one topic, from a simulated source: anonymous 0..100 waveforms for every active
+  signal in the provisioned dictionary, each acquisition group at its declared rate and
+  carrying its own age, protected under the provisioned broadcast key. `rt_publisher` decides
+  what is sent and when; `product_stack` reads the plan out of the dictionary with the parser
+  provisioning already injects, so `fw_hub` itself never depends on `gauge_ui`.
+- **`ProjectBeacon` and `StatusBeacon`** at once, then every second. The `StatusBeacon` says
+  streaming and CAN mode listen-only, always: starting RT never enables bus transmission.
+- **One group held stale.** The simulated source stops publishing one acquisition group for
+  10 s of every 30 s, the last group the dictionary declares by default, while the others
+  carry on. That is step 4b's invariant 2 check on the receiving side. `idf.py menuconfig` →
+  *OBDuck Hub* → *Simulated RT source* changes it; 0 seconds turns it off.
+
+Everything comes from the bundle: the channel, the project and stable IDs, the key and the
+dictionary. The bench's test keys are not in this image (D-060). The epoch is persisted in
+NVS, namespace `obduck_hub`, before the first frame (D-045); the NVS partition is never erased
+by the firmware, because a lost epoch would repeat nonces under the provisioned key. The
+roster's pair roots are stored but unused: pairwise ctl is step 5's.
+
+`dict_id` is fixed at 1. `docs/14-wire-format.md` binds it to the dictionary hash in the
+`JoinAccept`, and MVP has no join yet; receivers bind it to the hash in the `ProjectBeacon`,
+as the protocol bench does. The receive-only Bridge does exactly that (`fw_bridge/README.md`).
+
+**A Hub with no valid configuration does not start Wi-Fi**, so it transmits nothing. `Hello`
+and `GetStatus` report the factory state with `streaming` off, and the log says
+`not provisioned: the radio stays off and nothing is transmitted`. A configuration whose
+dictionary gives nothing to publish keeps the radio off and reports `configuration_fault`.
+
+The status line every 10 seconds adds `radio: publishing, rt ... frames ... groups, beacons
+.../..., send failures ...`, or why the radio is off. The diagnostics build now also loads the
+configuration and runs the radio, so that line can be watched; its product protocol is still
+unreachable. The image is about 875 kB of the 1 MB factory partition.
+
 ## Build and flash
 
 ```
 make firmware-build
 ```
 
-from the repository root builds this application, `fw_gauge` and the compile check with the
-ESP-IDF version pinned in [`../versions.json`](../versions.json). The first configure fetches
+from the repository root builds this application, `fw_gauge`, `fw_bridge` and the compile
+check with the ESP-IDF version pinned in [`../versions.json`](../versions.json). The first configure fetches
 esp_tinyusb and tinyusb from the Espressif component registry, so it needs the network once.
 After changing `sdkconfig.defaults` or `partitions.csv`, delete `fw_hub/sdkconfig`.
 

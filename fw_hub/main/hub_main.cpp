@@ -1,9 +1,14 @@
-// Hub (device A) application entry point. MVP-PLAN.md step 1: passive CAN capture over SLCAN.
+// Hub (device A) application entry point. MVP-PLAN.md step 1, passive CAN capture over SLCAN,
+// and step 4b, RT from a simulated source over the radio (hub_radio.hpp).
 //
-// Keep this file thin. It wires three things together and decides nothing:
+// Keep this file thin. It wires these things together and decides nothing:
 //
 //   TWAI controller  ->  receive queue  ->  can_rx task  ->  slcan::Session  ->  SLCAN CDC
 //   SLCAN CDC  ->  TinyUSB task  ->  slcan::Session  ->  can::Bus  ->  TWAI controller
+//   active bundle  ->  hub_radio  ->  rt_publisher  ->  radio_session  ->  ESP-NOW
+//
+// The radio shares nothing with the CAN path: it reads the provisioned dictionary, not the
+// bus, until step 2 defines the runtime telemetry plan (D-068, D-069).
 //
 // Every rule about what may be transmitted lives in lib_firmware `can` and `slcan`, where it
 // is host-tested. Anything written here instead is code that can only be tested on hardware
@@ -17,6 +22,7 @@
 // product_stack component holds no path to `can` at all.
 
 #include "board_pins.hpp"
+#include "hub_radio.hpp"
 #include "hub_usb.hpp"
 
 #include "obduck/can/bus.hpp"
@@ -94,6 +100,22 @@ const char* reset_reason_name(esp_reset_reason_t reason) {
 
 uint32_t frames_received = 0;
 uint32_t frames_dropped = 0;
+
+#if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
+// The diagnostics build has no product interface, but the product stack still loads the
+// active configuration so the radio runs and its log can be watched. Its replies go nowhere.
+class DiscardOutput final : public obduck::usb_transport::ByteOutput {
+public:
+    bool queue(const uint8_t* bytes, std::size_t length) override {
+        (void)bytes;
+        (void)length;
+        return true;
+    }
+    void flush() override {}
+};
+
+DiscardOutput discard_output;
+#endif
 
 // No gate is fitted, so there is no sense input and no permission to transmit. Fitting the
 // gate means reading its sense GPIO here, and the assertion makes that impossible to skip.
@@ -175,6 +197,7 @@ void status_task(void* argument) {
                  (status.error_warning || status.error_passive || status.bus_off) ? "" : " none",
                  obduck_hub::usb::slcan_connected() ? "connected" : "absent",
                  reset_reason_name(last_reset_reason));
+        obduck_hub::radio::log_status();
     }
 }
 
@@ -213,6 +236,25 @@ extern "C" void app_main(void) {
     identity.serial_number = serial_from_mac();
     session = new (session_storage) obduck::slcan::Session(*bus, identity, write_to_slcan, nullptr);
 
+    // Before USB starts, because the task that answers requests must exist before the first
+    // byte can arrive. It also hands the radio the active configuration. A failure here is
+    // logged; SLCAN still starts.
+    obduck::product_stack::Config product;
+    product.device_kind = obduck::usb_protocol::DEVICE_ROLE_HUB;
+    product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
+    product.hardware = obduck_hub::board::HARDWARE_STRING;
+    product.task_name = "hub_product";
+    product.on_configuration = &obduck_hub::radio::on_configuration;
+    product.status_source = &obduck_hub::radio::status_source();
+#if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
+    product.output = &discard_output;
+#else
+    product.output = &obduck_hub::usb::product_output();
+#endif
+    if (!obduck::product_stack::start(product)) {
+        ESP_LOGE(TAG, "product protocol did not start");
+    }
+
 #if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     // Diagnostics build: no product protocol, the second interface is the log.
     if (!obduck_hub::usb::start(on_slcan_bytes, nullptr, nullptr)) {
@@ -220,17 +262,6 @@ extern "C" void app_main(void) {
         return;
     }
 #else
-    // Before USB starts, because the task that answers requests must exist before the first
-    // byte can arrive. A failure here is logged; SLCAN still starts.
-    obduck::product_stack::Config product;
-    product.device_kind = obduck::usb_protocol::DEVICE_ROLE_HUB;
-    product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
-    product.hardware = obduck_hub::board::HARDWARE_STRING;
-    product.task_name = "hub_product";
-    product.output = &obduck_hub::usb::product_output();
-    if (!obduck::product_stack::start(product)) {
-        ESP_LOGE(TAG, "product protocol did not start");
-    }
     if (!obduck_hub::usb::start(on_slcan_bytes, &obduck::product_stack::received,
                                 &obduck::product_stack::line_state)) {
         ESP_LOGE(TAG, "USB did not start; no SLCAN or product interface");
@@ -242,9 +273,13 @@ extern "C" void app_main(void) {
     xTaskCreate(status_task, "hub_status", 4096, nullptr, 2, nullptr);
 
     ESP_LOGI(TAG, "OBDuck Hub - passive CAN capture over SLCAN, product protocol on the "
-                  "second interface");
+                  "second interface, simulated RT on the radio");
     ESP_LOGI(TAG, "can mode %s at power-on; tx gate %s; CAN TX GPIO%d, RX GPIO%d",
              obduck::can::mode_name(bus->mode()),
              obduck_hub::board::TX_GATE_FITTED ? "fitted" : "NOT FITTED, modes 1 and 2 refused",
              obduck_hub::board::CAN_TX_GPIO, obduck_hub::board::CAN_RX_GPIO);
+
+    // Last: RT starts automatically once the safe startup above is done (D-049). It never
+    // touches CAN, and a Hub with no valid configuration does not start the radio at all.
+    obduck_hub::radio::start();
 }

@@ -1,0 +1,15 @@
+# Defaults applied on first configure. `sdkconfig` itself is generated and gitignored, so a
+# change here reaches an existing checkout only after that file is deleted.
+#
+# Keep this file to settings the Bridge actually needs.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# The factory app and the three provisioning partitions (partitions.csv).
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The S3's built-in USB-Serial-JTAG port carries the Console product protocol (main/bridge_usb.hpp,
+# D-070), so the ESP-IDF console must not write to it as well. The log goes to UART0.
+# sdkconfig.diagnostics gives the USB port to the log instead.
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

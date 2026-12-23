@@ -74,6 +74,16 @@ add_subdirectory(components/usb_transport)
 # publicly, and after gauge_ui, whose parser its test uses.
 add_subdirectory(components/provisioning)
 
+# MVP step 4b (D-069): the Hub's RT publication from a simulated source, and the receive-only
+# Bridge's decode and freshness. Both run over link_loopback; the publisher links no display
+# component, the Bridge's receiver uses gauge_ui's dictionary and freshness tracking.
+add_subdirectory(components/rt_publisher)
+
+# Only product_stack's host-buildable half: the Hub's RT plan from its dictionary, through the
+# parser provisioning already injects. The rest of product_stack is device-only.
+add_subdirectory(components/product_stack)
+add_subdirectory(components/bridge_rx)
+
 # The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host
 # tests run with everything else, but kept outside components/ so that no product build can
 # find it: it carries the committed vectors' public test keys, which D-060 keeps out of every

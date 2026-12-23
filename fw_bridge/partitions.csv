@@ -1,0 +1,22 @@
+# Bridge partition table: the Hub's, offset for offset.
+#
+# The Bridge is the same ESP32-S3-MINI Nano board as the Hub, and the protocol bench's second
+# board before that (D-037, D-069). The bench's table is a prefix of this one, so moving the
+# board between the bench and fw_bridge leaves the prov_* partitions where they were. The
+# factory app is 1 MB; the Bridge's image is about 800 kB with Wi-Fi.
+#
+# Sizing, from the bundle limit in schema/provisioning.options:
+#   obduck_provisioning_ProvisioningBundle_size   = 8883 bytes (nanopb's worst case)
+#   a configuration slot (provisioning::ConfigStore): 52 header + 8883 = 8935 -> 3 sectors
+#   staging: 1 metadata sector + 3 data sectors (8883 bytes fit in 12288)
+#
+# lib_firmware/components/product_stack asserts these at compile time and at boot, so a table that
+# shrinks is a build or a storage fault, not corruption.
+#
+# Name,        Type, SubType, Offset,   Size,    Flags
+nvs,           data, nvs,     0x9000,   0x6000,
+phy_init,      data, phy,     0xf000,   0x1000,
+factory,       app,  factory, 0x10000,  0x100000,
+prov_a,        data, 0x40,    0x110000, 0x3000,
+prov_b,        data, 0x40,    0x113000, 0x3000,
+prov_stage,    data, 0x41,    0x116000, 0x4000,

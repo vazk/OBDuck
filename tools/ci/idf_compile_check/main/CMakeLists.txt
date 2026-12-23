@@ -29,4 +29,6 @@ idf_component_register(
         epoch_store
         epoch_store_nvs
         link_espnow
+        rt_publisher
+        bridge_rx
 )

@@ -310,7 +310,7 @@ class Fixture {
 public:
     explicit Fixture(TransportOrigin origin = TransportOrigin::LOCAL_USB,
                      uint32_t kind = DEVICE_ROLE_HUB, bool with_activator = true,
-                     bool assigned_identity = true) {
+                     bool assigned_identity = true, const StatusSource* status_source = nullptr) {
         DispatcherConfig config;
         config.origin = origin;
         config.device = make_hub_state();
@@ -321,6 +321,7 @@ public:
         config.staging = &staging_;
         config.digest = &digest_;
         config.activator = with_activator ? &activator_ : nullptr;
+        config.status_source = status_source;
         dispatcher_ = new Dispatcher(config);
     }
 
@@ -1425,6 +1426,155 @@ OBDUCK_TEST(subscribe_refuses_a_console_that_expects_a_different_dictionary) {
     OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail),
                     static_cast<uint64_t>(DetailCode::DICTIONARY_MISMATCH));
     OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+}
+
+// --- the receive-only Bridge (D-069) ---------------------------------------------------------
+
+namespace {
+
+std::vector<uint8_t> encode_subscribe(uint32_t hz) {
+    SubscribeTelemetryRequest request;
+    request.requested_hz = hz;
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_subscribe_telemetry_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+TelemetryEvent one_signal_event(float value) {
+    TelemetryEvent event;
+    event.monotonic_us = 1234;
+    event.signal_count = 1;
+    event.signals[0].slot = 0;
+    event.signals[0].value = value;
+    event.signals[0].valid = true;
+    event.age_count = 1;
+    event.ages[0].acquisition_group = 0;
+    event.ages[0].age_ms = 5;
+    return event;
+}
+
+class FixedStatus : public StatusSource {
+public:
+    LiveStatus live_status() const override {
+        return live;
+    }
+    LiveStatus live;
+};
+
+}  // namespace
+
+OBDUCK_TEST(a_bridge_serves_the_telemetry_subscription_the_hub_serves) {
+    // D-069: the Bridge answers SubscribeTelemetry and TelemetryEvent from the Hub's radio
+    // broadcast, exactly the messages the Hub serves over direct USB.
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_BRIDGE);
+    fixture.complete_hello();
+
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY),
+                 160, encode_subscribe(20), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(fixture.dispatcher().telemetry_subscribed());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().granted_hz()), uint64_t{20});
+
+    fixture.dispatcher().telemetry().publish(one_signal_event(42.0f));
+    std::vector<uint8_t> record(MAX_WIRE_RECORD_SIZE, 0);
+    OBDUCK_CHECK(fixture.dispatcher().build_telemetry_event_record(record.data(), record.size()) > 0);
+
+    const Answer off =
+        exchange(fixture.dispatcher(),
+                 static_cast<uint16_t>(MessageType::UNSUBSCRIBE_TELEMETRY), 161, {},
+                 console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(off.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+}
+
+OBDUCK_TEST(a_bridge_refuses_execute_command_and_changes_nothing) {
+    // D-069: ExecuteCommand exists in MVP only on the Hub's direct USB dispatcher (D-047). The
+    // Bridge relays no command, so it refuses one as it refuses every other Hub-only type.
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_BRIDGE);
+    fixture.complete_hello();
+
+    const uint16_t refused[] = {static_cast<uint16_t>(MessageType::EXECUTE_COMMAND),
+                                static_cast<uint16_t>(MessageType::GET_CAN_MODE),
+                                static_cast<uint16_t>(MessageType::SET_CAN_MODE),
+                                static_cast<uint16_t>(MessageType::LIST_LOGS)};
+    uint32_t request_id = 170;
+    for (const uint16_t type : refused) {
+        const std::vector<uint8_t> payload = {0x0a, 0x02, 0x08, 0x01};
+        const Answer answer = exchange(fixture.dispatcher(), type, request_id, payload, console_peer());
+        request_id = request_id + 1;
+        OBDUCK_CHECK_EQ(std::to_string(type) + ":" + std::to_string(answer.status) + "/" +
+                            std::to_string(answer.detail),
+                        std::to_string(type) + ":" +
+                            std::to_string(static_cast<uint32_t>(StatusCode::UNSUPPORTED)) + "/" +
+                            std::to_string(static_cast<uint32_t>(DetailCode::HUB_ONLY)));
+    }
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry_subscribed());
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().state_revision), uint64_t{0});
+}
+
+OBDUCK_TEST(a_gauge_still_refuses_the_telemetry_subscription) {
+    // The Bridge exception is the Bridge's. A Gauge serves no live telemetry over USB.
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_GAUGE);
+    fixture.complete_hello();
+    const Answer answer =
+        exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY),
+                 180, encode_subscribe(20), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status),
+                    static_cast<uint64_t>(StatusCode::UNSUPPORTED));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail), static_cast<uint64_t>(DetailCode::HUB_ONLY));
+}
+
+OBDUCK_TEST(get_status_reports_the_live_state_the_application_supplies) {
+    // Whether RT is flowing is known only after boot, by the radio, not by the dispatcher.
+    FixedStatus status;
+    status.live.streaming = true;
+    status.live.configuration_fault = true;
+    status.live.uptime_us = 987654321ull;
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_BRIDGE, true, true, &status);
+
+    const Answer answer = exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_STATUS),
+                                   190, {}, console_peer());
+    GetStatusResponse response;
+    OBDUCK_CHECK(decode_get_status_response(answer.payload.data(), answer.payload.size(), response));
+    OBDUCK_CHECK(response.report.streaming);
+    OBDUCK_CHECK(response.report.configuration_fault);
+    OBDUCK_CHECK_EQ(response.report.uptime_us, uint64_t{987654321ull});
+
+    status.live.streaming = false;
+    status.live.configuration_fault = false;
+    const Answer later = exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::GET_STATUS),
+                                  191, {}, console_peer());
+    GetStatusResponse later_response;
+    OBDUCK_CHECK(decode_get_status_response(later.payload.data(), later.payload.size(), later_response));
+    OBDUCK_CHECK(!later_response.report.streaming);
+    OBDUCK_CHECK(!later_response.report.configuration_fault);
+}
+
+OBDUCK_TEST(a_reconnect_discards_a_pending_event_from_the_consumer_side) {
+    // The producer is the radio task and keeps running across a reconnect, so the reset must
+    // be something the consumer may do while the producer publishes: take and discard.
+    Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_BRIDGE);
+    fixture.complete_hello();
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY), 200,
+             encode_subscribe(20), console_peer());
+    fixture.dispatcher().telemetry().publish(one_signal_event(1.0f));
+    const uint32_t published = fixture.dispatcher().telemetry().published_total();
+
+    fixture.dispatcher().connection_reset();
+    OBDUCK_CHECK(!fixture.dispatcher().telemetry().pending());
+    OBDUCK_CHECK_EQ(fixture.dispatcher().telemetry().published_total(), published);
+
+    fixture.complete_hello();
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY), 201,
+             encode_subscribe(20), console_peer());
+    std::vector<uint8_t> record(MAX_WIRE_RECORD_SIZE, 0);
+    OBDUCK_CHECK_EQ(fixture.dispatcher().build_telemetry_event_record(record.data(), record.size()),
+                    std::size_t{0});
+    fixture.dispatcher().telemetry().publish(one_signal_event(2.0f));
+    OBDUCK_CHECK(fixture.dispatcher().build_telemetry_event_record(record.data(), record.size()) > 0);
 }
 
 OBDUCK_TEST(a_gauge_answers_unsupported_for_a_hub_only_type_rather_than_pretending) {

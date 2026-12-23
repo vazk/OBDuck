@@ -79,10 +79,10 @@ void ProductSession::hold(const Dispatcher::Reply& reply) {
 }
 
 void ProductSession::service() {
-    if (held_length_ == 0) {
-        return;
-    }
-    if (output_.queue(held_, held_length_)) {
+    if (held_length_ != 0) {
+        if (!output_.queue(held_, held_length_)) {
+            return;
+        }
         if (held_activation_) {
             restart_due_ = true;
         }
@@ -90,6 +90,20 @@ void ProductSession::service() {
         held_activation_ = false;
         output_.flush();
     }
+    send_pending_event();
+}
+
+void ProductSession::send_pending_event() {
+    // Takes the event whether or not it can be sent: a late one is worse than none.
+    const std::size_t length = dispatcher_.build_telemetry_event_record(event_, sizeof(event_));
+    if (length == 0) {
+        return;
+    }
+    if (!output_.queue(event_, length)) {
+        dropped_events_ = dropped_events_ + 1;
+        return;
+    }
+    output_.flush();
 }
 
 void ProductSession::set_connected(bool connected) {

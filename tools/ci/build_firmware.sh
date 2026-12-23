@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Configure and build the two MVP firmware applications with ESP-IDF, then the compile
-# check in tools/ci/idf_compile_check, which requires every shippable shared component, then
-# both roles of the protocol bench.
+# Configure and build the three MVP firmware applications with ESP-IDF - the Hub, the Gauge and
+# the receive-only Bridge - then the compile check in tools/ci/idf_compile_check, which
+# requires every shippable shared component, then both roles of the protocol bench.
 # The products compile only their own dependency closures, so without the check a shared
-# component can be host-clean and never compiled for esp32s3 while both products stay green.
+# component can be host-clean and never compiled for esp32s3 while the products stay green.
 #
-# fw_bridge is absent until rollout/MVP-PLAN.md step 4b builds the receive-only Bridge
-# (D-069). It joins this list then.
+# The Bridge has no radio send path (D-069, MVP-PLAN.md step 4b). After it builds, its linked
+# image is checked for the functions that put a frame on the air; finding one fails the build.
 #
 # When ESP-IDF is missing this script SKIPS loudly and exits 0, so a developer without the
 # toolchain is not blocked - but the skip is printed, annotated and written into the CI job
@@ -24,7 +24,7 @@ pinned_version="$(obduck_pin esp_idf.version)"
 pinned_target="$(obduck_pin esp_idf.target)"
 
 if ! command -v idf.py >/dev/null 2>&1; then
-    obduck_skip "ESP-IDF ${pinned_version} is not installed (no idf.py on PATH). fw_hub, fw_gauge, the compile check and the protocol bench were NOT compiled, and nothing in this run says they build. Install the pinned ESP-IDF and re-run 'make firmware-build'."
+    obduck_skip "ESP-IDF ${pinned_version} is not installed (no idf.py on PATH). fw_hub, fw_gauge, fw_bridge, the compile check and the protocol bench were NOT compiled, and nothing in this run says they build. Install the pinned ESP-IDF and re-run 'make firmware-build'."
     exit 0
 fi
 
@@ -43,11 +43,26 @@ case "${reported_version}" in
         ;;
 esac
 
-for application in fw_hub fw_gauge tools/ci/idf_compile_check; do
+for application in fw_hub fw_gauge fw_bridge tools/ci/idf_compile_check; do
     build_name="$(basename "${application}")"
     obduck_heading "idf.py build ${application} (target ${pinned_target})"
     idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${OBDUCK_REPO_ROOT}/build/${build_name}" -DIDF_TARGET="${pinned_target}" build
 done
+
+# D-069: the Bridge transmits nothing on the radio. Its link (link_espnow's
+# EspNowReceiveLink) has no call to esp_now_send, so the linker leaves every transmit entry
+# point out of the image; one appearing here means something reached a send.
+obduck_heading "fw_bridge has no radio transmit path"
+bridge_elf="${OBDUCK_REPO_ROOT}/build/fw_bridge/obduck_bridge.elf"
+nm_tool="xtensa-${pinned_target}-elf-nm"
+if ! command -v "${nm_tool}" >/dev/null 2>&1; then
+    obduck_fail "${nm_tool} is not on PATH, so fw_bridge's image could not be checked for a radio transmit path."
+fi
+transmit_symbols="$("${nm_tool}" "${bridge_elf}" | awk '$3 == "esp_now_send" || $3 == "esp_wifi_80211_tx" || $3 == "esp_now_add_peer" || $3 == "esp_wifi_scan_start" || $3 == "esp_wifi_connect" { print $3 }')"
+if [ -n "${transmit_symbols}" ]; then
+    obduck_fail "fw_bridge links a radio transmit path (${transmit_symbols//$'\n'/, }). The receive-only Bridge must not (D-069)."
+fi
+printf 'fw_bridge links none of esp_now_send, esp_wifi_80211_tx, esp_now_add_peer, esp_wifi_scan_start, esp_wifi_connect\n'
 
 # The protocol bench (MVP-PLAN.md step 4): test equipment, one application with a build-time
 # role. Both roles are built because both are flashed, into the directories

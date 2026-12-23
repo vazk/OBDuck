@@ -2,21 +2,23 @@
 """Flash an OBDuck board over its USB-C port, without the BOOT and RESET buttons.
 
     . ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/fw_hub
+    . ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/fw_bridge --mac 24:58:7c:de:01:02
     . ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/protocol_bench_a --mac 44:bd:8d:7c:2e:04
 
 The build directory says which board is meant: a directory named for fw_hub flashes the Hub,
 one named for fw_gauge flashes the Gauge, and nothing else is touched.
 
 A protocol bench build (build/protocol_bench_a or build/protocol_bench_b) can go onto either
-board, so it names the board by MAC with --mac, and is refused without one. The board may be
-running fw_hub, fw_gauge or the bench; what it is running now, read from its ports, decides how
-it reaches its bootloader, not the build being flashed. --mac works for the product builds too,
-when more than one board is plugged in.
+board, so it names the board by MAC with --mac, and is refused without one. So does a fw_bridge
+build: the receive-only Bridge (D-069) is the same Nano board as the Hub, so only its MAC says
+which one is meant. The board may be running fw_hub, fw_gauge, fw_bridge or the bench; what it
+is running now, read from its ports, decides how it reaches its bootloader, not the build being
+flashed. --mac works for the hub and gauge builds too, when more than one board is plugged in.
 
 The two boards reach their bootloader differently:
 
-- The Gauge leaves the S3's built-in USB-Serial-JTAG port in place (D-070), so esptool resets it
-  into download mode through that port.
+- The Gauge and the Bridge leave the S3's built-in USB-Serial-JTAG port in place (D-070), so
+  esptool resets them into download mode through that port.
 - The Hub's TinyUSB has taken that port, so this script opens the Hub's second interface at
   1200 baud, the firmware reboots into its ROM bootloader (D-072), and the bootloader's own
   USB-Serial-JTAG port appears. That port is matched to the Hub by serial number, the chip's
@@ -42,15 +44,21 @@ POLL_S = 0.25
 
 
 def board_for_build(build_dir):
-    """'hub', 'gauge' or 'bench', from the build directory's name, or None."""
+    """'hub', 'gauge', 'bridge' or 'bench', from the build directory's name, or None."""
     name = os.path.basename(os.path.normpath(build_dir))
     if name.startswith("fw_hub"):
         return "hub"
     if name.startswith("fw_gauge"):
         return "gauge"
+    if name.startswith("fw_bridge"):
+        return "bridge"
     if name.startswith("protocol_bench"):
         return "bench"
     return None
+
+
+# Builds that can go onto more than one board, so the board is named by MAC.
+BOARD_BY_MAC = ("bench", "bridge")
 
 
 def normal_mac(text):
@@ -224,28 +232,29 @@ def flash_hub(build_dir, explicit_port):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("build_dir",
-                        help="build/fw_hub, build/fw_gauge, build/protocol_bench_a or _b, or a variant")
+                        help="build/fw_hub, build/fw_gauge, build/fw_bridge, build/protocol_bench_a or _b, or a variant")
     parser.add_argument("--port", help="the port to flash through, when it cannot be found alone")
-    parser.add_argument("--mac", help="the board to flash, by its MAC; required for a bench build")
+    parser.add_argument("--mac", help="the board to flash, by its MAC; required for a bench or bridge build")
     args = parser.parse_args(argv)
 
     board = board_for_build(args.build_dir)
     if board is None:
-        print(f"{args.build_dir} is not named for fw_hub, fw_gauge or protocol_bench",
+        print(f"{args.build_dir} is not named for fw_hub, fw_gauge, fw_bridge or protocol_bench",
               file=sys.stderr)
         return 2
     if args.mac is not None and normal_mac(args.mac) is None:
         print(f"{args.mac} is not a MAC: six bytes of hex, such as 44:bd:8d:7c:2e:04",
               file=sys.stderr)
         return 2
-    if board == "bench" and args.mac is None and args.port is None:
-        print("a protocol bench build can go onto either board: name it with --mac",
+    if board in BOARD_BY_MAC and args.mac is None and args.port is None:
+        what = "a protocol bench build" if board == "bench" else "a Bridge build"
+        print(f"{what} can go onto either Nano board: name it with --mac",
               file=sys.stderr)
         return 2
     if not os.path.isfile(os.path.join(args.build_dir, "flash_args")):
         print(f"{args.build_dir} has no flash_args: build it first", file=sys.stderr)
         return 2
-    if args.port is not None and board == "bench":
+    if args.port is not None and board in BOARD_BY_MAC:
         # A board put into its bootloader by hand.
         return esptool(args.build_dir, args.port, "no_reset")
     if args.mac is not None and args.port is None:

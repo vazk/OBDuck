@@ -77,6 +77,13 @@ bool mutates_hub_state(uint16_t message_type);
 // Types only a Hub implements. A Gauge answers UNSUPPORTED rather than pretending.
 bool is_hub_only(uint16_t message_type);
 
+// Whether a device of this kind serves the type. A Hub serves every type; the receive-only
+// Bridge (D-069) also serves the telemetry subscription, from the Hub's radio broadcast, and
+// no other Hub-only type - ExecuteCommand above all, which exists in MVP only on the Hub's
+// direct USB dispatcher. A Gauge serves no Hub-only type. `is_hub_only` stays the frozen
+// registry property usb_authority_v1.json pins; this is the role rule built on it.
+bool is_served_by(uint16_t message_type, uint32_t device_kind);
+
 // True for the families gate G2 implements. A registered type outside that set is answered
 // UNSUPPORTED: a receiver never treats a type it cannot execute as a success.
 bool is_implemented_in_g2(uint16_t message_type);

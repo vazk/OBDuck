@@ -87,8 +87,10 @@ same target on Linux and macOS.
 |---|---|
 | [`link`](components/link) | The link-layer interface. `Address`, `Frame`, `Status`, `Link`. Carries opaque bytes and nothing else |
 | [`link_loopback`](components/link_loopback) | In-memory `Link` for host tests. Explicit delivery, so a test controls when frames cross the wire, and seeded, deterministic loss, duplication, corruption and reordering |
-| [`link_espnow`](components/link_espnow) | **Device only.** `Link` over ESP-IDF's `esp_now` API (D-073): station mode, fixed channel, power save off, static receive queue |
+| [`link_espnow`](components/link_espnow) | **Device only.** `Link` over ESP-IDF's `esp_now` API (D-073): station mode, fixed channel, power save off, static receive queue. `EspNowReceiveLink` is the receive-only Bridge's, with no transmit path at all |
 | [`radio_session`](components/radio_session) | The frozen radio rules as one send path and one receive path over `Link`: key by plane and source, authentication, replay, RT and beacon decode, every refusal counted by reason |
+| [`rt_publisher`](components/rt_publisher) | The Hub's step 4b RT from a simulated source: a dictionary's groups at their rates with their own ages, one group holdable stale, and the two beacons, over `radio_session`. Takes the dictionary as a `TopicPlan`, so the Hub links no display component |
+| [`bridge_rx`](components/bridge_rx) | The receive-only Bridge's view of that RT (D-069): the dictionary bound by the Hub's beacon, per-group freshness through `gauge_ui`'s snapshot, the Hub's clock carried unchanged, and the Console's `TelemetryEvent`. No send path |
 | [`epoch_store`](components/epoch_store) | The persisted transmit epoch over one durable cell: tri-state load, read-back after each store, forward only (D-045) |
 | [`epoch_store_nvs`](components/epoch_store_nvs) | **Device only.** The epoch's cell as one NVS key |
 | [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
@@ -100,7 +102,7 @@ same target on Linux and macOS.
 | [`usb_transport`](components/usb_transport) | The product protocol as a session over a byte stream: record reassembly, whole-reply transmit, connection edges, and the docs/17 commit-then-restart order. Its FreeRTOS pump is the device-only half |
 | [`provisioning`](components/provisioning) | The bundle's validation, the two-slot configuration store, the flash staging slot with its persistent transaction, and what a device reports about itself at boot |
 | [`provisioning_flash`](components/provisioning_flash) | **Device only.** The provisioning stores' storage interfaces over `esp_partition` |
-| [`product_stack`](components/product_stack) | **Device only.** Assembles the provisioning and product-protocol components from the partitions and the chip's identity, so the two products share one wiring |
+| [`product_stack`](components/product_stack) | **Device only**, but for `topic_plan.cpp`. Assembles the provisioning and product-protocol components from the partitions and the chip's identity, so the three products share one wiring, and hands the radio the active configuration. `topic_plan.cpp`, host-built and tested, reads the Hub's RT plan out of the provisioned dictionary |
 | [`vectors`](components/vectors) | Host-test support that reads the committed JSON corpus, so no test carries its own copy of the expected bytes |
 | [`can`](components/can) | The classic CAN frame, the docs/15 mode ladder and transmit policy, and `Bus` over a hardware-neutral `Controller` |
 | [`slcan`](components/slcan) | LAWICEL SLCAN over `can::Bus` (D-038) |

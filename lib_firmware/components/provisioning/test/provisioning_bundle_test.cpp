@@ -34,6 +34,7 @@ namespace {
 constexpr uint32_t ROLE_HUB = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
 constexpr uint32_t ROLE_GAUGE = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
 constexpr uint32_t ROLE_BRIDGE = obduck_ctl_DeviceRole_DEVICE_ROLE_BRIDGE;
+constexpr uint32_t ROLE_SERVICE_TOOL = obduck_ctl_DeviceRole_DEVICE_ROLE_SERVICE_TOOL;
 
 const char* const HARDWARE = "waveshare-amoled-143";
 const char* const DICTIONARY_TEXT = "obduck/sigdict-canonical/v1\n";
@@ -58,12 +59,14 @@ struct Identities {
     uint8_t hub[16];
     uint8_t gauge_a[16];
     uint8_t gauge_b[16];
+    uint8_t bridge[16];
 
     Identities() {
         fill(project, 16, 0x10);
         fill(hub, 16, 0x40);
         fill(gauge_a, 16, 0x70);
         fill(gauge_b, 16, 0xa0);
+        fill(bridge, 16, 0xc0);
     }
 };
 
@@ -112,6 +115,13 @@ Bundle hub_bundle() {
     bundle.roster_count = 2;
     set_roster_entry(bundle.roster[0], IDS.gauge_a, 0x30, 0x21);
     set_roster_entry(bundle.roster[1], IDS.gauge_b, 0x60, 0x51);
+    return bundle;
+}
+
+// D-069: a Bridge's bundle is the common fields and nothing else.
+Bundle bridge_bundle() {
+    Bundle bundle = obduck_provisioning_ProvisioningBundle_init_zero;
+    set_common(bundle, IDS.bridge, ROLE_BRIDGE);
     return bundle;
 }
 
@@ -174,9 +184,13 @@ std::string hub_outcome(const Bundle& bundle) {
     return outcome(bundle, expect_for(IDS.hub, ROLE_HUB));
 }
 
+std::string bridge_outcome(const Bundle& bundle) {
+    return outcome(bundle, expect_for(IDS.bridge, ROLE_BRIDGE));
+}
+
 }  // namespace
 
-// --- the two bundles that must be accepted ------------------------------------------------
+// --- the three bundles that must be accepted ----------------------------------------------
 
 OBDUCK_TEST(a_well_formed_gauge_bundle_is_accepted) {
     OBDUCK_CHECK_EQ(gauge_outcome(gauge_bundle()), std::string("OK"));
@@ -184,6 +198,10 @@ OBDUCK_TEST(a_well_formed_gauge_bundle_is_accepted) {
 
 OBDUCK_TEST(a_well_formed_hub_bundle_is_accepted) {
     OBDUCK_CHECK_EQ(hub_outcome(hub_bundle()), std::string("OK"));
+}
+
+OBDUCK_TEST(a_well_formed_bridge_bundle_is_accepted) {
+    OBDUCK_CHECK_EQ(bridge_outcome(bridge_bundle()), std::string("OK"));
 }
 
 OBDUCK_TEST(the_committed_dictionary_passes_the_real_canonical_parser) {
@@ -265,10 +283,15 @@ OBDUCK_TEST(a_revision_below_the_active_one_is_a_rollback_and_an_equal_one_is_no
 }
 
 OBDUCK_TEST(a_role_this_build_does_not_provision_is_refused) {
-    Bundle bundle = gauge_bundle();
-    bundle.role = static_cast<obduck_ctl_DeviceRole>(ROLE_BRIDGE);
-    OBDUCK_CHECK_EQ(outcome(bundle, expect_for(IDS.gauge_a, ROLE_BRIDGE)),
+    // A Hub, a Gauge and a receive-only Bridge (D-069) are provisioned; a service tool is not.
+    Bundle bundle = bridge_bundle();
+    bundle.role = static_cast<obduck_ctl_DeviceRole>(ROLE_SERVICE_TOOL);
+    OBDUCK_CHECK_EQ(outcome(bundle, expect_for(IDS.bridge, ROLE_SERVICE_TOOL)),
                     std::string("ROLE_UNSUPPORTED"));
+
+    Bundle unspecified = bridge_bundle();
+    unspecified.role = obduck_ctl_DeviceRole_DEVICE_ROLE_UNSPECIFIED;
+    OBDUCK_CHECK_EQ(outcome(unspecified, expect_for(IDS.bridge, 0)), std::string("ROLE_UNSUPPORTED"));
 }
 
 // --- each role carries exactly its own sections -------------------------------------------
@@ -306,6 +329,38 @@ OBDUCK_TEST(a_hub_bundle_carrying_gauge_fields_is_refused) {
     Bundle with_root = hub_bundle();
     set_bytes(with_root.hub_pair_root, 32, 0x21);
     OBDUCK_CHECK_EQ(hub_outcome(with_root), std::string("SECTION_FORBIDDEN"));
+}
+
+// D-069: no Hub ID, no pair root, no roster. A Bridge has no pairwise relationship with any
+// device, so a bundle that hands it one is giving it a secret it cannot use.
+OBDUCK_TEST(a_bridge_bundle_carrying_any_pairwise_material_is_refused) {
+    Bundle with_roster = bridge_bundle();
+    with_roster.roster_count = 1;
+    set_roster_entry(with_roster.roster[0], IDS.gauge_a, 0x30, 0x21);
+    OBDUCK_CHECK_EQ(bridge_outcome(with_roster), std::string("SECTION_FORBIDDEN"));
+
+    Bundle with_hub_id = bridge_bundle();
+    std::memcpy(with_hub_id.hub_device_id.bytes, IDS.hub, 16);
+    with_hub_id.hub_device_id.size = 16;
+    OBDUCK_CHECK_EQ(bridge_outcome(with_hub_id), std::string("SECTION_FORBIDDEN"));
+
+    Bundle with_root = bridge_bundle();
+    set_bytes(with_root.hub_pair_root, 32, 0x21);
+    OBDUCK_CHECK_EQ(bridge_outcome(with_root), std::string("SECTION_FORBIDDEN"));
+}
+
+OBDUCK_TEST(a_bridge_bundle_still_needs_every_common_field) {
+    Bundle zero_key = bridge_bundle();
+    std::memset(zero_key.broadcast_key.bytes, 0, 32);
+    OBDUCK_CHECK_EQ(bridge_outcome(zero_key), std::string("KEY_INVALID"));
+
+    Bundle channel = bridge_bundle();
+    channel.espnow_channel = 12;
+    OBDUCK_CHECK_EQ(bridge_outcome(channel), std::string("CHANNEL_INVALID"));
+
+    Bundle no_dictionary = bridge_bundle();
+    no_dictionary.signal_dictionary.size = 0;
+    OBDUCK_CHECK_EQ(bridge_outcome(no_dictionary), std::string("DICTIONARY_INVALID"));
 }
 
 // --- keys, IDs and MACs -------------------------------------------------------------------

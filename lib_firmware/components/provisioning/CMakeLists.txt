@@ -51,11 +51,14 @@ target_include_directories(provisioning_staging_test PRIVATE "${CMAKE_CURRENT_SO
 # A complete device behind a pseudo-terminal: the firmware's real provisioning stack with a
 # simulated flash and a pty for USB, so the real command-line tool can be driven against it
 # with no board attached (app_console/src/provisioning/provision_e2e.test.ts). A tool, not a
-# test: it is built and left for the Console's end-to-end test to run.
+# test: it is built and left for the Console's end-to-end test to run. As a provisioned
+# Bridge it also hears a simulated Hub over link_loopback, for `provision_cli watch`
+# (step 4b); those targets are defined later in lib_firmware/CMakeLists.txt.
 add_executable(provision_device_sim test/provision_device_sim.cpp)
 target_include_directories(provision_device_sim PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
 target_link_libraries(provision_device_sim PRIVATE obduck_provisioning obduck_usb_transport
-                      obduck_gauge_ui obduck_vectors)
+                      obduck_vectors obduck_bridge_rx obduck_product_stack_plan
+                      obduck_link_loopback)
 target_compile_features(provision_device_sim PRIVATE cxx_std_17)
 target_compile_options(provision_device_sim PRIVATE ${OBDUCK_HOST_WARNINGS})
 

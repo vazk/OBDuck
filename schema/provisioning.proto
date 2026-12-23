@@ -9,9 +9,15 @@
 // own. It travels as the opaque bytes the transaction's manifest describes, and it is what a
 // device reads back from its active configuration slot after every boot.
 //
+// THREE ROLES (D-068, D-069). A Hub's bundle adds the roster; a Gauge's adds the Hub's stable
+// ID and its one pair root; a receive-only Bridge's adds nothing, so it carries the common
+// fields alone. The Bridge is not in the Hub's roster: it has no pairwise relationship, and
+// receiving the broadcast needs none.
+//
 // LEAST PRIVILEGE IS STRUCTURAL. A Gauge's bundle has no field able to hold a roster or
 // another device's pair root, and no bundle has a field for a secret its device does not
-// use. A validator enforces the role split as well, but the shape is the first defence.
+// use. A validator enforces the role split as well - for a Bridge, that none of the role
+// sections below is present - but the shape is the first defence.
 //
 // Format 1 deliberately omits the vehicle profile, the telemetry plan, the display layout,
 // permissions and project_admin_key. D-068 says why for each; all are deferred, not rejected.
@@ -48,10 +54,11 @@ message ProvisioningBundle {
     bytes signal_dictionary = 9;
 
     // A Gauge only. The KDF takes both device IDs, so the Gauge needs the Hub's. It does NOT
-    // get the Hub's radio MAC: that comes from the authenticated ProjectBeacon.
+    // get the Hub's radio MAC: that comes from the authenticated ProjectBeacon. A Hub's or a
+    // Bridge's bundle leaves both empty.
     bytes hub_device_id = 10;               // 16 bytes
     bytes hub_pair_root = 11;               // 32 bytes
 
-    // A Hub only.
+    // A Hub only. It lists the Gauges, never a Bridge.
     repeated RosterEntry roster = 12;
 }

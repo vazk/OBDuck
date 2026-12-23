@@ -30,20 +30,29 @@ import {
     decode_begin_provision_response,
     decode_commit_provision_response,
     decode_get_provision_status_response,
+    decode_get_status_response,
     decode_hello_response,
+    decode_subscribe_telemetry_response,
+    decode_unsubscribe_telemetry_response,
     decode_write_provision_chunk_response,
     encode_abort_provision_request,
     encode_begin_provision_request,
     encode_commit_provision_request,
     encode_get_provision_status_request,
+    encode_get_status_request,
     encode_hello_request,
+    encode_subscribe_telemetry_request,
+    encode_unsubscribe_telemetry_request,
     encode_write_provision_chunk_request
 } from "../protocol/messages";
 import type {
     BundleManifest,
     GetProvisionStatusResponse,
+    GetStatusResponse,
     HelloResponse,
-    ResponseStatus
+    ResponseStatus,
+    SubscribeTelemetryResponse,
+    TelemetryEvent
 } from "../protocol/messages";
 import {
     DELIMITER,
@@ -154,6 +163,7 @@ export class ProvisionSession {
     } | null = null;
     #probe_bytes: number[] | null = null;
     #connected = false;
+    #telemetry_handler: ((event: TelemetryEvent) => void) | null = null;
 
     constructor(link: DeviceLink, options: Partial<SessionOptions> = {}) {
         this.#link = link;
@@ -176,6 +186,9 @@ export class ProvisionSession {
                 const waiter = this.#waiter;
                 this.#waiter = null;
                 waiter.resolve(arrival);
+            } else if (arrival.kind === "event" && arrival.telemetry !== null &&
+                this.#telemetry_handler !== null) {
+                this.#telemetry_handler(arrival.telemetry);
             }
         }
     }
@@ -499,6 +512,53 @@ export class ProvisionSession {
         );
         const status = decode_response_status(arrival);
         require_ok("AbortProvision", status);
+    }
+
+    // --- status and live telemetry, for `provision_cli watch` (MVP step 4b) ---------------
+
+    /** Every TelemetryEvent the device sends from now on. Events are not queued or replayed:
+     * the next one is current state (docs/17). */
+    on_telemetry(handler: ((event: TelemetryEvent) => void) | null): void {
+        this.#telemetry_handler = handler;
+    }
+
+    async get_status(): Promise<GetStatusResponse> {
+        const arrival = await this.#exchange(MESSAGE_TYPE.GET_STATUS, encode_get_status_request(), "GetStatus");
+        const status = decode_get_status_response(arrival.payload);
+        if (status === null) {
+            throw new Error("GetStatus: undecodable response");
+        }
+        require_ok("GetStatus", status.status);
+        return status;
+    }
+
+    /** Subscribes, naming the dictionary this Console decodes with; a device holding another
+     * refuses rather than send values under it (invariant 1). */
+    async subscribe_telemetry(requested_hz: number, expected_dictionary_sha256: Uint8Array): Promise<SubscribeTelemetryResponse> {
+        const arrival = await this.#exchange(
+            MESSAGE_TYPE.SUBSCRIBE_TELEMETRY,
+            encode_subscribe_telemetry_request({ requested_hz, expected_dictionary_sha256 }),
+            "SubscribeTelemetry"
+        );
+        const response = decode_subscribe_telemetry_response(arrival.payload);
+        if (response === null) {
+            throw new Error("SubscribeTelemetry: undecodable response");
+        }
+        require_ok("SubscribeTelemetry", response.status);
+        return response;
+    }
+
+    async unsubscribe_telemetry(): Promise<void> {
+        const arrival = await this.#exchange(
+            MESSAGE_TYPE.UNSUBSCRIBE_TELEMETRY,
+            encode_unsubscribe_telemetry_request(),
+            "UnsubscribeTelemetry"
+        );
+        const response = decode_unsubscribe_telemetry_response(arrival.payload);
+        if (response === null) {
+            throw new Error("UnsubscribeTelemetry: undecodable response");
+        }
+        require_ok("UnsubscribeTelemetry", response.status);
     }
 
     async close(): Promise<void> {

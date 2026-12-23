@@ -44,7 +44,8 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
       device_(config.device),
       staging_(config.staging),
       digest_(config.digest),
-      activator_(config.activator) {
+      activator_(config.activator),
+      status_source_(config.status_source) {
     if (staging_ != nullptr && device_.max_bundle_bytes == 0) {
         device_.max_bundle_bytes = static_cast<uint32_t>(staging_->capacity());
     }
@@ -68,7 +69,10 @@ void Dispatcher::connection_reset() {
     hello_completed_ = false;
     telemetry_subscribed_ = false;
     granted_hz_ = 0;
-    telemetry_.reset();
+    // Discard what the previous connection did not collect, from the consumer side. The
+    // producer is the device's acquisition or radio task and keeps publishing across a
+    // reconnect, so TelemetryPublisher::reset(), which rewrites both sides, is not safe here.
+    telemetry_.take(discarded_event_);
     for (std::size_t index = 0; index < REQUEST_CACHE_ENTRIES; ++index) {
         cache_[index] = CacheEntry();
     }
@@ -216,7 +220,7 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
                                  static_cast<uint32_t>(DetailCode::GAUGE_MAY_NOT_MUTATE));
     }
 
-    if (is_hub_only(message_type) && device_.kind != DEVICE_ROLE_HUB) {
+    if (!is_served_by(message_type, device_.kind)) {
         return make_status_reply(message_type, request_id, StatusCode::UNSUPPORTED,
                                  static_cast<uint32_t>(DetailCode::HUB_ONLY));
     }
@@ -408,6 +412,12 @@ Dispatcher::Reply Dispatcher::handle_get_status(const ValidationResult& validati
     response.report.dictionary_sha256 = device_.dictionary_sha256;
     response.report.fw_version = device_.firmware_version;
     response.report.uptime_us = device_.uptime_us;
+    if (status_source_ != nullptr) {
+        const LiveStatus live = status_source_->live_status();
+        response.report.streaming = live.streaming;
+        response.report.configuration_fault = device_.configuration_fault || live.configuration_fault;
+        response.report.uptime_us = live.uptime_us;
+    }
     response.telemetry_subscription_active = telemetry_subscribed_;
     response.log_read_session_active = false;
     response.provisioning_state =

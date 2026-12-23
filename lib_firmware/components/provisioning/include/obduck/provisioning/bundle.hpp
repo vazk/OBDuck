@@ -58,7 +58,7 @@ enum class BundleError : uint8_t {
     // Older than the configuration already active. Equal is allowed: committing the
     // already-active revision is idempotent (docs/17).
     ROLLBACK,
-    // This build provisions a Hub and a Gauge, nothing else.
+    // This build provisions a Hub, a Gauge and a receive-only Bridge (D-069), nothing else.
     ROLE_UNSUPPORTED,
     // The role needs a section the bundle lacks, or carries one the role must not have.
     SECTION_MISSING,

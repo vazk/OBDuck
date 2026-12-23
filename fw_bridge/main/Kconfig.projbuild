@@ -1,0 +1,26 @@
+menu "OBDuck Bridge"
+
+    choice OBDUCK_BRIDGE_USB
+        prompt "The built-in USB port carries"
+        default OBDUCK_BRIDGE_USB_PRODUCT
+        help
+            The Bridge uses the ESP32-S3's built-in USB-Serial-JTAG port (D-070, D-069), which
+            is one serial port. It carries either the Console product protocol or the ESP-IDF
+            log. Flashing over it needs no buttons in either build.
+
+        config OBDUCK_BRIDGE_USB_PRODUCT
+            bool "Console product protocol"
+            help
+                The default: the Bridge can be provisioned and serves live telemetry over USB.
+                The ESP-IDF log goes to UART0.
+
+        config OBDUCK_BRIDGE_USB_LOG
+            bool "ESP-IDF log output (diagnostics build)"
+            help
+                The port carries the status lines and ESP_LOG output instead. The product
+                protocol is not reachable in this build, so a Bridge running it can be neither
+                provisioned nor watched; it still receives and decodes, and logs what it
+                hears. Set by sdkconfig.diagnostics, which fw_bridge/README.md uses.
+    endchoice
+
+endmenu

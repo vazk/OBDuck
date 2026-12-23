@@ -17,6 +17,7 @@ namespace {
 
 constexpr uint32_t ROLE_HUB = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
 constexpr uint32_t ROLE_GAUGE = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
+constexpr uint32_t ROLE_BRIDGE = obduck_ctl_DeviceRole_DEVICE_ROLE_BRIDGE;
 
 // A MAC whose first octet has its low bit set is a group address, which includes broadcast.
 constexpr uint8_t MAC_GROUP_BIT = 0x01u;
@@ -185,14 +186,15 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
         return refuse(BundleError::ROLLBACK);
     }
 
-    // 6. A role this build provisions.
+    // 6. A role this build provisions: a Hub, a Gauge, and the receive-only Bridge (D-069).
     const uint32_t role = static_cast<uint32_t>(bundle.role);
-    if (role != ROLE_HUB && role != ROLE_GAUGE) {
+    if (role != ROLE_HUB && role != ROLE_GAUGE && role != ROLE_BRIDGE) {
         return refuse(BundleError::ROLE_UNSUPPORTED);
     }
 
     // 7. Exactly the role's sections. Least privilege: a Gauge's bundle holding a roster
-    //    would put other devices' pair roots on a device that has no use for them.
+    //    would put other devices' pair roots on a device that has no use for them, and a
+    //    Bridge has no pairwise relationship at all, so it holds neither (D-069).
     const bool has_hub_material = bundle.hub_device_id.size != 0 || bundle.hub_pair_root.size != 0;
     if (role == ROLE_GAUGE) {
         if (bundle.hub_device_id.size == 0 || bundle.hub_pair_root.size == 0) {
@@ -201,12 +203,16 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
         if (bundle.roster_count != 0) {
             return refuse(BundleError::SECTION_FORBIDDEN);
         }
-    } else {
+    } else if (role == ROLE_HUB) {
         if (has_hub_material) {
             return refuse(BundleError::SECTION_FORBIDDEN);
         }
         if (bundle.roster_count == 0) {
             return refuse(BundleError::SECTION_MISSING);
+        }
+    } else {
+        if (has_hub_material || bundle.roster_count != 0) {
+            return refuse(BundleError::SECTION_FORBIDDEN);
         }
     }
 
@@ -215,11 +221,13 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
         return refuse(BundleError::KEY_INVALID);
     }
 
-    // 9. The role's own material.
-    const BundleValidation material =
-        role == ROLE_GAUGE ? check_gauge_material(bundle) : check_roster(bundle);
-    if (!material.ok()) {
-        return material;
+    // 9. The role's own material. A Bridge has none beyond the common fields.
+    if (role != ROLE_BRIDGE) {
+        const BundleValidation material =
+            role == ROLE_GAUGE ? check_gauge_material(bundle) : check_roster(bundle);
+        if (!material.ok()) {
+            return material;
+        }
     }
 
     // 10. A channel usable in every deployment region.

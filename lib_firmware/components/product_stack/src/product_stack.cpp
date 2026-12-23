@@ -75,6 +75,7 @@ Storage<usb_transport::ProductPump> pump_storage;
 
 DictionaryParser dictionary_check;
 usb_transport::ProductPump* pump = nullptr;
+usb_protocol::Dispatcher* dispatcher = nullptr;
 
 // PSRAM when the board has it, otherwise internal RAM. These are the working copies of a
 // bundle - read at boot and during a commit - and a Gauge's internal RAM is spoken for by
@@ -148,6 +149,7 @@ bool start(const Config& config) {
         provisioning::BufferedSha256Digest(digest_buffer, MAX_BUNDLE_BYTES);
 
     provisioning_flash::Partitions partitions;
+    bool active = false;
     provisioning::ConfigStore* store = nullptr;
     provisioning::FlashStagingStore* staging = nullptr;
     provisioning::UsbBundleActivator* activator = nullptr;
@@ -164,12 +166,21 @@ bool start(const Config& config) {
 
         activator = new (activator_storage.get()) provisioning::UsbBundleActivator(
             *store, dictionary_check, identity, bundle_buffer, MAX_BUNDLE_BYTES, *decoded_bundle);
-        provisioning::load_active_configuration(*store, dictionary_check, identity, bundle_buffer,
-                                                MAX_BUNDLE_BYTES, *decoded_bundle, state);
+        active = provisioning::load_active_configuration(*store, dictionary_check, identity,
+                                                         bundle_buffer, MAX_BUNDLE_BYTES,
+                                                         *decoded_bundle, state);
     } else {
         // Hello still answers and reports the fault; provisioning is refused by name.
         state.storage_fault = true;
         ESP_LOGE(TAG, "provisioning partitions missing or too small: flash this image's table");
+    }
+
+    // Before the product task exists, so nothing can commit over the bundle being read.
+    if (config.on_configuration != nullptr) {
+        BootConfiguration boot;
+        boot.bundle = active ? decoded_bundle : nullptr;
+        boot.state = &state;
+        config.on_configuration(boot, config.configuration_context);
     }
 
     usb_protocol::DispatcherConfig dispatcher_config;
@@ -178,7 +189,8 @@ bool start(const Config& config) {
     dispatcher_config.staging = staging;
     dispatcher_config.digest = digest;
     dispatcher_config.activator = activator;
-    auto* dispatcher = new (dispatcher_storage.get()) usb_protocol::Dispatcher(dispatcher_config);
+    dispatcher_config.status_source = config.status_source;
+    dispatcher = new (dispatcher_storage.get()) usb_protocol::Dispatcher(dispatcher_config);
 
     auto* session = new (session_storage.get()) usb_transport::ProductSession(*dispatcher, *config.output);
     pump = new (pump_storage.get()) usb_transport::ProductPump(*session, *config.output);
@@ -200,6 +212,18 @@ void line_state(bool connected) {
     if (pump != nullptr) {
         pump->line_state(connected);
     }
+}
+
+usb_protocol::TelemetryPublisher* telemetry() {
+    return pump == nullptr ? nullptr : &dispatcher->telemetry();
+}
+
+bool telemetry_subscribed() {
+    return pump != nullptr && dispatcher->telemetry_subscribed();
+}
+
+uint32_t telemetry_granted_hz() {
+    return pump == nullptr ? 0 : dispatcher->granted_hz();
 }
 
 }  // namespace product_stack

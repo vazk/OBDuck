@@ -11,9 +11,10 @@
 // with until there is a board: a Console connected to everything but the silicon.
 
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -70,6 +71,11 @@ class Simulator {
             await new Promise((done) => setTimeout(done, 25));
         }
         throw new Error(`timed out waiting for ${String(pattern)}: ${this.lines.join(" | ")}`);
+    }
+
+    /** SIGUSR1 switches the simulated Hub off, SIGUSR2 on again (provision_device_sim.cpp). */
+    send(signal: NodeJS.Signals): void {
+        this.#process.kill(signal);
     }
 
     async stop(): Promise<void> {
@@ -278,6 +284,109 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
             expect(second.output).toContain("resuming at offset");
         } finally {
             await device.stop();
+        }
+    });
+});
+
+// MVP step 4b: the receive-only Bridge. The simulator, provisioned as a Bridge, hears a
+// simulated Hub in the same process over link_loopback - rt_publisher under the Bridge's own
+// provisioned key and dictionary - through the real radio_session and bridge_rx, and serves the
+// result through the real dispatcher. `watch` is the real tool reading it over the pty.
+describe("provision_cli against a simulated Bridge over a pseudo-terminal", () => {
+    // Hold the last group (polled_obd) for 2.5 s of every 4 s: its strictest member's
+    // max_age_ms is 1500, so every period shows it stale while the others keep updating.
+    const BRIDGE_ARGS = ["--role", "bridge", "--hold-group", "2", "--hold-period-ms", "4000", "--hold-ms", "2500"];
+
+    it("provisions a Bridge at the project's revision, then watches the Hub's values, ages and stale groups", { timeout: 90000 }, async () => {
+        const project = await fresh_project("bridge");
+        const port = join(work_directory, "bridge-port");
+        const bridge = new Simulator(port, BRIDGE_ARGS);
+        await bridge.wait_for(/^READY /u);
+        try {
+            const done = await run_cli(provision_args(project, "bridge", "bridge-1", port));
+            expect(done.code, done.output).toBe(0);
+            // D-069: not in the Hub's roster, so adding it bumps nothing.
+            expect(done.output).toContain("provisioned bridge-1: revision 1");
+            expect(done.output).toContain("kind=bridge");
+            await bridge.wait_for(/^RESTART revision 1/u);
+            await bridge.wait_for(/^AIR hub publishing/u);
+
+            const document = JSON.parse(await readFile(join(project, "project.json"), "utf8")) as {
+                project_revision: number;
+                devices: { role: string; pair_root_ref: string | null }[];
+            };
+            expect(document.project_revision).toBe(1);
+            expect(document.devices.find((device) => device.role === "bridge")?.pair_root_ref).toBeNull();
+
+            const watched = await run_cli(["watch", "--port", port, "--dictionary", DICTIONARY, "--hz", "10", "--seconds", "6", "--request-timeout-ms", FAST_REQUEST_TIMEOUT_MS]);
+            expect(watched.code, watched.output).toBe(0);
+            const identity = createHash("sha256").update(await readFile(DICTIONARY)).digest("hex");
+            expect(watched.output).toContain(`dictionary obduck_mvp ${identity}`);
+            expect(watched.output).toContain("status: streaming=yes configuration_fault=no");
+            expect(watched.output).toMatch(/passive_engine age \d+ ms: engine_rpm \d+\.\d\d rpm/u);
+            // The held group is stale while the others keep updating, in the same event.
+            expect(watched.output).toMatch(/passive_engine age \d+ ms: engine_rpm \d+\.\d\d rpm[^\n]*polled_obd STALE \(age \d+ ms\): coolant_c --/u);
+            // A stale value is never printed.
+            expect(watched.output).not.toMatch(/polled_obd STALE[^|\n]*map_kpa \d/u);
+
+            for (const form of await secret_forms(project)) {
+                expect(watched.output).not.toContain(form);
+            }
+
+            // The Hub is switched off: within 500 ms there is no data at all.
+            bridge.send("SIGUSR1");
+            await new Promise((done) => setTimeout(done, 700));
+            const dark = await run_cli(["watch", "--port", port, "--dictionary", DICTIONARY, "--hz", "10", "--seconds", "2", "--request-timeout-ms", FAST_REQUEST_TIMEOUT_MS]);
+            expect(dark.code, dark.output).toBe(0);
+            expect(dark.output).toContain("status: streaming=no");
+            const lines = dark.output.split("\n").filter((line) => line.startsWith("hub t="));
+            expect(lines.length).toBeGreaterThan(5);
+            for (const line of lines) {
+                expect(line).toContain("passive_engine STALE");
+                expect(line).toContain("passive_vehicle STALE");
+                expect(line).toContain("polled_obd STALE");
+                // Heard before the Hub went off: stale with the Hub's last age, not unknown.
+                expect(line).not.toContain("never heard");
+                expect(line).not.toMatch(/ [0-9]+\.[0-9]{2} /u);
+            }
+        } finally {
+            await bridge.stop();
+        }
+    });
+
+    it("refuses to watch under a dictionary the Bridge does not hold", { timeout: 60000 }, async () => {
+        const project = await fresh_project("bridge-mismatch");
+        const port = join(work_directory, "bridge-mismatch-port");
+        const bridge = new Simulator(port, BRIDGE_ARGS);
+        await bridge.wait_for(/^READY /u);
+        try {
+            const done = await run_cli(provision_args(project, "bridge", "bridge-1", port));
+            expect(done.code, done.output).toBe(0);
+            await bridge.wait_for(/^AIR hub publishing/u);
+
+            const other = join(work_directory, "other-dictionary.txt");
+            const text = (await readFile(DICTIONARY, "latin1")).replace("slot.000.max_age_ms=200", "slot.000.max_age_ms=250");
+            await writeFile(other, text, "latin1");
+            const refused = await run_cli(["watch", "--port", port, "--dictionary", other, "--seconds", "1", "--request-timeout-ms", FAST_REQUEST_TIMEOUT_MS]);
+            expect(refused.code, refused.output).toBe(7);
+            expect(refused.output).toContain("the device holds a different dictionary");
+            expect(refused.output).not.toMatch(/hub t=/u);
+        } finally {
+            await bridge.stop();
+        }
+    });
+
+    it("says an unprovisioned Bridge has nothing to watch", { timeout: 60000 }, async () => {
+        const port = join(work_directory, "bridge-factory-port");
+        const bridge = new Simulator(port, ["--role", "bridge"]);
+        await bridge.wait_for(/^READY /u);
+        try {
+            const watched = await run_cli(["watch", "--port", port, "--dictionary", DICTIONARY, "--seconds", "1", "--request-timeout-ms", FAST_REQUEST_TIMEOUT_MS]);
+            expect(watched.code, watched.output).toBe(6);
+            expect(watched.output).toContain("state=factory");
+            expect(watched.output).toContain("not provisioned");
+        } finally {
+            await bridge.stop();
         }
     });
 });

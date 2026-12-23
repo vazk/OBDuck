@@ -14,6 +14,12 @@ said about them. It parses nothing, chooses no key and retransmits nothing.
 | Payload | ESP-NOW v1's 250 bytes, even where both ends speak v2 |
 | Allocation | None after `start()`: the queue, its storage and the delivery task's stack are static. The Wi-Fi driver's own buffers are the application's sdkconfig; the protocol bench sets static TX buffers and traces what remains |
 
+`EspNowReceiveLink` is the receive-only Bridge's (D-069): the same Wi-Fi arrangement with no
+broadcast peer and no send callback, a `send()` that refuses every frame and counts it, and no
+call to `esp_now_send` in its translation unit. An image that uses it alone links no transmit
+path, which `tools/ci/build_firmware.sh` checks on `fw_bridge`. An image starts one ESP-NOW link
+of either kind, never both: the callbacks carry no context.
+
 The handler runs in the delivery task, and `current_rx_rssi()` and `current_rx_time_us()` say
 what the radio reported about the frame being delivered. ESP-NOW's callbacks carry no context
 pointer, so there is one `EspNowLink` per image.

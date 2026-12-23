@@ -7,7 +7,9 @@ arbitrary places by USB, and that the stream comes and goes with the Console's p
 what comes out to the `Dispatcher`, keeps every reply whole (a reply that does not fit the
 transmit queue is held and retried, never split), and honours `docs/17-mvp-usb-protocol.md`
 transaction step 6: `restart_due()` turns true only once the commit response has entered the
-queue, and never before.
+queue, and never before. `service()` also sends the newest pending `TelemetryEvent` to a
+subscribed Console, after any held reply so replies keep their order; an event the queue
+cannot take is dropped and counted, never held, because the next one is current state.
 
 The transport is a plain byte stream behind `ByteOutput`, so nothing here knows it is on USB.
 `tinyusb_output.hpp` is the one-line TinyUSB implementation of that seam, included by the

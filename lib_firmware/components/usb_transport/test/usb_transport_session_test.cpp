@@ -468,3 +468,132 @@ OBDUCK_TEST(an_activation_response_is_not_displaced_by_a_later_reply) {
     });
     OBDUCK_CHECK(found != answers.end());
 }
+
+// --- live telemetry ---------------------------------------------------------------------------
+//
+// docs/17: "Backpressure drops intermediate live events rather than blocking acquisition or
+// radio RT; the next event is current state." The session is what turns the dispatcher's
+// latest pending event into a record on the wire.
+
+namespace {
+
+struct TelemetryRig {
+    MemoryStagingStore<STAGING_BYTES> staging;
+    ByteDigest digest;
+    AcceptingActivator activator;
+    std::unique_ptr<Dispatcher> dispatcher;
+    RecordingOutput output;
+    std::unique_ptr<ProductSession> session;
+
+    TelemetryRig() {
+        DispatcherConfig config;
+        config.origin = TransportOrigin::LOCAL_USB;
+        config.device.kind = DEVICE_ROLE_BRIDGE;
+        config.device.hardware_revision.assign("rig");
+        config.device.firmware_version.assign("t");
+        const uint8_t mac[6] = {0x02, 1, 2, 3, 4, 5};
+        config.device.factory_wifi_mac.assign(mac, 6);
+        uint8_t dictionary[32];
+        std::memset(dictionary, 0x5a, sizeof(dictionary));
+        config.device.dictionary_sha256.assign(dictionary, sizeof(dictionary));
+        config.staging = &staging;
+        config.digest = &digest;
+        config.activator = &activator;
+        dispatcher.reset(new Dispatcher(config));
+        session.reset(new ProductSession(*dispatcher, output));
+    }
+
+    void subscribe() {
+        send(*session, record_for(MessageType::HELLO, 1, hello_payload()));
+        SubscribeTelemetryRequest request;
+        request.requested_hz = 20;
+        std::vector<uint8_t> payload(MAX_PROVISION_REQUEST_ENCODED, 0);
+        std::size_t length = 0;
+        encode_subscribe_telemetry_request(request, payload.data(), payload.size(), length);
+        payload.resize(length);
+        send(*session, record_for(MessageType::SUBSCRIBE_TELEMETRY, 2, payload));
+    }
+};
+
+TelemetryEvent event_with(float value) {
+    TelemetryEvent event;
+    event.monotonic_us = 99;
+    event.signal_count = 1;
+    event.signals[0].value = value;
+    event.signals[0].valid = true;
+    return event;
+}
+
+std::vector<Answer> events_in(const std::vector<Answer>& answers) {
+    std::vector<Answer> events;
+    for (const Answer& answer : answers) {
+        if (answer.type == static_cast<uint16_t>(MessageType::TELEMETRY_EVENT)) {
+            events.push_back(answer);
+        }
+    }
+    return events;
+}
+
+}  // namespace
+
+OBDUCK_TEST(service_sends_the_pending_telemetry_event_to_a_subscriber) {
+    TelemetryRig rig;
+    rig.subscribe();
+    rig.dispatcher->telemetry().publish(event_with(7.5f));
+    rig.session->service();
+
+    const std::vector<Answer> events = events_in(parse(rig.output.written));
+    OBDUCK_CHECK_EQ(events.size(), std::size_t{1});
+    if (events.size() == 1) {
+        TelemetryEvent decoded;
+        OBDUCK_CHECK(decode_telemetry_event(events[0].payload.data(), events[0].payload.size(), decoded));
+        OBDUCK_CHECK_EQ(decoded.signal_count, std::size_t{1});
+        OBDUCK_CHECK(decoded.signals[0].value == 7.5f);
+        OBDUCK_CHECK_EQ(events[0].request_id, 0u);
+    }
+
+    // Nothing new pending: nothing more sent.
+    rig.session->service();
+    OBDUCK_CHECK_EQ(events_in(parse(rig.output.written)).size(), std::size_t{1});
+}
+
+OBDUCK_TEST(no_event_is_sent_without_a_subscription) {
+    TelemetryRig rig;
+    send(*rig.session, record_for(MessageType::HELLO, 1, hello_payload()));
+    rig.dispatcher->telemetry().publish(event_with(1.0f));
+    rig.session->service();
+    OBDUCK_CHECK(events_in(parse(rig.output.written)).empty());
+}
+
+OBDUCK_TEST(an_event_the_queue_cannot_take_is_dropped_not_held) {
+    // A held reply is retried; a telemetry event is not, because the next one is current
+    // state. A reply waiting for room also goes before any event.
+    TelemetryRig rig;
+    rig.subscribe();
+    rig.dispatcher->telemetry().publish(event_with(1.0f));
+    rig.output.refuse_next = 1;
+    rig.session->service();
+    OBDUCK_CHECK(!rig.session->holding_reply());
+    OBDUCK_CHECK_EQ(rig.session->dropped_events(), 1u);
+
+    rig.dispatcher->telemetry().publish(event_with(2.0f));
+    rig.session->service();
+    const std::vector<Answer> events = events_in(parse(rig.output.written));
+    OBDUCK_CHECK_EQ(events.size(), std::size_t{1});
+}
+
+OBDUCK_TEST(a_held_reply_goes_before_any_event) {
+    TelemetryRig rig;
+    rig.subscribe();
+    rig.output.refuse_next = 1;
+    send(*rig.session, record_for(MessageType::GET_STATUS, 9, {}));
+    OBDUCK_CHECK(rig.session->holding_reply());
+    rig.dispatcher->telemetry().publish(event_with(3.0f));
+    rig.session->service();
+    const std::vector<Answer> answers = parse(rig.output.written);
+    OBDUCK_CHECK(answers.size() >= 2);
+    if (answers.size() >= 2) {
+        OBDUCK_CHECK_EQ(answers[answers.size() - 2].request_id, 9u);
+        OBDUCK_CHECK_EQ(answers.back().type, static_cast<uint16_t>(MessageType::TELEMETRY_EVENT));
+    }
+}

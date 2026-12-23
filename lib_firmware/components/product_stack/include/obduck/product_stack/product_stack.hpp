@@ -12,6 +12,9 @@
 // STAGING_UNAVAILABLE. Nothing about a board with a bad partition table should make it
 // silently unreachable.
 
+#include "obduck/provisioning/bundle.hpp"
+#include "obduck/usb_protocol/dispatcher.hpp"
+#include "obduck/usb_protocol/telemetry.hpp"
 #include "obduck/usb_transport/product_session.hpp"
 
 #include <cstddef>
@@ -19,6 +22,19 @@
 
 namespace obduck {
 namespace product_stack {
+
+// What the application's radio needs from the active configuration, handed over once at boot
+// before the product task starts. A later commit decodes into the same storage, so the
+// application copies what it needs during the call and keeps no pointer.
+struct BootConfiguration {
+    // The validated active bundle, or null on a factory device or one whose configuration
+    // does not validate (configuration_fault in GetStatus says which).
+    const provisioning::Bundle* bundle = nullptr;
+    // What Hello and GetStatus report, including this boot's nonce (D-045).
+    const usb_protocol::DeviceState* state = nullptr;
+};
+
+using ConfigurationHandler = void (*)(const BootConfiguration& configuration, void* context);
 
 struct Config {
     // usb_protocol's device kind, and the matching obduck_ctl_DeviceRole. Two names for one
@@ -31,6 +47,12 @@ struct Config {
     const char* task_name = "product";
     // Where responses go. Must outlive the stack: the application's TinyUSB output is a static.
     usb_transport::ByteOutput* output = nullptr;
+    // Optional: told about the active configuration once, inside start().
+    ConfigurationHandler on_configuration = nullptr;
+    void* configuration_context = nullptr;
+    // Optional: the live half of GetStatus, such as whether RT is flowing. Must outlive the
+    // stack.
+    const usb_protocol::StatusSource* status_source = nullptr;
 };
 
 // Builds the stack and starts its task. Run this before USB starts, so the first byte has
@@ -40,6 +62,16 @@ bool start(const Config& config);
 // From the application's USB callbacks (the TinyUSB task).
 void received(const uint8_t* bytes, std::size_t length);
 void line_state(bool connected);
+
+// Live telemetry, for a device that serves it: the receive-only Bridge (D-069). The
+// publisher is single-producer, so one task publishes; the product task sends what it holds
+// to a subscribed Console. Null before a successful start().
+usb_protocol::TelemetryPublisher* telemetry();
+
+// Whether a Console is subscribed now, and the rate it was granted. Plain words, read from
+// any task; a stale read costs one event at most.
+bool telemetry_subscribed();
+uint32_t telemetry_granted_hz();
 
 }  // namespace product_stack
 }  // namespace obduck

@@ -68,6 +68,31 @@
           }
         ]
       }
+    },
+    {
+      "name": "bridge_bundle",
+      "description": "A receive-only Bridge's bundle (D-069): the common fields and nothing else. No Hub ID, no pair root, no roster.",
+      "role": "bridge",
+      "expect": {
+        "device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "role": 2,
+        "hardware": "obduck-bridge-mvp",
+        "project_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_revision": 3
+      },
+      "protoc_text": "format_version: 1\nproject_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\nproject_revision: 3\ndevice_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\nrole: DEVICE_ROLE_BRIDGE\nhardware: \"obduck-bridge-mvp\"\nespnow_channel: 6\nbroadcast_key: \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x20\"\nsignal_dictionary: \"\\x70\\x6c\\x61\\x63\\x65\\x68\\x6f\\x6c\\x64\\x65\\x72\\x20\\x64\\x69\\x63\\x74\\x69\\x6f\\x6e\\x61\\x72\\x79\\x20\\x74\\x65\\x78\\x74\\x0a\"\n",
+      "encoded_hex": "08011210101112131415161718191a1b1c1d1e1f18032210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf280232116f626475636b2d6272696467652d6d7670380642200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f204a1c706c616365686f6c6465722064696374696f6e61727920746578740a",
+      "fields": {
+        "format_version": 1,
+        "project_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_revision": 3,
+        "device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "hardware": "obduck-bridge-mvp",
+        "espnow_channel": 6,
+        "broadcast_key_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+        "signal_dictionary_hex": "706c616365686f6c6465722064696374696f6e61727920746578740a",
+        "role": "bridge"
+      }
     }
   ],
   "rejected": [
@@ -227,6 +252,48 @@
       "protoc_text": "format_version: 2\nproject_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\nproject_revision: 3\ndevice_id: \"\\x70\\x71\\x72\\x73\\x74\\x75\\x76\\x77\\x78\\x79\\x7a\\x7b\\x7c\\x7d\\x7e\\x7f\"\nrole: DEVICE_ROLE_GAUGE\nhardware: \"waveshare-amoled-143\"\nespnow_channel: 6\nbroadcast_key: \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x20\"\nsignal_dictionary: \"\\x70\\x6c\\x61\\x63\\x65\\x68\\x6f\\x6c\\x64\\x65\\x72\\x20\\x64\\x69\\x63\\x74\\x69\\x6f\\x6e\\x61\\x72\\x79\\x20\\x74\\x65\\x78\\x74\\x0a\"\nhub_device_id: \"\\x40\\x41\\x42\\x43\\x44\\x45\\x46\\x47\\x48\\x49\\x4a\\x4b\\x4c\\x4d\\x4e\\x4f\"\nhub_pair_root: \"\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\\x40\"\n",
       "encoded_hex": "08021210101112131415161718191a1b1c1d1e1f18032210707172737475767778797a7b7c7d7e7f280332147761766573686172652d616d6f6c65642d313433380642200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f204a1c706c616365686f6c6465722064696374696f6e61727920746578740a5210404142434445464748494a4b4c4d4e4f5a202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
       "error": "FORMAT_UNSUPPORTED"
+    },
+    {
+      "name": "bridge_carrying_a_roster",
+      "description": "D-069: a Bridge is in no pairwise relationship, so it never holds another device's pair root.",
+      "expect": {
+        "device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "role": 2,
+        "hardware": "obduck-bridge-mvp",
+        "project_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_revision": 3
+      },
+      "protoc_text": "format_version: 1\nproject_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\nproject_revision: 3\ndevice_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\nrole: DEVICE_ROLE_BRIDGE\nhardware: \"obduck-bridge-mvp\"\nespnow_channel: 6\nbroadcast_key: \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x20\"\nsignal_dictionary: \"\\x70\\x6c\\x61\\x63\\x65\\x68\\x6f\\x6c\\x64\\x65\\x72\\x20\\x64\\x69\\x63\\x74\\x69\\x6f\\x6e\\x61\\x72\\x79\\x20\\x74\\x65\\x78\\x74\\x0a\"\nroster {\n  device_id: \"\\x70\\x71\\x72\\x73\\x74\\x75\\x76\\x77\\x78\\x79\\x7a\\x7b\\x7c\\x7d\\x7e\\x7f\"\n  factory_mac: \"\\x02\\x30\\x31\\x32\\x33\\x34\"\n  role: DEVICE_ROLE_GAUGE\n  pair_root: \"\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\\x40\"\n}\n",
+      "encoded_hex": "08011210101112131415161718191a1b1c1d1e1f18032210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf280232116f626475636b2d6272696467652d6d7670380642200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f204a1c706c616365686f6c6465722064696374696f6e61727920746578740a623e0a10707172737475767778797a7b7c7d7e7f1206023031323334180322202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+      "error": "SECTION_FORBIDDEN"
+    },
+    {
+      "name": "bridge_carrying_a_pair_root",
+      "description": "D-069: receiving the broadcast needs no pair root, and no bundle carries a secret its device does not use.",
+      "expect": {
+        "device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "role": 2,
+        "hardware": "obduck-bridge-mvp",
+        "project_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_revision": 3
+      },
+      "protoc_text": "format_version: 1\nproject_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\nproject_revision: 3\ndevice_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\nrole: DEVICE_ROLE_BRIDGE\nhardware: \"obduck-bridge-mvp\"\nespnow_channel: 6\nbroadcast_key: \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x20\"\nsignal_dictionary: \"\\x70\\x6c\\x61\\x63\\x65\\x68\\x6f\\x6c\\x64\\x65\\x72\\x20\\x64\\x69\\x63\\x74\\x69\\x6f\\x6e\\x61\\x72\\x79\\x20\\x74\\x65\\x78\\x74\\x0a\"\nhub_pair_root: \"\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\\x40\"\n",
+      "encoded_hex": "08011210101112131415161718191a1b1c1d1e1f18032210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf280232116f626475636b2d6272696467652d6d7670380642200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f204a1c706c616365686f6c6465722064696374696f6e61727920746578740a5a202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+      "error": "SECTION_FORBIDDEN"
+    },
+    {
+      "name": "bridge_carrying_the_hub_id",
+      "description": "D-069: the Hub's stable ID belongs to a Gauge's bundle, for its pair-root KDF.",
+      "expect": {
+        "device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+        "role": 2,
+        "hardware": "obduck-bridge-mvp",
+        "project_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_revision": 3
+      },
+      "protoc_text": "format_version: 1\nproject_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\nproject_revision: 3\ndevice_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\nrole: DEVICE_ROLE_BRIDGE\nhardware: \"obduck-bridge-mvp\"\nespnow_channel: 6\nbroadcast_key: \"\\x01\\x02\\x03\\x04\\x05\\x06\\x07\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x0e\\x0f\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\\x20\"\nsignal_dictionary: \"\\x70\\x6c\\x61\\x63\\x65\\x68\\x6f\\x6c\\x64\\x65\\x72\\x20\\x64\\x69\\x63\\x74\\x69\\x6f\\x6e\\x61\\x72\\x79\\x20\\x74\\x65\\x78\\x74\\x0a\"\nhub_device_id: \"\\x40\\x41\\x42\\x43\\x44\\x45\\x46\\x47\\x48\\x49\\x4a\\x4b\\x4c\\x4d\\x4e\\x4f\"\n",
+      "encoded_hex": "08011210101112131415161718191a1b1c1d1e1f18032210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf280232116f626475636b2d6272696467652d6d7670380642200102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f204a1c706c616365686f6c6465722064696374696f6e61727920746578740a5210404142434445464748494a4b4c4d4e4f",
+      "error": "SECTION_FORBIDDEN"
     }
   ]
 }

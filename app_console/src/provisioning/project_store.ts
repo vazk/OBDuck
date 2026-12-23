@@ -51,7 +51,7 @@ export interface PendingTransaction {
 
 export interface DeviceRecord {
     name: string;
-    role: "hub" | "gauge";
+    role: "hub" | "gauge" | "bridge";
     device_id_hex: string;
     /** Observed from the device's Hello, recorded so the Hub's roster can name it. */
     factory_mac_hex: string | null;
@@ -231,6 +231,38 @@ export class ProjectStore {
         };
         this.#document.devices.push(record);
         this.#document.project_revision += 1;
+        return record;
+    }
+
+    /**
+     * A receive-only Bridge's record (D-069), created with a random stable ID on first use. It
+     * gets no pair root, and it does not bump the revision: the Hub's roster does not list a
+     * Bridge, so adding one changes nothing another device holds. It is provisioned at the
+     * project's current revision.
+     */
+    bridge(name: string): DeviceRecord {
+        const existing = this.device(name);
+        if (existing !== null) {
+            if (existing.role !== "bridge") {
+                throw new Error(`${name} is a ${existing.role}, not a Bridge`);
+            }
+            return existing;
+        }
+        let device_id_hex = random_hex(ID_BYTES);
+        while (device_id_hex === this.#document.hub_device_id_hex) {
+            device_id_hex = random_hex(ID_BYTES);
+        }
+        const record: DeviceRecord = {
+            name,
+            role: "bridge",
+            device_id_hex,
+            factory_mac_hex: null,
+            hardware: null,
+            pair_root_ref: null,
+            provisioned_revision: null,
+            pending_transaction: null
+        };
+        this.#document.devices.push(record);
         return record;
     }
 
