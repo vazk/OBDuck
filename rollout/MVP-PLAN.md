@@ -821,8 +821,9 @@ before any wizard exists; power-loss tests at every activation boundary.
 a Gauge provisioned by the tool reboot into the new configuration; power loss at every
 boundary leaves the previous configuration active.
 
-**Status (2026-11-08).** Done up to the hardware boundary. Everything below is written, and both
-applications compile.
+**Status (2026-12-22).** Complete. The tool provisioned a Gauge and a Hub on real boards into one
+bench project, and each restarted into its configuration and kept it. The table records how each
+piece was built.
 
 | Item | State |
 |---|---|

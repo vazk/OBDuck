@@ -197,7 +197,7 @@ export class ProvisionSession {
         // The product interface ignores this query's bytes; the SLCAN interface answers it,
         // and its opening `V` is harmless where a Hello's leading `O` would open the CAN channel.
         this.#probe_bytes = [];
-        await this.#link.write(SLCAN_VERSION_QUERY);
+        await this.#write_or_lost(SLCAN_VERSION_QUERY);
         await sleep(this.#options.slcan_probe_ms);
         const replied = this.#probe_bytes;
         this.#probe_bytes = null;
@@ -210,10 +210,22 @@ export class ProvisionSession {
 
         // A delimiter so the probe's bytes are a discarded fragment rather than the start of
         // this Hello record, then the negotiation.
-        await this.#link.write(Uint8Array.of(DELIMITER));
+        await this.#write_or_lost(Uint8Array.of(DELIMITER));
         const hello = await this.#say_hello();
         this.#connected = true;
         return hello;
+    }
+
+    // A write that finds the port gone is a lost link, which the caller retries, not a failure.
+    // A Hub's TinyUSB ports vanish as it restarts after a commit, so a reconnect can open the
+    // port in the moment before it goes and then lose this write.
+    async #write_or_lost(bytes: Uint8Array): Promise<void> {
+        try {
+            await this.#link.write(bytes);
+        } catch (error: unknown) {
+            this.#on_lost();
+            throw new LinkLostError(`write failed: ${String(error)}`);
+        }
     }
 
     async #open_with_retry(): Promise<void> {

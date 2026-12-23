@@ -90,11 +90,11 @@ before you debug a build failure. These six caused real failures in recent sessi
    directory configured under one fails under the other, so delete it. A stale `sdkconfig`
    silently ignores changes to `sdkconfig.defaults`, so delete that too when a default does
    not seem to take effect.
-6. Flashing over the S3's built-in USB port: esptool's RTS reset after writing brings these
-   boards back up in the bootloader, so use `--after watchdog_reset`, as `fw_gauge/README.md`
-   does, or tap RESET. Run esptool as `python -m esptool` only in a shell where ESP-IDF is
-   exported; a bare `python` may be a system interpreter without it, and the failure is easy
-   to miss.
+6. Flashing: use `python tools/flash_board.py build/<app>` in a shell where ESP-IDF is
+   exported. It needs no buttons for either board (D-070, D-072). esptool's RTS reset after
+   writing brings these boards back up in the bootloader, which is why the script resets with
+   the watchdog. A bare `python` may be a system interpreter without esptool, and the failure
+   is easy to miss.
 
 ## What is done
 
@@ -115,7 +115,7 @@ before you debug a build failure. These six caused real failures in recent sessi
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 | Package R4, the RT decision | Everything that does not need hardware is done. `469e32e` records D-066 and rewrites the current-state documents and the bench; vector classes 3 to 5 are committed and the host codec passes them. The two-board measurements remain |
 | Package R5, hardening and cleanup | Complete. Five items, listed below. Both endpoints now encode with a generated codec |
-| Package R3, the provisioning slice | Complete up to the hardware boundary (2026-11-08). D-068 names the bundle's contents. Flash slot storage, flash-backed staging that survives a reboot, the USB transport on both boards and the command-line tool are written, and both applications compile. The real tool drives the real firmware stack over a pseudo-terminal on the host, including a cable bump, a power cut and a lost commit reply. Its exit still needs a Hub and a Gauge provisioned by the tool on real boards and rebooting into the new configuration |
+| Package R3, the provisioning slice | Complete (2026-12-22). The tool provisioned the Gauge over its built-in port and the Hub over its product interface, both into one bench project at revision 2, and each kept its configuration across a restart. On the Hub the tool reported a failure after the commit had in fact activated, because the Hub's ports vanish as it restarts; that is fixed and covered by a test, and not re-run on the board. The flash slot store, staging, transport and tool are as built on 2026-11-08 |
 | Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. Phase 5's software half is done with step 3. See `GAUGE-UX-progress.md` |
 
 ### What R5 has landed, in order
@@ -160,11 +160,9 @@ Read this section before you report anything as working.
   which agree on every pin, and nobody has checked it against a board. `OBDUCK_GAUGE_PINS_VERIFIED`
   is the owner's sign-off and is defined nowhere. Until it is, the firmware boots, logs why,
   and touches no panel or touch GPIO.
-- Nothing of R3's device glue has run: the Hub's TinyUSB descriptors and DTR behaviour on real
-  hosts, the Gauge's USB-Serial-JTAG transport (D-070) with the provisioning tool, the
-  `esp_partition` layer and real flash timing, torn programming below byte granularity, the
-  FreeRTOS pump, `esp_restart`, real factory MACs, `bootloader_random`, and whether CAN stays
-  quiet during provisioning. Both devices store a configuration and neither reads it for the
+- R3's device glue has provisioned both boards once each. Not observed: torn programming below
+  byte granularity, a power cut during a real flash write, staging resumed across a real reboot,
+  and whether CAN stays quiet during provisioning, which ran with no bus attached. Both devices store a configuration and neither reads it for the
   radio yet; that is step 5.
 - No hosted CI workflow has ever run, because there is no git remote. G1 was closed by a
   clean-clone `make ci` instead, which proves nothing depends on uncommitted files but still
@@ -253,11 +251,8 @@ The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle w
 
 1. **Housekeeping is done** (2026-12-22). The work is committed, G1 is closed, and the
    diagnostics build and the compile check build without warnings.
-2. **The rest of the first bench session.** On 2026-12-22 step 3 was met on the Gauge, and
-   R3's Gauge half was proved: provisioned by the tool over the built-in port, it kept project,
-   device ID and revision 2 across a reboot, with the display running throughout. Left: the
-   Hub, provisioned by the tool after flashing its default build, which still needs the
-   buttons; and CTX metered on the Hub while RESET is held. Then R3 closes.
+2. **What is left of the first bench session:** metering CTX on the Hub while RESET is held.
+   Step 3 and R3 are complete, and both boards flash without buttons.
 3. **Step 4, the protocol bench**, once step 3 and G1 close: an ESP-NOW link, bench firmware on
    both Nano boards, and a host tool for the timing report. Whether to adopt
    `espressif/esp-now` or use the raw ESP-IDF API needs a decision first. The measurements

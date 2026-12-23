@@ -60,6 +60,9 @@ interface FakeDeviceOptions {
     pending_id?: Uint8Array;
     refuse_commit?: ResponseStatus;
     wrong_revision_after_commit?: boolean;
+    // The Hub on the bench: its TinyUSB ports vanish as it restarts after a commit, so the
+    // reconnect can open the port just before it goes and then fail its first write.
+    vanish_after_commit?: boolean;
 }
 
 const OK: ResponseStatus = { status: STATUS_CODE.OK, detail_code: 0, human_detail: "" };
@@ -89,6 +92,7 @@ class FakeDevice implements DeviceLink {
     #dropped = false;
     #dead = false;
     #commit_processed = false;
+    #vanish_on_next_write = false;
 
     constructor(options: FakeDeviceOptions = {}) {
         this.#options = options;
@@ -115,6 +119,11 @@ class FakeDevice implements DeviceLink {
 
     write(bytes: Uint8Array): Promise<void> {
         if (!this.#open) {
+            return Promise.reject(new Error("the port is not open"));
+        }
+        if (this.#vanish_on_next_write) {
+            this.#vanish_on_next_write = false;
+            this.#open = false;
             return Promise.reject(new Error("the port is not open"));
         }
         // SLCAN probe: two bytes, `V\r`.
@@ -310,6 +319,9 @@ class FakeDevice implements DeviceLink {
                         already_active: false
                     })
                 );
+                if (this.#options.vanish_after_commit === true) {
+                    this.#vanish_on_next_write = true;
+                }
                 break;
             }
             default:
@@ -386,6 +398,18 @@ describe("ProvisionSession", () => {
         expect(device.staged).toEqual(bundle);
         // The resume re-sent nothing already staged: offset 1024 was the first write after it.
         expect(device.chunk_offsets).toEqual([0, 1024, 2048]);
+    });
+
+    it("confirms when the port vanishes under the reconnect's first write, as the Hub's does", async () => {
+        // Seen on the bench (2026-12-22): the tool reported "failed: the port is not open" for a
+        // Hub that had in fact activated the bundle, because the probe write before Hello was
+        // not treated as a lost link.
+        const device = new FakeDevice({ vanish_after_commit: true });
+        const session = new ProvisionSession(device, OPTIONS);
+        await session.connect();
+        const result = await session.provision(plan_for(bundle_of(100)));
+        expect(result.revision).toBe(3);
+        expect(device.commits).toBe(1);
     });
 
     it("trusts the reconnecting Hello when the commit's reply never arrived", async () => {

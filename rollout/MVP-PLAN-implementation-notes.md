@@ -2683,6 +2683,42 @@ timeouts during the write were not looked at.
 **Opening the port without touching DTR and RTS** does not reset the chip; opening it with both
 set low resets it into the application. The touch counters were read the first way.
 
+## R3 on the Hub, and button-free flashing for it — 2026-12-22
+
+**The Hub's default build ran on a board for the first time, and looked hung.** Neither port
+answered, not even the SLCAN version query that had worked that morning in the diagnostics
+build. A product-debug variant, product protocol on the second interface and the log on the
+first instead of SLCAN, answered `Hello` at once, which moved the suspicion to the one thing that
+had run first against the default build: the new bootloader trigger.
+
+**The trigger stalled the bus.** The log showed the 1200-baud request arriving, four times, since
+macOS sets the line coding repeatedly on open and close. The Hub then handed the PHY to the
+USB-Serial-JTAG controller and restarted into download mode, but the host never saw it leave: no
+disconnect, so the old TinyUSB device and its ports stayed listed and answered nothing, and the
+bootloader behind them was never enumerated. The fix drops off the bus with `tud_disconnect()`,
+waits 300 ms, and only then switches the PHY and restarts. Repeated requests are ignored once one
+is under way. With that, `tools/flash_board.py build/fw_hub` reflashed the Hub with no buttons.
+
+**A port's name does not identify a board.** The owner unplugged the Gauge and put the Hub in the
+same socket, and the Hub's bootloader came up as `/dev/cu.usbmodem2101`, the name the Gauge's
+port had had. The first version of the script, and the session's own watcher, looked for a port
+that was new by name and never found it. The script now matches the bootloader to the Hub by the
+chip's MAC, which the ROM's USB-Serial-JTAG carries as `44:BD:8D:7C:2E:04` and the Hub's TinyUSB
+ports as `44BD8D7C2E04`. A test with the Gauge's port present asserts it is never chosen.
+
+**The tool reported a failure for a commit that had succeeded.** The Hub accepted the bundle at
+revision 2 and restarted, as transaction step 6 requires; the tool then printed `failed: the port
+is not open`. Its reconnect opened the port just before the Hub's restart removed it, and the
+SLCAN probe written before `Hello` went straight to the link, so the vanished port surfaced as an
+ordinary error, not a lost link to retry. The Gauge never showed this because its built-in port
+survives a restart. `connect()` now treats both of its writes as able to lose the link, and a
+fake device that vanishes under the first write after a commit reproduces the Hub's timing; the
+test failed before the fix. The fix has not been re-run against the Hub, because provisioning it
+again would move the project revision past the Gauge's.
+
+**R3's exit is met.** `status` afterwards: the Hub provisioned at revision 2, with the device ID
+the bench project reserved for it and the Gauge's project ID.
+
 ## Gate G1, closed by a clean-clone run — 2026-12-22
 
 The owner chose a clean-clone `make ci` over hosted CI. G1's exit wording in `MVP-PLAN.md` now
