@@ -306,9 +306,17 @@ the keys they protect still exist in MVP.
 - **Specification half complete:** `14-wire-format.md` contains the KDF, both beacons, and
   epoch/boot-nonce rules; D-044 through D-046 record the decisions.
 - **Gate closes only when** vector classes 1, 2, and 6–8 are committed under
-  `schema/testvectors/` and the host-built firmware implementation passes them in CI. The
-  current KDF vector is the first of that corpus, not the whole gate. Step 4 adds classes 3–5
-  and verifies the complete radio contract on both boards before the bench itself closes.
+  `schema/testvectors/` and the host-built firmware implementation passes them in `make ci`,
+  run from a clean clone of the committed tree on the pinned toolchain, with the nanopb
+  generator fetched and the Console's packages installed so that no check is skipped. The
+  owner chose this over a hosted CI run. The current KDF vector is the first of that corpus,
+  not the whole gate. Step 4 adds classes 3–5 and verifies the complete radio contract on
+  both boards before the bench itself closes.
+
+**Status (2026-12-22).** Closed. A clean clone of `main` at `5739bbc` passes `make ci` on
+ESP-IDF 5.5.5, including the firmware vector runners for classes 1, 2 and 6–8, and its
+generated nanopb and ts-proto code checks as up to date once the generator is fetched and the
+Console's packages are installed. The implementation notes give the commands.
 
 ---
 
@@ -781,7 +789,7 @@ actually needed written down.
 | Fill `board_pins.hpp` from the schematic | Done from the vendor schematic and demo code, which agree on every pin. Confirming each pin on the unit is the owner's, and `OBDUCK_GAUGE_PINS_VERIFIED` stays undefined until then |
 | Record the display pins and add the manifest | Done. Five exact pins in `versions.json`, `fw_gauge/main/idf_component.yml`, checked by `tools/tests/test_versions_pins.py` |
 | Enable the display sources and compile | Done. In every firmware build, no warnings |
-| Flash and run the step-3 demo | Not done. `fw_gauge/README.md` § *Bring-up* is the procedure |
+| Flash and run the step-3 demo | Running with the display off (2026-12-22). The log shows the dictionary bound, three of four widgets resolved, the unavailable oil gauge, and the held coolant group going to no data within about 2 s. The panel waits for the owner's pin sign-off |
 | Panel initialisation, the FT3168 assumption, pixel shift, stale group on the panel | Not done. Each has a row in that procedure's table of what to expect |
 
 ### R3 — The provisioning vertical slice

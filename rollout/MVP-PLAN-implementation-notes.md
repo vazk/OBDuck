@@ -2395,7 +2395,8 @@ the slash never sees it.
 
 The diagnostics build compiles with two `-Wunused-function` warnings in `fw_hub/main/hub_usb.cpp`:
 the product interface's callbacks are unused when the log takes the second interface. `make ci`
-builds only the default variant, so it does not see them.
+builds only the default variant, so it does not see them. *Fixed 2026-12-22: the two callbacks
+are compiled only where the product interface exists.*
 
 ### On the car — 2026-12-22
 
@@ -2573,7 +2574,9 @@ exceed `FLUSH_TIMEOUT_MS` of 200 and count a harmless flush timeout during provi
 ### Commands actually run
 
 `make ci` on v5.5.5: 33 host programs and 456 cases, 166 schema tests, 23 Console files and 313
-tests, lint clean, all three firmware builds, no compiler warnings. Both applications were then
+tests, lint clean, all three firmware builds, no compiler warnings. *Corrected 2026-12-22: the
+compile check had one warning this run never printed, because an earlier build had already
+compiled the file; a clean clone showed it. See the G1 section below.* Both applications were then
 built again from a blank configuration in a scratch directory: the resulting `sdkconfig` matches
 the tree's exactly, and the Gauge image is the same size.
 
@@ -2586,6 +2589,87 @@ the tree's exactly, and the Gauge image is the same size.
   rebooting into the new configuration.
 - **Neither device uses what it stores.** The renderer stays on the embedded dictionary and no
   radio reads the keys. That is step 5.
+
+## Step 3 on the board, display off — 2026-12-22
+
+The Gauge firmware on the Waveshare 1.43 board for the first time, with the pins not signed
+off, so no display GPIO was driven. The board came with its factory firmware, which left the
+S3's built-in USB-Serial-JTAG port in place, so the first flash needed no buttons.
+
+**The embedded dictionary was refused.** Every widget reported `BLOCKED` under
+`DICTIONARY_UPDATING`. `EMBED_TXTFILES` appends a NUL, the length taken from its symbols counts
+it (1,843 bytes for a 1,842-byte file), and the canonical parser requires the last byte to be a
+newline. Invariant 1 did its job and rendered nothing, but the step 3 demo would have shown a
+blank screen once the display was on. `fw_gauge` now uses `EMBED_FILES`. The refusal was logged
+once at boot, before any host had the port open, so it was never seen: the periodic status line
+now carries the dictionary's state.
+
+**The owner asked to keep the built-in port** for flashing, which TinyUSB had taken. The Gauge
+now serves the product protocol on it, with a diagnostics build that gives it to the log
+(D-070). The test that pinned TinyUSB in both firmwares now asserts the reverse: TinyUSB in the
+Gauge's manifest would take the port away again and still build. The test was shown failing
+with TinyUSB put back.
+
+**Flashing over the built-in port cost four attempts, for four different reasons.**
+
+- Entering download mode by the buttons and then flashing with esptool's default reset: the
+  reset rebooted the chip into the old TinyUSB image, whose own USB replaced the port in
+  mid-handshake (`Device not configured`).
+- With `--before no_reset`, a bare `python` was a system Python 3.14 without esptool. The
+  error went to a filtered output and was missed.
+- After writing, the RTS reset brought the chip up in download mode (`boot:0x0`), whether or
+  not the default reset had run first. The watchdog reset boots the application (`boot:0x8`).
+- The port buffers output while no host reads it, so a reader opened later sees a stale ROM
+  banner first. One was mistaken for a reset the reader had caused.
+
+Once the new firmware was on the board, esptool reached download mode through the port with
+the application running, and the watchdog reset returned to the application: no buttons.
+Opening the port with DTR and RTS low resets the chip into its application, which is why the
+log is read from the first boot line.
+
+**What the log showed**, diagnostics build: the ROM banner, the partition table with
+`prov_a`, `prov_b` and `prov_stage` where `partitions.csv` puts them, then dictionary
+`obduck_mvp` rev 1, 8 signals in 3 groups, identity `cd494d90…`, the same identity
+`gen_schema.py` reports. Three of four widgets resolved. `engine_rpm`, `coolant_c` and
+`vehicle_speed` carried moving values; `oil_pressure_kpa` was `UNAVAILABLE`. When the demo held
+coolant's group at 20.8 s, the widget kept its last value with a growing age, 240 ms then
+1,250 ms, and showed `NO_DATA` from 23.0 s while the others kept updating. Burn-in shifts were
+logged. Internal RAM free 240,711 B, lowest 208,680 B; main stack free 7,932 B.
+
+**Not proven:** anything on the panel or touch, which need the sign-off; provisioning over the
+built-in port with the real tool, including whether the reset on opening the port gets in its
+way; and the Hub, which keeps TinyUSB and the buttons.
+
+## Gate G1, closed by a clean-clone run — 2026-12-22
+
+The owner chose a clean-clone `make ci` over hosted CI. G1's exit wording in `MVP-PLAN.md` now
+says so. The run was on `main` at `5739bbc` with ESP-IDF 5.5.5 and Node 22.23.3:
+
+```
+git clone /Users/vazkus/workspace/esp-obd2-ecosystem /tmp/obduck-clean
+cd /tmp/obduck-clean && python3 tools/vendor_nanopb.py --fetch && (cd app_console && npm ci)
+. ~/esp/esp-idf-v5.5.5/export.sh && make ci
+```
+
+Then check the output for `SKIPPED` and `warning:`. Both must be absent. In this session the
+first run came before the fetch and the install; the two generated-code checks it skipped
+were then run on the same clone and reported up to date.
+
+**The clean clone found two things the working tree hid.**
+
+- `make schema-validate` skips its nanopb and ts-proto staleness checks, and exits 0, when the
+  generator has not been fetched or the Console's packages are not installed. `make ci` runs it
+  before `console-build`, so on a fresh clone the ts-proto check is always skipped. The hosted
+  workflow's schema job would skip both, because it neither fetches nor installs. Hence the
+  steps before `make ci` above.
+- The compile check had a `-Wpmf-conversions` warning: `compile_check_main.cpp` converted a
+  member-function pointer to `const void*`. The 2026-11-08 runs never printed it, because an
+  agent had already compiled that file and `make ci` rebuilt incrementally. It now keeps the
+  member pointer, and `nm` shows the linker still resolves `ProductPump::start`. A claim of
+  "no warnings" needs a build from scratch behind it.
+
+The two `-Wunused-function` warnings in the Hub's diagnostics build were fixed at the same
+time. From-scratch builds of the compile check and of both Hub variants now print no warnings.
 
 ## Cross-cutting issues and things needing attention
 

@@ -69,10 +69,10 @@ compile in every firmware build, which is Phase 5's software half. They have not
 `make help` lists every command. CI runs the same commands, so a private invocation will
 drift from CI.
 
-## Five environment traps that cost time
+## Six environment traps that cost time
 
 Read [`../.claude/skills/obduck-dev-env/SKILL.md`](../.claude/skills/obduck-dev-env/SKILL.md)
-before you debug a build failure. These five caused real failures in recent sessions:
+before you debug a build failure. These six caused real failures in recent sessions:
 
 1. ESP-IDF puts `idf.py` on `PATH` for the current shell only. You must source `export.sh` in
    every new shell. The message `idf.py: command not found` almost always means an unsourced
@@ -90,6 +90,11 @@ before you debug a build failure. These five caused real failures in recent sess
    directory configured under one fails under the other, so delete it. A stale `sdkconfig`
    silently ignores changes to `sdkconfig.defaults`, so delete that too when a default does
    not seem to take effect.
+6. Flashing over the S3's built-in USB port: esptool's RTS reset after writing brings these
+   boards back up in the bootloader, so use `--after watchdog_reset`, as `fw_gauge/README.md`
+   does, or tap RESET. Run esptool as `python -m esptool` only in a shell where ESP-IDF is
+   exported; a bare `python` may be a system interpreter without it, and the failure is easy
+   to miss.
 
 ## What is done
 
@@ -98,7 +103,7 @@ before you debug a build failure. These five caused real failures in recent sess
 | W0 foundations | Complete. Repo layout, pinned versions, host test rig, CI, both firmware applications build |
 | Step 2 toolchain half | Complete. Generator, dictionary identity, slot append-only check, replay fixture |
 | Step 2 vehicle half | Not started. It needs the car and the hardware in the procurement list |
-| Gate G1, radio wire format | Implemented and passing on the host. The gate is not closed |
+| Gate G1, radio wire format | Closed (2026-12-22). The vectors pass in `make ci` from a clean clone of `main` on ESP-IDF 5.5.5, with no check skipped. The owner chose a clean-clone run over hosted CI |
 | Gate G2, USB product protocol | Implemented in both endpoints and passing. The gate is not closed |
 | Step 3, Gauge bring-up | Code complete and compiling (2026-11-08). The display stack builds in every firmware build, the pin map is filled from the vendor schematic and demo code, and the firmware identifies the panel controller at boot. Not run on a board. `fw_gauge/README.md` § *Bring-up* is the procedure and the list of what to expect |
 | Step 1, passive CAN capture | Receive half built and host-tested, and run on the board with no bus attached (2026-10-25): USB, SLCAN commands and the transmit refusals work, and a driver crash on `F` was found and fixed. On the car (2026-12-22, ignition on, engine off) it received live traffic: about 1,080 frames per second across 17 IDs at 500 kbit/s, with no errors, drops or malformed lines. No capture was recorded. Listen-only TWAI on GPIO4/GPIO5, LAWICEL SLCAN on a named TinyUSB CDC interface, the mode ladder with modes 1 and 2 refused because no `TX_ENABLE` gate is fitted. See `fw_hub/README.md` for flashing and the car procedure. Open: the gate and its scope check, a recorded capture for step 2, and the reference-adapter cross-check. The default build now carries the Console product protocol on the second USB interface; `fw_hub/README.md` describes the diagnostics build that keeps the log |
@@ -145,6 +150,10 @@ Read this section before you report anything as working.
   TX signal is never routed to GPIO4 and the pin is held HIGH, but invariant 5's hardware
   gate is not fitted. Whether CTX is HIGH between reset and `app_main` is unmeasured;
   `fw_hub/README.md` says how to check it before the car.
+- The Gauge application has run on the 1.43 board with the display off (2026-12-22). Its log
+  shows the dictionary bound, the demo's values, the unavailable oil gauge, and the held
+  coolant group going to no data within about 2 s. That is the interpreter's output, not the
+  panel.
 - Everything under `fw_gauge/main/display/` compiles and links and has never run. Unobserved:
   the panel ID values, both init sequences, the bit-banged ID read, QSPI at 40 MHz, smoothness,
   frame times, touch, gestures, stack headroom, PSRAM boot, colour order and rotation. The
@@ -153,13 +162,17 @@ Read this section before you report anything as working.
   which agree on every pin, and nobody has checked it against a board. `OBDUCK_GAUGE_PINS_VERIFIED`
   is the owner's sign-off and is defined nowhere. Until it is, the firmware boots, logs why,
   and touches no panel or touch GPIO.
-- Nothing of R3's device glue has run: TinyUSB descriptors and DTR behaviour on real hosts, the
+- Nothing of R3's device glue has run: the Hub's TinyUSB descriptors and DTR behaviour on real
+  hosts, the Gauge's USB-Serial-JTAG transport (D-070) with the provisioning tool, the
   `esp_partition` layer and real flash timing, torn programming below byte granularity, the
   FreeRTOS pump, `esp_restart`, real factory MACs, `bootloader_random`, and whether CAN stays
   quiet during provisioning. Both devices store a configuration and neither reads it for the
   radio yet; that is step 5.
-- Gate G1 closes when the vectors pass in CI. There is no git remote, so no workflow has ever
-  run. Gate G2 closes after step 5 supplies a real telemetry source.
+- No hosted CI workflow has ever run, because there is no git remote. G1 was closed by a
+  clean-clone `make ci` instead, which proves nothing depends on uncommitted files but still
+  uses this laptop's toolchains. The workflow would skip the generated-code checks as written,
+  because its schema job neither fetches the nanopb generator nor installs the Console's
+  packages. Gate G2 closes after step 5 supplies a real telemetry source.
 - Nothing proves the two endpoints agree except the committed `protoc` vectors that both
   sides decode and re-encode. Both reach those bytes through a generated codec now, which
   removes a class of divergence. On the host, the real command-line tool has now driven the
@@ -241,12 +254,12 @@ closes each one. The RT encoding itself closed as D-066.
 
 The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle work (D-069).
 
-1. **Housekeeping.** Commit the work since `45251bc`, close G1, and fix the diagnostics
-   build's two warnings. G1's exit wording needs a hosted CI run and no remote exists: either
-   add one, or change the wording to accept `make ci` from a clean clone on the pinned
-   toolchain. Undecided.
-2. **The first bench session for step 3 and R3.** Flash the Gauge and walk `fw_gauge/README.md`
-   § *Bring-up*, recording the panel ID, touch and rotation. That closes step 3 and R2, and the
+1. **Housekeeping is done** (2026-12-22). The work is committed, G1 is closed, and the
+   diagnostics build and the compile check build without warnings.
+2. **The first bench session for step 3 and R3.** Started 2026-12-22: the Gauge runs with the
+   display off and flashes without buttons. Next, the owner signs off the pins, the display
+   build is flashed, and `fw_gauge/README.md` § *Bring-up* is walked, recording the panel ID,
+   touch and rotation. That closes step 3 and R2, and the
    boot log answers the panel-controller question above. Then provision a Gauge and a Hub with
    the command-line tool and reboot each into its configuration, which closes R3. Meter CTX on
    the Hub while RESET is held.

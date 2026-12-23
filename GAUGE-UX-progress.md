@@ -18,8 +18,9 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
   integration and verification. The separate R4/R5 work was merged by `b6604ff`. No agent work
   remains active.
-- Hardware evidence: none. The display sources compile and link on the pinned toolchain and remain
-  unproved on a physical board.
+- Hardware evidence: the Gauge application runs on the 1.43 board with the display off
+  (2026-12-22), and the interpreter's output is observed in its log. Nothing has been seen on the
+  panel.
 
 ## Completed in this workstream
 
