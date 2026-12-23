@@ -267,7 +267,8 @@ It is test equipment during the bench; afterwards the same board runs the receiv
 There are two official layers: ESP-IDF's small `esp_now` API and Espressif's higher-level
 `espressif/esp-now` component. Pin and test an ESP-IDF/component pair; do not follow `*` or a
 moving branch. Start with the IDF API and adopt higher-level modules only when they remove code
-we would otherwise have to own. Evaluate:
+we would otherwise have to own. The evaluation below was made, and the component was not adopted
+(D-073):
 
 - application-data send/receive;
 - encrypted unicast peer handling;

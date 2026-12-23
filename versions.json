@@ -162,6 +162,6 @@
         "adopted": false,
         "candidate_version": "2.4.0",
         "verified": "components.espressif.com lists espressif/esp-now up to 2.4.0",
-        "note": "Not a dependency. rollout/README.md says evaluate it before writing transport code; rollout/PROTOCOL-BENCH.md asks for its version to be pinned if adopted. Adopting it means setting adopted=true and pinning the exact version here first."
+        "note": "Not a dependency (D-073): the link uses ESP-IDF's own esp_now API. Its remote debug module stays a candidate; adopting it means a new decision, setting adopted=true and pinning the exact version here first."
     }
 }

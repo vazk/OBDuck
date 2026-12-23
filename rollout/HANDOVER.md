@@ -254,8 +254,8 @@ The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle w
 2. **What is left of the first bench session:** metering CTX on the Hub while RESET is held.
    Step 3 and R3 are complete, and both boards flash without buttons.
 3. **Step 4, the protocol bench**, once step 3 and G1 close: an ESP-NOW link, bench firmware on
-   both Nano boards, and a host tool for the timing report. Whether to adopt
-   `espressif/esp-now` or use the raw ESP-IDF API needs a decision first. The measurements
+   both boards, and a host tool for the timing report. The link uses ESP-IDF's `esp_now` API
+   directly (D-073). The measurements
    become a `D-nnn`, which is R4's remaining half.
 4. **Step 4b, the receive-only Bridge.** The Hub publishes simulated RT and the bench's second
    board serves it to the laptop.

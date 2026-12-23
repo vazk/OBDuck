@@ -45,7 +45,8 @@ unless an architectural decision explicitly rejects them.
 - RT uses the **fixed layout** and commands use **nanopb** (D-066). The standalone two-node
   protocol bench in [`PROTOCOL-BENCH.md`](PROTOCOL-BENCH.md) measures that stack; its
   second board is test equipment during the bench and runs the receive-only Bridge afterwards.
-- Reuse the official `espressif/esp-now` component where it genuinely removes tested code.
+- The radio link uses ESP-IDF's `esp_now` API directly. The `espressif/esp-now` component was
+  evaluated and not adopted (D-073).
   V1 wireless provisioning uses ESP-NOW as a custom transport and should evaluate ESP-IDF
   `protocomm_security2`; it does not introduce SoftAP, Bluetooth, or an IP network.
 - The TPMS service tool is out of scope until explicitly reintroduced.

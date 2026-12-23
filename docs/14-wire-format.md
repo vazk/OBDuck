@@ -533,7 +533,7 @@ Partly yes, and the part that matters most is the part I was most likely to get 
 | Conditional public/multi-owner join | Use a certificate-backed reviewed Noise handshake when that trust profile is triggered; do not burden V1 with it. |
 | Control messages | Keep nanopb. Already standard. |
 | Byte-stream framing | Keep COBS. Already standard. |
-| Bulk transfer / OTA | Consider `espressif/esp-now`'s OTA transport before writing ARQ. |
+| Bulk transfer / OTA | The `ctl` object transfer above, over ESP-IDF's `esp_now` API. The `espressif/esp-now` component was evaluated and not adopted (D-073). |
 | RT telemetry frame | No standard fits. Hand-rolled, specified above. |
 | Vehicle signal definitions | **Adopt DBC** — see `06`/D-021. |
 | CoAP block-wise, QUIC | Rejected. Impedance mismatch costs more than it saves. |

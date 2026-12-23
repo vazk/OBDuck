@@ -45,8 +45,8 @@ bidirectional traffic, native LMK behavior, packet loss, and pairwise CTL latenc
 
 ## Fixed test configuration
 
-- Pin exact ESP-IDF, nanopb (for `ctl`), protobuf generator, TypeScript generator, and
-  optional `espressif/esp-now` component versions.
+- Pin exact ESP-IDF, nanopb (for `ctl`), protobuf generator and TypeScript generator versions.
+  The link uses ESP-IDF's own `esp_now` API (D-073).
 - Use the conservative ESP-NOW v1 application-payload ceiling of 250 bytes even when both
   boards support v2 frames.
 - Application RT and CTL use ChaCha20-Poly1305 with transmitted epoch/counter replay state.

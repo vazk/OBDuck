@@ -1801,3 +1801,25 @@ on by default and a Kconfig option turns it off.**
   get the same port name, and the Gauge's port was once mistaken for the Hub's that way.
 - A build that must never be rebooted over USB turns it off; that decision belongs with V1's
   production configuration.
+
+## D-073 — The radio link uses ESP-IDF's `esp_now` API directly; the `espressif/esp-now` component is not adopted
+
+`rollout/README.md` and `07-libraries.md` asked for Espressif's higher-level `espressif/esp-now`
+component to be evaluated before transport code was written. It is a framework on top of the
+IDF's `esp_now` API: its own packet header with retransmission, acknowledgement and multi-hop
+forwarding; an ECDH key exchange with AES-CCM payload encryption; initiator/responder
+provisioning; OTA over ESP-NOW; remote debug logging and console; and device-binding control.
+
+**The `link_espnow` component wraps ESP-IDF's `esp_now` API directly. `espressif/esp-now` is not
+a dependency.** The owner chose this on 2026-12-22.
+
+Most of what the component offers duplicates designs this project has already frozen or
+scheduled: authenticated encryption, nonces and replay (D-044 to D-046), USB provisioning and
+V1's displayed-code PAKE (D-034), V1's signed update path, and direct subscription with no relay.
+Adopting it would mean either two security layers or reopening frozen formats. Its header would
+also take bytes from the 250-byte frame that `14-wire-format.md` budgets, and it would be one more
+dependency to pin and audit. The raw API is small, and `link` already isolates it (invariant 9).
+
+Deferred, not rejected: the component's remote debug module is the one piece that could earn a
+place, for reading a Gauge's log in the car with no USB cable. Adopting it would be a new
+decision, with its version pinned in `versions.json` first.

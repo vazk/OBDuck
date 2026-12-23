@@ -73,7 +73,7 @@ links the C runtime.
 | Thing | Verdict |
 |---|---|
 | ESP-NOW (IDF built-in) | ✅ The link layer. Know its limits (R-05). |
-| **`espressif/esp-now` component** | ✅ **Evaluate before writing transport code.** Reuse tested peer, security, OTA, and debug pieces where they fit. V1 provisioning still requires the displayed-code PAKE and Electron/C trust boundary defined in `16-v1-wireless-provisioning.md`. |
+| **`espressif/esp-now` component** | ❌ **Evaluated, not adopted (D-073).** Its security, provisioning, retransmission, forwarding and OTA duplicate designs already frozen or scheduled here, and its header costs frame bytes. Its remote debug module stays a candidate for reading a Gauge's log in the car. |
 | ESP-IDF `protocomm_security2` | 🧪 First V1 provisioning spike: test SRP6a + AES-GCM over a custom ESP-NOW transport. Adopt if it can be cleanly separated from the standard provisioning transports. |
 | ESP-MESH-Lite | ❌ Solves routing/tree topology you don't have. |
 | ESP-WIFI-MESH | ❌ Far too heavy. |
@@ -153,8 +153,7 @@ dependency to track.
    fails, the optimized RT codec.
 2. The **telemetry-plan and session layer** (stored plan, automatic RT startup, bounded
    Console-authorized runtime commands, rate arbitration, schema negotiation).
-3. The **`ctl` ARQ transport** — unless `espressif/esp-now`'s OTA transport fits, in which
-   case extend that.
+3. The **`ctl` ARQ transport**, over ESP-IDF's `esp_now` API (D-073).
 4. A **wired display-link protocol** only if RF testing activates that fallback.
 5. The **provisioning ceremony** and key lifecycle.
 6. The **gauge rendering layer** on top of LVGL (a data-driven layout interpreter, so
