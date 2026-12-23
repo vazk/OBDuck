@@ -9,28 +9,78 @@ replaced by a compatible later C revision.
 
 | | |
 |---|---|
-| Panel driver | **SH8601** |
-| Touch | **FT3168**, I2C |
-| Driver component | `waveshare/esp_lcd_sh8601` on the ESP Component Registry; also `waveshareteam/Waveshare-ESP32-components` on GitHub |
-| PSRAM | 8 MB — enough for framebuffers, but see the buffer strategy below |
+| Panel driver | **SH8601 or CO5300.** The vendor lists both for this product, and its demo selects between them at boot by panel ID |
+| Touch | **FT3168**, I2C at `0x38`. The vendor's product table also lists FT6146 for this product |
+| Driver component | `espressif/esp_lcd_sh8601` drives either panel, and `espressif/esp_lcd_touch_ft5x06` the touch (pinned in [`../versions.json`](../versions.json)) |
+| PSRAM | 8 MB octal, in package (ESP32-S3R8) — enough for framebuffers, but see the buffer strategy below |
+| Flash | 16 MB, W25Q128JVSI |
+| USB-C | **Native USB**: GPIO19/GPIO20 through 22 Ω. No USB-UART bridge. UART0 (GPIO43 TXD, GPIO44 RXD) is on the 4-pin header J10 |
 | SD slot | Present. Use it to cache background images by content hash |
 | IMU | QMI8658 — free lateral/longitudinal g-force gauge, no extra hardware |
 | RTC | PCF85063 — timestamps survive power loss, useful for logs |
 
-**The published pinout table has errors** — it lists `GPIO49` (which does not exist on
-ESP32-S3; the chip has GPIO0–21 and GPIO26–48), and it assigns GPIO9 to both display CS and
-IMU INT, and GPIO38 to both display RST and SD CS. **Trust the schematic, not the wiki
-table.** Verify every pin with a meter before committing a custom layout.
+### Pin table
 
-Per the wiki, free GPIOs are roughly **GPIO0–8, GPIO15–18, GPIO21, GPIO45–47**. You need
-none for networking — displays subscribe over ESP-NOW and need no bus pins (D-022). A wired
-fallback, if ever revisited, would want three (`TWAI_TX`, `TWAI_RX`, `POS`), which fits
-comfortably — but avoid the strapping pins
-(GPIO0, GPIO3, GPIO45, GPIO46) for anything that's driven at boot, and GPIO5 is the battery
-ADC.
+From the vendor schematic (`ESP32-S3-Touch-AMOLED-1.43-Schematic.pdf`, dated 2025-11-28, and the
+earlier 2025-01-14 revision, whose Display sections are identical). The panel and touch pins
+were cross-checked against the vendor's demo for this board, and the two sources agree on all
+of them; the other rows are from the schematic alone. The schematic's MCU sheet and Display
+sheet use different net names joined by a GPIO table printed on the schematic, so for the
+panel and touch signals the schematic evidence is that table rather than a drawn wire.
 
-The controller identities are fixed for this rollout; bring-up reads the SH8601 ID as a
-hardware self-test, not as a mechanism for selecting between multiple panel drivers.
+| Signal | GPIO | Notes |
+|---|---|---|
+| QSPI CS | 9 | |
+| QSPI CLK | 10 | |
+| QSPI D0–D3 | 11, 12, 13, 14 | |
+| Panel RESET | 21 | |
+| Panel TE | — | Not wired on this board |
+| Touch SDA | 47 | Shared with IMU and RTC; 10 kΩ pull-ups |
+| Touch SCL | 48 | Shared with IMU and RTC |
+| Touch INT, RST | — | Not wired on this board; the touch controller is polled |
+| USB D−, D+ | 19, 20 | Native USB through 22 Ω |
+| UART0 TXD, RXD | 43, 44 | Header J10; TXD through 499 Ω |
+| SD CS, MOSI, MISO, SCLK | 38, 39, 40, 41 | |
+| IMU INT | 8 | |
+| RTC INT | 15 | |
+| Battery ADC | 4 | |
+| BOOT, RESET | 0, EN | Buttons on the board |
+
+GPIO42 is labelled `OLED_EN` on the schematic but reaches the panel only through R9, which is
+marked not fitted; R2 holds the panel enable high instead. The firmware leaves it alone.
+
+**Trust the schematic, not a published pinout table.** The vendor's table has listed `GPIO49`
+(which does not exist on ESP32-S3; the chip has GPIO0–21 and GPIO26–48) and assigned GPIO9 to
+both display CS and IMU INT, and GPIO38 to both display RST and SD CS. The table read on
+2026-11-08 agrees with the schematic for the display and touch rows, and it may be wrong
+again. Verify every pin with a meter before committing a custom layout. The firmware drives
+none of these lines until the owner has signed off in
+[`board_pins.hpp`](../fw_gauge/main/display/board_pins.hpp).
+
+Free GPIOs on the headers are **GPIO1–3, GPIO5–7, GPIO16–18, GPIO45–46**, with GPIO38–41 also
+free when the SD slot is unused. You need none for networking — displays subscribe over
+ESP-NOW and need no bus pins (D-022). A wired fallback, if ever revisited, would want three
+(`TWAI_TX`, `TWAI_RX`, `POS`), which fits comfortably — but avoid the strapping pins (GPIO0,
+GPIO3, GPIO45, GPIO46) for anything that's driven at boot.
+
+### Controller identity
+
+Vendor material does not support treating this board as one fixed panel. The product page
+lists the driver as SH8601/CO5300 and its table lists touch as FT3168/FT6146. Waveshare's demo
+for this board reads `RDID1` (`0xDA`) over the single-wire command path before starting the
+display, then picks an init sequence and a column offset from it, using one `esp_lcd_sh8601`
+driver for both.
+
+The firmware does the same. `0x86` is SH8601 (the vendor's value; the SH8601 datasheet makes
+this byte a module-maker OTP value). `0x33` is CO5300 (the CO5300 datasheet default), which
+also needs a 6-column X offset. `0xFF` is what the vendor's demo calls CO5300, but it is also
+what an undriven line reads through its pull-up, so the firmware proceeds as CO5300 and warns
+that it has assumed so. Anything else is refused: the firmware logs the three ID bytes and
+sends the panel nothing. Touch is identified by its answer at `0x38`, with `0xA3`/`0xA6`/`0xA8`
+logged raw, since the FT3168 datasheet publishes no register map.
+
+Which of these a given unit carries, and whether `RDID1` reads back as documented, has not
+been observed on hardware.
 
 ## Graphics budget
 

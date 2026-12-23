@@ -2,7 +2,8 @@
 
 // LVGL 9 rendering of a RenderPlan.
 //
-// DEVICE ONLY, NOT COMPILED BY DEFAULT, UNVERIFIED - see panel_sh8601.hpp.
+// DEVICE ONLY, UNVERIFIED ON HARDWARE. Compiled by every build, but nothing here runs until
+// board_pins.hpp has been signed off (see gauge_main.cpp).
 //
 // This layer makes NO decisions. It receives an obduck::gauge_ui::RenderPlan - already
 // resolved, already checked for freshness, already blanked where invariants 1 and 2 say it
@@ -28,6 +29,8 @@
 
 #include "esp_err.h"
 
+#include <cstdint>
+
 namespace obduck_gauge {
 namespace display {
 
@@ -38,8 +41,18 @@ enum class DisplayAction : uint8_t {
     OPEN_MENU
 };
 
-// Brings up LVGL, the SH8601 panel and the FT3168 touch, in the one order that works. See
-// the comment in lvgl_init() for why the ordering is not the caller's business.
+// Render timing over one reporting window. A frame is a refresh that sent pixels, measured
+// from LVGL's REFR_START to REFR_READY, so it covers rendering and the DMA transfer.
+struct DisplayStats {
+    uint32_t frames = 0;
+    uint32_t average_us = 0;
+    uint32_t worst_us = 0;
+    uint32_t flush_timeouts = 0;
+};
+
+// Identifies the panel, brings it up, and brings up LVGL and touch, in the one order that
+// works. Returns an error, having sent nothing to the panel, for a controller it will not
+// drive. A touch failure is logged and is not an error: a Gauge with no touch still shows data.
 esp_err_t lvgl_init();
 
 // Builds the LVGL object tree for one view. Called again when a new display bundle
@@ -55,6 +68,9 @@ bool lvgl_take_action(DisplayAction& action_out);
 
 // Runs LVGL's timer handler. Returns the milliseconds until it next wants to be called.
 uint32_t lvgl_tick();
+
+// Copies the frame statistics gathered since the last call, and starts a new window.
+void lvgl_take_stats(DisplayStats& stats_out);
 
 }  // namespace display
 }  // namespace obduck_gauge

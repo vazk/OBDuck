@@ -290,3 +290,29 @@ OBDUCK_TEST(a_simulated_frame_survives_the_real_rt_encoder_and_decoder) {
                         source.value_for_slot(slot_index, 500));
     }
 }
+
+OBDUCK_TEST(a_hold_window_opens_for_the_end_of_each_period_only) {
+    using obduck::gauge_ui::hold_window_active;
+
+    // 30 s period, last 10 s held: published 0..19999, held 20000..29999, then round again.
+    OBDUCK_CHECK(!hold_window_active(0, 30000, 10000));
+    OBDUCK_CHECK(!hold_window_active(19999, 30000, 10000));
+    OBDUCK_CHECK(hold_window_active(20000, 30000, 10000));
+    OBDUCK_CHECK(hold_window_active(29999, 30000, 10000));
+    OBDUCK_CHECK(!hold_window_active(30000, 30000, 10000));
+    OBDUCK_CHECK(hold_window_active(50000, 30000, 10000));
+}
+
+OBDUCK_TEST(a_hold_window_with_no_period_or_no_hold_never_opens) {
+    using obduck::gauge_ui::hold_window_active;
+
+    OBDUCK_CHECK(!hold_window_active(5000, 0, 10000));
+    OBDUCK_CHECK(!hold_window_active(5000, 30000, 0));
+}
+
+OBDUCK_TEST(a_hold_window_as_long_as_its_period_is_always_open) {
+    using obduck::gauge_ui::hold_window_active;
+
+    OBDUCK_CHECK(hold_window_active(0, 10000, 10000));
+    OBDUCK_CHECK(hold_window_active(123456, 10000, 20000));
+}

@@ -117,9 +117,11 @@ dependency to track.
 |---|---|
 | **LVGL 9.x** | ✅ The UI toolkit. Mature, good ESP-IDF integration, JPEG/PNG decoders, and real partial-refresh support. |
 | `esp_lcd` + `esp_lcd_panel_io_spi` (QSPI mode) | ✅ The panel transport. IDF-native, DMA. |
-| **`waveshare/esp_lcd_sh8601`** | ✅ The driver for the chosen board (D-006). Also `waveshareteam/Waveshare-ESP32-components` on GitHub, and `maucke/esp_lcd_sh8601` as an alternative fork. |
+| **`espressif/esp_lcd_sh8601`** | ✅ The panel driver for the chosen board (D-006), driving both controllers the board ships with, as the vendor's demo does. Upstream of `waveshare/esp_lcd_sh8601`, which differs by a default init sequence this project does not use and by lacking the upstream 2.0.1 fix that propagates `tx_color` errors out of `draw_bitmap`. Pinned in `versions.json`. `maucke/esp_lcd_sh8601` is another fork. |
+| **`espressif/esp_lcd_touch_ft5x06`** | ✅ Touch driver for the FT3168. Waveshare's own 1.8″ BSP drives FT3168 and FT6146 through it, and its demo for this board reads the same registers. The FT3168 datasheet publishes no register map, so this rests on that precedent until tested. Pinned in `versions.json`. |
+| `espressif/esp_lcd_co5300` | 🤔 Exists and is maintained. Not needed: the vendor drives the CO5300 on this board through `esp_lcd_sh8601`. |
 | `Xinyuan-LilyGO/T-Display-S3-AMOLED-1.43-1.75` | 📖 Board support + examples if you go LilyGO/SH8601. |
-| Waveshare ESP32-S3-Touch-AMOLED-1.43 wiki/demos | 📖 Pinout and board-support reference; the selected unit is SH8601 + FT3168. |
+| Waveshare ESP32-S3-Touch-AMOLED-1.43 wiki/demos | 📖 Schematic, demo code and board-support reference. The product lists SH8601/CO5300 panels and FT3168/FT6146 touch; see [`10-display-ui.md`](10-display-ui.md). |
 | `moononournation/Arduino_GFX` | 🤔 Broad AMOLED controller support, but Arduino-flavoured. Useful for quick bringup, not for the final IDF build. |
 | **`esp-bsp`** (Espressif board support packages) | ✅ Check whether your exact board is in here first — it saves the entire panel bringup. |
 | **Squareline Studio / EEZ Studio** | 🤔 GUI designers that emit LVGL code. Tempting for gauge layouts; be careful, generated UI code is hard to keep in sync with a data-driven layout system. |

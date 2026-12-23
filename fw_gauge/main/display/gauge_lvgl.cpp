@@ -1,19 +1,23 @@
-// LVGL 9 rendering. DEVICE ONLY, NOT COMPILED BY DEFAULT, UNVERIFIED - see the header.
+// LVGL 9 rendering. DEVICE ONLY, UNVERIFIED ON HARDWARE - see the header.
 
 #include "display/gauge_lvgl.hpp"
 
 #include "display/board_pins.hpp"
-#include "display/panel_sh8601.hpp"
+#include "display/panel.hpp"
 #include "display/touch_ft3168.hpp"
 
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "lvgl.h"
 
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 
 namespace obduck_gauge {
 namespace display {
@@ -32,23 +36,34 @@ using obduck::gauge_ui::WidgetState;
 // docs/03-hardware.md, in preference order: "two partial buffers of ~1/10 screen in
 // INTERNAL SRAM, double-buffered, DMA to the panel. Beats a full framebuffer in PSRAM for a
 // gauge UI, because PSRAM bandwidth - not memory size - is the constraint."
-//
-// 466 x 40 px x 2 B = 37,280 B each, 74,560 B for the pair. A full frame would be 434 KB.
-constexpr int PARTIAL_BUFFER_LINES = 40;
-constexpr size_t PARTIAL_BUFFER_BYTES =
-    static_cast<size_t>(board::PANEL_WIDTH_PX) * PARTIAL_BUFFER_LINES * 2u;
+constexpr size_t PARTIAL_BUFFER_BYTES = board::PARTIAL_BUFFER_BYTES;
 
-static_assert(PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + PARTIAL_BUFFER_LINES,
+static_assert(board::PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + board::PARTIAL_BUFFER_LINES,
               "the buffer is meant to be about a tenth of the screen, not most of it");
+
+// How long one transfer may take before the frame is abandoned. 37 KB at 40 MHz on four
+// lines is about 2 ms; this only exists so a lost completion cannot hang the application.
+constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 
 lv_display_t* g_display = nullptr;
 lv_indev_t* g_indev = nullptr;
 uint8_t* g_buffer_a = nullptr;
 uint8_t* g_buffer_b = nullptr;
+SemaphoreHandle_t g_flush_done = nullptr;
 
 // One container per view. The burn-in shift moves this, not the widgets.
 lv_obj_t* g_root = nullptr;
 lv_obj_t* g_status_label = nullptr;
+const char* g_shown_status = nullptr;
+int8_t g_shown_shift_x = 0;
+int8_t g_shown_shift_y = 0;
+
+int64_t g_refresh_started_us = 0;
+bool g_refresh_flushed = false;
+uint32_t g_window_frames = 0;
+uint64_t g_window_total_us = 0;
+uint32_t g_window_worst_us = 0;
+uint32_t g_window_flush_timeouts = 0;
 
 struct WidgetObjects {
     lv_obj_t* container = nullptr;
@@ -61,44 +76,79 @@ struct WidgetObjects {
     float range_min = 0.0f;
     float range_max = 1.0f;
     uint8_t decimals = 0;
+    bool palette_applied = false;
+    WidgetState palette_state = WidgetState::BLOCKED;
+    GaugeColors palette_colors;
 };
 
 WidgetObjects g_widgets[MAX_WIDGETS_PER_VIEW];
 uint8_t g_widget_count = 0;
 DisplayAction g_pending_action = DisplayAction::NONE;
 
-bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*,
-                                   void* user_context) {
-    lv_display_flush_ready(static_cast<lv_display_t*>(user_context));
-    return false;
+// Runs in the SPI ISR. It touches nothing but a semaphore, deliberately: LVGL's own code is in
+// flash, and the moment anything in this application writes to flash with the cache off, an
+// ISR that calls into LVGL is a crash.
+bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void*) {
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(g_flush_done, &woken);
+    return woken == pdTRUE;
 }
 
 void flush_callback(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     // LVGL 9 gives RGB565 in native byte order; the panel wants big-endian over the wire.
     lv_draw_sw_rgb565_swap(pixels, lv_area_get_size(area));
+
+    // A completion left over from a transfer that timed out must not satisfy this one.
+    xSemaphoreTake(g_flush_done, 0);
+
     const esp_err_t status = esp_lcd_panel_draw_bitmap(panel_handle(), area->x1, area->y1,
                                                        area->x2 + 1, area->y2 + 1, pixels);
     if (status != ESP_OK) {
-        ESP_LOGE(TAG, "draw_bitmap failed: %d", static_cast<int>(status));
-        lv_display_flush_ready(display);
+        ESP_LOGE(TAG, "draw_bitmap failed: %s", esp_err_to_name(status));
+    } else if (xSemaphoreTake(g_flush_done, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS)) != pdTRUE) {
+        // Counted, and reported on the status line. Logging each one would flood the console
+        // at frame rate in exactly the situation the owner is trying to diagnose.
+        g_window_flush_timeouts++;
+    }
+
+    g_refresh_flushed = true;
+    lv_display_flush_ready(display);
+}
+
+// Both controllers need column and row addresses on even boundaries: start even, end odd. The
+// vendor's demo rounds every area the same way, and so must anything that sends a partial
+// region, or the panel's window and the pixels sent disagree.
+void on_invalidate_area(lv_event_t* event) {
+    lv_area_t* area = static_cast<lv_area_t*>(lv_event_get_param(event));
+    area->x1 &= ~static_cast<int32_t>(1);
+    area->y1 &= ~static_cast<int32_t>(1);
+    area->x2 |= 1;
+    area->y2 |= 1;
+}
+
+void on_refresh_start(lv_event_t*) {
+    g_refresh_started_us = esp_timer_get_time();
+    g_refresh_flushed = false;
+}
+
+void on_refresh_ready(lv_event_t*) {
+    // LVGL raises these on idle refreshes too. Counting those would average real frames with
+    // empty ones and report a frame time that says nothing.
+    if (!g_refresh_flushed) {
+        return;
+    }
+    const uint32_t elapsed_us = static_cast<uint32_t>(esp_timer_get_time() - g_refresh_started_us);
+    g_window_frames++;
+    g_window_total_us += elapsed_us;
+    if (elapsed_us > g_window_worst_us) {
+        g_window_worst_us = elapsed_us;
     }
 }
 
 void touch_read_callback(lv_indev_t*, lv_indev_data_t* data) {
-    esp_lcd_touch_handle_t touch = touch_handle();
-    if (touch == nullptr) {
-        data->state = LV_INDEV_STATE_RELEASED;
-        return;
-    }
-
     uint16_t x = 0;
     uint16_t y = 0;
-    uint16_t strength = 0;
-    uint8_t point_count = 0;
-
-    esp_lcd_touch_read_data(touch);
-    const bool pressed = esp_lcd_touch_get_coordinates(touch, &x, &y, &strength, &point_count, 1);
-    if (pressed && point_count > 0) {
+    if (touch_read(x, y)) {
         data->point.x = x;
         data->point.y = y;
         data->state = LV_INDEV_STATE_PRESSED;
@@ -142,7 +192,9 @@ void on_long_press(lv_event_t* event) {
 }
 
 void set_widget_text(lv_obj_t* label, const char* text) {
-    if (label != nullptr) {
+    // Setting a label invalidates it even when the text is the same, which would repaint every
+    // label of a dirty widget on every tick.
+    if (label != nullptr && std::strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
     }
 }
@@ -188,7 +240,24 @@ lv_color_t widget_state_color(const GaugeColors& colors, WidgetState state) {
     return rgb_color(colors.muted_rgb);
 }
 
+bool same_colors(const GaugeColors& a, const GaugeColors& b) {
+    return a.background_rgb == b.background_rgb && a.foreground_rgb == b.foreground_rgb &&
+           a.accent_rgb == b.accent_rgb && a.warning_rgb == b.warning_rgb &&
+           a.muted_rgb == b.muted_rgb;
+}
+
 void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender& render) {
+    // Setting a style invalidates the whole object. A dial marked dirty by its needle must
+    // repaint the needle, not the 350 px square around it, so this runs only when the colours
+    // or the state actually changed.
+    if (objects.palette_applied && objects.palette_state == render.state &&
+        same_colors(objects.palette_colors, render.colors)) {
+        return;
+    }
+    objects.palette_applied = true;
+    objects.palette_state = render.state;
+    objects.palette_colors = render.colors;
+
     const GaugeColors& colors = render.colors;
     lv_obj_set_style_bg_color(objects.container, rgb_color(colors.background_rgb), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(objects.container, LV_OPA_COVER, LV_PART_MAIN);
@@ -216,6 +285,24 @@ esp_err_t lvgl_init() {
         return ESP_ERR_INVALID_STATE;
     }
 
+    // The panel comes first, and alone, so a controller this firmware will not drive stops
+    // here with nothing allocated and nothing sent.
+    PanelIdentity identity;
+    const esp_err_t identify_status = panel_identify(identity);
+    if (identify_status != ESP_OK) {
+        return identify_status;
+    }
+
+    g_flush_done = xSemaphoreCreateBinary();
+    if (g_flush_done == nullptr) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    const esp_err_t panel_status = panel_init(identity, on_color_trans_done, nullptr);
+    if (panel_status != ESP_OK) {
+        return panel_status;
+    }
+
     lv_init();
     lv_tick_set_cb(lvgl_millis);
 
@@ -239,18 +326,14 @@ esp_err_t lvgl_init() {
     lv_display_set_flush_cb(g_display, flush_callback);
     lv_display_set_buffers(g_display, g_buffer_a, g_buffer_b, PARTIAL_BUFFER_BYTES,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_add_event_cb(g_display, on_invalidate_area, LV_EVENT_INVALIDATE_AREA, nullptr);
+    lv_display_add_event_cb(g_display, on_refresh_start, LV_EVENT_REFR_START, nullptr);
+    lv_display_add_event_cb(g_display, on_refresh_ready, LV_EVENT_REFR_READY, nullptr);
 
-    // The panel is brought up AFTER lv_display_create because the transfer-done callback
-    // has to carry the display handle, and it is brought up BEFORE the first flush because
-    // flush_callback() writes through panel_handle(). That ordering is the reason panel and
-    // touch init live in here rather than in app_main.
-    const esp_err_t panel_status = panel_init(on_color_trans_done, g_display);
-    if (panel_status != ESP_OK) {
-        return panel_status;
-    }
-    const esp_err_t touch_status = touch_init();
-    if (touch_status != ESP_OK) {
-        return touch_status;
+    const esp_err_t touch_init_status = touch_init();
+    if (touch_init_status != ESP_OK) {
+        ESP_LOGE(TAG, "touch unavailable (%s): the display keeps running without it",
+                 esp_err_to_name(touch_init_status));
     }
 
     g_indev = lv_indev_create();
@@ -282,15 +365,22 @@ esp_err_t lvgl_build_view(const View& view) {
     }
     g_widget_count = 0;
     g_status_label = nullptr;
+    g_shown_status = nullptr;
 
     // True black background. Free on OLED, and it costs no power (docs/10-display-ui.md's
     // burn-in list).
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_set_scrollable(screen, false);
 
     g_root = lv_obj_create(screen);
     lv_obj_remove_style_all(g_root);
     lv_obj_set_size(g_root, board::PANEL_WIDTH_PX, board::PANEL_HEIGHT_PX);
-    lv_obj_set_pos(g_root, 0, 0);
+    lv_obj_set_pos(g_root, g_shown_shift_x, g_shown_shift_y);
+    // A root that could scroll would consume the drag before it became a gesture, and one
+    // that bubbled gestures would hand them to the screen, where nothing is listening.
+    lv_obj_set_scrollable(g_root, false);
+    lv_obj_set_gesture_bubble(g_root, false);
     lv_obj_add_event_cb(g_root, on_gesture, LV_EVENT_GESTURE, nullptr);
     lv_obj_add_event_cb(g_root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
 
@@ -306,6 +396,9 @@ esp_err_t lvgl_build_view(const View& view) {
         lv_obj_remove_style_all(objects.container);
         lv_obj_set_pos(objects.container, widget.x, widget.y);
         lv_obj_set_size(objects.container, widget.width, widget.height);
+        // Input lands on the root, so a press anywhere is a gesture or a long press.
+        lv_obj_set_clickable(objects.container, false);
+        lv_obj_set_scrollable(objects.container, false);
 
         switch (widget.kind) {
             case WidgetKind::DIAL:
@@ -313,12 +406,14 @@ esp_err_t lvgl_build_view(const View& view) {
                 lv_obj_set_size(objects.indicator, widget.width, widget.height);
                 lv_arc_set_range(objects.indicator, 0, 1000);
                 lv_arc_set_bg_angles(objects.indicator, 135, 45);
-                lv_obj_remove_flag(objects.indicator, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_clickable(objects.indicator, false);
+                lv_obj_set_style_opa(objects.indicator, LV_OPA_TRANSP, LV_PART_KNOB);
                 break;
             case WidgetKind::BAR:
                 objects.indicator = lv_bar_create(objects.container);
                 lv_obj_set_size(objects.indicator, widget.width, widget.height / 4);
                 lv_bar_set_range(objects.indicator, 0, 1000);
+                lv_obj_set_clickable(objects.indicator, false);
                 break;
             case WidgetKind::LAMP:
                 objects.indicator = lv_bar_create(objects.container);
@@ -326,6 +421,7 @@ esp_err_t lvgl_build_view(const View& view) {
                 // Same 0..1000 indicator range as the others, so scale_to_indicator() is
                 // the only place that knows how a value becomes a position.
                 lv_bar_set_range(objects.indicator, 0, 1000);
+                lv_obj_set_clickable(objects.indicator, false);
                 break;
             case WidgetKind::NUMBER:
                 break;
@@ -333,6 +429,9 @@ esp_err_t lvgl_build_view(const View& view) {
 
         objects.value_label = lv_label_create(objects.container);
         lv_obj_center(objects.value_label);
+        // The default 14 px font is about 1.1 mm tall on this panel: too small to read "NO
+        // DATA" at the distance the panel will be judged from.
+        lv_obj_set_style_text_font(objects.value_label, &lv_font_montserrat_24, LV_PART_MAIN);
         lv_label_set_text(objects.value_label, "--");
 
         objects.unit_label = lv_label_create(objects.container);
@@ -351,9 +450,10 @@ esp_err_t lvgl_build_view(const View& view) {
 
     g_status_label = lv_label_create(g_root);
     lv_obj_center(g_status_label);
+    lv_obj_set_style_text_font(g_status_label, &lv_font_montserrat_24, LV_PART_MAIN);
     lv_obj_set_style_text_color(g_status_label, lv_color_white(), LV_PART_MAIN);
-    lv_obj_remove_flag(g_status_label, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_clickable(g_status_label, false);
+    lv_obj_set_hidden(g_status_label, true);
 
     ESP_LOGI(TAG, "view built: %u widgets", static_cast<unsigned>(g_widget_count));
     return ESP_OK;
@@ -366,7 +466,11 @@ void lvgl_apply(const RenderPlan& plan) {
 
     // One container carries the whole burn-in offset, so a shift is one object move rather
     // than a walk over every widget.
-    lv_obj_set_pos(g_root, plan.shift_x, plan.shift_y);
+    if (plan.shift_x != g_shown_shift_x || plan.shift_y != g_shown_shift_y) {
+        g_shown_shift_x = plan.shift_x;
+        g_shown_shift_y = plan.shift_y;
+        lv_obj_set_pos(g_root, plan.shift_x, plan.shift_y);
+    }
 
     const char* status_text = nullptr;
     switch (plan.screen) {
@@ -386,12 +490,15 @@ void lvgl_apply(const RenderPlan& plan) {
             status_text = "NO DATA";
             break;
     }
-    if (status_text == nullptr) {
-        lv_obj_add_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_label_set_text(g_status_label, status_text);
-        lv_obj_remove_flag(g_status_label, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_move_foreground(g_status_label);
+    if (status_text != g_shown_status) {
+        g_shown_status = status_text;
+        if (status_text == nullptr) {
+            lv_obj_set_hidden(g_status_label, true);
+        } else {
+            lv_label_set_text(g_status_label, status_text);
+            lv_obj_set_hidden(g_status_label, false);
+            lv_obj_move_foreground(g_status_label);
+        }
     }
 
     const uint8_t count = plan.widget_count < g_widget_count ? plan.widget_count : g_widget_count;
@@ -452,6 +559,19 @@ bool lvgl_take_action(DisplayAction& action_out) {
 
 uint32_t lvgl_tick() {
     return lv_timer_handler();
+}
+
+void lvgl_take_stats(DisplayStats& stats_out) {
+    stats_out.frames = g_window_frames;
+    stats_out.average_us =
+        g_window_frames == 0 ? 0 : static_cast<uint32_t>(g_window_total_us / g_window_frames);
+    stats_out.worst_us = g_window_worst_us;
+    stats_out.flush_timeouts = g_window_flush_timeouts;
+
+    g_window_frames = 0;
+    g_window_total_us = 0;
+    g_window_worst_us = 0;
+    g_window_flush_timeouts = 0;
 }
 
 }  // namespace display

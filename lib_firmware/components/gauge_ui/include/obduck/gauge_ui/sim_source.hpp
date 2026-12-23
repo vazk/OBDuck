@@ -61,6 +61,22 @@ struct SampleGroup {
     float values[MAX_SLOTS_PER_TOPIC] = {};
 };
 
+// Whether a repeating "hold this group stale" window is open at `now_ms`.
+//
+// Each period is `period_ms - hold_ms` of normal publication followed by `hold_ms` of hold, so
+// a board that has just booted shows everything working before anything goes stale. A pure
+// function of time like the rest of this file, which is what lets a host test cover the demo
+// schedule that a person will otherwise only ever check by watching a panel.
+constexpr bool hold_window_active(uint32_t now_ms, uint32_t period_ms, uint32_t hold_ms) {
+    if (period_ms == 0 || hold_ms == 0) {
+        return false;
+    }
+    if (hold_ms >= period_ms) {
+        return true;
+    }
+    return (now_ms % period_ms) >= (period_ms - hold_ms);
+}
+
 class SimulatedSource {
 public:
     SimulatedSource() = default;
