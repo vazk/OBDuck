@@ -1,0 +1,26 @@
+menu "OBDuck Gauge"
+
+    choice OBDUCK_GAUGE_USB
+        prompt "The built-in USB port carries"
+        default OBDUCK_GAUGE_USB_PRODUCT
+        help
+            The Gauge uses the ESP32-S3's built-in USB-Serial-JTAG port (D-070), which is one
+            serial port. It carries either the Console product protocol or the ESP-IDF log.
+            Flashing over it needs no buttons in either build.
+
+        config OBDUCK_GAUGE_USB_PRODUCT
+            bool "Console product protocol"
+            help
+                The default: the Gauge can be provisioned over USB. The ESP-IDF log goes to
+                UART0, on header J10.
+
+        config OBDUCK_GAUGE_USB_LOG
+            bool "ESP-IDF log output (diagnostics build)"
+            help
+                The port carries the status lines and ESP_LOG output instead. The product
+                protocol is not reachable in this build, so a Gauge running it cannot be
+                provisioned; flash the default image for that. Set by sdkconfig.diagnostics,
+                which fw_gauge/README.md uses.
+    endchoice
+
+endmenu

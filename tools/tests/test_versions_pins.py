@@ -86,26 +86,22 @@ class ManifestPinTests(unittest.TestCase):
                     self.assertTrue(spec.startswith("=="), f"{name} is not pinned exactly: {spec}")
                     self.assertIn((manifest, name), recorded)
 
-    def test_tinyusb_is_pinned_identically_for_both_firmwares(self):
-        # The USB stack is shared across Hub and Gauge; a version bump in one manifest and not
-        # the other is the drift this file exists to catch.
+    def test_tinyusb_is_the_hubs_alone(self):
+        # D-070: the Gauge carries the product protocol on the S3's built-in USB-Serial-JTAG
+        # port, which is what keeps it flashable without buttons. TinyUSB in the Gauge's manifest
+        # would take that port's PHY away again, and it would still build.
         with open(VERSIONS_PATH, encoding="utf-8") as handle:
             versions = json.load(handle)
+        gauge_dependencies = read_manifest_dependencies(
+            os.path.join(support.REPO_ROOT, "fw_gauge/main/idf_component.yml")
+        )
         for key in ("espressif_esp_tinyusb", "espressif_tinyusb"):
-            manifests = versions[key]["manifests"]
             with self.subTest(key=key):
                 self.assertEqual(
-                    sorted(manifests),
-                    ["fw_gauge/main/idf_component.yml", "fw_hub/main/idf_component.yml"],
+                    versions[key].get("manifests", [versions[key]["manifest"]]),
+                    ["fw_hub/main/idf_component.yml"],
                 )
-                self.assertIn(versions[key]["manifest"], manifests)
-                for manifest in manifests:
-                    dependencies = read_manifest_dependencies(
-                        os.path.join(support.REPO_ROOT, manifest)
-                    )
-                    self.assertEqual(
-                        dependencies[versions[key]["component"]], "==" + versions[key]["version"]
-                    )
+                self.assertNotIn(versions[key]["component"], gauge_dependencies)
 
     def test_the_gauge_display_stack_is_pinned_in_its_manifest(self):
         gauge_manifest = "fw_gauge/main/idf_component.yml"

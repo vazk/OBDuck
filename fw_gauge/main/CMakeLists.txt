@@ -5,14 +5,16 @@
 # closure and nothing else. gauge_ui pulls in `wire` and `crypto` behind it, so this is also
 # the first product application that compiles `wire` for the target.
 #
-# EMBED_TXTFILES puts the canonical dictionary in the image as BYTES, to be parsed at boot.
+# EMBED_FILES puts the canonical dictionary in the image as BYTES, to be parsed at boot. Not
+# EMBED_TXTFILES: that appends a NUL the canonical text does not contain, the length then
+# counts it, and the parser rightly refuses a dictionary that does not end in a newline.
 # It is deliberately not #included as generated C structs: a Gauge that resolved layouts
 # through compile-time structs could only ever render the signals that existed when it was
 # built, which is what invariant 8 forbids. Only the file's content is read here; nothing
 # under schema/ is generated or modified by this build.
 #
-# product_stack brings the provisioning stores and the product-protocol task; gauge_usb.cpp owns
-# this board's two CDC interfaces. Both work on the unsigned path: nothing in them touches
+# product_stack brings the provisioning stores and the product-protocol task; gauge_usb.cpp gives
+# it the S3's built-in USB-Serial-JTAG port (D-070). Both work on the unsigned path: nothing in them touches
 # display/ or a display GPIO.
 #
 # display/ is always compiled, so `make ci` proves it still builds. Whether it RUNS is decided
@@ -40,5 +42,6 @@ idf_component_register(
         esp_driver_i2c
         esp_driver_gpio
         heap
-    EMBED_TXTFILES "${CMAKE_CURRENT_LIST_DIR}/../../schema/generated/sigdict_canonical_v1.txt"
+        esp_driver_usb_serial_jtag
+    EMBED_FILES "${CMAKE_CURRENT_LIST_DIR}/../../schema/generated/sigdict_canonical_v1.txt"
 )

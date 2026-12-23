@@ -1718,3 +1718,33 @@ What does not change: the Console remains the only Hub runtime-command authority
 direct USB, and Gauges still need neither Console nor Bridge at runtime. The V1 Bridge — command,
 log and object relay, and wireless provisioning — is deferred, not rejected, and extends this one
 rather than replacing it.
+
+## D-070 — The Gauge serves the product protocol on the S3's built-in USB-Serial-JTAG port
+
+R3's Gauge firmware used TinyUSB for two CDC interfaces, the product protocol and the log.
+TinyUSB takes the S3's USB PHY from the chip's built-in USB-Serial-JTAG controller, so every
+flash after the first needed the board's BOOT and RESET buttons, and the boot log was lost
+because it went out before any host could open the TinyUSB port. The owner asked to keep the
+built-in port.
+
+**The Gauge carries the Console product protocol on the ESP32-S3's built-in USB-Serial-JTAG port
+and does not use TinyUSB. A build-time choice, the diagnostics build, gives that port to the
+ESP-IDF log instead, and the product protocol is then unreachable. UART0, on header J10, carries
+the log in the default build, and boot messages and panics in both.**
+
+- The chip fixes that port's USB descriptors: it is Espressif's "USB JTAG/serial debug unit",
+  303A:1001. So `17-mvp-usb-protocol.md`'s rule that interface descriptors name their function
+  cannot hold for it. The rule exists so the Console never chooses between ports by their
+  order; a Gauge exposes exactly one port, and `Hello` says what is on it.
+- Flashing needs no buttons: the host resets the chip into download mode through the port,
+  whatever the application is doing. On the bench board the RTS reset after writing brings the
+  chip back up in the bootloader, so the after-write reset is the watchdog
+  (`esptool --after watchdog_reset`).
+- Opening the port resets the chip into its application. Provisioning has to tolerate that:
+  staging and the active configuration live in flash, and a session resynchronises on a record
+  delimiter. Whether the provisioning tool works through it is not yet tested on a board.
+- The ROM prints a few lines on the port at every reset, before the application starts. The
+  record framing discards them as a malformed record.
+- The Hub keeps TinyUSB. It needs SLCAN and the product protocol on separate interfaces (D-038),
+  which one built-in port cannot provide, so its flashing still needs the buttons.
+- The receive-only Bridge (D-069) needs one product port, and can use the same arrangement.

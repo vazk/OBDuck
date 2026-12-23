@@ -124,6 +124,9 @@ void on_slcan_rx(int itf, cdcacm_event_t* event) {
     }
 }
 
+// The product interface's callbacks exist only where the second interface carries it. The
+// diagnostics build gives that interface to the log instead and registers neither.
+#if !CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
 void on_product_rx(int itf, cdcacm_event_t* event) {
     (void)event;
     uint8_t buffer[64];
@@ -146,6 +149,7 @@ void on_product_line_state(int itf, cdcacm_event_t* event) {
         product_line_state_handler(event->line_state_changed_data.dtr);
     }
 }
+#endif
 
 void fill_serial_string() {
     uint8_t mac[6] = {};

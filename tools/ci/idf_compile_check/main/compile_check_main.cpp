@@ -309,7 +309,9 @@ bool check_usb_transport() {
     volatile const void* find_partitions =
         reinterpret_cast<const void*>(&obduck::provisioning_flash::find_partitions);
     (void)find_partitions;
-    volatile const void* pump_start = reinterpret_cast<const void*>(&ProductPumpHolder::start);
+    // A member function's address is not a data pointer, so it is kept as a member pointer:
+    // converting it to const void* is a GCC extension that -Wpmf-conversions warns about.
+    auto volatile pump_start = &ProductPumpHolder::start;
     (void)pump_start;
 
     ESP_LOGI(TAG, "usb_transport: session answered with %u bytes", static_cast<unsigned>(output.total()));

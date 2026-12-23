@@ -110,8 +110,10 @@ Use the `esp-idf-v5.5.5` checkout. `~/esp/esp-idf` is 6.0.1, where this does not
 
 ## Bring-up
 
-Nothing has run on a board. Everything in this section is what is expected to happen, not what
-has been seen.
+The firmware has run on a board with the display off (2026-12-22): it boots, binds the
+embedded dictionary, and reports the demo's values, the unavailable oil gauge and the stale
+coolant group in its log. Nothing has run with the display on, so everything below about the
+panel and touch is what is expected, not what has been seen.
 
 ### 1. Sign off the pins
 
@@ -132,35 +134,40 @@ configures no panel or touch GPIO.
 
 ### 2. Flash and read the log
 
-The USB-C connector is wired straight to the S3's native USB pins, and this firmware uses them
-for its own TinyUSB device, with two CDC interfaces. So there is no USB-Serial-JTAG port and
-`idf.py` cannot reset into the bootloader by itself. Put the board in download mode by hand:
-hold **BOOT**, tap **RESET**, release **BOOT**. Then flash, using the port that appears in
-download mode (it is the ROM's own USB port, separate from this firmware's two):
+The USB-C connector goes straight to the S3's native USB pins, and this firmware leaves them to
+the chip's built-in USB-Serial-JTAG port (D-070). The host can reset the chip into download mode
+through that port whatever the firmware is doing, so **flashing needs no buttons**. The port
+appears as Espressif's `USB JTAG/serial debug unit`, for example `/dev/cu.usbmodem2101`.
+
+The default build carries the Console product protocol on the port. For bring-up you want the
+log there instead, so build the **diagnostics** variant, from the repository root:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -p /dev/cu.usbmodemXXXX flash
+. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge_log -DSDKCONFIG=$PWD/build/fw_gauge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_gauge/sdkconfig.defaults;$PWD/fw_gauge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
 ```
 
-Tap **RESET** after flashing so the board runs the new image.
+Flash it with esptool directly, because the reset matters:
 
-Once it is running, `ls /dev/cu.usbmodem*` shows two ports from this firmware:
+```
+cd build/fw_gauge_log && python -m esptool --chip esp32s3 -p /dev/cu.usbmodemXXXX -b 460800 --before default_reset --after watchdog_reset write_flash @flash_args
+```
 
-| Port (by descriptor name) | Carries |
-|---|---|
-| `OBDuck Gauge Console` | The Console product protocol, used by the provisioning tool below |
-| `OBDuck Gauge log` | The log: status lines and `ESP_LOG` output. Open it with `python -m serial.tools.miniterm <port> 115200` |
+`--after watchdog_reset` is the important part. On this board the usual reset after writing,
+the RTS line, brings the chip back up in the bootloader, so `idf.py flash` leaves it waiting
+there. If that happens, tap **RESET**. The default build flashes the same way from
+`build/fw_gauge`.
 
-On macOS the descriptor names are not shown: open a port and look for the log's status lines
-to tell the two apart, or run the tool's `status` command against each. UART0 on header J10
-(GPIO43 TX, GPIO44 RX) carries the log during boot, before USB starts, and panics at any
-time, so a reset loop may need a UART adapter on J10 to see why.
+Read the log with `python -m serial.tools.miniterm /dev/cu.usbmodemXXXX 115200`. Opening the
+port resets the chip into its application, so you see the boot from the first line: the ROM
+banner, the partition table, the dictionary, then three status lines every 5 seconds. UART0 on
+header J10 (GPIO43 TX, GPIO44 RX) carries the log in the default build, and panics in both.
 
-To provision a board on the bench, follow [`fw_hub/README.md`](../fw_hub/README.md#provisioning):
-one command per device, Gauges before the Hub, using the `OBDuck Gauge Console` port. The
-Gauge's hardware string is `waveshare-amoled-143` and it reports its factory Wi-Fi MAC in
-`Hello`. Provisioning persists the bundle and survives a reboot; the renderer still draws
-from the embedded dictionary until step 5 wires the provisioned one in.
+To provision a board on the bench, flash the default build and follow
+[`fw_hub/README.md`](../fw_hub/README.md#provisioning): one command per device, Gauges before the
+Hub, on the Gauge's one port. The Gauge's hardware string is `waveshare-amoled-143` and it
+reports its factory Wi-Fi MAC in `Hello`. Provisioning persists the bundle and survives a
+reboot; the renderer still draws from the embedded dictionary until step 5 wires the provisioned
+one in. A diagnostics image cannot be provisioned.
 
 ### 3. What you should see
 

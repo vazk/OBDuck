@@ -1,0 +1,4 @@
+# Overlay for a diagnostics build: the ESP-IDF log on the built-in USB port instead of the
+# Console product protocol. Combine with sdkconfig.defaults; see README.md.
+CONFIG_OBDUCK_GAUGE_USB_LOG=y
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y

@@ -124,6 +124,10 @@ const volatile bool g_pins_signed_off = obduck_gauge::board::PINS_VERIFIED;
 // True only once the owner has signed off and the panel came up. Every call into display/
 // after app_main's bring-up is behind this.
 bool g_display_ready = false;
+
+// What became of the embedded dictionary, repeated in every status line. Boot messages go out
+// before a host has the log open, so a refusal reported only once is easily never seen.
+const char* g_dictionary_status = "not loaded";
 uint8_t g_stale_hold_group = GROUP_INVALID;
 bool g_stale_hold_engaged = false;
 
@@ -272,13 +276,16 @@ bool load_embedded_dictionary() {
         static_cast<std::size_t>(SIGDICT_CANONICAL_END - SIGDICT_CANONICAL_START);
     const ParseStatus status = g_dictionary.parse(SIGDICT_CANONICAL_START, length);
     if (status != ParseStatus::OK) {
-        ESP_LOGE(TAG, "embedded dictionary refused: %s", parse_status_name(status));
+        g_dictionary_status = parse_status_name(status);
+        ESP_LOGE(TAG, "embedded dictionary refused: %s", g_dictionary_status);
         return false;
     }
     if (!g_dictionary.bind_to(g_dictionary.identity(), DEMO_DICT_ID)) {
+        g_dictionary_status = "failed to bind";
         ESP_LOGE(TAG, "embedded dictionary failed to bind");
         return false;
     }
+    g_dictionary_status = "bound";
 
     char identity_hex[(2 * obduck::crypto::SHA256_DIGEST_BYTES) + 1];
     static const char DIGITS[] = "0123456789abcdef";
@@ -381,8 +388,9 @@ void drive_stale_hold(uint32_t now) {
 }
 
 void report_status() {
-    ESP_LOGI(TAG, "status: internal RAM free %u B (lowest %u B, largest DMA block %u B), stack "
-                  "free %u B",
+    ESP_LOGI(TAG, "status: dictionary %s; internal RAM free %u B (lowest %u B, largest DMA block "
+                  "%u B), stack free %u B",
+             g_dictionary_status,
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(
@@ -530,7 +538,7 @@ extern "C" void app_main(void) {
     }
     if (!obduck_gauge::usb::start(&obduck::product_stack::received,
                                   &obduck::product_stack::line_state)) {
-        ESP_LOGE(TAG, "USB did not start; no Console product or log interface");
+        ESP_LOGE(TAG, "USB did not start; no Console product interface");
     }
 
     if (!load_embedded_dictionary()) {

@@ -10,10 +10,6 @@ dependencies:
   espressif/esp_lcd_sh8601: "==2.0.1~1"
   # esp_lcd_sh8601 asks for cmake_utilities "0.*"; pinned so it cannot move underneath it.
   espressif/cmake_utilities: "==0.5.3"
-  # TinyUSB device stack: the Console product and log CDC interfaces (gauge_usb.cpp). Same exact
-  # versions as fw_hub/main/idf_component.yml; versions.json records both manifests.
-  espressif/esp_tinyusb: "==2.4.0"
-  espressif/tinyusb: "==0.21.0~2"
   # Touch: FT3168 at 0x38 (main/display/touch_ft3168.cpp).
   espressif/esp_lcd_touch_ft5x06: "==1.1.1"
   # esp_lcd_touch_ft5x06 asks for "^1.2.0"; pinned so the layer under it cannot move either.

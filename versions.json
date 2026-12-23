@@ -106,17 +106,15 @@
         "version": "2.4.0",
         "component": "espressif/esp_tinyusb",
         "manifest": "fw_hub/main/idf_component.yml",
-        "manifests": ["fw_hub/main/idf_component.yml", "fw_gauge/main/idf_component.yml"],
-        "verified": "components.espressif.com lists 2.4.0 (published 2026-10-05); resolved and built into fw_hub on 2026-10-25 and into fw_gauge with R3's USB wiring on 2026-11-08",
-        "note": "The USB device stack of both firmwares: the Hub's two named CDC-ACM interfaces (SLCAN and the Console product protocol, fw_hub/main/hub_usb.hpp) and the Gauge's two (the Console product protocol and the development log, fw_gauge/main/gauge_usb.hpp). The component manager reads the version from the manifest, which cannot read this file; tools/tests/test_versions_pins.py fails when the two disagree. 3.0.0 exists (published 2026-10-20) and is a major version: moving to it is a documented decision, not a silent bump."
+        "verified": "components.espressif.com lists 2.4.0 (published 2026-10-05); resolved and built into fw_hub on 2026-10-25",
+        "note": "The Hub's USB device stack: two named CDC-ACM interfaces, SLCAN and the Console product protocol (fw_hub/main/hub_usb.hpp). The Gauge does not use it: it carries the product protocol on the S3's built-in USB-Serial-JTAG port, which keeps button-free flashing (D-070). The component manager reads the version from the manifest, which cannot read this file; tools/tests/test_versions_pins.py fails when the two disagree. 3.0.0 exists (published 2026-10-20) and is a major version: moving to it is a documented decision, not a silent bump."
     },
 
     "espressif_tinyusb": {
         "version": "0.21.0~2",
         "component": "espressif/tinyusb",
         "manifest": "fw_hub/main/idf_component.yml",
-        "manifests": ["fw_hub/main/idf_component.yml", "fw_gauge/main/idf_component.yml"],
-        "verified": "components.espressif.com lists 0.21.0~2 (published 2026-09-16); resolved under esp_tinyusb 2.4.0 on 2026-10-25 and again with fw_gauge on 2026-11-08",
+        "verified": "components.espressif.com lists 0.21.0~2 (published 2026-09-16); resolved under esp_tinyusb 2.4.0 on 2026-10-25",
         "note": "The TinyUSB stack under esp_tinyusb, which accepts any version from 0.17.0~2. Pinned in the same manifest so the stack cannot move underneath an unchanged esp_tinyusb pin. dependencies.lock is gitignored, so these manifest pins are what makes the fetch repeatable."
     },
 

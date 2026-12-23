@@ -14,9 +14,10 @@ It does **not** specify SLCAN. On the Hub, these are separate logical USB-CDC in
 | Raw-CAN CDC | LAWICEL SLCAN | Existing CAN tools |
 
 SLCAN is never wrapped in this protocol, and product messages are never injected into the
-SLCAN stream. A Gauge or a Bridge exposes the Console product interface and no SLCAN; a development log
-interface may sit beside it. Interface descriptors must
-name the functions so the Console does not guess from serial-port order.
+SLCAN stream. A Gauge exposes only the Console product interface, on the S3's built-in USB-Serial-JTAG port,
+whose descriptors the chip fixes (D-070); `Hello` identifies it. Where a device exposes more than
+one interface, the descriptors must name the functions so the Console does not guess from
+serial-port order.
 
 MVP authorizes secret provisioning through direct physical USB possession. The USB stream is
 not encrypted. The Console stores secrets in the OS protected credential store; project

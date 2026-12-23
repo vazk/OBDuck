@@ -1,15 +1,18 @@
 #pragma once
 
-// The Gauge's USB device: TinyUSB with two named CDC-ACM interfaces, both always live.
+// The Gauge's USB: the ESP32-S3's built-in USB-Serial-JTAG port, not TinyUSB (D-070).
 //
-//   interface 0  "OBDuck Gauge Console"  the Console product protocol (docs/17)
-//   interface 2  "OBDuck Gauge log"      ESP-IDF log output, read-only
+// That port is a hardware block, so the host can reset the board and put it into download mode
+// through it whatever the firmware is doing: flashing needs no buttons, and `idf.py monitor`
+// can reset the board and show its boot log. The price is a single serial port. In the default
+// build it carries the Console product protocol (docs/17). The diagnostics build
+// (sdkconfig.diagnostics) gives it to the ESP-IDF log instead, as the Hub's diagnostics build
+// does (fw_hub/main/hub_usb.hpp). UART0, on header J10, carries the log in the default build,
+// and boot messages and panics in both.
 //
-// A Gauge has no SLCAN, so unlike the Hub (fw_hub/main/hub_usb.hpp) it needs no build-time
-// trade between the log and the product interface: esp_tinyusb's limit of two CDC interfaces
-// fits exactly these two. The USB-C connector goes straight to the S3's native USB pins, so
-// TinyUSB owning the PHY removes the USB-Serial-JTAG port; flashing needs the board put into
-// download mode by hand (README.md). UART0, on header J10, stays the primary console.
+// The chip fixes the port's descriptors: it appears as Espressif's "USB JTAG/serial debug unit",
+// not as an OBDuck device. A Gauge has one product port, so nothing is told apart by port order,
+// and Hello says what is on it.
 //
 // Nothing here touches the display. Provisioning must work on the unsigned path.
 
@@ -21,15 +24,16 @@
 namespace obduck_gauge {
 namespace usb {
 
-// Installs the USB device, brings up both CDC interfaces, and redirects stdout and stderr to
-// the log interface. `product_receive` and `product_line_state` are called from the TinyUSB
-// task with the product interface's bytes and connection edges.
+// `product_receive` is called from this file's read task with the port's bytes, and
+// `product_line_state` on each edge of the host connection.
 using ProductReceiveHandler = void (*)(const uint8_t* bytes, std::size_t length);
 using ProductLineStateHandler = void (*)(bool connected);
 
+// Installs the USB-Serial-JTAG driver and starts the read task. In the diagnostics build it
+// installs nothing, because the ESP-IDF console owns the port.
 bool start(ProductReceiveHandler product_receive, ProductLineStateHandler product_line_state);
 
-// The product interface's transmit path. Valid for the life of the program.
+// The product protocol's transmit path. Valid for the life of the program.
 obduck::usb_transport::ByteOutput& product_output();
 
 }  // namespace usb
