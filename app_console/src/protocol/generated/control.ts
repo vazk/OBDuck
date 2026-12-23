@@ -25,6 +25,8 @@ export enum CtlMessageType {
   CTL_MESSAGE_TYPE_COMMAND_RESULT = 4,
   CTL_MESSAGE_TYPE_STATUS_REPORT = 5,
   CTL_MESSAGE_TYPE_LOG_STATUS = 6,
+  CTL_MESSAGE_TYPE_ECHO_REQUEST = 7,
+  CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8,
 }
 
 /**
@@ -263,6 +265,27 @@ export interface LogStatus {
   stop_reason: LogStopReason;
   /** invariant 11: the log names its dictionary */
   dictionary_sha256: Uint8Array;
+}
+
+/**
+ * D-075. A diagnostic round trip. Harmless: it reads nothing and changes
+ * nothing. Any peer holding a pair key with this device may send it;
+ * permissions are not involved because nothing is authorised. Never critical:
+ * a receiver that does not implement echo closes the stream UNSUPPORTED. A
+ * responder answers at most 10 echoes a second per peer and refuses the rest
+ * BUSY, so echo cannot become a load generator against rt's transmit budget.
+ */
+export interface EchoRequest {
+  sequence: number;
+  /** max_size 1024: up to five fragments */
+  payload: Uint8Array;
+}
+
+export interface EchoResponse {
+  /** the request's */
+  sequence: number;
+  /** the request's payload, byte for byte */
+  payload: Uint8Array;
 }
 
 function createBaseCtlEnvelope(): CtlEnvelope {
@@ -1476,6 +1499,120 @@ export const LogStatus: MessageFns<LogStatus> = {
             }
 
             message.dictionary_sha256 = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseEchoRequest(): EchoRequest {
+  return { sequence: 0, payload: new Uint8Array(0) };
+}
+
+export const EchoRequest: MessageFns<EchoRequest> = {
+  encode(message: EchoRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sequence !== 0) {
+      writer.uint32(8).uint32(message.sequence);
+    }
+    if (message.payload.length !== 0) {
+      writer.uint32(18).bytes(message.payload);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EchoRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEchoRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.sequence = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.payload = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseEchoResponse(): EchoResponse {
+  return { sequence: 0, payload: new Uint8Array(0) };
+}
+
+export const EchoResponse: MessageFns<EchoResponse> = {
+  encode(message: EchoResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sequence !== 0) {
+      writer.uint32(8).uint32(message.sequence);
+    }
+    if (message.payload.length !== 0) {
+      writer.uint32(18).bytes(message.payload);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EchoResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEchoResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.sequence = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.payload = reader.bytes();
             continue;
           }
         }

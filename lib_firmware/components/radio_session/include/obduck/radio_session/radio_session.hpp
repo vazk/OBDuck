@@ -34,9 +34,9 @@
 // another; a ctl window sees gaps where RT frames went by, which the window tolerates.
 //
 // WHAT IS NOT HERE. The ctl transport - fragment header, flags, ACK/NACK, retry and deadline
-// - is not specified yet (step 4's proposal). This layer protects and authenticates one ctl
-// frame and hands its plaintext up; the transport slots in above `Receiver::on_ctl()` and
-// `send_ctl_frame()` without changing anything below them. Permissions are not here either:
+// - is D-074's, in docs/14-wire-format.md, and is not built yet. This layer protects and
+// authenticates one ctl frame and hands its plaintext up; the transport slots in above
+// `Receiver::on_ctl()` and `send_ctl_frame()` without changing anything below them. Permissions are not here either:
 // authenticating a peer is not authorising it (invariant 6).
 //
 // ALLOCATION. Every pairwise key is derived in add_peer(), which is configuration, because

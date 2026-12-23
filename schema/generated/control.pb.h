@@ -18,7 +18,9 @@ typedef enum _obduck_ctl_CtlMessageType {
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_COMMAND_REQUEST = 3,
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_COMMAND_RESULT = 4,
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_STATUS_REPORT = 5,
-    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_LOG_STATUS = 6
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_LOG_STATUS = 6,
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_REQUEST = 7,
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8
 } obduck_ctl_CtlMessageType;
 
 /* The stable top-level status codes from docs/17-mvp-usb-protocol.md. The same
@@ -81,7 +83,7 @@ typedef enum _obduck_ctl_LogStopReason {
 } obduck_ctl_LogStopReason;
 
 /* Struct definitions */
-typedef PB_BYTES_ARRAY_T(200) obduck_ctl_CtlEnvelope_body_t;
+typedef PB_BYTES_ARRAY_T(1034) obduck_ctl_CtlEnvelope_body_t;
 /* Every ctl message travels inside this wrapper so an unknown-but-dangerous
  operation cannot be silently skipped by protobuf's ordinary
  ignore-what-you-do-not-understand behaviour.
@@ -242,6 +244,24 @@ typedef struct _obduck_ctl_LogStatus {
     obduck_ctl_LogStatus_dictionary_sha256_t dictionary_sha256; /* invariant 11: the log names its dictionary */
 } obduck_ctl_LogStatus;
 
+typedef PB_BYTES_ARRAY_T(1024) obduck_ctl_EchoRequest_payload_t;
+/* D-075. A diagnostic round trip. Harmless: it reads nothing and changes
+ nothing. Any peer holding a pair key with this device may send it;
+ permissions are not involved because nothing is authorised. Never critical:
+ a receiver that does not implement echo closes the stream UNSUPPORTED. A
+ responder answers at most 10 echoes a second per peer and refuses the rest
+ BUSY, so echo cannot become a load generator against rt's transmit budget. */
+typedef struct _obduck_ctl_EchoRequest {
+    uint32_t sequence;
+    obduck_ctl_EchoRequest_payload_t payload; /* max_size 1024: up to five fragments */
+} obduck_ctl_EchoRequest;
+
+typedef PB_BYTES_ARRAY_T(1024) obduck_ctl_EchoResponse_payload_t;
+typedef struct _obduck_ctl_EchoResponse {
+    uint32_t sequence; /* the request's */
+    obduck_ctl_EchoResponse_payload_t payload; /* the request's payload, byte for byte */
+} obduck_ctl_EchoResponse;
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -249,8 +269,8 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _obduck_ctl_CtlMessageType_MIN obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_UNSPECIFIED
-#define _obduck_ctl_CtlMessageType_MAX obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_LOG_STATUS
-#define _obduck_ctl_CtlMessageType_ARRAYSIZE ((obduck_ctl_CtlMessageType)(obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_LOG_STATUS+1))
+#define _obduck_ctl_CtlMessageType_MAX obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE
+#define _obduck_ctl_CtlMessageType_ARRAYSIZE ((obduck_ctl_CtlMessageType)(obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE+1))
 
 #define _obduck_ctl_StatusCode_MIN obduck_ctl_StatusCode_STATUS_CODE_OK
 #define _obduck_ctl_StatusCode_MAX obduck_ctl_StatusCode_STATUS_CODE_INTERNAL_ERROR
@@ -297,6 +317,8 @@ extern "C" {
 #define obduck_ctl_LogStatus_stop_reason_ENUMTYPE obduck_ctl_LogStopReason
 
 
+
+
 /* Initializer values for message structs */
 #define obduck_ctl_CtlEnvelope_init_default      {0, 0, {0, {0}}}
 #define obduck_ctl_DeviceInfo_init_default       {{0, {0}}, _obduck_ctl_DeviceRole_MIN, "", "", 0, {0, {0}}, 0, ""}
@@ -312,6 +334,8 @@ extern "C" {
 #define obduck_ctl_CommandResult_init_default    {0, _obduck_ctl_StatusCode_MIN, 0, 0, ""}
 #define obduck_ctl_StatusReport_init_default     {{0, {0}}, {0, {0}}, 0, 0, {0, {0}}, _obduck_ctl_CanMode_MIN, 0, 0, 0, 0, {0, {0}}, 0, "", 0}
 #define obduck_ctl_LogStatus_init_default        {0, {0, {0}}, "", 0, 0, 0, 0, _obduck_ctl_LogStopReason_MIN, {0, {0}}}
+#define obduck_ctl_EchoRequest_init_default      {0, {0, {0}}}
+#define obduck_ctl_EchoResponse_init_default     {0, {0, {0}}}
 #define obduck_ctl_CtlEnvelope_init_zero         {0, 0, {0, {0}}}
 #define obduck_ctl_DeviceInfo_init_zero          {{0, {0}}, _obduck_ctl_DeviceRole_MIN, "", "", 0, {0, {0}}, 0, ""}
 #define obduck_ctl_ObjectManifest_init_zero      {{0, {0}}, _obduck_ctl_ObjectType_MIN, {0, {0}}, "", 0, 0, 0, {0, {0}}}
@@ -326,6 +350,8 @@ extern "C" {
 #define obduck_ctl_CommandResult_init_zero       {0, _obduck_ctl_StatusCode_MIN, 0, 0, ""}
 #define obduck_ctl_StatusReport_init_zero        {{0, {0}}, {0, {0}}, 0, 0, {0, {0}}, _obduck_ctl_CanMode_MIN, 0, 0, 0, 0, {0, {0}}, 0, "", 0}
 #define obduck_ctl_LogStatus_init_zero           {0, {0, {0}}, "", 0, 0, 0, 0, _obduck_ctl_LogStopReason_MIN, {0, {0}}}
+#define obduck_ctl_EchoRequest_init_zero         {0, {0, {0}}}
+#define obduck_ctl_EchoResponse_init_zero        {0, {0, {0}}}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define obduck_ctl_CtlEnvelope_msg_type_tag      1
@@ -391,6 +417,10 @@ extern "C" {
 #define obduck_ctl_LogStatus_marker_count_tag    7
 #define obduck_ctl_LogStatus_stop_reason_tag     8
 #define obduck_ctl_LogStatus_dictionary_sha256_tag 9
+#define obduck_ctl_EchoRequest_sequence_tag      1
+#define obduck_ctl_EchoRequest_payload_tag       2
+#define obduck_ctl_EchoResponse_sequence_tag     1
+#define obduck_ctl_EchoResponse_payload_tag      2
 
 /* Struct field encoding specification for nanopb */
 #define obduck_ctl_CtlEnvelope_FIELDLIST(X, a) \
@@ -522,6 +552,18 @@ X(a, STATIC,   SINGULAR, BYTES,    dictionary_sha256,   9)
 #define obduck_ctl_LogStatus_CALLBACK NULL
 #define obduck_ctl_LogStatus_DEFAULT NULL
 
+#define obduck_ctl_EchoRequest_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   sequence,          1) \
+X(a, STATIC,   SINGULAR, BYTES,    payload,           2)
+#define obduck_ctl_EchoRequest_CALLBACK NULL
+#define obduck_ctl_EchoRequest_DEFAULT NULL
+
+#define obduck_ctl_EchoResponse_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   sequence,          1) \
+X(a, STATIC,   SINGULAR, BYTES,    payload,           2)
+#define obduck_ctl_EchoResponse_CALLBACK NULL
+#define obduck_ctl_EchoResponse_DEFAULT NULL
+
 extern const pb_msgdesc_t obduck_ctl_CtlEnvelope_msg;
 extern const pb_msgdesc_t obduck_ctl_DeviceInfo_msg;
 extern const pb_msgdesc_t obduck_ctl_ObjectManifest_msg;
@@ -536,6 +578,8 @@ extern const pb_msgdesc_t obduck_ctl_CommandRequest_msg;
 extern const pb_msgdesc_t obduck_ctl_CommandResult_msg;
 extern const pb_msgdesc_t obduck_ctl_StatusReport_msg;
 extern const pb_msgdesc_t obduck_ctl_LogStatus_msg;
+extern const pb_msgdesc_t obduck_ctl_EchoRequest_msg;
+extern const pb_msgdesc_t obduck_ctl_EchoResponse_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define obduck_ctl_CtlEnvelope_fields &obduck_ctl_CtlEnvelope_msg
@@ -552,14 +596,18 @@ extern const pb_msgdesc_t obduck_ctl_LogStatus_msg;
 #define obduck_ctl_CommandResult_fields &obduck_ctl_CommandResult_msg
 #define obduck_ctl_StatusReport_fields &obduck_ctl_StatusReport_msg
 #define obduck_ctl_LogStatus_fields &obduck_ctl_LogStatus_msg
+#define obduck_ctl_EchoRequest_fields &obduck_ctl_EchoRequest_msg
+#define obduck_ctl_EchoResponse_fields &obduck_ctl_EchoResponse_msg
 
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_CTL_CONTROL_PB_H_MAX_SIZE         obduck_ctl_CtlEnvelope_size
 #define obduck_ctl_AddLogMarkerCommand_size      2
 #define obduck_ctl_CommandRequest_size           90
 #define obduck_ctl_CommandResult_size            118
-#define obduck_ctl_CtlEnvelope_size              211
+#define obduck_ctl_CtlEnvelope_size              1045
 #define obduck_ctl_DeviceInfo_size               181
+#define obduck_ctl_EchoRequest_size              1033
+#define obduck_ctl_EchoResponse_size             1033
 #define obduck_ctl_GetLogStatusCommand_size      0
 #define obduck_ctl_GetStatusCommand_size         0
 #define obduck_ctl_LogStatus_size                124

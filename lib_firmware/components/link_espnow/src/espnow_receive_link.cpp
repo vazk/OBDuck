@@ -67,7 +67,8 @@ esp_err_t EspNowReceiveLink::start(const Config& config) {
         return err;
     }
     if ((err = esp_now_init()) != ESP_OK ||
-        (err = esp_now_register_recv_cb(&EspNowReceiveLink::on_receive)) != ESP_OK) {
+        (err = esp_now_register_recv_cb(&EspNowReceiveLink::on_receive)) != ESP_OK ||
+        (err = esp_now_set_pmk(config.pmk.data())) != ESP_OK) {
         return err;
     }
 

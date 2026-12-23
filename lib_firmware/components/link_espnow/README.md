@@ -8,7 +8,7 @@ said about them. It parses nothing, chooses no key and retransmits nothing.
 |---|---|
 | Wi-Fi | Station mode with no association, configuration in RAM, power save off, one fixed channel |
 | Peers | The broadcast peer at start; unicast peers by `add_peer()`, each with an optional 16-byte native LMK |
-| PMK | `Config::pmk`, unset by default. The project has not specified it (the step-4 proposal), so nothing uses LMK peers yet |
+| PMK | `Config::pmk`, set at every start by both links. It defaults to `ESPNOW_PMK`, the public constant of D-076 (`OBDuck-PMK-v1` and three zero bytes); only test equipment sets another value |
 | Receive | The ESP-IDF 5.5 receive-info callback copies the frame, its source MAC, RSSI and noise floor and an `esp_timer` timestamp into a static queue and returns; a static task delivers it to the handler. A full queue drops the frame and counts it, rather than blocking the Wi-Fi task |
 | Send | `esp_now_send()`; a full driver queue is `QUEUE_FULL`. The send callback counts completions and, for unicast, missing acknowledgements |
 | Payload | ESP-NOW v1's 250 bytes, even where both ends speak v2 |

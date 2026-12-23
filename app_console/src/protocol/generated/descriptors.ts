@@ -71,7 +71,7 @@ const OBDUCK_CTL_COMMAND_RESULT: MessageSpec = {
 const OBDUCK_CTL_CTL_ENVELOPE: MessageSpec = {
     1: { name: "msg_type", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "critical", wire_types: [0], shape: "scalar", bits: 32 },
-    3: { name: "body", wire_types: [2], shape: "bytes", bound: 200 },
+    3: { name: "body", wire_types: [2], shape: "bytes", bound: 1034 },
 };
 
 const OBDUCK_CTL_DEVICE_INFO: MessageSpec = {
@@ -83,6 +83,16 @@ const OBDUCK_CTL_DEVICE_INFO: MessageSpec = {
     6: { name: "dictionary_sha256", wire_types: [2], shape: "bytes", bound: 32 },
     7: { name: "capabilities", wire_types: [0], shape: "scalar", bits: 64 },
     8: { name: "hw_rev", wire_types: [2], shape: "string", bound: 24 },
+};
+
+const OBDUCK_CTL_ECHO_REQUEST: MessageSpec = {
+    1: { name: "sequence", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "payload", wire_types: [2], shape: "bytes", bound: 1024 },
+};
+
+const OBDUCK_CTL_ECHO_RESPONSE: MessageSpec = {
+    1: { name: "sequence", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "payload", wire_types: [2], shape: "bytes", bound: 1024 },
 };
 
 const OBDUCK_CTL_GET_LOG_STATUS_COMMAND: MessageSpec = {
@@ -347,6 +357,8 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.ctl.CommandResult": OBDUCK_CTL_COMMAND_RESULT,
     "obduck.ctl.CtlEnvelope": OBDUCK_CTL_CTL_ENVELOPE,
     "obduck.ctl.DeviceInfo": OBDUCK_CTL_DEVICE_INFO,
+    "obduck.ctl.EchoRequest": OBDUCK_CTL_ECHO_REQUEST,
+    "obduck.ctl.EchoResponse": OBDUCK_CTL_ECHO_RESPONSE,
     "obduck.ctl.GetLogStatusCommand": OBDUCK_CTL_GET_LOG_STATUS_COMMAND,
     "obduck.ctl.GetStatusCommand": OBDUCK_CTL_GET_STATUS_COMMAND,
     "obduck.ctl.LogStatus": OBDUCK_CTL_LOG_STATUS,

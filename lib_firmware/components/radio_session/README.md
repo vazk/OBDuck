@@ -64,9 +64,10 @@ the boards.
 
 ## What is not here
 
-The ctl transport — fragment header, flags, ACK/NACK, retry, deadline — is not specified yet.
-This layer protects and authenticates one ctl frame and hands its plaintext up; the transport
-goes above `Receiver::on_ctl()` and `send_ctl_frame()` without changing anything below them.
+The ctl transport — fragment header, flags, ACK/NACK, retry, deadline — is specified by D-074
+in `docs/14-wire-format.md` § *CTL plane* and is not built yet. This layer protects and
+authenticates one ctl frame and hands its plaintext up; the transport goes above
+`Receiver::on_ctl()` and `send_ctl_frame()` without changing anything below them.
 Permissions are not here either: authenticating a peer is not authorising it (invariant 6).
 The ESP-NOW LMK is derived here and installed by the device glue, the only layer that knows
 ESP-NOW exists.

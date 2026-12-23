@@ -15,17 +15,24 @@
 #   16 B  project_id, stable device ids, boot_nonce (docs/14-wire-format.md)
 #   32 B  every SHA-256
 #
-# CtlEnvelope.body is bounded by one ESP-NOW packet, not by taste:
+# CtlEnvelope.body is bounded by the largest message it carries, not by taste.
+# That is EchoRequest at its full payload (D-075):
 #
-#   250 B ESP-NOW v1 budget
-#   - 12  NetHeader
-#   - 16  Poly1305 tag
-#   - 11  ctl fragment header (stream_id, frag_index, frag_total, flags)
-#   = 211 B of fragment payload
-#   - 11  CtlEnvelope overhead (msg_type, critical, body tag and length)
-#   = 200 B
+#   1024 B  EchoRequest.payload
+#   +  3    its tag and two-byte length
+#   +  6    sequence: tag and a five-byte varint
+#   = 1033 B, rounded up to 1034
+#
+# Rounded to an even size because nanopb checks a bytes field against the size
+# of its generated array struct, and a two-byte length plus an odd array is
+# padded by one byte: max_size 1033 would accept a 1034-byte body.
+#
+# An envelope that large spans five ctl fragments (docs/14-wire-format.md
+# section "CTL plane": 211 bytes of payload per fragment, 207 in the last after the
+# close record). Every message other than echo still fits one fragment: the
+# largest of them, DeviceInfo, encodes to at most 188 bytes of envelope.
 
-obduck.ctl.CtlEnvelope.body                 max_size:200
+obduck.ctl.CtlEnvelope.body                 max_size:1034
 
 obduck.ctl.DeviceInfo.device_id             max_size:16
 obduck.ctl.DeviceInfo.fw_version            max_size:33
@@ -54,3 +61,7 @@ obduck.ctl.StatusReport.fw_version          max_size:33
 obduck.ctl.LogStatus.log_id                 max_size:16
 obduck.ctl.LogStatus.label                  max_size:33
 obduck.ctl.LogStatus.dictionary_sha256      max_size:32
+
+# D-075: up to five fragments of echo, so the window and NACK are measured too.
+obduck.ctl.EchoRequest.payload              max_size:1024
+obduck.ctl.EchoResponse.payload             max_size:1024

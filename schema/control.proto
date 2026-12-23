@@ -49,6 +49,8 @@ enum CtlMessageType {
     CTL_MESSAGE_TYPE_COMMAND_RESULT = 4;
     CTL_MESSAGE_TYPE_STATUS_REPORT = 5;
     CTL_MESSAGE_TYPE_LOG_STATUS = 6;
+    CTL_MESSAGE_TYPE_ECHO_REQUEST = 7;
+    CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8;
 }
 
 // ---------------------------------------------------------------------------
@@ -261,4 +263,24 @@ message LogStatus {
     uint32 marker_count = 7;
     LogStopReason stop_reason = 8;
     bytes dictionary_sha256 = 9;    // invariant 11: the log names its dictionary
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+// ---------------------------------------------------------------------------
+
+// D-075. A diagnostic round trip. Harmless: it reads nothing and changes
+// nothing. Any peer holding a pair key with this device may send it;
+// permissions are not involved because nothing is authorised. Never critical:
+// a receiver that does not implement echo closes the stream UNSUPPORTED. A
+// responder answers at most 10 echoes a second per peer and refuses the rest
+// BUSY, so echo cannot become a load generator against rt's transmit budget.
+message EchoRequest {
+    uint32 sequence = 1;
+    bytes payload = 2;              // max_size 1024: up to five fragments
+}
+
+message EchoResponse {
+    uint32 sequence = 1;            // the request's
+    bytes payload = 2;              // the request's payload, byte for byte
 }

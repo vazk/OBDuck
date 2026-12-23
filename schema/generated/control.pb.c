@@ -6,7 +6,7 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(obduck_ctl_CtlEnvelope, obduck_ctl_CtlEnvelope, AUTO)
+PB_BIND(obduck_ctl_CtlEnvelope, obduck_ctl_CtlEnvelope, 2)
 
 
 PB_BIND(obduck_ctl_DeviceInfo, obduck_ctl_DeviceInfo, AUTO)
@@ -46,6 +46,12 @@ PB_BIND(obduck_ctl_StatusReport, obduck_ctl_StatusReport, AUTO)
 
 
 PB_BIND(obduck_ctl_LogStatus, obduck_ctl_LogStatus, AUTO)
+
+
+PB_BIND(obduck_ctl_EchoRequest, obduck_ctl_EchoRequest, 2)
+
+
+PB_BIND(obduck_ctl_EchoResponse, obduck_ctl_EchoResponse, 2)
 
 
 

@@ -1,0 +1,705 @@
+{
+  "spec": "OBDuck ctl fragment framing v1",
+  "wire_format_class": 13,
+  "reference": "docs/14-wire-format.md section 'CTL plane' (D-074)",
+  "authored": "By hand from the tables in docs/14-wire-format.md, with Python's struct.pack; not produced by the firmware codec.",
+  "rules": [
+    "The encrypted body of a ctl frame is an 11-byte header, little-endian: u16 stream_id, u32 frag_index, u32 frag_total, u8 flags; then the payload.",
+    "A frame's plaintext is at most 222 bytes (250 - 12 - 16), so the payload is at most 211 bytes, and 207 bytes of data after a close record.",
+    "flags: OPEN 0x01, DATA 0x02, ACK 0x04, NACK 0x08, CLOSE 0x10, CRITICAL 0x20; bits 6-7 reserved, zero on transmit and ignored on receive.",
+    "Valid combinations, reserved bits removed: OPEN|DATA, OPEN|DATA|CRITICAL, DATA, DATA|CLOSE, ACK, NACK, CLOSE. Anything else is MALFORMED.",
+    "On a frame that carries DATA, frag_total == 0 or frag_index >= frag_total is MALFORMED. OPEN is fragment 0.",
+    "ACK record: u32 contiguous, u32 selective. Bit k of selective is fragment contiguous + 1 + k.",
+    "NACK record: u8 count, then count u32 fragment indices; at most 16.",
+    "Close record: u16 code, u16 detail. On DATA|CLOSE the data follows the record.",
+    "stream_id is nonzero."
+  ],
+  "provisional_note": "Cases marked provisional pin how the firmware implements a point docs/14 \u00a7 'Not yet specified' lists as open. They move into the normative set, or change, when a decision settles the point.",
+  "fragment_payload_bytes": 211,
+  "max_plaintext_bytes": 222,
+  "flags": {
+    "OPEN": 1,
+    "DATA": 2,
+    "ACK": 4,
+    "NACK": 8,
+    "CLOSE": 16,
+    "CRITICAL": 32
+  },
+  "close_codes": [
+    {
+      "code": 0,
+      "name": "COMPLETE"
+    },
+    {
+      "code": 1,
+      "name": "TIMEOUT"
+    },
+    {
+      "code": 2,
+      "name": "RETRY_EXHAUSTED"
+    },
+    {
+      "code": 3,
+      "name": "CANCELLED"
+    },
+    {
+      "code": 4,
+      "name": "MALFORMED"
+    },
+    {
+      "code": 5,
+      "name": "UNSUPPORTED"
+    },
+    {
+      "code": 6,
+      "name": "UNSUPPORTED_CRITICAL"
+    },
+    {
+      "code": 7,
+      "name": "TOO_LARGE"
+    },
+    {
+      "code": 8,
+      "name": "INTEGRITY_FAILED"
+    },
+    {
+      "code": 9,
+      "name": "BUSY"
+    },
+    {
+      "code": 10,
+      "name": "PEER_RESTARTED"
+    },
+    {
+      "code": 11,
+      "name": "INTERNAL_ERROR"
+    }
+  ],
+  "frames": [
+    {
+      "name": "single_fragment_request_open_data",
+      "hex": "34120000000001000000030803",
+      "expected": {
+        "stream_id": 4660,
+        "frag_index": 0,
+        "frag_total": 1,
+        "flags": 3,
+        "kind": "OPEN_DATA",
+        "critical": false,
+        "data_hex": "0803"
+      },
+      "note": "A request that fits in one fragment: OPEN|DATA, frag_index 0, frag_total 1."
+    },
+    {
+      "name": "single_fragment_critical_request",
+      "hex": "efbe00000000010000002308ff7f1001",
+      "expected": {
+        "stream_id": 48879,
+        "frag_index": 0,
+        "frag_total": 1,
+        "flags": 35,
+        "kind": "OPEN_DATA",
+        "critical": true,
+        "data_hex": "08ff7f1001"
+      },
+      "note": "CRITICAL travels on OPEN only."
+    },
+    {
+      "name": "single_fragment_response_data_close",
+      "hex": "34120000000001000000120000000008041a0408011004",
+      "expected": {
+        "stream_id": 4660,
+        "frag_index": 0,
+        "frag_total": 1,
+        "flags": 18,
+        "kind": "DATA_CLOSE",
+        "critical": false,
+        "data_hex": "08041a0408011004",
+        "close": {
+          "code": 0,
+          "name": "COMPLETE",
+          "detail": 0
+        }
+      },
+      "note": "The response: the close record first, then the response's bytes."
+    },
+    {
+      "name": "multi_fragment_opening_fragment_is_full",
+      "hex": "010100000000050000000301080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bf",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 5,
+        "flags": 3,
+        "kind": "OPEN_DATA",
+        "critical": false,
+        "data_hex": "01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bf"
+      },
+      "note": "Fragment 0 of five, carrying the full 211 bytes."
+    },
+    {
+      "name": "multi_fragment_middle_data",
+      "hex": "0101020000000500000002020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 2,
+        "frag_total": 5,
+        "flags": 2,
+        "kind": "DATA",
+        "critical": false,
+        "data_hex": "020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0"
+      }
+    },
+    {
+      "name": "multi_fragment_last_data_of_a_request",
+      "hex": "0101040000000500000002030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 4,
+        "frag_total": 5,
+        "flags": 2,
+        "kind": "DATA",
+        "critical": false,
+        "data_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff"
+      },
+      "note": "A request that expects a response ends with plain DATA at frag_index = frag_total - 1.",
+      "provisional": true
+    },
+    {
+      "name": "multi_fragment_last_data_close_carries_at_most_207_bytes",
+      "hex": "020204000000050000001200000000040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6",
+      "expected": {
+        "stream_id": 514,
+        "frag_index": 4,
+        "frag_total": 5,
+        "flags": 18,
+        "kind": "DATA_CLOSE",
+        "critical": false,
+        "data_hex": "040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6",
+        "close": {
+          "code": 0,
+          "name": "COMPLETE",
+          "detail": 0
+        }
+      },
+      "note": "The final message ends with DATA|CLOSE: 211 payload bytes less the 4-byte close record."
+    },
+    {
+      "name": "empty_last_data_close",
+      "hex": "020205000000060000001200000000",
+      "expected": {
+        "stream_id": 514,
+        "frag_index": 5,
+        "frag_total": 6,
+        "flags": 18,
+        "kind": "DATA_CLOSE",
+        "critical": false,
+        "data_hex": "",
+        "close": {
+          "code": 0,
+          "name": "COMPLETE",
+          "detail": 0
+        }
+      },
+      "note": "A final message whose bytes filled the earlier fragments exactly still closes."
+    },
+    {
+      "name": "ack_cumulative_and_selective",
+      "hex": "01010000000000000000040200000005000000",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 4,
+        "kind": "ACK",
+        "ack": {
+          "contiguous": 2,
+          "selective": 5
+        }
+      },
+      "note": "Fragments 0 and 1 arrived, and selective bits 0 and 2 say fragments 3 and 5 did too."
+    },
+    {
+      "name": "ack_of_everything",
+      "hex": "01010000000000000000040500000000000000",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 4,
+        "kind": "ACK",
+        "ack": {
+          "contiguous": 5,
+          "selective": 0
+        }
+      }
+    },
+    {
+      "name": "nack_one",
+      "hex": "01010000000000000000080102000000",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 8,
+        "kind": "NACK",
+        "nack": [
+          2
+        ]
+      }
+    },
+    {
+      "name": "nack_sixteen_entries",
+      "hex": "010100000000000000000810000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f000000",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 8,
+        "kind": "NACK",
+        "nack": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ]
+      },
+      "note": "The most a NACK may carry."
+    },
+    {
+      "name": "bare_close_complete",
+      "hex": "777700000000000000001000000000",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 0,
+          "name": "COMPLETE",
+          "detail": 0
+        }
+      },
+      "note": "Every registered close code as a bare CLOSE."
+    },
+    {
+      "name": "bare_close_timeout",
+      "hex": "777700000000000000001001000101",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 1,
+          "name": "TIMEOUT",
+          "detail": 257
+        }
+      }
+    },
+    {
+      "name": "bare_close_retry_exhausted",
+      "hex": "777700000000000000001002000201",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 2,
+          "name": "RETRY_EXHAUSTED",
+          "detail": 258
+        }
+      }
+    },
+    {
+      "name": "bare_close_cancelled",
+      "hex": "777700000000000000001003000301",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 3,
+          "name": "CANCELLED",
+          "detail": 259
+        }
+      }
+    },
+    {
+      "name": "bare_close_malformed",
+      "hex": "777700000000000000001004000401",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 4,
+          "name": "MALFORMED",
+          "detail": 260
+        }
+      }
+    },
+    {
+      "name": "bare_close_unsupported",
+      "hex": "777700000000000000001005000501",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 5,
+          "name": "UNSUPPORTED",
+          "detail": 261
+        }
+      }
+    },
+    {
+      "name": "bare_close_unsupported_critical",
+      "hex": "777700000000000000001006000601",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 6,
+          "name": "UNSUPPORTED_CRITICAL",
+          "detail": 262
+        }
+      }
+    },
+    {
+      "name": "bare_close_too_large",
+      "hex": "777700000000000000001007000701",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 7,
+          "name": "TOO_LARGE",
+          "detail": 263
+        }
+      }
+    },
+    {
+      "name": "bare_close_integrity_failed",
+      "hex": "777700000000000000001008000801",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 8,
+          "name": "INTEGRITY_FAILED",
+          "detail": 264
+        }
+      }
+    },
+    {
+      "name": "bare_close_busy",
+      "hex": "777700000000000000001009000901",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 9,
+          "name": "BUSY",
+          "detail": 265
+        }
+      }
+    },
+    {
+      "name": "bare_close_peer_restarted",
+      "hex": "77770000000000000000100a000a01",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 10,
+          "name": "PEER_RESTARTED",
+          "detail": 266
+        }
+      }
+    },
+    {
+      "name": "bare_close_internal_error",
+      "hex": "77770000000000000000100b000b01",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 11,
+          "name": "INTERNAL_ERROR",
+          "detail": 267
+        }
+      }
+    },
+    {
+      "name": "reserved_flag_bits_are_ignored_on_receive",
+      "hex": "34120000000001000000c30803",
+      "expected": {
+        "stream_id": 4660,
+        "frag_index": 0,
+        "frag_total": 1,
+        "flags": 195,
+        "kind": "OPEN_DATA",
+        "critical": false,
+        "data_hex": "0803"
+      },
+      "note": "Bits 6 and 7 are reserved: zero on transmit, ignored on receive (D-053)."
+    },
+    {
+      "name": "an_unregistered_close_code_still_decodes",
+      "hex": "7777000000000000000010ff000000",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 255,
+          "name": null,
+          "detail": 0
+        }
+      },
+      "note": "The registry is appended to; a code from a later minor is a failure, not a parse error."
+    },
+    {
+      "name": "bytes_after_an_ack_record_are_ignored",
+      "hex": "01010000000000000000040100000000000000aabb",
+      "expected": {
+        "stream_id": 257,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 4,
+        "kind": "ACK",
+        "ack": {
+          "contiguous": 1,
+          "selective": 0
+        }
+      },
+      "note": "A later minor may extend a record (D-053).",
+      "provisional": true
+    }
+  ],
+  "refusals": [
+    {
+      "name": "shorter_than_the_header",
+      "hex": "34120000000001000000",
+      "expected": "MALFORMED",
+      "reason": "The fragment header is 11 bytes."
+    },
+    {
+      "name": "zero_stream_id",
+      "hex": "00000000000001000000030803",
+      "expected": "MALFORMED",
+      "reason": "stream_id is random and nonzero."
+    },
+    {
+      "name": "invalid_flag_combination_no_flags",
+      "hex": "3412000000000100000000000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x00 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_open_alone",
+      "hex": "3412000000000100000001000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x01 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_open_ack",
+      "hex": "3412000000000100000005000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x05 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_open_data_close",
+      "hex": "3412000000000100000013000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x13 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_data_ack",
+      "hex": "3412000000000100000006000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x06 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_ack_nack",
+      "hex": "341200000000010000000c000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x0c is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_ack_close",
+      "hex": "3412000000000100000014000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x14 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_critical_without_open",
+      "hex": "3412000000000100000022000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x22 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_critical_alone",
+      "hex": "3412000000000100000020000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x20 is not one of the seven valid combinations."
+    },
+    {
+      "name": "invalid_flag_combination_close_critical",
+      "hex": "3412000000000100000030000000000803",
+      "expected": "MALFORMED",
+      "reason": "flags 0x30 is not one of the seven valid combinations."
+    },
+    {
+      "name": "data_with_frag_total_zero",
+      "hex": "34120000000000000000030803",
+      "expected": "MALFORMED",
+      "reason": "frag_total == 0 on a frame that carries DATA."
+    },
+    {
+      "name": "frag_index_equal_to_frag_total",
+      "hex": "34120100000001000000020803",
+      "expected": "MALFORMED",
+      "reason": "frag_index >= frag_total."
+    },
+    {
+      "name": "frag_index_beyond_frag_total",
+      "hex": "34120900000005000000020803",
+      "expected": "MALFORMED",
+      "reason": "frag_index >= frag_total."
+    },
+    {
+      "name": "open_on_a_later_fragment",
+      "hex": "3412010000000500000003050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3",
+      "expected": "MALFORMED",
+      "reason": "OPEN is fragment 0 of the opening message."
+    },
+    {
+      "name": "ack_record_too_short",
+      "hex": "010100000000000000000401000000",
+      "expected": "MALFORMED",
+      "reason": "The ACK record is two u32s."
+    },
+    {
+      "name": "nack_with_no_entries",
+      "hex": "010100000000000000000800",
+      "expected": "MALFORMED",
+      "reason": "A NACK names at least one missing fragment.",
+      "provisional": true
+    },
+    {
+      "name": "nack_with_seventeen_entries",
+      "hex": "010100000000000000000811000000000100000002000000030000000400000005000000060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f00000010000000",
+      "expected": "MALFORMED",
+      "reason": "At most 16 entries."
+    },
+    {
+      "name": "nack_shorter_than_its_count",
+      "hex": "0101000000000000000008030100000002000000",
+      "expected": "MALFORMED",
+      "reason": "count says three entries, two are present."
+    },
+    {
+      "name": "nack_with_no_count",
+      "hex": "0101000000000000000008",
+      "expected": "MALFORMED",
+      "reason": "The NACK record begins with its count."
+    },
+    {
+      "name": "bare_close_without_its_record",
+      "hex": "77770000000000000000100000",
+      "expected": "MALFORMED",
+      "reason": "The close record is u16 code then u16 detail."
+    },
+    {
+      "name": "data_close_without_its_record",
+      "hex": "341200000000010000001200",
+      "expected": "MALFORMED",
+      "reason": "DATA|CLOSE begins with the 4-byte close record."
+    },
+    {
+      "name": "ack_with_nonzero_fragment_fields",
+      "hex": "01010100000005000000040100000000000000",
+      "expected": "MALFORMED",
+      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0.",
+      "provisional": true
+    },
+    {
+      "name": "nack_with_nonzero_fragment_fields",
+      "hex": "01010000000005000000080102000000",
+      "expected": "MALFORMED",
+      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0.",
+      "provisional": true
+    },
+    {
+      "name": "bare_close_with_nonzero_fragment_fields",
+      "hex": "777700000000010000001000000000",
+      "expected": "MALFORMED",
+      "reason": "A bare CLOSE carries frag_index = 0 and frag_total = 0, as ACK and NACK do.",
+      "provisional": true
+    },
+    {
+      "name": "data_close_before_the_last_fragment",
+      "hex": "020201000000050000001200000000060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8",
+      "expected": "MALFORMED",
+      "reason": "CLOSE is the sender's last frame: DATA|CLOSE only on the message's last fragment.",
+      "provisional": true
+    },
+    {
+      "name": "a_middle_fragment_shorter_than_211_bytes",
+      "hex": "0101010000000500000002070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a7178",
+      "expected": "MALFORMED",
+      "reason": "Every fragment but the last carries exactly 211 bytes, so fragment k starts at byte 211 * k.",
+      "provisional": true
+    },
+    {
+      "name": "longer_than_any_ctl_plaintext",
+      "hex": "0101040000000500000002080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cd",
+      "expected": "MALFORMED",
+      "reason": "250 - 12 - 16 = 222 bytes of plaintext: an 11-byte header and at most 211 bytes after it."
+    }
+  ]
+}

@@ -460,33 +460,168 @@ stored in each run header; consumers convert. Device A's RTC supplies `boot_utc`
 
 ## CTL plane
 
+`ctl` is pairwise, authenticated under the directional `ctl(sender, receiver)` key, and
+reliable within bounds: a stream either completes and verifies, or fails explicitly with a
+reason (D-074). This section is normative for the fragment header, the flags, the records, the
+close codes, the single-fragment mapping and the bounds.
+
+### Fragment header
+
 Encrypted body of a `ctl` frame:
 
 | Off | Size | Field | Notes |
 |---|---|---|---|
-| 0 | u16 | `stream_id` | |
+| 0 | u16 | `stream_id` | Nonzero. Chosen at random by the initiator, not in use for this peer |
 | 2 | u32 | `frag_index` | |
 | 6 | u32 | `frag_total` | |
-| 10 | u8 | `flags` | `OPEN`/`DATA`/`ACK`/`NACK`/`CLOSE`/`CRITICAL` |
-| 11 | — | payload | |
+| 10 | u8 | `flags` | The bitfield below |
+| 11 | — | payload | Message bytes, or a record |
 
-**No per-fragment CRC32.** The earlier design carried one; the Poly1305 tag already
-authenticates every byte of the fragment, and a CRC adds nothing an attacker can't
-recompute. The whole-object **SHA-256** in the `OPEN` message stays — it serves a different
-purpose, verifying reassembly and giving the object a content identity.
+With the 12-byte `NetHeader` and the 16-byte tag, a 250-byte ESP-NOW frame leaves **211 bytes
+of fragment payload**, and 207 after a close record.
+
+**No per-fragment CRC32.** The Poly1305 tag already authenticates every byte of the fragment,
+and a CRC adds nothing an attacker can't recompute. The whole-object **SHA-256** in the
+object manifest stays: it serves a different purpose, verifying reassembly and giving the
+object a content identity.
+
+### Flags
+
+| Bit | Value | Name | Meaning |
+|---:|---:|---|---|
+| 0 | `0x01` | `OPEN` | The initiator's first frame of a stream. Fragment 0 of the opening message |
+| 1 | `0x02` | `DATA` | Carries fragment `frag_index` of `frag_total` of this direction's message |
+| 2 | `0x04` | `ACK` | Payload is an acknowledgement record. No message data |
+| 3 | `0x08` | `NACK` | Payload is a list of missing fragments, asking for them now |
+| 4 | `0x10` | `CLOSE` | The sender's last frame of the stream. Payload begins with a close record |
+| 5 | `0x20` | `CRITICAL` | On `OPEN` only: a receiver that does not understand the opening message must refuse the stream with `UNSUPPORTED_CRITICAL`, never ignore it |
+| 6–7 | | reserved | Zero on transmit, ignored on receive (D-053) |
+
+Valid combinations are `OPEN|DATA`, `OPEN|DATA|CRITICAL`, `DATA`, `DATA|CLOSE`, `ACK`, `NACK`
+and `CLOSE`. Any other combination, `frag_index >= frag_total` or `frag_total == 0` on a frame
+that carries `DATA`, or a `frag_total` that differs between fragments of one message is
+`MALFORMED` and closes the stream. `ACK` and `NACK` frames carry `frag_index = 0` and
+`frag_total = 0`.
+
+### Records
+
+Little-endian, after the 11-byte fragment header:
+
+| Record | Layout | Notes |
+|---|---|---|
+| ACK | `u32 contiguous` then `u32 selective` | Every fragment below `contiguous` has arrived (cumulative); bit k of `selective` means fragment `contiguous + 1 + k` has too |
+| NACK | `u8 count` then `count` × `u32 frag_index` | At most 16 entries. Sent when a gap is seen, so the sender need not wait out a timeout |
+| Close | `u16 code` then `u16 detail` | `detail` is code-specific and diagnostic; logic never branches on it. When `DATA` is also set, the fragment's bytes follow the 4-byte record |
+
+### Close codes
+
+A `u16` registry. Values are permanent and appended only. These are transport outcomes. An
+application's own answer — `PERMISSION_DENIED`, `WRONG_STATE` and the rest — is the
+`StatusCode` inside the response message, so one operation keeps one result vocabulary across
+USB and radio.
+
+| Code | Name | Meaning |
+|---:|---|---|
+| 0 | `COMPLETE` | Delivered, and for an object verified by length and SHA-256 |
+| 1 | `TIMEOUT` | The stream's deadline passed |
+| 2 | `RETRY_EXHAUSTED` | A fragment's retransmissions ran out |
+| 3 | `CANCELLED` | The initiator abandoned the stream: operator, shutdown, or a newer request |
+| 4 | `MALFORMED` | A header, a flag combination or a record did not decode, or fragments disagreed |
+| 5 | `UNSUPPORTED` | The opening message is of a type the receiver does not handle, and was not critical |
+| 6 | `UNSUPPORTED_CRITICAL` | The same, and it was critical |
+| 7 | `TOO_LARGE` | Over the receiver's declared limit, refused before any data |
+| 8 | `INTEGRITY_FAILED` | Reassembled length or SHA-256 did not match the manifest |
+| 9 | `BUSY` | No free stream slot for this peer |
+| 10 | `PEER_RESTARTED` | The peer's epoch advanced mid-stream, so its state is gone |
+| 11 | `INTERNAL_ERROR` | |
+
+### A single-fragment request and its response
+
+A request that fits in one fragment, and its response, are one stream of two frames.
+
+1. The initiator picks a `stream_id`: random, nonzero, and not in use for this peer. It sends
+   one frame, `OPEN|DATA` (plus `CRITICAL` for a critical message), `frag_index 0`,
+   `frag_total 1`, payload a `CtlEnvelope`.
+2. The responder answers on the same `stream_id` with one frame, `DATA|CLOSE`, `frag_index 0`,
+   `frag_total 1`: the close record (`COMPLETE`) followed by the response `CtlEnvelope`. A
+   refusal at the transport level is a bare `CLOSE` with its code.
+3. The response is the acknowledgement. Nothing acknowledges the response: if it is lost, the
+   initiator times out and sends the request again under a new counter, and the responder
+   answers again. That is safe because `GetStatus` and echo are harmless and every
+   state-changing command is idempotent by domain state with a request-ID cache (D-064).
+
+### Longer messages and objects
+
+A message longer than one fragment uses `DATA` frames with a sliding window, `ACK` and `NACK`
+as above, and ends with `DATA|CLOSE` on its last fragment from the sender of that message; the
+receiver of the final message answers with a bare `CLOSE COMPLETE` (or a failure). An object
+transfer is the same with the `ObjectManifest` as the opening message.
+
+### Bounds
+
+MVP and V1. A later decision may tune them from bench and car data.
+
+| | Value | Why |
+|---|---|---|
+| Per-fragment retransmit timeout | 60 ms, doubling, capped at 240 ms | Above ESP-NOW's own MAC retries and one 60 Hz RT period, so a fragment is not resent while the link is still trying |
+| Retransmissions per fragment | 4 (five transmissions) | At 10 % loss, 1 in 100,000 fragments exhausts |
+| Deadline, single-fragment request | 500 ms from `OPEN` | Succeed or fail explicitly within 500 ms under 60 Hz RT |
+| Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one | Explicit and bounded; an ECU package states its own |
+| Total attempts per stream | 2 × `frag_total` + 8 | Bounds a lossy link that keeps losing different fragments |
+| Window | 4 fragments in flight per stream | |
+| Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
+
+### `ctl` never starves `rt`
+
+Invariant 4. The transmitter sends RT first. Between two RT frames at most 4 `ctl` frames are
+sent; at 60 Hz that is 240 frames a second, far above what an MVP object needs and well below
+ESP-NOW's capacity. A `ctl` frame waiting for that budget waits; an RT frame never waits for
+`ctl`.
 
 ### `ctl` terminates. It does not retry forever.
 
-The earlier phrasing — *"`ctl` never gives up"* — was wrong, and dangerously so during an
-ECU programming session. The correct rule:
-
 > **A `ctl` stream either completes and verifies, or fails explicitly with a reason.**
 
-- Bounded retransmissions per fragment, bounded total attempts, bounded wall-clock deadline.
+- Bounded retransmissions per fragment, bounded total attempts, bounded wall-clock deadline,
+  as above.
 - On exhaustion: `CLOSE` with a failure code, surfaced to the operator. Never silent, never
   infinite.
 - Resume-from-offset remains, but resuming is an operator-visible decision for anything that
   writes to a vehicle, not an automatic reflex.
+
+### Message registry
+
+The payload of an opening message, and of a response, is a `CtlEnvelope` from
+[`../schema/control.proto`](../schema/control.proto). `msg_type` takes its values from
+`CtlMessageType`; values are permanent.
+
+| Value | Message | Notes |
+|---:|---|---|
+| 1 | `DeviceInfo` | |
+| 2 | `ObjectManifest` | Opens an object transfer |
+| 3 | `CommandRequest` | |
+| 4 | `CommandResult` | |
+| 5 | `StatusReport` | |
+| 6 | `LogStatus` | |
+| 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder answers at most 10 a second per peer and refuses the rest `BUSY` (D-075) |
+| 8 | `EchoResponse` | The request's `sequence` and `payload`, byte for byte |
+
+A receiver that does not implement echo closes the stream `UNSUPPORTED`. `EchoRequest.payload`
+is at most 1024 bytes, so an echo can span five fragments and exercise the window and NACK.
+
+### Not yet specified
+
+D-074 leaves these points open. Each needs a decision before two implementations can rely on
+it; vector class 13 marks the cases that depend on one of them as provisional:
+
+- whether a request that expects a response ends with `DATA|CLOSE` or plain `DATA`, and which
+  data frames are acknowledged;
+- that every fragment but the last carries exactly 211 bytes of message data;
+- what a bare `CLOSE` carries in `frag_index` and `frag_total`;
+- what a receiver answers to a frame for a stream it has no record of, and how long it
+  remembers a closed stream;
+- how a deadline grows when the size of the response is learned only when it arrives;
+- which `CtlEnvelope` type answers `GetStatus` over radio.
 
 ### One typed object-transfer protocol
 
@@ -619,6 +754,15 @@ Application `ctl` then uses the same explicit `(src, epoch, counter)` nonce and 
 as the transport above. Native ESP-NOW encryption is defence in depth and link delivery; it
 does not replace application authentication or permission checks.
 
+**The ESP-NOW primary master key is a fixed public constant (D-076):** the 16 bytes of ASCII
+`OBDuck-PMK-v1` followed by three `0x00` bytes, hex `4f424475636b2d504d4b2d7631000000`.
+Every device sets it explicitly with `esp_now_set_pmk()` when its link starts, so two builds
+agree whatever ESP-IDF's own default is. It is not a secret and nothing relies on it being
+one: native encryption's secrecy rests on the per-edge LMK above, and no frame is ever
+authenticated by native encryption alone. Each encrypted peer occupies one of ESP-IDF's
+encrypted-peer slots (`CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM`), so an image with more LMK
+peers than its configured limit raises it.
+
 This has no forward secrecy: compromise of a pair root exposes recordings for that pair.
 That is an accepted V1 private-fleet tradeoff. A certificate/Noise design can return when a
 real third-party or multi-owner requirement justifies its cost.
@@ -695,11 +839,16 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
    ciphertext/tag plus wrong-device, wrong-project, stale-revision, and replay failures.
 12. **Provisioning bootstrap** — byte-exact discovery and PAKE fragment envelopes, boundary
     lengths, reordering/duplicate behavior, timeout, and unsupported major version.
+13. **CTL fragment framing** — byte-exact fragment headers for every valid flag combination,
+    the ACK, NACK and close records, reserved flag bits ignored, and the refusals: invalid
+    combinations, zero or overrun `frag_total`/`frag_index`, a zero `stream_id`, and short or
+    over-long records (D-074).
+    [`../schema/testvectors/radio_ctl_fragment_v1.json`](../schema/testvectors/radio_ctl_fragment_v1.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP
-radio classes 1–8, the endpoints are Hub/Gauge firmware: run the host-built firmware tests and
-the two-board bench; do not add an otherwise unused Console radio implementation. For class 9
-and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass because
-they are the actual command/USB endpoints. V1 similarly requires TypeScript for the
+radio classes 1–8 and 13, the endpoints are Hub/Gauge firmware: run the host-built firmware
+tests and the two-board bench; do not add an otherwise unused Console radio implementation. For
+class 9 and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass
+because they are the actual command/USB endpoints. V1 similarly requires TypeScript for the
 Console-originated envelope classes 10–12. This endpoint rule catches interpretation drift
 without creating test-only production protocol stacks.

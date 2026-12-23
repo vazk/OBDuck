@@ -66,11 +66,18 @@ class ProtoOptionTests(unittest.TestCase):
         for pattern, size in expected.items():
             self.assertEqual(entries[pattern]["max_size"], size, pattern)
 
-    def test_the_envelope_body_fits_one_espnow_packet(self):
+    def test_the_envelope_body_holds_the_largest_echo_and_no_more(self):
+        # D-075: a 1024-byte EchoRequest is the largest message an envelope carries, so the
+        # body bound is that message's encoded maximum - payload, its tag and two-byte length,
+        # and the sequence's tag and five-byte varint - rounded up to an even size, which is
+        # what lets nanopb enforce it exactly. The envelope then spans five ctl fragments.
         entries, _problems = check_proto_options.load_options(CONTROL_OPTIONS)
         body = int(entries["obduck.ctl.CtlEnvelope.body"]["max_size"])
-        # 250 B ESP-NOW budget - 12 NetHeader - 16 tag - 11 ctl header - 11 envelope
-        self.assertLessEqual(body, 250 - 12 - 16 - 11 - 11)
+        echo = int(entries["obduck.ctl.EchoRequest.payload"]["max_size"])
+        self.assertEqual(echo, 1024)
+        largest_echo = echo + 1 + 2 + 1 + 5
+        self.assertEqual(body, largest_echo + largest_echo % 2)
+        self.assertEqual(int(entries["obduck.ctl.EchoResponse.payload"]["max_size"]), echo)
 
 
 class ProtoContentTests(unittest.TestCase):

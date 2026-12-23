@@ -48,8 +48,8 @@ public:
     ~EspNowReceiveLink() override = default;
 
     // Brings up Wi-Fi and ESP-NOW for receiving and starts the delivery task. Call once,
-    // after nvs_flash_init(). Config's PMK fields are ignored: nothing here is encrypted by
-    // ESP-NOW, and nothing is sent.
+    // after nvs_flash_init(). It sets Config::pmk as every device does (D-076), although
+    // nothing here is encrypted by ESP-NOW and nothing is sent.
     esp_err_t start(const Config& config);
 
     bool is_started() const {

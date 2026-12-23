@@ -167,7 +167,7 @@ python3 tools/protocol_bench/bench.py report bench-b.log --tx bench-a.log
 | Authenticate + decode ≤ 1 ms on the receiver | B's `rx` records, `open + dec` per frame, else B's microbenchmark | p50, p95, p99, max |
 | Zero allocation in steady state | `heap` windows, and allocated blocks across `stat` records after warm-up | PASS / FAIL |
 | 60 Hz p99 inter-arrival ≤ 100 ms, no unexplained gap ≥ 500 ms, over one hour | B's `rx` records | NOT MEASURED until a 60 Hz run lasts an hour |
-| Pairwise CTL within 500 ms under 60 Hz RT | — | NOT MEASURED: waits for the ctl transport decision |
+| Pairwise CTL within 500 ms under 60 Hz RT | — | NOT MEASURED: waits for the ctl transport (D-074), which is not built yet |
 | Vector classes 1 to 8, each board | `vec` records, and every `mb` round trip | PASS / FAIL |
 | Hostile inputs fail closed | refusals by reason, no unplanned restart, no value or age corrupted | NOT MEASURED until bad tag, replay, stale epoch and foreign project have all been injected |
 
@@ -206,16 +206,17 @@ log and is skipped.
 `components/bench_core/test/bench_core_test.cpp` pins the per-frame formats, and
 `tools/tests/test_protocol_bench.py` parses them.
 
-## What waits for a decision
+## What is decided and not yet built
 
-Three things the bench needs are not specified, and the bench does not choose them: the ctl
-transport's flags, ACK/NACK payload, retries, deadline, failure codes and single-fragment
-mapping; `EchoRequest` and `EchoResponse`; and the ESP-NOW PMK that native LMK peers use. So
-these `PROTOCOL-BENCH.md` items wait: bidirectional pairwise CTL (`GetStatus` with the zero
-nonce, echo at several sizes, status both ways, refused mutations with `PERMISSION_DENIED`,
-wrong key, unknown sender, stale revision, replayed request, unsupported critical message,
-timeout, retry exhaustion and explicit failure), CTL latency under 60 Hz RT, LMK peers, and the
-pairwise `GetStatus` proof that commits a beacon's candidate MAC. The session already protects,
-authenticates and replay-checks a single ctl frame under the directional pair keys (host-tested
-in `radio_session_test`); the transport goes above `Receiver::on_ctl()` and
+The three things the bench needed are now decided: the ctl transport's flags, records, close
+codes, single-fragment mapping and bounds (D-074), `EchoRequest` and `EchoResponse` (D-075), and
+the ESP-NOW PMK that native LMK peers use (D-076), all in `docs/14-wire-format.md`. `link_espnow`
+sets that PMK at every start. The transport itself is not built, so these `PROTOCOL-BENCH.md`
+items still wait for it: bidirectional pairwise CTL (`GetStatus` with the zero nonce, echo at
+several sizes, status both ways, refused mutations with `PERMISSION_DENIED`, wrong key, unknown
+sender, stale revision, replayed request, unsupported critical message, timeout, retry
+exhaustion and explicit failure), CTL latency under 60 Hz RT, LMK peers and the PMK cases, and
+the pairwise `GetStatus` proof that commits a beacon's candidate MAC. The session already
+protects, authenticates and replay-checks a single ctl frame under the directional pair keys
+(host-tested in `radio_session_test`); the transport goes above `Receiver::on_ctl()` and
 `RadioSession::send_ctl_frame()`.

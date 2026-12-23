@@ -1823,3 +1823,180 @@ dependency to pin and audit. The raw API is small, and `link` already isolates i
 Deferred, not rejected: the component's remote debug module is the one piece that could earn a
 place, for reading a Gauge's log in the car with no USB cable. Adopting it would be a new
 decision, with its version pinned in `versions.json` first.
+
+## D-074 — The ctl fragment transport: flags, acknowledgement, retry and deadline
+
+`14-wire-format.md` gave the `ctl` fragment header — `stream_id` u16, `frag_index` u32,
+`frag_total` u32, `flags` u8, then payload — and the rule that a stream completes and verifies
+or fails explicitly, with bounded retransmissions, bounded attempts and a wall-clock deadline.
+It named six flags and gave none of them a value, said nothing of what an ACK or NACK carries,
+gave no retry count, timeout or deadline, had no registry of CLOSE failure codes, and did not
+say how a request that fits in one fragment, and its response, map onto a stream.
+`12-system-overview.md` added "cumulative ACK plus selective NACK". The protocol bench's
+pairwise tests — `GetStatus`, echo, refused mutations, timeout, retry exhaustion, explicit
+failure, and the 500 ms query gate under 60 Hz RT — could not be written until these existed,
+and choosing them quietly in bench code would have frozen them by accident. The owner approved
+this on 2026-12-22.
+
+**The `ctl` fragment header keeps its frozen fields and offsets. `flags` is a bitfield:**
+
+| Bit | Value | Name | Meaning |
+|---:|---:|---|---|
+| 0 | `0x01` | `OPEN` | The initiator's first frame of a stream. Fragment 0 of the opening message |
+| 1 | `0x02` | `DATA` | Carries fragment `frag_index` of `frag_total` of this direction's message |
+| 2 | `0x04` | `ACK` | Payload is an acknowledgement record. No message data |
+| 3 | `0x08` | `NACK` | Payload is a list of missing fragments, asking for them now |
+| 4 | `0x10` | `CLOSE` | The sender's last frame of the stream. Payload begins with a close record |
+| 5 | `0x20` | `CRITICAL` | On `OPEN` only: a receiver that does not understand the opening message must refuse the stream with `UNSUPPORTED_CRITICAL`, never ignore it |
+| 6-7 | | reserved | Zero on transmit, ignored on receive (the D-053 minor rule) |
+
+Valid combinations are `OPEN|DATA`, `OPEN|DATA|CRITICAL`, `DATA`, `DATA|CLOSE`, `ACK`, `NACK`
+and `CLOSE`. Any other combination, `frag_index >= frag_total`, `frag_total == 0`, or a
+`frag_total` that differs between fragments of one message is `MALFORMED` and closes the
+stream. `ACK` and `NACK` frames carry `frag_index = 0` and `frag_total = 0`.
+
+**Records**, little-endian, after the 11-byte fragment header:
+
+| Record | Layout | Notes |
+|---|---|---|
+| ACK | `u32 contiguous` then `u32 selective` | Every fragment below `contiguous` has arrived (cumulative); bit k of `selective` means fragment `contiguous + 1 + k` has too |
+| NACK | `u8 count` then `count` × `u32 frag_index` | At most 16 entries. Sent when a gap is seen, so the sender need not wait out a timeout |
+| Close | `u16 code` then `u16 detail` | `detail` is code-specific and diagnostic; logic never branches on it. When `DATA` is also set the fragment's bytes follow the 4-byte record |
+
+**The close-code registry** (`u16`, values permanent, appended only). These are transport
+outcomes. An application's own answer — `PERMISSION_DENIED`, `WRONG_STATE` and the rest — is
+the `StatusCode` inside the response message, so one operation keeps one result vocabulary
+across USB and radio.
+
+| Code | Name | Meaning |
+|---:|---|---|
+| 0 | `COMPLETE` | Delivered, and for an object verified by length and SHA-256 |
+| 1 | `TIMEOUT` | The stream's deadline passed |
+| 2 | `RETRY_EXHAUSTED` | A fragment's retransmissions ran out |
+| 3 | `CANCELLED` | The initiator abandoned the stream: operator, shutdown, or a newer request |
+| 4 | `MALFORMED` | A header, a flag combination or a record did not decode, or fragments disagreed |
+| 5 | `UNSUPPORTED` | The opening message is of a type the receiver does not handle, and was not critical |
+| 6 | `UNSUPPORTED_CRITICAL` | The same, and it was critical |
+| 7 | `TOO_LARGE` | Over the receiver's declared limit, refused before any data |
+| 8 | `INTEGRITY_FAILED` | Reassembled length or SHA-256 did not match the manifest |
+| 9 | `BUSY` | No free stream slot for this peer |
+| 10 | `PEER_RESTARTED` | The peer's epoch advanced mid-stream, so its state is gone |
+| 11 | `INTERNAL_ERROR` | |
+
+**A request that fits in one fragment, and its response, are one stream of two frames.**
+
+1. The initiator picks a `stream_id`: random, nonzero, and not in use for this peer. It sends
+   one frame, `OPEN|DATA` (plus `CRITICAL` for a critical message), `frag_index 0`,
+   `frag_total 1`, payload a `CtlEnvelope`.
+2. The responder answers on the same `stream_id` with one frame, `DATA|CLOSE`, `frag_index 0`,
+   `frag_total 1`: the close record (`COMPLETE`) followed by the response `CtlEnvelope`. A
+   refusal at the transport level is a bare `CLOSE` with its code.
+3. The response is the acknowledgement. Nothing acknowledges the response: if it is lost, the
+   initiator times out and sends the request again under a new counter, and the responder
+   answers again. That is safe because `GetStatus` and echo are harmless and every
+   state-changing command is idempotent by domain state with a request-ID cache (D-064).
+
+A message longer than one fragment uses `DATA` frames with a sliding window, `ACK` and `NACK`
+as above, and ends with `DATA|CLOSE` on its last fragment from the sender of that message; the
+receiver of the final message answers with a bare `CLOSE COMPLETE` (or a failure). An object
+transfer is the same with the `ObjectManifest` as the opening message.
+
+**Bounds** (MVP and V1; a later decision may tune them from bench and car data):
+
+| | Value | Why |
+|---|---|---|
+| Per-fragment retransmit timeout | 60 ms, doubling, capped at 240 ms | Above ESP-NOW's own MAC retries and one 60 Hz RT period, so a fragment is not resent while the link is still trying |
+| Retransmissions per fragment | 4 (five transmissions) | At 10 % loss, 1 in 100,000 fragments exhausts |
+| Deadline, single-fragment request | 500 ms from `OPEN` | The bench's gate: succeed or fail explicitly within 500 ms under 60 Hz RT |
+| Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one | Explicit and bounded; an ECU package states its own |
+| Total attempts per stream | 2 × `frag_total` + 8 | Bounds a lossy link that keeps losing different fragments |
+| Window | 4 fragments in flight per stream | |
+| Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
+
+**`ctl` never starves `rt` (invariant 4).** The transmitter sends RT first. Between two RT
+frames at most 4 `ctl` frames are sent; at 60 Hz that is 240 frames a second, far above what an
+MVP object needs and well below ESP-NOW's capacity. A `ctl` frame waiting for that budget
+waits; an RT frame never waits for `ctl`.
+
+`14-wire-format.md` § *CTL plane* is rewritten to carry the flag table, the three records, the
+close-code registry, the single-fragment mapping and the bounds, and loses "candidate" for this
+section; vector class 13 is added for `ctl` fragment framing (headers, flag combinations,
+records, refusals). `12-system-overview.md` § *`ctl` plane* points to it. `control.proto` is
+unchanged by this decision.
+
+## D-076 — The ESP-NOW primary master key is a fixed, public protocol constant
+
+D-044 derives a 16-byte native ESP-NOW LMK for each peer edge. ESP-NOW also takes one
+device-wide primary master key, set by `esp_now_set_pmk()`, with which it protects each LMK;
+both ends of an encrypted peer must hold the same PMK and the same LMK. Nothing in the project
+specified the PMK. Left unset, ESP-IDF's built-in default applies, which is a value a future
+ESP-IDF could change, and two devices built against different ESP-IDF versions would then fail
+to talk with no error but silence.
+
+Three choices were weighed:
+
+| Option | For | Against |
+|---|---|---|
+| A. A fixed public constant, stated in `14-wire-format.md` | No provisioning change; every build agrees regardless of ESP-IDF version; nothing pretends to be secret | Native encryption's secrecy rests on the per-edge LMK alone, which is already the case for every secret here |
+| B. HKDF from the project broadcast key, label `OBDuck/espnow-pmk/v1` | Project-bound | Every enrolled device holds the broadcast key, so it is no more secret than A; and it uses a key that is also used directly as an AEAD key as KDF input |
+| C. A random PMK in the provisioning bundle | Secret from outsiders | A new bundle field, validator rule and vector, for defence in depth below a layer that already authenticates every frame |
+
+**Option A. The PMK is the 16 bytes of ASCII `OBDuck-PMK-v1` followed by three `0x00` bytes,
+set explicitly by `link_espnow` at start on every device.** The owner approved this on
+2026-12-22. Any fixed value would do; this one says what it is. Native ESP-NOW encryption
+remains what `14-wire-format.md` already calls it: defence in depth and link delivery, never a
+replacement for application authentication. The secret that matters for it is the per-edge LMK
+from D-044.
+
+The verification is on the two bench boards: encrypted unicast between LMK peers with matching
+PMK and LMK delivers; a mismatched LMK, and separately a mismatched PMK, deliver nothing; and
+broadcast RT and beacons from the same MAC keep arriving, unencrypted at link level, while the
+encrypted peer exists. Until that run, the decision stands on ESP-IDF's documented behaviour.
+
+Each Gauge is one encrypted peer of the Hub, so a Hub image with an eight-Gauge roster must
+raise `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` above ESP-IDF's default before that roster is
+installed.
+
+`14-wire-format.md` § *MVP/V1 private-fleet pairwise key separation* gains the paragraph that
+states the PMK and the rule that native encryption is never relied on for authentication;
+`link_espnow` sets that constant by default.
+
+## D-075 — `EchoRequest` and `EchoResponse`
+
+`PROTOCOL-BENCH.md` asks for "bounded `EchoRequest`/`EchoResponse` payloads at several sizes"
+in both directions, and no schema defined them. Echo is the only way to measure the `ctl` path
+by payload size without a state change: `GetStatus` has a fixed-size answer, and every other
+command mutates. The owner approved this on 2026-12-22.
+
+**`control.proto` gains two messages and two registry values:**
+
+```proto
+// A diagnostic round trip. Harmless: it reads nothing and changes nothing. Any peer holding a
+// pair key with this device may send it; permissions are not involved because nothing is
+// authorised. Bounded in control.options.
+message EchoRequest {
+    uint32 sequence = 1;
+    bytes payload = 2;          // max_size 1024: up to five fragments
+}
+
+message EchoResponse {
+    uint32 sequence = 1;        // the request's
+    bytes payload = 2;          // the request's payload, byte for byte
+}
+
+// CtlMessageType additions
+CTL_MESSAGE_TYPE_ECHO_REQUEST = 7;
+CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8;
+```
+
+- Never critical: a receiver that does not implement echo closes the stream `UNSUPPORTED`,
+  which is itself an explicit, measurable answer.
+- 1024 bytes makes a multi-fragment echo possible (five fragments of about 200 bytes), so the
+  bench measures fragmentation, the window and NACK, not only single frames.
+- A responder answers at most 10 echoes a second per peer and refuses the rest `BUSY`, so echo
+  cannot be turned into a load generator against `rt`'s transmit budget.
+- Echo is product protocol, not bench-only: a Bridge or Console diagnosing a weak link in the
+  car needs the same round trip. It can be compiled out later by a production decision.
+
+`control.proto` and `control.options` change and are regenerated; `14-wire-format.md` lists
+echo in the `ctl` message registry. `PROTOCOL-BENCH.md` needs no change.

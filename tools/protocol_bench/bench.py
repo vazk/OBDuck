@@ -476,7 +476,7 @@ def gate_fail_closed(rx_log):
     for boot in rx_log.boots[1:]:
         if boot.get("reset") not in EXPECTED_RESETS:
             problems.append(f"role B restarted with reset reason {boot.get('reset')}")
-    detail = ("ctl's unknown-critical input waits for the ctl transport decision; "
+    detail = ("ctl's unknown-critical input waits for the ctl transport (D-074), not built yet; "
               + ", ".join(f"{reason} {count}" for reason, count in counts.items()))
     if problems:
         return gate(name, FAIL, detail="; ".join(problems) + "; " + detail)
@@ -488,7 +488,7 @@ def gate_fail_closed(rx_log):
 
 def gate_ctl():
     return gate("Pairwise CTL query within 500 ms under 60 Hz RT", NOT_MEASURED,
-                detail="waits for the ctl transport and Echo decisions (step-4 proposal)")
+                detail="waits for the ctl transport (D-074) and echo (D-075), which are not built yet")
 
 
 def sections(rx_log, tx_log):

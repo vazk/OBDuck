@@ -16,8 +16,9 @@
 //     and RT is a broadcast that is never retransmitted (invariant 3).
 //   - Configuration kept in RAM, so this layer writes nothing to the NVS partition.
 //   - The broadcast peer is added at start. Unicast peers are added explicitly, each with an
-//     optional native LMK. The PMK that native LMK encryption uses is not specified yet (the
-//     step-4 proposal); until it is, `Config::pmk` stays unset and LMK peers are unused.
+//     optional native LMK. The primary master key that native LMK encryption uses is set
+//     explicitly at every start, to the public constant ESPNOW_PMK (D-076), so two builds
+//     agree whatever ESP-IDF's own default is.
 //   - The receive callback runs in the Wi-Fi task. It copies the frame into a static queue
 //     and returns; a task this layer owns delivers it to the handler. Nothing is allocated
 //     after start(), and a full queue drops the frame and counts it: RT is lossy by design,
@@ -46,15 +47,21 @@ constexpr std::size_t RX_QUEUE_DEPTH = 16;
 
 constexpr uint32_t RX_TASK_STACK_BYTES = 6144;
 
+// D-076 and docs/14-wire-format.md § MVP/V1 private-fleet pairwise key separation: the
+// ESP-NOW primary master key is the 16 bytes of ASCII "OBDuck-PMK-v1" and three zero bytes,
+// hex 4f424475636b2d504d4b2d7631000000. It is public on purpose. Native encryption's secrecy
+// rests on the per-edge LMK, and no frame is ever authenticated by native encryption alone.
+constexpr std::array<uint8_t, 16> ESPNOW_PMK = {{'O', 'B', 'D', 'u', 'c', 'k', '-', 'P', 'M',
+                                                 'K', '-', 'v', '1', 0x00, 0x00, 0x00}};
+
 struct Config {
     // 1 to 13. The bench uses 6.
     uint8_t channel = 6;
 
-    // The ESP-NOW primary master key, which encrypts each LMK on the air. Unspecified by
-    // the project so far: left unset, ESP-IDF's default applies, and nothing should depend on
-    // LMK peers until a decision names the value.
-    bool set_pmk = false;
-    std::array<uint8_t, 16> pmk = {};
+    // The ESP-NOW primary master key, with which ESP-NOW protects each LMK. Always set at
+    // start. Anything but ESPNOW_PMK is test equipment's: the protocol bench sets another
+    // value to prove that a mismatched PMK delivers nothing (D-076).
+    std::array<uint8_t, 16> pmk = ESPNOW_PMK;
 
     // The delivery task: it runs the receive handler, so the handler's work happens here.
     UBaseType_t rx_task_priority = 10;

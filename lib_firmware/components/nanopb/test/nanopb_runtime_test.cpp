@@ -30,7 +30,10 @@
 
 namespace {
 
-constexpr std::size_t CTL_ENVELOPE_BODY_MAX = 200;   // one ESP-NOW packet, control.options
+// control.options: the largest message the envelope carries, a full 1024-byte EchoRequest
+// (D-075), rounded to an even size so nanopb enforces it exactly. Not one ESP-NOW packet
+// any more: an envelope that large spans five ctl fragments.
+constexpr std::size_t CTL_ENVELOPE_BODY_MAX = 1034;
 constexpr std::size_t DEVICE_ID_BYTES = 16;          // docs/14-wire-format.md
 constexpr std::size_t SHA256_BYTES = 32;
 constexpr std::size_t FW_VERSION_MAX = 33;              // 32 characters plus nanopb's terminator
@@ -109,7 +112,8 @@ OBDUCK_TEST(an_oversized_body_is_refused_not_truncated) {
     std::vector<uint8_t> encoded;
     encoded.push_back((3 << 3) | 2);                            // field 3, length-delimited
     encoded.push_back(static_cast<uint8_t>((OVERSIZED & 0x7f) | 0x80));
-    encoded.push_back(static_cast<uint8_t>(OVERSIZED >> 7));    // varint length 201
+    static_assert(OVERSIZED >> 7 < 0x80, "the length must fit a two-byte varint");
+    encoded.push_back(static_cast<uint8_t>(OVERSIZED >> 7));    // varint, bound + 1
     encoded.insert(encoded.end(), OVERSIZED, 0x5a);
 
     obduck_ctl_CtlEnvelope read = obduck_ctl_CtlEnvelope_init_zero;

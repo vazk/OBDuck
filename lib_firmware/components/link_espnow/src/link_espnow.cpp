@@ -83,10 +83,9 @@ esp_err_t EspNowLink::start(const Config& config) {
         (err = esp_now_register_send_cb(&EspNowLink::on_send_done)) != ESP_OK) {
         return err;
     }
-    if (config.set_pmk) {
-        if ((err = esp_now_set_pmk(config.pmk.data())) != ESP_OK) {
-            return err;
-        }
+    // D-076: explicitly, every time, so ESP-IDF's default is never what decides.
+    if ((err = esp_now_set_pmk(config.pmk.data())) != ESP_OK) {
+        return err;
     }
 
     esp_now_peer_info_t broadcast = {};

@@ -362,13 +362,17 @@ dictionary may hold several topics; 16 is not a ceiling on the signals the syste
 ### `ctl` plane
 
 Stream-oriented: an object opens with its total length and a whole-object SHA-256. Sliding
-window, cumulative ACK plus selective NACK, resume from the highest contiguous offset.
+window, cumulative ACK plus selective NACK, resume from the highest contiguous offset. The
+fragment flags, the ACK, NACK and close records, the close-code registry, how a one-fragment
+request and its response map onto a stream, and the retry, deadline, window and stream bounds
+are normative in [`14-wire-format.md`](14-wire-format.md) § *CTL plane* (D-074).
 
 **No per-fragment CRC** — the Poly1305 tag already authenticates every byte. The whole-object
 SHA-256 stays; it verifies reassembly and gives the object a content identity.
 
 **Bounded.** Retransmissions per fragment, total attempts, and a wall-clock deadline are all
-capped. On exhaustion the stream closes with a failure code surfaced to the operator.
+capped. On exhaustion the stream closes with a failure code surfaced to the operator. Between
+two RT frames the transmitter sends at most four `ctl` frames, so `ctl` never starves `rt`.
 
 All large payloads share one object-transfer service. The opening manifest declares the
 object type, target, compatibility, encoded and decoded size limits, and SHA-256. The target
