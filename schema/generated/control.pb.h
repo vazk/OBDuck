@@ -88,9 +88,12 @@ typedef PB_BYTES_ARRAY_T(1034) obduck_ctl_CtlEnvelope_body_t;
  operation cannot be silently skipped by protobuf's ordinary
  ignore-what-you-do-not-understand behaviour.
 
- A receiver that does not know `msg_type`:
-   critical == false -> ignore the message, log it, carry on.
-   critical == true  -> reject the exchange and surface the reason. */
+ A receiver that does not know `msg_type` does not act on the message:
+   critical == false -> close the stream UNSUPPORTED, log it, carry on.
+   critical == true  -> close the stream UNSUPPORTED_CRITICAL and surface
+                        the reason.
+ `critical` must equal the CRITICAL flag on the stream's OPEN fragment, or
+ the stream closes MALFORMED (docs/14-wire-format.md, D-077). */
 typedef struct _obduck_ctl_CtlEnvelope {
     uint32_t msg_type; /* CtlMessageType */
     bool critical;
@@ -249,8 +252,9 @@ typedef PB_BYTES_ARRAY_T(1024) obduck_ctl_EchoRequest_payload_t;
  nothing. Any peer holding a pair key with this device may send it;
  permissions are not involved because nothing is authorised. Never critical:
  a receiver that does not implement echo closes the stream UNSUPPORTED. A
- responder answers at most 10 echoes a second per peer and refuses the rest
- BUSY, so echo cannot become a load generator against rt's transmit budget. */
+ responder answers at most 10 echoes a second per peer and closes the rest
+ RATE_LIMITED (D-077), so echo cannot become a load generator against rt's
+ transmit budget. */
 typedef struct _obduck_ctl_EchoRequest {
     uint32_t sequence;
     obduck_ctl_EchoRequest_payload_t payload; /* max_size 1024: up to five fragments */

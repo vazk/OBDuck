@@ -1,4 +1,4 @@
-"""schema/testvectors/radio_ctl_fragment_v1.json, wire-format class 13 (D-074).
+"""schema/testvectors/radio_ctl_fragment_v1.json, wire-format class 13 (D-074, D-077).
 
 The firmware is the endpoint that must pass this vector (docs/14-wire-format.md: radio classes
 are firmware formats). This test is not that endpoint. It reads the committed bytes with a
@@ -36,7 +36,7 @@ class Malformed(Exception):
 
 
 def decode(raw):
-    """docs/14 § CTL plane, including the cases the vector marks provisional."""
+    """docs/14 § CTL plane, with the rules D-077 settled."""
     if len(raw) < HEADER_BYTES or len(raw) > MAX_PLAINTEXT:
         raise Malformed("length")
     stream_id, index, total, flags = struct.unpack_from("<HIIB", raw, 0)
@@ -91,12 +91,13 @@ class CtlFragmentVectorTests(unittest.TestCase):
         self.assertIn("docs/14-wire-format.md", self.document["reference"])
         self.assertNotIn("generated_by", self.document)
 
-    def test_the_close_code_registry_is_d_074s(self):
+    def test_the_close_code_registry_is_d_074s_with_d_077s_additions(self):
         names = [entry["name"] for entry in self.document["close_codes"]]
         self.assertEqual(names, ["COMPLETE", "TIMEOUT", "RETRY_EXHAUSTED", "CANCELLED", "MALFORMED",
                                  "UNSUPPORTED", "UNSUPPORTED_CRITICAL", "TOO_LARGE",
-                                 "INTEGRITY_FAILED", "BUSY", "PEER_RESTARTED", "INTERNAL_ERROR"])
-        self.assertEqual([entry["code"] for entry in self.document["close_codes"]], list(range(12)))
+                                 "INTEGRITY_FAILED", "BUSY", "PEER_RESTARTED", "INTERNAL_ERROR",
+                                 "UNKNOWN_STREAM", "RATE_LIMITED"])
+        self.assertEqual([entry["code"] for entry in self.document["close_codes"]], list(range(14)))
 
     def test_every_valid_frame_decodes_to_its_stated_fields(self):
         for case in self.document["frames"]:
@@ -129,13 +130,13 @@ class CtlFragmentVectorTests(unittest.TestCase):
         self.assertEqual(seen_flags, set(VALID))
         seen_codes = {case["expected"]["close"]["code"] for case in self.document["frames"]
                       if "close" in case["expected"]}
-        self.assertTrue(set(range(12)) <= seen_codes)
+        self.assertTrue(set(range(14)) <= seen_codes)
 
-    def test_provisional_cases_are_marked_and_explained(self):
-        provisional = [case for case in self.document["frames"] + self.document["refusals"]
-                       if case.get("provisional")]
-        self.assertTrue(provisional)
-        self.assertIn("Not yet specified", self.document["provisional_note"])
+    def test_no_case_is_provisional_once_d_077_settled_the_open_points(self):
+        provisional = [case["name"] for case in self.document["frames"] + self.document["refusals"]
+                       if "provisional" in case]
+        self.assertEqual(provisional, [])
+        self.assertNotIn("provisional_note", self.document)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 {
   "spec": "OBDuck ctl fragment framing v1",
   "wire_format_class": 13,
-  "reference": "docs/14-wire-format.md section 'CTL plane' (D-074)",
+  "reference": "docs/14-wire-format.md section 'CTL plane' (D-074, D-077)",
   "authored": "By hand from the tables in docs/14-wire-format.md, with Python's struct.pack; not produced by the firmware codec.",
   "rules": [
     "The encrypted body of a ctl frame is an 11-byte header, little-endian: u16 stream_id, u32 frag_index, u32 frag_total, u8 flags; then the payload.",
@@ -12,9 +12,11 @@
     "ACK record: u32 contiguous, u32 selective. Bit k of selective is fragment contiguous + 1 + k.",
     "NACK record: u8 count, then count u32 fragment indices; at most 16.",
     "Close record: u16 code, u16 detail. On DATA|CLOSE the data follows the record.",
-    "stream_id is nonzero."
+    "stream_id is nonzero.",
+    "ACK, NACK and a bare CLOSE carry frag_index = 0 and frag_total = 0 (D-077).",
+    "Every fragment but a message's last carries exactly 211 bytes of message data; CLOSE on a DATA frame only on the message's last fragment (D-077).",
+    "A NACK names at least one fragment. Bytes after an ACK record, a NACK's entries or a bare CLOSE's record are ignored (D-053, D-077)."
   ],
-  "provisional_note": "Cases marked provisional pin how the firmware implements a point docs/14 \u00a7 'Not yet specified' lists as open. They move into the normative set, or change, when a decision settles the point.",
   "fragment_payload_bytes": 211,
   "max_plaintext_bytes": 222,
   "flags": {
@@ -73,6 +75,14 @@
     {
       "code": 11,
       "name": "INTERNAL_ERROR"
+    },
+    {
+      "code": 12,
+      "name": "UNKNOWN_STREAM"
+    },
+    {
+      "code": 13,
+      "name": "RATE_LIMITED"
     }
   ],
   "frames": [
@@ -162,8 +172,7 @@
         "critical": false,
         "data_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff"
       },
-      "note": "A request that expects a response ends with plain DATA at frag_index = frag_total - 1.",
-      "provisional": true
+      "note": "A request that expects a response ends with plain DATA at frag_index = frag_total - 1."
     },
     {
       "name": "multi_fragment_last_data_close_carries_at_most_207_bytes",
@@ -472,6 +481,40 @@
       }
     },
     {
+      "name": "bare_close_unknown_stream",
+      "hex": "77770000000000000000100c000c01",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 12,
+          "name": "UNKNOWN_STREAM",
+          "detail": 268
+        }
+      },
+      "note": "A frame for a stream the receiver has no record of is answered with a bare CLOSE UNKNOWN_STREAM; a CLOSE is never answered (D-077)."
+    },
+    {
+      "name": "bare_close_rate_limited",
+      "hex": "77770000000000000000100d000d01",
+      "expected": {
+        "stream_id": 30583,
+        "frag_index": 0,
+        "frag_total": 0,
+        "flags": 16,
+        "kind": "CLOSE",
+        "close": {
+          "code": 13,
+          "name": "RATE_LIMITED",
+          "detail": 269
+        }
+      },
+      "note": "An echo over the responder's rate closes RATE_LIMITED; BUSY keeps its meaning, no free stream slot (D-077)."
+    },
+    {
       "name": "reserved_flag_bits_are_ignored_on_receive",
       "hex": "34120000000001000000c30803",
       "expected": {
@@ -516,8 +559,7 @@
           "selective": 0
         }
       },
-      "note": "A later minor may extend a record (D-053).",
-      "provisional": true
+      "note": "A later minor may extend a record (D-053)."
     }
   ],
   "refusals": [
@@ -627,8 +669,7 @@
       "name": "nack_with_no_entries",
       "hex": "010100000000000000000800",
       "expected": "MALFORMED",
-      "reason": "A NACK names at least one missing fragment.",
-      "provisional": true
+      "reason": "A NACK names at least one missing fragment."
     },
     {
       "name": "nack_with_seventeen_entries",
@@ -664,36 +705,31 @@
       "name": "ack_with_nonzero_fragment_fields",
       "hex": "01010100000005000000040100000000000000",
       "expected": "MALFORMED",
-      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0.",
-      "provisional": true
+      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0."
     },
     {
       "name": "nack_with_nonzero_fragment_fields",
       "hex": "01010000000005000000080102000000",
       "expected": "MALFORMED",
-      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0.",
-      "provisional": true
+      "reason": "ACK and NACK frames carry frag_index = 0 and frag_total = 0."
     },
     {
       "name": "bare_close_with_nonzero_fragment_fields",
       "hex": "777700000000010000001000000000",
       "expected": "MALFORMED",
-      "reason": "A bare CLOSE carries frag_index = 0 and frag_total = 0, as ACK and NACK do.",
-      "provisional": true
+      "reason": "A bare CLOSE carries frag_index = 0 and frag_total = 0, as ACK and NACK do."
     },
     {
       "name": "data_close_before_the_last_fragment",
       "hex": "020201000000050000001200000000060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8",
       "expected": "MALFORMED",
-      "reason": "CLOSE is the sender's last frame: DATA|CLOSE only on the message's last fragment.",
-      "provisional": true
+      "reason": "CLOSE is the sender's last frame: DATA|CLOSE only on the message's last fragment."
     },
     {
       "name": "a_middle_fragment_shorter_than_211_bytes",
       "hex": "0101010000000500000002070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a7178",
       "expected": "MALFORMED",
-      "reason": "Every fragment but the last carries exactly 211 bytes, so fragment k starts at byte 211 * k.",
-      "provisional": true
+      "reason": "Every fragment but the last carries exactly 211 bytes, so fragment k starts at byte 211 * k."
     },
     {
       "name": "longer_than_any_ctl_plaintext",

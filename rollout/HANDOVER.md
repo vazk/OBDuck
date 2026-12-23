@@ -23,9 +23,9 @@ session ended.
 
 - **D-074, D-075 and D-076 are recorded** (`a15426d`) with the docs/14 rewrite: the ctl transport's
   flags, records, close codes and bounds, Echo in `control.proto`, and the fixed ESP-NOW PMK, which
-  `link_espnow` now sets. **The ctl transport itself is not built.** Neither is the envelope
-  dispatch, nor the bench's pairwise cases. The drafts left seven points open; they are in the
-  open decisions below, and docs/14 § CTL plane lists most of them as not yet specified.
+  `link_espnow` now sets. **D-077 settles the points the drafts left open** (2026-12-23), with
+  docs/14 § CTL plane rewritten and vector class 13 normative throughout. **The ctl transport
+  itself is not built.** Neither is the envelope dispatch, nor the bench's pairwise cases.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
   500 ms.
@@ -35,7 +35,7 @@ session ended.
 ## Prove the state before you trust this file
 
 ```bash
-. /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22.23.2 && make ci
+. /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22 && make ci
 ```
 
 Expected at `a15426d`, all passing with no compiler warnings and no skipped check:
@@ -79,7 +79,7 @@ there. The repository has no git remote, so this laptop holds the only copy.
 
 Broken down task by task in [`execution/`](execution/README.md).
 
-1. **Settle the seven open ctl points** (open decisions, below), then **build the ctl transport**:
+1. **Build the ctl transport** to D-074 and D-077 ([`execution/01-ctl-transport.md`](execution/01-ctl-transport.md)):
    a `ctl_transport` component over `RadioSession::send_ctl_frame()` and `Receiver::on_ctl()`,
    tested over `link_loopback` and acting as the firmware runner for vector class 13; then the
    `CtlEnvelope` dispatch over `control.pb.h`, reusing `boot_identity::CommandTarget`; then the
@@ -129,7 +129,6 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 
 | Question | Blocks | Why |
 |---|---|---|
-| The ctl transport's open points: (1) D-074's index rules read literally also refuse ACK and NACK, which carry 0/0; docs/14 applies them only to DATA frames. (2) How a multi-fragment request ends, `DATA|CLOSE` or plain `DATA`. (3) Which data frames are acknowledged, whether non-final fragments are full, a bare CLOSE's index fields, the answer for an unknown stream (a new code such as `UNKNOWN_STREAM`), how long a closed stream is remembered, how the deadline grows for a multi-fragment response, and which envelope answers GetStatus over radio. (4) Both sides opening the same `stream_id`, the close code when the attempt bound runs out, how the ctl budget refills with no RT, whether `sender_id` must match the authenticated peer, and that `RETRY_EXHAUSTED` cannot occur on a single-fragment request inside its 500 ms deadline. (5) Critical is marked twice, by the flag and by `CtlEnvelope.critical`, and `control.proto` says an unknown non-critical message is ignored where D-074 closes it `UNSUPPORTED`. (6) Echo's `BUSY` means rate limited, where the registry defines it as no free stream slot | Building the ctl transport | Each changes byte-level behaviour; settle with the owner, or record a `D-nnn` as it is built |
 | The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | Reword to "none in our code, and no growth", or accept the driver's |
 | A Gauge has no logical address: `RosterEntry` in `provisioning.proto` has none, nor does a Gauge's own bundle, and `RadioSession::add_peer()` needs one | Step 5 | `docs/11` lists the logical address as a roster field; bundle format 1 left it out |
 | A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | Invariant 2 is per acquisition group; whether a stale group blanks every member |
@@ -198,7 +197,8 @@ Places where a test can pass while the code is wrong.
 2. Two ESP-IDF checkouts exist. `~/esp/esp-idf-v5.5.5` is the pinned one; `~/esp/esp-idf` is 6.0.1,
    where `crypto` does not compile. A `build/` directory configured under one fails under the other.
 3. A stale `sdkconfig` silently ignores changes to `sdkconfig.defaults`: delete it.
-4. Node defaults to 20 in a new shell: `nvm use 22.23.2`.
+4. Node defaults to 20 in a new shell: `nvm use 22`. `versions.json` pins 22.23.2, but this laptop
+   has 22.23.3, which meets D-058's 22.12 floor; `nvm use 22.23.2` fails here.
 5. The `.gitignore` rule `secrets/` hides a directory of that name at any depth.
 6. A bare `python` may be a system interpreter without esptool. Use the one ESP-IDF exports. On these
    boards esptool's RTS reset after writing lands back in the bootloader; the watchdog reset does

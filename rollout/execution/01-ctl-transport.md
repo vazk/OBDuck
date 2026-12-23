@@ -57,18 +57,24 @@ Neither new component knows ESP-NOW exists, so both run on the host over `link_l
 | 13 | The `CRITICAL` flag must equal `CtlEnvelope.critical`, else `MALFORMED`. An unknown non-critical message closes `UNSUPPORTED`, which is how "ignore and carry on" ends a stream; an unknown critical one closes `UNSUPPORTED_CRITICAL` |
 | 14 | An echo over its rate closes with new code 13 `RATE_LIMITED`. `BUSY` keeps its meaning: no free stream slot |
 
+Designing the stream state machine showed two gaps in rule 6, closed in D-077's text before it
+was committed. A repeated last fragment of a final message is answered with the same `CLOSE`
+again, because a lost `CLOSE` would otherwise leave the responder failing a stream the
+initiator completed. An initiator sends only its `OPEN` until that fragment is acknowledged,
+because a fragment that overtook the `OPEN` would draw `UNKNOWN_STREAM`.
+
 Tasks:
 
-- [ ] Append D-077 to `docs/00-decisions.md`, with the reasoning behind each point.
-- [ ] Rewrite `docs/14` § *CTL plane*: rules 1 to 10 and 14 into *Flags*, *Records*,
+- [x] Append D-077 to `docs/00-decisions.md`, with the reasoning behind each point.
+- [x] Rewrite `docs/14` § *CTL plane*: rules 1 to 10 and 14 into *Flags*, *Records*,
   *Close codes*, *A single-fragment request*, *Longer messages*, *Bounds* and *`ctl` never
   starves `rt`*; rules 11 to 13 into *Message registry*. Delete *Not yet specified*.
-- [ ] Correct the `CtlEnvelope` comment in `schema/control.proto` (rule 13). Regenerate, and
+- [x] Correct the `CtlEnvelope` comment in `schema/control.proto` (rule 13). Regenerate, and
   check that `make schema-validate` agrees.
-- [ ] Vector class 13: drop the `provisional` marks, add frames and refusals for close codes 12
+- [x] Vector class 13: drop the `provisional` marks, add frames and refusals for close codes 12
   and 13, and teach `test_ctl_fragment_vector.py`'s separate decoder the new codes. Show the
   test failing on a corrupted copy.
-- [ ] Remove the ctl row from the handover's open decisions.
+- [x] Remove the ctl row from the handover's open decisions.
 - [ ] `make ci`, then commit: *Settle the ctl transport's open points (D-077)*.
 
 ## 1.2 Fragment codec

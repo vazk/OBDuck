@@ -2000,3 +2000,104 @@ CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8;
 
 `control.proto` and `control.options` change and are regenerated; `14-wire-format.md` lists
 echo in the `ctl` message registry. `PROTOCOL-BENCH.md` needs no change.
+
+## D-077 — The ctl transport's open points: how streams end, acknowledgement, stream IDs, unknown streams and GetStatus over the radio
+
+D-074 specified the `ctl` fragment transport and left points open, which
+`14-wire-format.md` § *Not yet specified* listed and vector class 13 marked as provisional.
+Starting to implement it showed four more:
+
+- D-074's index rule, read literally, refuses its own `ACK` and `NACK` frames, which carry
+  `0/0`.
+- Critical is marked twice, by the `CRITICAL` flag and by `CtlEnvelope.critical`.
+- `control.proto` says an unknown non-critical message is ignored, where D-074 closes its
+  stream `UNSUPPORTED`.
+- Echo's rate limit (D-075) reused `BUSY`, which the registry defines as no free stream slot.
+
+Two implementations cannot interoperate while these stay open. The owner approved these
+answers on 2026-12-23.
+
+**Frames.**
+
+1. `frag_index < frag_total` and `frag_total != 0` apply to frames that carry `DATA`. `ACK`,
+   `NACK` and a bare `CLOSE` carry `frag_index = 0` and `frag_total = 0`. Any other value is
+   `MALFORMED`.
+2. Every fragment but a message's last carries exactly 211 bytes of message data, so fragment
+   *k* starts at byte 211 × *k* of its message. A shorter fragment before the last is
+   `MALFORMED`.
+3. A message that expects an answer ends with plain `DATA`. The stream's final message, which
+   nothing answers with data, ends with `DATA|CLOSE`, and only on its last fragment. When the
+   final message spans more than one fragment, its receiver answers with a bare `CLOSE`:
+   `COMPLETE`, or a failure. A single-fragment response is not acknowledged, as D-074 says.
+   For an object, the `ObjectManifest` opens the stream and the object's data is the final
+   message.
+4. The receiver of a multi-fragment message sends one `ACK` (cumulative plus selective) for
+   each `DATA` frame it receives on the stream, new or repeated, so a lost `ACK` costs one
+   retransmission and not a stall. It sends a `NACK` as soon as it sees a gap. There are two
+   exceptions. The response acknowledges a request's last fragment. The bare `CLOSE`
+   acknowledges a final message's last fragment.
+
+Two consequences of rules already in force are also stated, because class 13 tests them:
+
+- A `NACK` names at least one fragment, because it is sent when a gap is seen. An empty one is
+  `MALFORMED`.
+- Bytes after an `ACK` record, after a `NACK`'s entries, or after a bare `CLOSE`'s record are
+  ignored, because a later minor may extend a record (D-053).
+
+**Streams.**
+
+5. The high bit of `stream_id` is 0 when the initiator has the lower logical address of the
+   two peers, and 1 otherwise; the rest is random and nonzero overall. Two peers opening
+   streams at the same moment can never pick the same ID. Each side keeps one ID space per
+   peer. A frame's direction is then known from its ID, with no flag spent on it.
+6. A frame for a stream the receiver has no record of is answered with a bare `CLOSE` carrying
+   new code 12, `UNKNOWN_STREAM`. A `CLOSE` is never answered, so two confused peers cannot
+   start a loop. A receiver remembers the 8 most recently closed stream IDs of each peer for
+   2 s, with the code each closed with, and ignores frames for them with two exceptions. The
+   first is a repeated `OPEN`, as rule 7 says. The second is a repeated last fragment of a
+   final message, which is answered with the same bare `CLOSE` again: that `CLOSE` was its
+   acknowledgement (rule 4), and it may have been lost. The memory covers a late `ACK` and a
+   repeated response, which would otherwise draw `UNKNOWN_STREAM`. Because a fragment that
+   overtakes its stream's `OPEN` would draw `UNKNOWN_STREAM` too, an initiator sends only its
+   `OPEN` until that fragment is acknowledged, and opens its window after.
+7. A repeated `OPEN` of a stream already answered and remembered as closed is run again and
+   answered again. Every `ctl` operation is safe to repeat: `GetStatus` and echo read nothing
+   and change nothing, and every command is idempotent by domain state (D-064). This is how a
+   lost response is recovered, and the responder stores no response to replay.
+8. When the first fragment of a multi-fragment response arrives, the initiator's deadline
+   becomes that moment plus 2 s plus 100 ms × the response's `frag_total`. It is never more
+   than 60 s from `OPEN`, whatever a peer claims. A responder sending a multi-fragment response
+   bounds it the same way from its first fragment.
+9. When a stream's total-attempt bound runs out, the stream closes `RETRY_EXHAUSTED`. A
+   single-fragment request cannot reach that code. Its sends fall at 0, 60, 180 and 420 ms, and
+   its 500 ms deadline comes first, so it closes `TIMEOUT`.
+10. The `ctl` transmit budget is a bucket of 4 frames. It is refilled to 4 on every RT send,
+    and every 1/60 s while no RT is sent, so a device that publishes no RT still sends `ctl`
+    at the rate D-074 sized. A frame waiting for budget waits; RT never waits for `ctl`
+    (invariant 4).
+
+**Messages.**
+
+11. `GetStatus` over the radio is a `CommandRequest` with `get_status` set (registry value 3).
+    It is answered by a `StatusReport` (value 5) on success, the message `GetStatusResponse`
+    carries over USB. A refusal is a `CommandResult` (value 4) whose `status` says why. One
+    operation keeps one answer on both transports.
+12. Over the radio, `CommandRequest.sender_id` must equal the device ID of the peer the frame
+    authenticated as, or the request is refused `PERMISSION_DENIED`. A field the sender
+    writes never names a principal other than the one the pair key proves (invariant 6).
+    V1's relayed Console commands travel in their own end-to-end envelope, and that
+    envelope's specification states its own rule.
+13. The `CRITICAL` flag on `OPEN` must equal `CtlEnvelope.critical`, or the stream closes
+    `MALFORMED`: the transport reads the flag and the dispatcher reads the field, and they must
+    not disagree. An opening message of an unknown type closes `UNSUPPORTED` when it is not
+    critical, and `UNSUPPORTED_CRITICAL` when it is. The receiver does not act on it either
+    way. On a `ctl` stream, that `UNSUPPORTED` close is what `control.proto`'s "ignore and
+    carry on" means, and the comment is corrected to say so.
+14. An echo over the responder's rate closes with new code 13, `RATE_LIMITED`. `BUSY` keeps its
+    one meaning, no free stream slot, because logic that retries on `BUSY` would retry a rate
+    limit at once.
+
+`14-wire-format.md` § *CTL plane* is rewritten to carry these rules and loses § *Not yet
+specified*. The close-code registry gains 12 `UNKNOWN_STREAM` and 13 `RATE_LIMITED`. The
+`CtlEnvelope` comment in `control.proto` is corrected, which changes no field. Vector class 13
+loses its provisional marks and gains frames for codes 12 and 13.

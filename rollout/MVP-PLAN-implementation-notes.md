@@ -2814,6 +2814,25 @@ were then run on the same clone and reported up to date.
 The two `-Wunused-function` warnings in the Hub's diagnostics build were fixed at the same
 time. From-scratch builds of the compile check and of both Hub variants now print no warnings.
 
+## D-077 settles the ctl transport's open points — 2026-12-23
+
+The owner approved fourteen answers, recorded as D-077, before any transport code was written.
+That followed the rule the drafts set: a byte-level choice made quietly in bench code would
+have frozen it by accident. `docs/14` § CTL plane now carries them, and its "Not yet specified"
+list is gone. Vector class 13 has no provisional case left; it gains bare-`CLOSE` frames for the
+two new close codes, 12 `UNKNOWN_STREAM` and 13 `RATE_LIMITED`. Its separate decoder test was
+changed first and failed three ways against the old file, and it fails on a copy with one byte
+changed.
+
+D-077 states two consequences beyond the fourteen points, because class 13 already tested them
+as provisional: an empty `NACK` is `MALFORMED`, and bytes after a record are ignored (D-053).
+The `control.proto` comment changes reach the generated `control.pb.h` and `control.ts`, which
+carry the comments; no field or descriptor changed.
+
+The stream-ID rule (high bit by logical address) assumes each peer knows the other's logical
+address. On the radio it does, from the frame header. In the provisioning bundle a Gauge has
+none: the step-5 decision in the handover's open decisions.
+
 ## Cross-cutting issues and things needing attention
 
 ### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20

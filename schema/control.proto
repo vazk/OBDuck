@@ -14,8 +14,9 @@
 //
 //   * Never renumber or repurpose a field. Ever. Add a new one
 //     (docs/09-versioning.md).
-//   * Unknown and not critical -> ignore and carry on. Unknown and critical ->
-//     refuse the exchange and report it. Fail closed.
+//   * Unknown and not critical -> do not act on it and carry on; on a ctl
+//     stream that is said by closing it UNSUPPORTED. Unknown and critical ->
+//     refuse the exchange and report it. Fail closed (D-077).
 //   * `rt` is advisory. Anything that causes something to happen travels here,
 //     on authenticated pairwise `ctl` (invariant 12).
 
@@ -31,9 +32,12 @@ package obduck.ctl;
 // operation cannot be silently skipped by protobuf's ordinary
 // ignore-what-you-do-not-understand behaviour.
 //
-// A receiver that does not know `msg_type`:
-//   critical == false -> ignore the message, log it, carry on.
-//   critical == true  -> reject the exchange and surface the reason.
+// A receiver that does not know `msg_type` does not act on the message:
+//   critical == false -> close the stream UNSUPPORTED, log it, carry on.
+//   critical == true  -> close the stream UNSUPPORTED_CRITICAL and surface
+//                        the reason.
+// `critical` must equal the CRITICAL flag on the stream's OPEN fragment, or
+// the stream closes MALFORMED (docs/14-wire-format.md, D-077).
 message CtlEnvelope {
     uint32 msg_type = 1;   // CtlMessageType
     bool critical = 2;
@@ -273,8 +277,9 @@ message LogStatus {
 // nothing. Any peer holding a pair key with this device may send it;
 // permissions are not involved because nothing is authorised. Never critical:
 // a receiver that does not implement echo closes the stream UNSUPPORTED. A
-// responder answers at most 10 echoes a second per peer and refuses the rest
-// BUSY, so echo cannot become a load generator against rt's transmit budget.
+// responder answers at most 10 echoes a second per peer and closes the rest
+// RATE_LIMITED (D-077), so echo cannot become a load generator against rt's
+// transmit budget.
 message EchoRequest {
     uint32 sequence = 1;
     bytes payload = 2;              // max_size 1024: up to five fragments

@@ -462,8 +462,8 @@ stored in each run header; consumers convert. Device A's RTC supplies `boot_utc`
 
 `ctl` is pairwise, authenticated under the directional `ctl(sender, receiver)` key, and
 reliable within bounds: a stream either completes and verifies, or fails explicitly with a
-reason (D-074). This section is normative for the fragment header, the flags, the records, the
-close codes, the single-fragment mapping and the bounds.
+reason (D-074, D-077). This section is normative for the fragment header, the flags, the
+records, the close codes, how a stream runs and ends, the bounds and the message registry.
 
 ### Fragment header
 
@@ -471,7 +471,7 @@ Encrypted body of a `ctl` frame:
 
 | Off | Size | Field | Notes |
 |---|---|---|---|
-| 0 | u16 | `stream_id` | Nonzero. Chosen at random by the initiator, not in use for this peer |
+| 0 | u16 | `stream_id` | Nonzero. Chosen by the initiator: the high bit by logical address, the rest at random (§ *Streams*) |
 | 2 | u32 | `frag_index` | |
 | 6 | u32 | `frag_total` | |
 | 10 | u8 | `flags` | The bitfield below |
@@ -498,10 +498,18 @@ object a content identity.
 | 6–7 | | reserved | Zero on transmit, ignored on receive (D-053) |
 
 Valid combinations are `OPEN|DATA`, `OPEN|DATA|CRITICAL`, `DATA`, `DATA|CLOSE`, `ACK`, `NACK`
-and `CLOSE`. Any other combination, `frag_index >= frag_total` or `frag_total == 0` on a frame
-that carries `DATA`, or a `frag_total` that differs between fragments of one message is
-`MALFORMED` and closes the stream. `ACK` and `NACK` frames carry `frag_index = 0` and
-`frag_total = 0`.
+and `CLOSE`. Each of these is `MALFORMED` and closes the stream:
+
+- any other combination;
+- on a frame that carries `DATA`: `frag_total == 0`, `frag_index >= frag_total`, `OPEN` on a
+  fragment other than 0, `CLOSE` on a fragment other than the message's last, or a fragment
+  other than the last that does not carry exactly 211 bytes of message data;
+- a `frag_total` that differs between fragments of one message;
+- on `ACK`, `NACK` and a bare `CLOSE`: a `frag_index` or `frag_total` other than 0;
+- a `CRITICAL` flag that disagrees with the opening message's `CtlEnvelope.critical`.
+
+Every fragment but a message's last carries exactly 211 bytes, so fragment *k* starts at byte
+211 × *k* of its message.
 
 ### Records
 
@@ -512,6 +520,10 @@ Little-endian, after the 11-byte fragment header:
 | ACK | `u32 contiguous` then `u32 selective` | Every fragment below `contiguous` has arrived (cumulative); bit k of `selective` means fragment `contiguous + 1 + k` has too |
 | NACK | `u8 count` then `count` × `u32 frag_index` | At most 16 entries. Sent when a gap is seen, so the sender need not wait out a timeout |
 | Close | `u16 code` then `u16 detail` | `detail` is code-specific and diagnostic; logic never branches on it. When `DATA` is also set, the fragment's bytes follow the 4-byte record |
+
+A `NACK` names at least one fragment, because it is sent when a gap is seen; an empty one is
+`MALFORMED`. Bytes after an `ACK` record, after a `NACK`'s entries, or after a bare `CLOSE`'s
+record are ignored: a later minor may extend a record (D-053).
 
 ### Close codes
 
@@ -534,6 +546,8 @@ USB and radio.
 | 9 | `BUSY` | No free stream slot for this peer |
 | 10 | `PEER_RESTARTED` | The peer's epoch advanced mid-stream, so its state is gone |
 | 11 | `INTERNAL_ERROR` | |
+| 12 | `UNKNOWN_STREAM` | A frame named a stream the receiver has no record of. Never sent in answer to a `CLOSE` |
+| 13 | `RATE_LIMITED` | The receiver refuses this kind of request above its stated rate; echo's is 10 a second per peer |
 
 ### A single-fragment request and its response
 
@@ -545,17 +559,48 @@ A request that fits in one fragment, and its response, are one stream of two fra
 2. The responder answers on the same `stream_id` with one frame, `DATA|CLOSE`, `frag_index 0`,
    `frag_total 1`: the close record (`COMPLETE`) followed by the response `CtlEnvelope`. A
    refusal at the transport level is a bare `CLOSE` with its code.
-3. The response is the acknowledgement. Nothing acknowledges the response: if it is lost, the
-   initiator times out and sends the request again under a new counter, and the responder
-   answers again. That is safe because `GetStatus` and echo are harmless and every
-   state-changing command is idempotent by domain state with a request-ID cache (D-064).
+3. The response is the acknowledgement, and nothing acknowledges the response. Until it
+   arrives, the initiator resends its `OPEN` on the retransmit schedule in § *Bounds*, at 60,
+   180 and 420 ms, each time under a new counter. A responder that has already answered runs
+   the repeated `OPEN` again and answers again (§ *Streams*). That is safe because `GetStatus`
+   and echo are harmless and every state-changing command is idempotent by domain state with
+   a request-ID cache (D-064). With no response by 500 ms the stream closes `TIMEOUT`.
 
 ### Longer messages and objects
 
-A message longer than one fragment uses `DATA` frames with a sliding window, `ACK` and `NACK`
-as above, and ends with `DATA|CLOSE` on its last fragment from the sender of that message; the
-receiver of the final message answers with a bare `CLOSE COMPLETE` (or a failure). An object
-transfer is the same with the `ObjectManifest` as the opening message.
+A message longer than one fragment travels as 211-byte fragments, with up to 4 in flight.
+
+- **How a message ends.** A message that expects an answer, a request, ends with plain `DATA`.
+  The stream's final message, which nothing answers with data, ends with `DATA|CLOSE` on its
+  last fragment. When the final message spans more than one fragment, its receiver answers
+  with a bare `CLOSE`: `COMPLETE`, or a failure.
+- **Acknowledgement.** The receiver sends one `ACK` for each `DATA` frame it receives on the
+  stream, new or repeated, and a `NACK` as soon as it sees a gap. There are two exceptions. The
+  response acknowledges a request's last fragment. The bare `CLOSE` acknowledges a final
+  message's last fragment.
+- **Objects.** An object transfer is the same with the `ObjectManifest` as the opening message.
+  The object's data is the final message.
+
+### Streams
+
+- **IDs.** The high bit of `stream_id` is 0 when the initiator has the lower logical address of
+  the two peers, and 1 otherwise. The rest is random, the whole is nonzero, and it is neither
+  in use nor remembered as closed for that peer. Two peers opening streams at once can never
+  pick the same ID.
+- **Unknown streams.** A frame for a stream the receiver has no record of is answered with a
+  bare `CLOSE UNKNOWN_STREAM`. A `CLOSE` is never answered, so two confused peers cannot start a
+  loop.
+- **Closed streams.** A receiver remembers the 8 most recently closed stream IDs of each peer for
+  2 s, with the code each closed with, and ignores frames for them with two exceptions: a
+  repeated `OPEN`, and a repeated last fragment of a final message, which is answered with the
+  same bare `CLOSE` again because that `CLOSE` was its acknowledgement and may have been lost.
+  The memory covers a late `ACK` or a repeated response.
+- **Opening the window.** An initiator sends only its `OPEN` fragment until it is acknowledged,
+  then opens its window. A later fragment that overtook the `OPEN` would otherwise draw
+  `UNKNOWN_STREAM`.
+- **A repeated `OPEN`** of a stream already answered is run again and answered again. Every
+  `ctl` operation is safe to repeat (D-064), so a lost response is recovered and the responder
+  stores no response to replay.
 
 ### Bounds
 
@@ -567,16 +612,21 @@ MVP and V1. A later decision may tune them from bench and car data.
 | Retransmissions per fragment | 4 (five transmissions) | At 10 % loss, 1 in 100,000 fragments exhausts |
 | Deadline, single-fragment request | 500 ms from `OPEN` | Succeed or fail explicitly within 500 ms under 60 Hz RT |
 | Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one | Explicit and bounded; an ECU package states its own |
-| Total attempts per stream | 2 × `frag_total` + 8 | Bounds a lossy link that keeps losing different fragments |
+| Deadline, multi-fragment response | From its first fragment: 2 s + 100 ms × its `frag_total`, never more than 60 s from `OPEN`. The responder bounds its sending the same way | A response's size is learned only when it arrives |
+| Total attempts per stream | 2 × `frag_total` + 8; exhausting it closes `RETRY_EXHAUSTED` | Bounds a lossy link that keeps losing different fragments |
 | Window | 4 fragments in flight per stream | |
 | Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
 
+A single-fragment request cannot reach `RETRY_EXHAUSTED`: its sends fall at 0, 60, 180 and
+420 ms, and its 500 ms deadline comes first, so it closes `TIMEOUT`.
+
 ### `ctl` never starves `rt`
 
-Invariant 4. The transmitter sends RT first. Between two RT frames at most 4 `ctl` frames are
-sent; at 60 Hz that is 240 frames a second, far above what an MVP object needs and well below
-ESP-NOW's capacity. A `ctl` frame waiting for that budget waits; an RT frame never waits for
-`ctl`.
+Invariant 4. The transmitter sends RT first. The `ctl` transmit budget is a bucket of 4
+frames, refilled to 4 on every RT send, and every 1/60 s while no RT is sent. At 60 Hz that is
+240 frames a second, far above what an MVP object needs and well below ESP-NOW's capacity, and
+a device that publishes no RT gets the same rate. A `ctl` frame waiting for budget waits; an RT
+frame never waits for `ctl`.
 
 ### `ctl` terminates. It does not retry forever.
 
@@ -603,25 +653,21 @@ The payload of an opening message, and of a response, is a `CtlEnvelope` from
 | 4 | `CommandResult` | |
 | 5 | `StatusReport` | |
 | 6 | `LogStatus` | |
-| 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder answers at most 10 a second per peer and refuses the rest `BUSY` (D-075) |
+| 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder answers at most 10 a second per peer and closes the rest `RATE_LIMITED` (D-075, D-077) |
 | 8 | `EchoResponse` | The request's `sequence` and `payload`, byte for byte |
 
-A receiver that does not implement echo closes the stream `UNSUPPORTED`. `EchoRequest.payload`
-is at most 1024 bytes, so an echo can span five fragments and exercise the window and NACK.
+`EchoRequest.payload` is at most 1024 bytes, so an echo can span five fragments and exercise
+the window and `NACK`.
 
-### Not yet specified
-
-D-074 leaves these points open. Each needs a decision before two implementations can rely on
-it; vector class 13 marks the cases that depend on one of them as provisional:
-
-- whether a request that expects a response ends with `DATA|CLOSE` or plain `DATA`, and which
-  data frames are acknowledged;
-- that every fragment but the last carries exactly 211 bytes of message data;
-- what a bare `CLOSE` carries in `frag_index` and `frag_total`;
-- what a receiver answers to a frame for a stream it has no record of, and how long it
-  remembers a closed stream;
-- how a deadline grows when the size of the response is learned only when it arrives;
-- which `CtlEnvelope` type answers `GetStatus` over radio.
+- **Critical.** The `CRITICAL` flag on `OPEN` equals `CtlEnvelope.critical`. An opening
+  message of a type the receiver does not handle closes `UNSUPPORTED`, or
+  `UNSUPPORTED_CRITICAL` when it is critical, and is not acted on either way. A receiver that
+  does not implement echo therefore closes it `UNSUPPORTED`.
+- **`GetStatus`** over the radio is a `CommandRequest` with `get_status` set. Success is
+  answered by a `StatusReport`, the message `GetStatusResponse` carries over USB. A refusal is
+  answered by a `CommandResult` whose `status` says why.
+- **The sender.** Over the radio, `CommandRequest.sender_id` must equal the device ID of the
+  peer the frame authenticated as, or the request is refused `PERMISSION_DENIED`.
 
 ### One typed object-transfer protocol
 
@@ -841,8 +887,9 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     lengths, reordering/duplicate behavior, timeout, and unsupported major version.
 13. **CTL fragment framing** — byte-exact fragment headers for every valid flag combination,
     the ACK, NACK and close records, reserved flag bits ignored, and the refusals: invalid
-    combinations, zero or overrun `frag_total`/`frag_index`, a zero `stream_id`, and short or
-    over-long records (D-074).
+    combinations, zero or overrun `frag_total`/`frag_index`, a zero `stream_id`, short or
+    over-long records, nonzero fragment fields on a record, an empty `NACK`, `CLOSE` before a
+    message's last fragment, and a short fragment before the last (D-074, D-077).
     [`../schema/testvectors/radio_ctl_fragment_v1.json`](../schema/testvectors/radio_ctl_fragment_v1.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP
