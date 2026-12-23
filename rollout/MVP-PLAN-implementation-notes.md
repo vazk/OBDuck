@@ -2845,6 +2845,17 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The ctl fragment codec — 2026-12-23
+
+`lib_firmware/components/ctl_transport/fragment.*` parses and encodes the 11-byte header, the
+flags and the three records, and refuses every frame docs/14 calls `MALFORMED` that can be judged
+from the frame alone. Its test is the firmware runner for vector class 13: each valid frame parses
+to its stated fields and re-encodes to its canonical bytes, with reserved bits zero and nothing
+after a record, and each refusal is refused. Injecting two defects failed it three ways: allowing
+a short middle fragment, and misnaming `RATE_LIMITED`. D-078's short fragment and D-079's
+`DATA|CLOSE` rule each failed the runner before the codec learned them. The codec is committed on
+its own. The streams above it wait for the review's fixes.
+
 ## A review of the first ctl transport, and D-079 — 2026-12-23
 
 A reviewer read the plan and the uncommitted transport

@@ -26,6 +26,7 @@ idf_component_register(
         slcan
         can_twai
         radio_session
+        ctl_transport
         epoch_store
         epoch_store_nvs
         link_espnow

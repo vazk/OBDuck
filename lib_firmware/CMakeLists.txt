@@ -44,6 +44,10 @@ add_subdirectory(components/boot_identity)
 # faults included.
 add_subdirectory(components/radio_session)
 
+# The ctl transport above radio_session's one protected ctl frame (D-074, D-077), and the
+# firmware runner for vector class 13.
+add_subdirectory(components/ctl_transport)
+
 # The persisted transmit epoch (D-045) over one durable cell. The NVS cell itself is
 # device-only, in epoch_store_nvs, and is not listed here.
 add_subdirectory(components/epoch_store)

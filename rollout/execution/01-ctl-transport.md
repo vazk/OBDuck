@@ -17,7 +17,7 @@ bench gates.
 | One protected ctl frame each way | `radio_session`: `send_ctl_frame()`, `Receiver::on_ctl()` | Built and host-tested. Directional pair keys, separate pairwise replay table. `add_peer()` commits before anything below it can fail, and there is no `remove_peer()` |
 | The spec | `docs/14` § *CTL plane* | Normative for D-074 and D-077 to D-079; nothing left "not yet specified" |
 | Vector class 13 | `schema/testvectors/radio_ctl_fragment_v1.json`, checked by `tools/tests/test_ctl_fragment_vector.py` | 30 valid frames, 32 refusals, none provisional |
-| Fragment codec | `lib_firmware/components/ctl_transport/fragment.*` | Written, registered, passes class 13 except D-079's new refusal. Not committed |
+| Fragment codec | `lib_firmware/components/ctl_transport/fragment.*` | Committed; passes all of class 13 |
 | Streams | `lib_firmware/components/ctl_transport/ctl_transport.*` | Written to D-077 and D-078. Its 27 tests pass, under ASan and UBSan too, but they are not registered with CTest. Not committed. Needs D-079 and the review's fixes (§1.3) |
 | Echo | `schema/control.proto`, registry values 7 and 8 | Schema only |
 | PMK | `link_espnow` sets `OBDuck-PMK-v1` on every start | Proven only to compile. What a mismatch does is to be observed (D-079) |
@@ -49,8 +49,8 @@ None allocates after construction.
 
 | Decision | Commit | What it settles |
 |---|---|---|
-| D-077 | `ea2b5b4` | D-074's open points: fragment fields, the 211-byte rule, how messages end, stream IDs by logical address, unknown and closed streams, deadline growth, the budget refill, GetStatus over the radio, `sender_id`, the critical rule, `UNKNOWN_STREAM` and `RATE_LIMITED` |
-| D-078 | `9aef01e` | A final message whose last fragment would carry 208 to 210 bytes ends with an empty `DATA\|CLOSE` |
+| D-077 | `5016c8c` | D-074's open points: fragment fields, the 211-byte rule, how messages end, stream IDs by logical address, unknown and closed streams, deadline growth, the budget refill, GetStatus over the radio, `sender_id`, the critical rule, `UNKNOWN_STREAM` and `RATE_LIMITED` |
+| D-078 | `31994e4` | A final message whose last fragment would carry 208 to 210 bytes ends with an empty `DATA\|CLOSE` |
 | D-079 | `87565d4` | Every response is acknowledged by a bare `CLOSE`; a closed stream's `CLOSE` is sent again on a repeated data frame, which replaces D-077 rule 7; `DATA\|CLOSE` carries `COMPLETE` only; ACKs and NACKs coalesce; NACK resends count against the per-fragment limit; Echo's token bucket; the PMK check becomes an observation |
 
 **The rules the code builds to**, as they stand after all three:
@@ -96,7 +96,7 @@ None allocates after construction.
   stated fields and re-encodes to its canonical bytes, and each refusal is refused. Injected
   defects fail it.
 - [x] Registered in `lib_firmware/CMakeLists.txt` and `tools/ci/idf_compile_check`.
-- [ ] D-079: refuse a `DATA|CLOSE` whose code is not `COMPLETE`. Class 13 already fails without it.
+- [x] D-079: refuse a `DATA|CLOSE` whose code is not `COMPLETE`. Class 13 failed without it.
 
 **Commit:** *Build the ctl fragment codec and its class 13 runner.*
 
