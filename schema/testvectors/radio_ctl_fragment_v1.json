@@ -1,7 +1,7 @@
 {
   "spec": "OBDuck ctl fragment framing v1",
   "wire_format_class": 13,
-  "reference": "docs/14-wire-format.md section 'CTL plane' (D-074, D-077, D-078)",
+  "reference": "docs/14-wire-format.md section 'CTL plane' (D-074, D-077, D-078, D-079)",
   "authored": "By hand from the tables in docs/14-wire-format.md, with Python's struct.pack; not produced by the firmware codec.",
   "rules": [
     "The encrypted body of a ctl frame is an 11-byte header, little-endian: u16 stream_id, u32 frag_index, u32 frag_total, u8 flags; then the payload.",
@@ -16,7 +16,8 @@
     "ACK, NACK and a bare CLOSE carry frag_index = 0 and frag_total = 0 (D-077).",
     "Every fragment but a message's last carries exactly 211 bytes of message data; CLOSE on a DATA frame only on the message's last fragment (D-077).",
     "A NACK names at least one fragment. Bytes after an ACK record, a NACK's entries or a bare CLOSE's record are ignored (D-053, D-077).",
-    "When the last fragment of a final message would carry 208 to 210 bytes, they travel in a plain DATA at frag_index = frag_total - 2 and an empty DATA|CLOSE follows. Only that fragment may carry 208 to 210 bytes; whether the empty DATA|CLOSE follows is the stream's check, not the frame's (D-078)."
+    "When the last fragment of a final message would carry 208 to 210 bytes, they travel in a plain DATA at frag_index = frag_total - 2 and an empty DATA|CLOSE follows. Only that fragment may carry 208 to 210 bytes; whether the empty DATA|CLOSE follows is the stream's check, not the frame's (D-078).",
+    "A DATA|CLOSE carries COMPLETE and nothing else; a transport failure is a bare CLOSE (D-079)."
   ],
   "fragment_payload_bytes": 211,
   "max_plaintext_bytes": 222,
@@ -715,6 +716,12 @@
       "hex": "341200000000010000001200",
       "expected": "MALFORMED",
       "reason": "DATA|CLOSE begins with the 4-byte close record."
+    },
+    {
+      "name": "data_close_with_a_failure_code",
+      "hex": "555500000000010000001201000000030a11181f262d343b424950",
+      "expected": "MALFORMED",
+      "reason": "DATA|CLOSE carries COMPLETE and nothing else; a transport failure such as TIMEOUT is a bare CLOSE (D-079)."
     },
     {
       "name": "ack_with_nonzero_fragment_fields",

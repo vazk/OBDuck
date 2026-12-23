@@ -2845,6 +2845,36 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## A review of the first ctl transport, and D-079 — 2026-12-23
+
+A reviewer read the plan and the uncommitted transport
+([`execution/01-ctl-transport-review.md`](execution/01-ctl-transport-review.md)). They compiled the
+stream tests by hand, since they were not yet registered: 27 of 27 passed, under ASan and UBSan
+too. That proves the cases that existed, and the review showed what they missed.
+
+**A real hole.** A lost single-fragment response to a multi-fragment request could not be
+recovered. The initiator resends the request's last plain `DATA`, not its `OPEN`. The responder
+had closed the stream, and D-077 rule 7 re-ran only a repeated `OPEN`. The lost-response test
+used a single-fragment request, where the last fragment is the `OPEN`, so it passed. D-079
+answers it: every response is acknowledged by a bare `CLOSE`, the responder resends until that
+arrives, and a stream closed by a `CLOSE` sends it again on any repeated data frame. The
+transport no longer runs a request twice.
+
+**Accepted, with severities changed.** The review counted three findings as blocking; one of
+them is. The other two:
+
+- **RT before ctl.** The 4-frame budget already caps how long RT can wait, and the driver's queue
+  decides order on the air. Still, only one place should send, so that the order can be
+  tested. That is plan work, not a decision.
+- **D-076's PMK claim.** ESP-IDF's documentation says the PMK encrypts the stored LMK and the
+  LMK encrypts the frame; it does not say different PMKs prevent delivery. D-079 turns that
+  board check into an observation, and a later decision will rest on what the boards do.
+
+The smaller findings are taken into the plan: NACKs bypassing the per-fragment limit, a
+malformed `CLOSE` being answered, `CLOSE COMPLETE` taken as an empty response, the weak GetStatus
+gate, non-transactional peer installation, and the receive-queue design pulled forward from
+step 5.
+
 ## The bench report tool's three faults — 2026-12-23
 
 Fixed by an agent in its own worktree, every new test seen failing first (*Fix the bench report tool: stale records, cut keys, split lines*).

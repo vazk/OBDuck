@@ -26,7 +26,9 @@ session ended.
   `link_espnow` now sets. **D-077 settles the points the drafts left open** (2026-12-23), with
   docs/14 § CTL plane rewritten and vector class 13 normative throughout. **D-078** closes a gap
   D-077 left: a final message of 208 to 210 bytes past its last full fragment ends with an empty
-  `DATA|CLOSE`. **The ctl transport
+  `DATA|CLOSE`. **D-079** follows a review of the first implementation: every response is
+  acknowledged by a bare `CLOSE`, a closed stream's `CLOSE` is sent again on a repeat, and the
+  PMK-mismatch check becomes an observation. **The ctl transport
   itself is not built.** Neither is the envelope dispatch, nor the bench's pairwise cases.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
@@ -81,7 +83,7 @@ there. The repository has no git remote, so this laptop holds the only copy.
 
 Broken down task by task in [`execution/`](execution/README.md).
 
-1. **Build the ctl transport** to D-074, D-077 and D-078 ([`execution/01-ctl-transport.md`](execution/01-ctl-transport.md)):
+1. **Build the ctl transport** to D-074 and D-077 to D-079 ([`execution/01-ctl-transport.md`](execution/01-ctl-transport.md)):
    a `ctl_transport` component over `RadioSession::send_ctl_frame()` and `Receiver::on_ctl()`,
    tested over `link_loopback` and acting as the firmware runner for vector class 13; then the
    `CtlEnvelope` dispatch over `control.pb.h`, reusing `boot_identity::CommandTarget`; then the

@@ -462,7 +462,7 @@ stored in each run header; consumers convert. Device A's RTC supplies `boot_utc`
 
 `ctl` is pairwise, authenticated under the directional `ctl(sender, receiver)` key, and
 reliable within bounds: a stream either completes and verifies, or fails explicitly with a
-reason (D-074, D-077, D-078). This section is normative for the fragment header, the flags, the
+reason (D-074, D-077, D-078, D-079). This section is normative for the fragment header, the flags, the
 records, the close codes, how a stream runs and ends, the bounds and the message registry.
 
 ### Fragment header
@@ -507,6 +507,8 @@ and `CLOSE`. Each of these is `MALFORMED` and closes the stream:
   next paragraph allows;
 - a `frag_total` that differs between fragments of one message;
 - on `ACK`, `NACK` and a bare `CLOSE`: a `frag_index` or `frag_total` other than 0;
+- a `DATA|CLOSE` whose close record is not `COMPLETE`: a transport failure is a bare `CLOSE`
+  (D-079);
 - a `CRITICAL` flag that disagrees with the opening message's `CtlEnvelope.critical`.
 
 Every fragment but a message's last carries exactly 211 bytes, so fragment *k* starts at byte
@@ -556,20 +558,23 @@ USB and radio.
 
 ### A single-fragment request and its response
 
-A request that fits in one fragment, and its response, are one stream of two frames.
+A request that fits in one fragment, and a response that fits in one, are one stream of three
+frames.
 
-1. The initiator picks a `stream_id`: random, nonzero, and not in use for this peer. It sends
-   one frame, `OPEN|DATA` (plus `CRITICAL` for a critical message), `frag_index 0`,
-   `frag_total 1`, payload a `CtlEnvelope`.
+1. The initiator picks a `stream_id` (§ *Streams*). It sends one frame, `OPEN|DATA` (plus
+   `CRITICAL` for a critical message), `frag_index 0`, `frag_total 1`, payload a `CtlEnvelope`.
 2. The responder answers on the same `stream_id` with one frame, `DATA|CLOSE`, `frag_index 0`,
    `frag_total 1`: the close record (`COMPLETE`) followed by the response `CtlEnvelope`. A
    refusal at the transport level is a bare `CLOSE` with its code.
-3. The response is the acknowledgement, and nothing acknowledges the response. Until it
-   arrives, the initiator resends its `OPEN` on the retransmit schedule in § *Bounds*, at 60,
-   180 and 420 ms, each time under a new counter. A responder that has already answered runs
-   the repeated `OPEN` again and answers again (§ *Streams*). That is safe because `GetStatus`
-   and echo are harmless and every state-changing command is idempotent by domain state with
-   a request-ID cache (D-064). With no response by 500 ms the stream closes `TIMEOUT`.
+3. The initiator acknowledges the response with a bare `CLOSE COMPLETE` (D-079). It completes
+   when the response arrives, not when its acknowledgement is delivered.
+
+The response acknowledges the request. Until it arrives, the initiator resends its `OPEN` on
+the retransmit schedule in § *Bounds*, at 60, 180 and 420 ms, each time under a new counter; a
+responder that is already answering ignores the repeat. The responder resends its response on
+the same schedule until the `CLOSE` arrives. Each side closes `TIMEOUT` 500 ms after its first
+send if its answer never comes. The transport runs a request once. A caller that retries opens
+a new stream, which D-064's request-ID cache makes safe.
 
 ### Longer messages and objects
 
@@ -577,13 +582,15 @@ A message longer than one fragment travels as 211-byte fragments, with up to 4 i
 
 - **How a message ends.** A message that expects an answer, a request, ends with plain `DATA`.
   The stream's final message, which nothing answers with data, ends with `DATA|CLOSE` on its
-  last fragment, which is empty when the data's remainder is 208 to 210 bytes (§ *Flags*). When
-  the final message spans more than one fragment, its receiver answers with a bare `CLOSE`:
-  `COMPLETE`, or a failure.
-- **Acknowledgement.** The receiver sends one `ACK` for each `DATA` frame it receives on the
-  stream, new or repeated, and a `NACK` as soon as it sees a gap. There are two exceptions. The
-  response acknowledges a request's last fragment. The bare `CLOSE` acknowledges a final
-  message's last fragment.
+  last fragment, which is empty when the data's remainder is 208 to 210 bytes (§ *Flags*). Its
+  receiver answers it, whatever its length, with a bare `CLOSE`: `COMPLETE`, or a failure
+  (D-079). A bare `CLOSE COMPLETE` is never an answer to a request; an initiator that receives
+  one while it waits for a response closes the stream `MALFORMED`.
+- **Acknowledgement.** Each `DATA` frame a receiver accepts, new or repeated, schedules a
+  cumulative `ACK`, except a request's last fragment, which the response acknowledges, and a
+  final message's last fragment, which the bare `CLOSE` acknowledges. Each frame that shows a
+  gap, new or repeated, schedules a `NACK`. Pending ACKs go as one frame carrying the newest
+  state, and pending NACKs likewise.
 - **Objects.** An object transfer is the same with the `ObjectManifest` as the opening message.
   The object's data is the final message.
 
@@ -597,16 +604,15 @@ A message longer than one fragment travels as 211-byte fragments, with up to 4 i
   bare `CLOSE UNKNOWN_STREAM`. A `CLOSE` is never answered, so two confused peers cannot start a
   loop.
 - **Closed streams.** A receiver remembers the 8 most recently closed stream IDs of each peer for
-  2 s, with the code each closed with, and ignores frames for them with two exceptions: a
-  repeated `OPEN`, and a repeated last fragment of a final message, which is answered with the
-  same bare `CLOSE` again because that `CLOSE` was its acknowledgement and may have been lost.
-  The memory covers a late `ACK` or a repeated response.
+  2 s, with whether it closed each by sending a bare `CLOSE`, and with which code. It ignores
+  frames for them, with one exception. If it closed the stream by sending a bare `CLOSE`, each
+  repeated data-carrying frame (`OPEN|DATA`, `DATA` or `DATA|CLOSE`) draws that same `CLOSE`
+  again, because the `CLOSE` was its answer and may have been lost (D-079). That covers a lost
+  acknowledgement, a lost refusal and a lost `TIMEOUT` alike, and the memory covers a late
+  `ACK`.
 - **Opening the window.** An initiator sends only its `OPEN` fragment until it is acknowledged,
   then opens its window. A later fragment that overtook the `OPEN` would otherwise draw
   `UNKNOWN_STREAM`.
-- **A repeated `OPEN`** of a stream already answered is run again and answered again. Every
-  `ctl` operation is safe to repeat (D-064), so a lost response is recovered and the responder
-  stores no response to replay.
 
 ### Bounds
 
@@ -615,10 +621,11 @@ MVP and V1. A later decision may tune them from bench and car data.
 | | Value | Why |
 |---|---|---|
 | Per-fragment retransmit timeout | 60 ms, doubling, capped at 240 ms | Above ESP-NOW's own MAC retries and one 60 Hz RT period, so a fragment is not resent while the link is still trying |
-| Retransmissions per fragment | 4 (five transmissions) | At 10 % loss, 1 in 100,000 fragments exhausts |
+| Retransmissions per fragment | 4 (five transmissions), whether a timer or a `NACK` prompts them | At 10 % loss, 1 in 100,000 fragments exhausts |
 | Deadline, single-fragment request | 500 ms from `OPEN` | Succeed or fail explicitly within 500 ms under 60 Hz RT |
+| Deadline, single-fragment response | 500 ms from its first send, until the initiator's `CLOSE` arrives | The same bound for the answer |
 | Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one | Explicit and bounded; an ECU package states its own |
-| Deadline, multi-fragment response | From its first fragment: 2 s + 100 ms × its `frag_total`, never more than 60 s from `OPEN`. The responder bounds its sending the same way | A response's size is learned only when it arrives |
+| Deadline, multi-fragment response | 2 s + 100 ms × its `frag_total`, never more than 60 s from `OPEN`: for the initiator from the arrival of its first fragment, for the responder from that fragment's first send | A response's size is learned only when it arrives |
 | Total attempts per stream | 2 × `frag_total` + 8; exhausting it closes `RETRY_EXHAUSTED` | Bounds a lossy link that keeps losing different fragments |
 | Window | 4 fragments in flight per stream | |
 | Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
@@ -659,7 +666,7 @@ The payload of an opening message, and of a response, is a `CtlEnvelope` from
 | 4 | `CommandResult` | |
 | 5 | `StatusReport` | |
 | 6 | `LogStatus` | |
-| 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder answers at most 10 a second per peer and closes the rest `RATE_LIMITED` (D-075, D-077) |
+| 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder keeps a bucket of 10 tokens per peer, refilled at one per 100 ms; each echo takes one, and an echo that finds none closes `RATE_LIMITED` (D-075, D-077, D-079) |
 | 8 | `EchoResponse` | The request's `sequence` and `payload`, byte for byte |
 
 `EchoRequest.payload` is at most 1024 bytes, so an echo can span five fragments and exercise
@@ -810,8 +817,11 @@ does not replace application authentication or permission checks.
 `OBDuck-PMK-v1` followed by three `0x00` bytes, hex `4f424475636b2d504d4b2d7631000000`.
 Every device sets it explicitly with `esp_now_set_pmk()` when its link starts, so two builds
 agree whatever ESP-IDF's own default is. It is not a secret and nothing relies on it being
-one: native encryption's secrecy rests on the per-edge LMK above, and no frame is ever
-authenticated by native encryption alone. Each encrypted peer occupies one of ESP-IDF's
+one. ESP-IDF documents the PMK as the key that encrypts each stored LMK, and the LMK as the key
+that encrypts the frame. Whether two devices whose PMKs differ still exchange encrypted frames
+is for the protocol bench to record, not for this document to assume (D-079). Native
+encryption's secrecy rests on the per-edge LMK above, and no frame is ever authenticated by
+native encryption alone. Each encrypted peer occupies one of ESP-IDF's
 encrypted-peer slots (`CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM`), so an image with more LMK
 peers than its configured limit raises it.
 

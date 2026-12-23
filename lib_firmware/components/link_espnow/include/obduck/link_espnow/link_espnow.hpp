@@ -60,7 +60,7 @@ struct Config {
 
     // The ESP-NOW primary master key, with which ESP-NOW protects each LMK. Always set at
     // start. Anything but ESPNOW_PMK is test equipment's: the protocol bench sets another
-    // value to prove that a mismatched PMK delivers nothing (D-076).
+    // value to record what a mismatched PMK does (D-079).
     std::array<uint8_t, 16> pmk = ESPNOW_PMK;
 
     // The delivery task: it runs the receive handler, so the handler's work happens here.

@@ -1,4 +1,4 @@
-"""schema/testvectors/radio_ctl_fragment_v1.json, wire-format class 13 (D-074, D-077, D-078).
+"""schema/testvectors/radio_ctl_fragment_v1.json, wire-format class 13 (D-074, D-077, D-078, D-079).
 
 The firmware is the endpoint that must pass this vector (docs/14-wire-format.md: radio classes
 are firmware formats). This test is not that endpoint. It reads the committed bytes with a
@@ -36,7 +36,7 @@ class Malformed(Exception):
 
 
 def decode(raw):
-    """docs/14 § CTL plane, with the rules D-077 and D-078 settled."""
+    """docs/14 § CTL plane, with the rules D-077, D-078 and D-079 settled."""
     if len(raw) < HEADER_BYTES or len(raw) > MAX_PLAINTEXT:
         raise Malformed("length")
     stream_id, index, total, flags = struct.unpack_from("<HIIB", raw, 0)
@@ -59,6 +59,9 @@ def decode(raw):
             if index != total - 1 or len(payload) < 4:
                 raise Malformed("close")
             out["close"] = struct.unpack_from("<HH", payload, 0)
+            if out["close"][0] != 0:
+                # D-079: DATA|CLOSE carries COMPLETE; a failure is a bare CLOSE.
+                raise Malformed("data close code")
             data = payload[4:]
         if index < total - 1 and len(data) != PAYLOAD:
             # D-078: the one short fragment stands at frag_total - 2 and carries 208 to 210

@@ -365,7 +365,7 @@ Stream-oriented: an object opens with its total length and a whole-object SHA-25
 window, cumulative ACK plus selective NACK, resume from the highest contiguous offset. The
 fragment flags, the ACK, NACK and close records, the close-code registry, how a one-fragment
 request and its response map onto a stream, and the retry, deadline, window and stream bounds
-are normative in [`14-wire-format.md`](14-wire-format.md) § *CTL plane* (D-074, D-077).
+are normative in [`14-wire-format.md`](14-wire-format.md) § *CTL plane* (D-074, D-077, D-078, D-079).
 
 **No per-fragment CRC** — the Poly1305 tag already authenticates every byte. The whole-object
 SHA-256 stays; it verifies reassembly and gives the object a content identity.

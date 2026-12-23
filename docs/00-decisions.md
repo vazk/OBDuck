@@ -2134,3 +2134,68 @@ fewer than 211 bytes in exactly one place: at `frag_index = frag_total − 2`, c
 `14-wire-format.md` § *CTL plane* states the exception where it states D-077 rule 2. Vector
 class 13 gains a valid frame for the short fragment and refusals for a short fragment
 elsewhere.
+
+## D-079 — Every response is acknowledged, a closed stream's CLOSE is sent again, and the PMK check becomes an observation
+
+A review of the ctl transport's first implementation on 2026-12-23 found a gap in D-074 and
+D-077, some wording the implementation could not honour exactly, and a claim in D-076 that the
+pinned ESP-IDF documentation does not support.
+
+- **The gap.** A single-fragment response is not acknowledged (D-074). A lost one is recovered
+  by the initiator's repeated `OPEN` running again (D-077 rule 7). That works only when the
+  request was a single fragment. After a multi-fragment request, the initiator resends the
+  request's last plain `DATA`, not its `OPEN`. The responder has already closed the stream and
+  ignores that frame. So the stream fails `RETRY_EXHAUSTED`, though the responder may have acted.
+- **The wording.** D-077 rule 4 promises one `ACK` per `DATA` frame. An implementation under
+  its transmit budget sends the newest cumulative state instead.
+- **D-076.** It says both ends of an encrypted peer must hold the same PMK. ESP-IDF 5.5.5's
+  documentation (`esp_now.rst`, § *Security*) says the PMK encrypts each stored LMK and the LMK
+  encrypts the frame. It does not say whether different PMKs prevent delivery.
+
+The owner approved these answers on 2026-12-23.
+
+1. **Every response is acknowledged.** When an initiator holds a whole response, single-fragment
+   or not, it answers with a bare `CLOSE COMPLETE`. The responder keeps the response and resends
+   it on the retransmit schedule until that `CLOSE` arrives. A single-fragment response closes
+   `TIMEOUT` 500 ms after its first send; a multi-fragment one keeps its own deadline. This
+   replaces D-074's "nothing acknowledges the response" and the exception D-077 rule 3 made for
+   a single-fragment response. A single-fragment exchange is three frames. The initiator
+   completes when the response arrives, so its latency does not change.
+2. **A closed stream's CLOSE is sent again.** A receiver ignores frames for a stream it
+   remembers as closed, with one exception. If it closed that stream by sending a bare `CLOSE`,
+   each repeated data-carrying frame (`OPEN|DATA`, `DATA` or `DATA|CLOSE`) draws that same
+   `CLOSE` again, because the `CLOSE` was its answer and may have been lost. This one rule
+   covers a lost acknowledgement, a lost refusal and a lost `TIMEOUT`. It replaces the
+   exceptions in D-077 rule 6, and it replaces D-077 rule 7. A repeated `OPEN` is no longer run
+   again: the response's own retransmission recovers a lost response, so the transport never
+   runs one request twice. A caller that retries opens a new stream, which D-064's request-ID
+   cache makes safe.
+3. **`DATA|CLOSE` carries `COMPLETE` and nothing else.** A transport failure is a bare `CLOSE`.
+   A `DATA|CLOSE` with any other code is `MALFORMED`, judged from the frame alone. A bare
+   `CLOSE COMPLETE` acknowledges a final message and is never an answer to a request. An
+   initiator that receives one while it waits for a response closes the stream `MALFORMED`, and
+   does not answer it.
+4. **Acknowledgements may coalesce.** Each `DATA` frame a receiver accepts, new or repeated,
+   schedules a cumulative `ACK`. The exceptions are a request's last fragment, which the
+   response acknowledges, and a final message's last fragment, which the bare `CLOSE`
+   acknowledges. Each frame that shows a gap, new or repeated, schedules a `NACK`. Pending ACKs
+   go as one frame carrying the newest state, and pending NACKs likewise. This replaces D-077
+   rule 4's "one `ACK` for each".
+5. **Two bounds, stated exactly.** The limit of 4 retransmissions per fragment counts every
+   resend, whether a timer or a `NACK` prompted it. A responder's response deadline runs from
+   the first send of the response's first fragment.
+6. **Echo's rate is a token bucket.** Each peer has a bucket of 10 tokens, refilled at one per
+   100 ms. Each echo takes one, and an echo that finds none closes `RATE_LIMITED`. Sustained,
+   that is 10 a second, with bursts of up to 10, so a rolling second can see 20. MVP adopts no
+   global limit across peers: only test equipment sends echo, and the transmit budget already
+   protects RT.
+7. **The PMK check becomes an observation.** The fixed public PMK of D-076 stands, for the
+   reason D-076 gave: every build sets the same value, whatever ESP-IDF's default is. Its board
+   check changes. It no longer expects that "a mismatched PMK delivers nothing". The bench
+   records whether encrypted unicast delivers when only the PMKs differ, and a later decision
+   states the PMK's role from that evidence. The LMK checks stand: matching LMKs deliver, a
+   mismatched LMK delivers nothing, and broadcast keeps arriving throughout.
+
+`14-wire-format.md` § *CTL plane* is rewritten for rules 1 to 6, and its PMK paragraph for
+rule 7, as is the `link_espnow` comment that names the PMK check. Vector class 13 gains a
+refusal: a `DATA|CLOSE` that carries a failure code.
