@@ -1,0 +1,19 @@
+# Protocol bench partition table.
+#
+# The bench must leave each board's provisioned configuration intact, so the owner can go
+# back to fw_hub or fw_gauge without provisioning again. This table is the part the two
+# product tables share - nvs, phy_init and a factory app at the same offsets - and declares
+# nothing else:
+#
+#   fw_hub/partitions.csv     factory 0x10000 + 1 MB, prov_a/prov_b/prov_stage from 0x110000
+#   fw_gauge/partitions.csv   factory 0x10000 + 3 MB, prov_a/prov_b/prov_stage from 0x310000
+#
+# So the bench's factory app ends exactly where the Hub's prov_a begins, and idf.py refuses an
+# image that does not fit: a bench image can never be written over either board's
+# provisioning partitions. Nothing in the bench opens a prov_* partition. The bench's epoch
+# lives in NVS under its own namespace, obduck_bench; neither product uses NVS.
+#
+# Name,        Type, SubType, Offset,   Size,     Flags
+nvs,           data, nvs,     0x9000,   0x6000,
+phy_init,      data, phy,     0xf000,   0x1000,
+factory,       app,  factory, 0x10000,  0x100000,

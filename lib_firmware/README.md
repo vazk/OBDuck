@@ -86,7 +86,11 @@ same target on Linux and macOS.
 | Component | What it is |
 |---|---|
 | [`link`](components/link) | The link-layer interface. `Address`, `Frame`, `Status`, `Link`. Carries opaque bytes and nothing else |
-| [`link_loopback`](components/link_loopback) | In-memory `Link` for host tests. Explicit delivery, so a test controls when frames cross the wire |
+| [`link_loopback`](components/link_loopback) | In-memory `Link` for host tests. Explicit delivery, so a test controls when frames cross the wire, and seeded, deterministic loss, duplication, corruption and reordering |
+| [`link_espnow`](components/link_espnow) | **Device only.** `Link` over ESP-IDF's `esp_now` API (D-073): station mode, fixed channel, power save off, static receive queue |
+| [`radio_session`](components/radio_session) | The frozen radio rules as one send path and one receive path over `Link`: key by plane and source, authentication, replay, RT and beacon decode, every refusal counted by reason |
+| [`epoch_store`](components/epoch_store) | The persisted transmit epoch over one durable cell: tri-state load, read-back after each store, forward only (D-045) |
+| [`epoch_store_nvs`](components/epoch_store_nvs) | **Device only.** The epoch's cell as one NVS key |
 | [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
 | [`pair_keys`](components/pair_keys) | D-044 pair-root derivation. Reproduces `pair_root_kdf_v1.json` exactly |
 | [`wire`](components/wire) | `NetHeader` and its version gate, nonce construction, the epoch/counter sequencer, replay windows, frame protect and open |
@@ -102,9 +106,14 @@ same target on Linux and macOS.
 | [`slcan`](components/slcan) | LAWICEL SLCAN over `can::Bus` (D-038) |
 | [`can_twai`](components/can_twai) | **Device only.** `can::Controller` on the ESP32-S3 TWAI peripheral. Holds no policy, so it has no host test and is not in the host build |
 
-`link_espnow` and `link_usb` are the other two implementations named in
-[`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 3. They are not written
-yet and they are not W0 work.
+`link_usb` is the other implementation named in
+[`../docs/12-system-overview.md`](../docs/12-system-overview.md) § 3. It is not written yet.
+
+The protocol bench's own logic, `bench_core`, is host-built from this tree's
+[`CMakeLists.txt`](CMakeLists.txt) so its tests run with everything else, but it lives in
+[`../tools/protocol_bench/components`](../tools/protocol_bench/components), not here: it
+carries the committed vectors' public test keys, and no product build searches that directory
+(D-060).
 
 ## What does not belong in a component
 

@@ -12,7 +12,13 @@ repository. Both product builds were green while five shared components were unp
 
 `main/CMakeLists.txt` is the list of shippable components. A new component a product will use
 goes there the same day. `link_loopback` and `vectors` are host-test support and are
-deliberately absent; they must never reach a product image.
+deliberately absent; they must never reach a product image. The protocol bench's `bench_core`
+is test equipment under `tools/protocol_bench/` and is not on this application's search path
+at all.
+
+Step 4 added `radio_session` and `epoch_store`, which run a round trip here, and the two
+device-only radio components, `link_espnow` and `epoch_store_nvs`, which are linked but not
+run, because they need Wi-Fi and NVS brought up first.
 
 `main/compile_check_main.cpp` calls one small round trip per component and uses the result,
 so each component is linked, not merely compiled. It is not a test suite; the host suites are.

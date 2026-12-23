@@ -39,6 +39,15 @@ add_subdirectory(components/wire)
 add_subdirectory(components/beacon)
 add_subdirectory(components/boot_identity)
 
+# The frozen rules above assembled into one send path and one receive path over `link`, with
+# every refusal counted by reason (MVP-PLAN.md step 4). Its tests run over link_loopback,
+# faults included.
+add_subdirectory(components/radio_session)
+
+# The persisted transmit epoch (D-045) over one durable cell. The NVS cell itself is
+# device-only, in epoch_store_nvs, and is not listed here.
+add_subdirectory(components/epoch_store)
+
 # The frozen MVP Console USB product protocol (docs/17-mvp-usb-protocol.md, D-047, D-048).
 add_subdirectory(components/usb_protocol)
 
@@ -64,3 +73,10 @@ add_subdirectory(components/usb_transport)
 # the commit-path activator, R3. Listed after nanopb and usb_protocol, which it links
 # publicly, and after gauge_ui, whose parser its test uses.
 add_subdirectory(components/provisioning)
+
+# The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host
+# tests run with everything else, but kept outside components/ so that no product build can
+# find it: it carries the committed vectors' public test keys, which D-060 keeps out of every
+# product. Listed last because it links radio_session, epoch_store and link_loopback.
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../tools/protocol_bench/components/bench_core
+    ${CMAKE_CURRENT_BINARY_DIR}/protocol_bench/bench_core)

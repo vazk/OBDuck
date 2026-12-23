@@ -17,7 +17,7 @@ limit and rule here is normative there; this component implements them and prove
 | `nonce.hpp` | `src \|\| epoch \|\| counter \|\| 0x00 × 5`, and the sender's epoch sequence | Vector class 1 |
 | `replay.hpp` | Per-sender highest `(epoch, counter)` plus a 64-bit sliding bitmap | Vector class 6 |
 | `frame.hpp` | Protect and open one frame | Vector class 2 |
-| `rt.hpp` | The RT body — body header, acquisition groups, the 16-slot `present` bitmap | `wire_rt_test.cpp`; see *The RT body* below |
+| `rt.hpp` | The RT body — body header, acquisition groups, the 16-slot `present` bitmap | Vector classes 3 to 5; see *The RT body* below |
 
 It depends on [`link`](../link) for `LINK_MAX_PAYLOAD_BYTES` and nothing else. The frame cap
 belongs where the tightest link defines it (250 bytes, ESP-NOW v1), and `wire` still does not
@@ -66,9 +66,12 @@ empty. Bytes **after** the last declared group are reported by `trailing_bytes()
 refused: D-053 says a receiver ignores what it does not understand, and a
 backward-compatible addition within major 1 is exactly what lands there.
 
-There is deliberately **no committed vector file** for this layout. Vector class 3 is
-"selected RT encode/decode", and committing one before step 4 runs would freeze the bench's
-output before the bench. The byte-exact expectations live in `wire_rt_test.cpp` instead.
+The layout's vectors are committed, authored from the frozen layout before the bench runs
+(D-066): class 3 is [`radio_rt_body_v1.json`](../../../schema/testvectors/radio_rt_body_v1.json),
+class 4 [`radio_rt_float_v1.json`](../../../schema/testvectors/radio_rt_float_v1.json) and
+class 5 [`radio_rt_time_v1.json`](../../../schema/testvectors/radio_rt_time_v1.json).
+`wire_rt_test.cpp` drives all three, and the protocol bench runs the same files on both boards
+through tables generated from them at build time (`tools/protocol_bench/gen_vectors.py`).
 
 ## Bytes 0–2 are why `net_header.hpp` is a separate header
 

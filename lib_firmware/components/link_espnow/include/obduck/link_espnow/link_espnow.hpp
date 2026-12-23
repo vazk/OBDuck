@@ -1,0 +1,168 @@
+#pragma once
+
+// DEVICE ONLY. `link::Link` over ESP-IDF's own `esp_now` API (D-073).
+//
+// This is the only layer in the firmware that knows ESP-NOW exists (invariant 9). It moves
+// opaque bytes between MAC addresses and reports what the radio said about them; it does not
+// parse a payload, choose a key, or retransmit anything.
+//
+// The radio arrangement, and why:
+//
+//   - Wi-Fi in station mode with no association. ESP-NOW needs the Wi-Fi driver running,
+//     and an association would let an access point move the channel.
+//   - One fixed channel, set here. Every device in a project is on the channel its bundle
+//     names (D-068); the protocol bench uses channel 6.
+//   - Power save off. Modem sleep would make the radio miss broadcasts between wake windows,
+//     and RT is a broadcast that is never retransmitted (invariant 3).
+//   - Configuration kept in RAM, so this layer writes nothing to the NVS partition.
+//   - The broadcast peer is added at start. Unicast peers are added explicitly, each with an
+//     optional native LMK. The PMK that native LMK encryption uses is not specified yet (the
+//     step-4 proposal); until it is, `Config::pmk` stays unset and LMK peers are unused.
+//   - The receive callback runs in the Wi-Fi task. It copies the frame into a static queue
+//     and returns; a task this layer owns delivers it to the handler. Nothing is allocated
+//     after start(), and a full queue drops the frame and counts it: RT is lossy by design,
+//     and blocking the Wi-Fi task would lose more.
+//
+// ESP-NOW's callbacks carry no context pointer, so there is one EspNowLink per image.
+
+#include "obduck/link/link.hpp"
+
+#include "esp_err.h"
+#include "esp_now.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+namespace obduck {
+namespace link_espnow {
+
+// Frames waiting for the delivery task. At 60 Hz RT plus beacons a handful is plenty; the
+// depth covers a delivery task held off for about a quarter of a second.
+constexpr std::size_t RX_QUEUE_DEPTH = 16;
+
+constexpr uint32_t RX_TASK_STACK_BYTES = 6144;
+
+struct Config {
+    // 1 to 13. The bench uses 6.
+    uint8_t channel = 6;
+
+    // The ESP-NOW primary master key, which encrypts each LMK on the air. Unspecified by
+    // the project so far: left unset, ESP-IDF's default applies, and nothing should depend on
+    // LMK peers until a decision names the value.
+    bool set_pmk = false;
+    std::array<uint8_t, 16> pmk = {};
+
+    // The delivery task: it runs the receive handler, so the handler's work happens here.
+    UBaseType_t rx_task_priority = 10;
+    BaseType_t rx_task_core = 0;
+};
+
+// What the radio reported. Read from other tasks for statistics; each field is one word.
+struct Stats {
+    // esp_now_send() accepted the frame.
+    uint32_t tx_accepted = 0;
+    // esp_now_send() refused it; tx_no_mem counts the refusals because its queue was full.
+    uint32_t tx_refused = 0;
+    uint32_t tx_no_mem = 0;
+    // The send callback. For a unicast frame, failure means no MAC-layer acknowledgement.
+    uint32_t tx_done_ok = 0;
+    uint32_t tx_done_fail = 0;
+
+    // Frames the radio handed up, and what became of them.
+    uint32_t rx_frames = 0;
+    uint32_t rx_delivered = 0;
+    uint32_t rx_dropped_queue_full = 0;
+    uint32_t rx_dropped_oversized = 0;
+
+    int32_t rssi_last = 0;
+    int32_t rssi_min = 0;
+    int32_t rssi_max = 0;
+    int64_t rssi_sum = 0;
+    uint32_t rssi_count = 0;
+    int32_t noise_floor_last = 0;
+};
+
+class EspNowLink final : public link::Link {
+public:
+    EspNowLink() = default;
+    ~EspNowLink() override = default;
+
+    // Brings up Wi-Fi and ESP-NOW and starts the delivery task. Call once, after
+    // nvs_flash_init(), which the Wi-Fi driver needs for its calibration data.
+    esp_err_t start(const Config& config);
+
+    bool is_started() const {
+        return started_;
+    }
+
+    const link::Address& local_address() const override;
+    link::Status send(const link::Address& destination, const uint8_t* payload,
+                      std::size_t length) override;
+    void set_receive_handler(link::ReceiveHandler handler, void* context) override;
+
+    // A unicast peer. `lmk` is 16 bytes or nullptr for an unencrypted peer.
+    esp_err_t add_peer(const link::Address& mac, const uint8_t* lmk);
+    esp_err_t remove_peer(const link::Address& mac);
+
+    // Moves the radio, and every peer with it, to another channel. For the channel
+    // pre-screen; product firmware stays on its bundle's channel.
+    esp_err_t set_channel(uint8_t channel);
+    uint8_t channel() const {
+        return channel_;
+    }
+
+    // Valid only inside the receive handler: what the radio reported about the frame being
+    // delivered, and when the callback saw it, on the esp_timer clock.
+    int32_t current_rx_rssi() const {
+        return current_rssi_;
+    }
+    int64_t current_rx_time_us() const {
+        return current_rx_time_us_;
+    }
+
+    Stats stats() const;
+    void reset_stats();
+
+    // The delivery task's least free stack since start, in bytes.
+    uint32_t rx_task_stack_high_water_bytes() const;
+
+private:
+    struct RxItem {
+        link::Frame frame;
+        int32_t rssi = 0;
+        int32_t noise_floor = 0;
+        int64_t time_us = 0;
+    };
+
+    static void on_receive(const esp_now_recv_info_t* info, const uint8_t* data, int length);
+    static void on_send_done(const esp_now_send_info_t* info, esp_now_send_status_t status);
+    static void delivery_task(void* argument);
+
+    void deliver_forever();
+
+    bool started_ = false;
+    uint8_t channel_ = 0;
+    link::Address address_ = {};
+    link::ReceiveHandler handler_ = nullptr;
+    void* handler_context_ = nullptr;
+
+    volatile int32_t current_rssi_ = 0;
+    volatile int64_t current_rx_time_us_ = 0;
+
+    Stats stats_;
+
+    QueueHandle_t rx_queue_ = nullptr;
+    StaticQueue_t rx_queue_control_ = {};
+    uint8_t rx_queue_storage_[RX_QUEUE_DEPTH * sizeof(RxItem)] = {};
+
+    TaskHandle_t rx_task_ = nullptr;
+    StaticTask_t rx_task_control_ = {};
+    StackType_t rx_task_stack_[RX_TASK_STACK_BYTES / sizeof(StackType_t)] = {};
+};
+
+}  // namespace link_espnow
+}  // namespace obduck

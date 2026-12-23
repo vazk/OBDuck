@@ -3,7 +3,8 @@
 # target compiler never sees it until the product grows a dependency on it.
 #
 # Deliberately absent: link_loopback and vectors, which are host-test support and must never
-# reach a product image (lib_firmware/README.md).
+# reach a product image (lib_firmware/README.md), and the protocol bench's bench_core, which is
+# test equipment under tools/protocol_bench/ and is not on this application's search path.
 idf_component_register(
     SRCS "compile_check_main.cpp"
     INCLUDE_DIRS "."
@@ -24,4 +25,8 @@ idf_component_register(
         can
         slcan
         can_twai
+        radio_session
+        epoch_store
+        epoch_store_nvs
+        link_espnow
 )

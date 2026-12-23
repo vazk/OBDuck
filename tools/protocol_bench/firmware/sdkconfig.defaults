@@ -1,0 +1,35 @@
+# Protocol bench defaults. Combine with sdkconfig.role_a or sdkconfig.role_b; see
+# tools/protocol_bench/README.md. Each setting says why it is here.
+
+CONFIG_IDF_TARGET="esp32s3"
+
+# The common-prefix table in partitions.csv, which keeps both boards' prov_* partitions intact.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# The S3's built-in USB-Serial-JTAG port is the one port: records, log and commands (D-070's
+# arrangement). It flashes without buttons, and nothing else needs to be wired.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# The Hub's current clock and optimisation level, ESP-IDF's defaults: the conservative place
+# to measure the 1 ms gates. The boot record states both.
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+
+# 60 Hz is 16.67 ms. A 1 ms tick lets the bench's own short waits be what they say; the RT
+# rate itself comes from esp_timer, not from ticks.
+CONFIG_FREERTOS_HZ=1000
+
+# Static Wi-Fi transmit buffers: the default dynamic ones are allocated per frame inside the
+# driver, which the bench's zero-allocation gate would then be measuring instead of the
+# stack.
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER=y
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=16
+
+# The steady-state allocation probe (`heap` command) records every allocation, with the
+# caller, for a window.
+CONFIG_HEAP_TRACING_STANDALONE=y
+CONFIG_HEAP_TRACING_STACK_DEPTH=4
+
+# app_main runs the vector corpus at boot.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

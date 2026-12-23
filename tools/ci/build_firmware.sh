@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Configure and build the two MVP firmware applications with ESP-IDF, then the compile
-# check in tools/ci/idf_compile_check, which requires every shippable shared component.
+# check in tools/ci/idf_compile_check, which requires every shippable shared component, then
+# both roles of the protocol bench.
 # The products compile only their own dependency closures, so without the check a shared
 # component can be host-clean and never compiled for esp32s3 while both products stay green.
 #
@@ -23,7 +24,7 @@ pinned_version="$(obduck_pin esp_idf.version)"
 pinned_target="$(obduck_pin esp_idf.target)"
 
 if ! command -v idf.py >/dev/null 2>&1; then
-    obduck_skip "ESP-IDF ${pinned_version} is not installed (no idf.py on PATH). fw_hub and fw_gauge were NOT compiled, and nothing in this run says they build. Install the pinned ESP-IDF and re-run 'make firmware-build'."
+    obduck_skip "ESP-IDF ${pinned_version} is not installed (no idf.py on PATH). fw_hub, fw_gauge, the compile check and the protocol bench were NOT compiled, and nothing in this run says they build. Install the pinned ESP-IDF and re-run 'make firmware-build'."
     exit 0
 fi
 
@@ -46,4 +47,15 @@ for application in fw_hub fw_gauge tools/ci/idf_compile_check; do
     build_name="$(basename "${application}")"
     obduck_heading "idf.py build ${application} (target ${pinned_target})"
     idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${OBDUCK_REPO_ROOT}/build/${build_name}" -DIDF_TARGET="${pinned_target}" build
+done
+
+# The protocol bench (MVP-PLAN.md step 4): test equipment, one application with a build-time
+# role. Both roles are built because both are flashed, into the directories
+# tools/flash_board.py and tools/protocol_bench/README.md name. Each build keeps its own
+# sdkconfig in its build directory, so the two never share one.
+bench_app="${OBDUCK_REPO_ROOT}/tools/protocol_bench/firmware"
+for role in a b; do
+    bench_build="${OBDUCK_REPO_ROOT}/build/protocol_bench_${role}"
+    obduck_heading "idf.py build tools/protocol_bench/firmware, role ${role} (target ${pinned_target})"
+    idf.py -C "${bench_app}" -B "${bench_build}" -DSDKCONFIG="${bench_build}/sdkconfig" "-DSDKCONFIG_DEFAULTS=${bench_app}/sdkconfig.defaults;${bench_app}/sdkconfig.role_${role}" -DIDF_TARGET="${pinned_target}" build
 done

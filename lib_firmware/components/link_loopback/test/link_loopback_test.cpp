@@ -308,4 +308,314 @@ OBDUCK_TEST(a_frame_sent_from_a_receive_handler_lands_in_the_next_pump) {
     network.pump();
 }
 
+
+// ---------------------------------------------------------------------------------------
+// Fault injection. Every scenario below is deterministic: a failure here reproduces exactly.
+// ---------------------------------------------------------------------------------------
+
+using obduck::link_loopback::FAULT_PPM_ALWAYS;
+using obduck::link_loopback::FaultConfig;
+
+// Sends `count` broadcasts numbered 0..count-1 in their first two bytes, pumping whenever
+// the medium is full, so a scenario can be longer than the queue.
+void send_numbered_broadcasts(LoopbackNetwork& network, Link& sender, std::size_t count) {
+    for (std::size_t index = 0; index < count; index = index + 1) {
+        uint8_t payload[8] = {static_cast<uint8_t>(index), static_cast<uint8_t>(index >> 8),
+                              0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
+        if (network.pending_count() == obduck::link_loopback::LOOPBACK_QUEUE_CAPACITY) {
+            network.pump();
+        }
+        sender.send(obduck::link::ADDRESS_BROADCAST, payload, sizeof(payload));
+    }
+    network.pump();
+}
+
+std::size_t frame_number(const Frame& frame) {
+    return static_cast<std::size_t>(frame.payload[0]) |
+           (static_cast<std::size_t>(frame.payload[1]) << 8);
+}
+
+std::vector<std::size_t> received_numbers(const FrameRecorder& recorder) {
+    std::vector<std::size_t> numbers;
+    for (const Frame& frame : recorder.frames) {
+        numbers.push_back(frame_number(frame));
+    }
+    return numbers;
+}
+
+std::size_t differing_bytes(const Frame& frame, const uint8_t* original, std::size_t length) {
+    if (frame.length != length) {
+        return length + 1;
+    }
+    std::size_t differences = 0;
+    for (std::size_t index = 0; index < length; index = index + 1) {
+        if (frame.payload[index] != original[index]) {
+            differences = differences + 1;
+        }
+    }
+    return differences;
+}
+
+OBDUCK_TEST(a_perfect_medium_is_the_default_and_injects_nothing) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    send_numbered_broadcasts(network, hub, 500);
+
+    OBDUCK_CHECK_EQ(recorder.count(), static_cast<std::size_t>(500));
+    OBDUCK_CHECK_EQ(network.fault_counters().lost, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(network.fault_counters().duplicated, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(network.fault_counters().corrupted, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(network.fault_counters().reordered, static_cast<std::size_t>(0));
+}
+
+OBDUCK_TEST(total_loss_drops_every_delivery_and_counts_it) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    FaultConfig config;
+    config.loss_ppm = FAULT_PPM_ALWAYS;
+    network.set_faults(config);
+
+    send_numbered_broadcasts(network, hub, 10);
+
+    OBDUCK_CHECK_EQ(recorder.count(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(network.fault_counters().lost, static_cast<std::size_t>(10));
+}
+
+OBDUCK_TEST(partial_loss_is_near_its_rate_and_repeats_exactly_for_the_same_seed) {
+    std::vector<std::size_t> first_run;
+    std::vector<std::size_t> second_run;
+    std::vector<std::size_t> other_seed_run;
+
+    for (int run = 0; run < 3; run = run + 1) {
+        LoopbackNetwork network;
+        LoopbackLink hub(network, HUB_ADDRESS);
+        LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+        FrameRecorder recorder;
+        recorder.listen_on(gauge_one);
+
+        FaultConfig config;
+        config.seed = (run == 2) ? 99 : 7;
+        config.loss_ppm = 250000;
+        network.set_faults(config);
+
+        send_numbered_broadcasts(network, hub, 4000);
+
+        // 25 % of 4000 is 1000; the bound is roughly five standard deviations.
+        OBDUCK_CHECK(network.fault_counters().lost > 870);
+        OBDUCK_CHECK(network.fault_counters().lost < 1130);
+        OBDUCK_CHECK_EQ(recorder.count() + network.fault_counters().lost,
+                        static_cast<std::size_t>(4000));
+
+        if (run == 0) {
+            first_run = received_numbers(recorder);
+        } else if (run == 1) {
+            second_run = received_numbers(recorder);
+        } else {
+            other_seed_run = received_numbers(recorder);
+        }
+    }
+
+    OBDUCK_CHECK(first_run == second_run);
+    OBDUCK_CHECK(first_run != other_seed_run);
+}
+
+OBDUCK_TEST(loss_is_decided_separately_for_each_receiver_of_a_broadcast) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    LoopbackLink gauge_two(network, GAUGE_TWO_ADDRESS);
+    FrameRecorder first;
+    FrameRecorder second;
+    first.listen_on(gauge_one);
+    second.listen_on(gauge_two);
+
+    FaultConfig config;
+    config.loss_ppm = 500000;
+    network.set_faults(config);
+
+    send_numbered_broadcasts(network, hub, 400);
+
+    // Two radios do not lose the same frames. If loss were decided once per frame the two
+    // lists would be identical.
+    OBDUCK_CHECK(received_numbers(first) != received_numbers(second));
+    OBDUCK_CHECK_EQ(first.count() + second.count() + network.fault_counters().lost,
+                    static_cast<std::size_t>(800));
+}
+
+OBDUCK_TEST(duplication_hands_the_same_frame_over_twice) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    FaultConfig config;
+    config.duplicate_ppm = FAULT_PPM_ALWAYS;
+    network.set_faults(config);
+
+    OBDUCK_CHECK_EQ(status_text(send_text(hub, GAUGE_ONE_ADDRESS, "twice")), std::string("OK"));
+    OBDUCK_CHECK_EQ(network.pump(), static_cast<std::size_t>(2));
+
+    OBDUCK_CHECK_EQ(recorder.count(), static_cast<std::size_t>(2));
+    OBDUCK_CHECK_EQ(recorder.payload_text(0), std::string("twice"));
+    OBDUCK_CHECK_EQ(recorder.payload_text(1), std::string("twice"));
+    OBDUCK_CHECK_EQ(network.fault_counters().duplicated, static_cast<std::size_t>(1));
+}
+
+OBDUCK_TEST(corruption_changes_exactly_one_byte_of_one_receivers_copy) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    LoopbackLink gauge_two(network, GAUGE_TWO_ADDRESS);
+    FrameRecorder first;
+    FrameRecorder second;
+    first.listen_on(gauge_one);
+    second.listen_on(gauge_two);
+
+    FaultConfig config;
+    config.corrupt_ppm = 500000;
+    network.set_faults(config);
+
+    send_numbered_broadcasts(network, hub, 200);
+
+    OBDUCK_CHECK_EQ(first.count(), static_cast<std::size_t>(200));
+    OBDUCK_CHECK_EQ(second.count(), static_cast<std::size_t>(200));
+
+    std::size_t corrupted = 0;
+    std::size_t one_corrupted_other_intact = 0;
+    for (std::size_t index = 0; index < 200; index = index + 1) {
+        const uint8_t original[8] = {static_cast<uint8_t>(index), static_cast<uint8_t>(index >> 8),
+                                     0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
+        const std::size_t first_diff = differing_bytes(first.frames[index], original, 8);
+        const std::size_t second_diff = differing_bytes(second.frames[index], original, 8);
+        OBDUCK_CHECK(first_diff <= 1);
+        OBDUCK_CHECK(second_diff <= 1);
+        corrupted = corrupted + first_diff + second_diff;
+        if ((first_diff == 1) != (second_diff == 1)) {
+            one_corrupted_other_intact = one_corrupted_other_intact + 1;
+        }
+    }
+
+    OBDUCK_CHECK_EQ(corrupted, network.fault_counters().corrupted);
+    OBDUCK_CHECK(corrupted > 150);
+    // A corrupted copy is that receiver's copy only: the other receiver of the same
+    // broadcast still has the bytes that were sent.
+    OBDUCK_CHECK(one_corrupted_other_intact > 50);
+}
+
+OBDUCK_TEST(reordering_swaps_a_frame_with_the_one_queued_after_it) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    FaultConfig config;
+    config.reorder_ppm = FAULT_PPM_ALWAYS;
+    network.set_faults(config);
+
+    send_text(hub, GAUGE_ONE_ADDRESS, "one");
+    send_text(hub, GAUGE_ONE_ADDRESS, "two");
+    send_text(hub, GAUGE_ONE_ADDRESS, "three");
+    send_text(hub, GAUGE_ONE_ADDRESS, "four");
+    network.pump();
+
+    OBDUCK_CHECK_EQ(recorder.count(), static_cast<std::size_t>(4));
+    OBDUCK_CHECK_EQ(recorder.payload_text(0), std::string("two"));
+    OBDUCK_CHECK_EQ(recorder.payload_text(1), std::string("one"));
+    OBDUCK_CHECK_EQ(recorder.payload_text(2), std::string("four"));
+    OBDUCK_CHECK_EQ(recorder.payload_text(3), std::string("three"));
+    OBDUCK_CHECK_EQ(network.fault_counters().reordered, static_cast<std::size_t>(2));
+}
+
+OBDUCK_TEST(adding_a_fault_does_not_move_the_frames_another_fault_loses) {
+    std::vector<std::size_t> loss_only;
+    std::vector<std::size_t> loss_and_duplication;
+
+    for (int run = 0; run < 2; run = run + 1) {
+        LoopbackNetwork network;
+        LoopbackLink hub(network, HUB_ADDRESS);
+        LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+        FrameRecorder recorder;
+        recorder.listen_on(gauge_one);
+
+        FaultConfig config;
+        config.seed = 2026;
+        config.loss_ppm = 300000;
+        config.duplicate_ppm = (run == 0) ? 0 : 500000;
+        network.set_faults(config);
+
+        send_numbered_broadcasts(network, hub, 600);
+
+        std::vector<std::size_t> distinct;
+        for (const std::size_t number : received_numbers(recorder)) {
+            if (distinct.empty() || distinct.back() != number) {
+                distinct.push_back(number);
+            }
+        }
+        if (run == 0) {
+            loss_only = distinct;
+            OBDUCK_CHECK_EQ(network.fault_counters().duplicated, static_cast<std::size_t>(0));
+        } else {
+            loss_and_duplication = distinct;
+            OBDUCK_CHECK(network.fault_counters().duplicated > 0);
+        }
+    }
+
+    OBDUCK_CHECK(loss_only == loss_and_duplication);
+}
+
+OBDUCK_TEST(the_same_configuration_set_again_replays_the_same_faults) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    FaultConfig config;
+    config.seed = 11;
+    config.loss_ppm = 400000;
+
+    network.set_faults(config);
+    send_numbered_broadcasts(network, hub, 100);
+    const std::vector<std::size_t> first = received_numbers(recorder);
+    const std::size_t first_lost = network.fault_counters().lost;
+
+    recorder.frames.clear();
+    network.set_faults(config);
+    OBDUCK_CHECK_EQ(network.fault_counters().lost, static_cast<std::size_t>(0));
+    send_numbered_broadcasts(network, hub, 100);
+
+    OBDUCK_CHECK(first_lost > 0);
+    OBDUCK_CHECK(received_numbers(recorder) == first);
+}
+
+OBDUCK_TEST(clearing_faults_restores_a_perfect_medium) {
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    FrameRecorder recorder;
+    recorder.listen_on(gauge_one);
+
+    FaultConfig config;
+    config.loss_ppm = FAULT_PPM_ALWAYS;
+    config.corrupt_ppm = FAULT_PPM_ALWAYS;
+    network.set_faults(config);
+    network.clear_faults();
+
+    send_numbered_broadcasts(network, hub, 50);
+
+    OBDUCK_CHECK_EQ(recorder.count(), static_cast<std::size_t>(50));
+    OBDUCK_CHECK_EQ(network.fault_counters().lost, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(network.fault_counters().corrupted, static_cast<std::size_t>(0));
+}
+
 }  // namespace

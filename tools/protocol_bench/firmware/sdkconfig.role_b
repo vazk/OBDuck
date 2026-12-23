@@ -1,0 +1,2 @@
+# Board 2: role B, the future Bridge. Receives, validates and streams records.
+CONFIG_OBDUCK_BENCH_ROLE_B=y

@@ -3,7 +3,7 @@
 // The control plane carries commands and typed objects: dictionaries, display
 // bundles, logs, firmware and ECU packages (PROJECT.md). It is rare, structured
 // and evolving, which is what protobuf is for; `rt` is a different problem and
-// its encoding is chosen by the step-4 protocol bench, not here.
+// its encoding is the fixed layout in docs/14-wire-format.md (D-066), not here.
 //
 // Compiled by nanopb for firmware and ts-proto for the Console. Every `bytes`,
 // `string` and repeated field is bounded in control.options, so decoding

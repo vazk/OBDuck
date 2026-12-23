@@ -2,9 +2,16 @@
 """Flash an OBDuck board over its USB-C port, without the BOOT and RESET buttons.
 
     . ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/fw_hub
+    . ~/esp/esp-idf-v5.5.5/export.sh && python tools/flash_board.py build/protocol_bench_a --mac 44:bd:8d:7c:2e:04
 
 The build directory says which board is meant: a directory named for fw_hub flashes the Hub,
 one named for fw_gauge flashes the Gauge, and nothing else is touched.
+
+A protocol bench build (build/protocol_bench_a or build/protocol_bench_b) can go onto either
+board, so it names the board by MAC with --mac, and is refused without one. The board may be
+running fw_hub, fw_gauge or the bench; what it is running now, read from its ports, decides how
+it reaches its bootloader, not the build being flashed. --mac works for the product builds too,
+when more than one board is plugged in.
 
 The two boards reach their bootloader differently:
 
@@ -35,13 +42,59 @@ POLL_S = 0.25
 
 
 def board_for_build(build_dir):
-    """'hub' or 'gauge', from the build directory's name, or None."""
+    """'hub', 'gauge' or 'bench', from the build directory's name, or None."""
     name = os.path.basename(os.path.normpath(build_dir))
     if name.startswith("fw_hub"):
         return "hub"
     if name.startswith("fw_gauge"):
         return "gauge"
+    if name.startswith("protocol_bench"):
+        return "bench"
     return None
+
+
+def normal_mac(text):
+    """A MAC as 12 uppercase hex digits, from any of 44:bd:8d:7c:2e:04, 44-BD-..., or
+    44BD8D7C2E04; None for anything that is not six bytes of hex."""
+    if not text:
+        return None
+    digits = text.replace(":", "").replace("-", "").upper()
+    if len(digits) != 12 or any(ch not in "0123456789ABCDEF" for ch in digits):
+        return None
+    return digits
+
+
+def plan_for_mac(mac, ports):
+    """How to reach the bootloader of the board with this MAC, from its ports now:
+
+        ("reset", port)     its built-in USB-Serial-JTAG port is present - fw_gauge, the
+                            bench, or the ROM bootloader itself - and esptool resets it into
+                            download mode through that port
+        ("touch", ports)    it is running fw_hub, whose TinyUSB ports reboot it into the ROM
+                            bootloader on a 1200-baud open (D-072)
+        None                no Espressif port carries that MAC
+    """
+    wanted = normal_mac(mac)
+    if wanted is None:
+        return None
+    jtag = [p.device for p in ports
+            if p.vid == ESPRESSIF_VID and p.pid == USB_SERIAL_JTAG_PID
+            and same_chip(p.serial_number, wanted)]
+    if len(jtag) == 1:
+        return ("reset", jtag[0])
+    tinyusb = sorted(p.device for p in ports
+                     if p.vid == ESPRESSIF_VID and p.pid == OBDUCK_TINYUSB_PID
+                     and same_chip(p.serial_number, wanted))
+    if tinyusb:
+        return ("touch", tinyusb)
+    return None
+
+
+def describe_boards(ports):
+    """The Espressif boards on USB, by serial number, for an error message."""
+    serials = sorted({p.serial_number or "?" for p in ports
+                      if p.vid == ESPRESSIF_VID and p.pid in (USB_SERIAL_JTAG_PID, OBDUCK_TINYUSB_PID)})
+    return ", ".join(serials) if serials else "none"
 
 
 def jtag_ports(ports):
@@ -109,6 +162,39 @@ def flash_gauge(build_dir, explicit_port):
     return esptool(build_dir, port, "default_reset")
 
 
+def wait_for_bootloader(serial):
+    deadline = time.time() + BOOTLOADER_WAIT_S
+    while time.time() < deadline:
+        port = bootloader_port_for(serial, list_ports())
+        if port is not None:
+            return port
+        time.sleep(POLL_S)
+    return None
+
+
+def flash_by_mac(build_dir, mac):
+    ports = list_ports()
+    plan = plan_for_mac(mac, ports)
+    if plan is None:
+        print(f"no board with MAC {mac} on USB; boards present: {describe_boards(ports)}",
+              file=sys.stderr)
+        return 2
+    action, target = plan
+    if action == "reset":
+        return esptool(build_dir, target, "default_reset")
+
+    print(f"asking the board {normal_mac(mac)} to reboot into its bootloader", flush=True)
+    for device in target:
+        touch(device)
+    port = wait_for_bootloader(normal_mac(mac))
+    if port is None:
+        print("the board's bootloader port did not appear. Its image may predate D-072: hold "
+              "BOOT, tap RESET, release BOOT, and pass the port with --port", file=sys.stderr)
+        return 3
+    # Already in the bootloader: a reset first would start the application again.
+    return esptool(build_dir, port, "no_reset")
+
+
 def flash_hub(build_dir, explicit_port):
     if explicit_port is not None:
         # The board was put into its bootloader by hand, for a Hub image without D-072.
@@ -126,13 +212,10 @@ def flash_hub(build_dir, explicit_port):
     for device in devices:
         touch(device)
 
-    deadline = time.time() + BOOTLOADER_WAIT_S
-    while time.time() < deadline:
-        port = bootloader_port_for(serial, list_ports())
-        if port is not None:
-            # Already in the bootloader: a reset first would start the application again.
-            return esptool(build_dir, port, "no_reset")
-        time.sleep(POLL_S)
+    port = wait_for_bootloader(serial)
+    if port is not None:
+        # Already in the bootloader: a reset first would start the application again.
+        return esptool(build_dir, port, "no_reset")
     print("the Hub's bootloader port did not appear. Its image may predate D-072: hold BOOT, "
           "tap RESET, release BOOT, and pass the port with --port", file=sys.stderr)
     return 3
@@ -140,17 +223,33 @@ def flash_hub(build_dir, explicit_port):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("build_dir", help="build/fw_hub, build/fw_gauge, or a variant of either")
+    parser.add_argument("build_dir",
+                        help="build/fw_hub, build/fw_gauge, build/protocol_bench_a or _b, or a variant")
     parser.add_argument("--port", help="the port to flash through, when it cannot be found alone")
+    parser.add_argument("--mac", help="the board to flash, by its MAC; required for a bench build")
     args = parser.parse_args(argv)
 
     board = board_for_build(args.build_dir)
     if board is None:
-        print(f"{args.build_dir} is not named for fw_hub or fw_gauge", file=sys.stderr)
+        print(f"{args.build_dir} is not named for fw_hub, fw_gauge or protocol_bench",
+              file=sys.stderr)
+        return 2
+    if args.mac is not None and normal_mac(args.mac) is None:
+        print(f"{args.mac} is not a MAC: six bytes of hex, such as 44:bd:8d:7c:2e:04",
+              file=sys.stderr)
+        return 2
+    if board == "bench" and args.mac is None and args.port is None:
+        print("a protocol bench build can go onto either board: name it with --mac",
+              file=sys.stderr)
         return 2
     if not os.path.isfile(os.path.join(args.build_dir, "flash_args")):
         print(f"{args.build_dir} has no flash_args: build it first", file=sys.stderr)
         return 2
+    if args.port is not None and board == "bench":
+        # A board put into its bootloader by hand.
+        return esptool(args.build_dir, args.port, "no_reset")
+    if args.mac is not None and args.port is None:
+        return flash_by_mac(args.build_dir, args.mac)
     if board == "hub":
         return flash_hub(args.build_dir, args.port)
     return flash_gauge(args.build_dir, args.port)

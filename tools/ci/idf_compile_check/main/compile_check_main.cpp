@@ -15,13 +15,17 @@
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
 #include "obduck/gauge_ui/snapshot.hpp"
+#include "obduck/epoch_store/epoch_store.hpp"
+#include "obduck/epoch_store_nvs/nvs_epoch_cell.hpp"
 #include "obduck/link/link.hpp"
+#include "obduck/link_espnow/link_espnow.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/provisioning/bundle.hpp"
 #include "obduck/provisioning/config_store.hpp"
 #include "obduck/provisioning/staging_store.hpp"
 #include "obduck/provisioning/usb_activator.hpp"
 #include "obduck/provisioning_flash/partition_storage.hpp"
+#include "obduck/radio_session/radio_session.hpp"
 #include "obduck/product_stack/product_stack.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
@@ -443,6 +447,95 @@ bool check_provisioning() {
            rebooted.active_revision() == 7 && !activation.activated;
 }
 
+// radio_session over a link that keeps the last frame: one RT frame sent by one session and
+// authenticated and decoded by another, the whole product path short of a radio.
+class LastFrameLink : public obduck::link::Link {
+public:
+    const obduck::link::Address& local_address() const override {
+        return address_;
+    }
+    obduck::link::Status send(const obduck::link::Address& destination, const uint8_t* payload,
+                              std::size_t length) override {
+        frame.destination = destination;
+        frame.source = address_;
+        frame.length = length;
+        std::memcpy(frame.payload.data(), payload, length);
+        return obduck::link::Status::OK;
+    }
+    void set_receive_handler(obduck::link::ReceiveHandler, void*) override {}
+
+    obduck::link::Frame frame;
+
+private:
+    obduck::link::Address address_ = {};
+};
+
+class RamEpochCell : public obduck::epoch_store::EpochCell {
+public:
+    obduck::epoch_store::CellRead read(uint16_t& value_out) override {
+        if (!has_value_) {
+            return obduck::epoch_store::CellRead::ABSENT;
+        }
+        value_out = value_;
+        return obduck::epoch_store::CellRead::VALUE;
+    }
+    bool write(uint16_t value) override {
+        value_ = value;
+        has_value_ = true;
+        return true;
+    }
+
+private:
+    bool has_value_ = false;
+    uint16_t value_ = 0;
+};
+
+LastFrameLink g_rt_sender_link;
+LastFrameLink g_rt_receiver_link;
+RamEpochCell g_rt_sender_cell;
+RamEpochCell g_rt_receiver_cell;
+obduck::epoch_store::CellEpochStore g_rt_sender_store(g_rt_sender_cell);
+obduck::epoch_store::CellEpochStore g_rt_receiver_store(g_rt_receiver_cell);
+obduck::wire::NonceSequencer g_rt_sender_sequencer;
+obduck::wire::NonceSequencer g_rt_receiver_sequencer;
+obduck::radio_session::RadioSession g_rt_sender(g_rt_sender_link, g_rt_sender_sequencer);
+obduck::radio_session::RadioSession g_rt_receiver(g_rt_receiver_link, g_rt_receiver_sequencer);
+
+bool check_radio_session() {
+    using namespace obduck::radio_session;
+    if (g_rt_sender_sequencer.begin_boot(g_rt_sender_store) != obduck::wire::SequencerStatus::OK ||
+        g_rt_receiver_sequencer.begin_boot(g_rt_receiver_store) != obduck::wire::SequencerStatus::OK) {
+        return false;
+    }
+    SessionConfig config;
+    config.own_address = 1;
+    g_rt_sender.configure(config);
+    config.own_address = 0x10;
+    g_rt_receiver.configure(config);
+
+    obduck::wire::RtBodyHeader header;
+    obduck::wire::RtGroup group;
+    group.present = 0x0001;
+    group.values[0] = 1.5f;
+    const SendStatus sent = g_rt_sender.send_rt(header, &group, 1);
+    g_rt_receiver.receive(g_rt_sender_link.frame);
+    ESP_LOGI(TAG, "radio_session: send %s, %u accepted, epoch store %s", send_status_name(sent),
+             static_cast<unsigned>(g_rt_receiver.counters().accepted_rt),
+             obduck::epoch_store::store_refusal_name(g_rt_sender_store.last_refusal()));
+    return sent == SendStatus::OK && g_rt_receiver.counters().accepted_rt == 1;
+}
+
+// Device-only components: referenced so the linker resolves them, not run, because they
+// need NVS and Wi-Fi initialised.
+bool check_device_radio() {
+    volatile auto start = &obduck::link_espnow::EspNowLink::start;
+    (void)start;
+    volatile auto open = &obduck::epoch_store_nvs::NvsEpochCell::open;
+    (void)open;
+    ESP_LOGI(TAG, "link_espnow, epoch_store_nvs: linked");
+    return true;
+}
+
 struct Check {
     const char* name;
     bool (*function)();
@@ -460,6 +553,8 @@ const Check CHECKS[] = {
     {"nanopb", check_nanopb},
     {"gauge_ui", check_gauge_ui},
     {"provisioning", check_provisioning},
+    {"radio_session", check_radio_session},
+    {"device_radio", check_device_radio},
 };
 
 }  // namespace

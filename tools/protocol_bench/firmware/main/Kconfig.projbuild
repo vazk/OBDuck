@@ -1,0 +1,17 @@
+menu "OBDuck protocol bench"
+
+    choice OBDUCK_BENCH_ROLE
+        prompt "Bench role"
+        default OBDUCK_BENCH_ROLE_A
+        help
+            Which side of the two-board bench this image is. Both roles compile into every
+            build; this only chooses which one runs.
+
+        config OBDUCK_BENCH_ROLE_A
+            bool "A: board 1, the publisher (Hub candidate)"
+
+        config OBDUCK_BENCH_ROLE_B
+            bool "B: board 2, the receiver and validator (future Bridge)"
+    endchoice
+
+endmenu

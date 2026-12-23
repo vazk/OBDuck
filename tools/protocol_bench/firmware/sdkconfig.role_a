@@ -1,0 +1,2 @@
+# Board 1: role A, the Hub candidate. Publishes RT and both beacons, injects faults.
+CONFIG_OBDUCK_BENCH_ROLE_A=y

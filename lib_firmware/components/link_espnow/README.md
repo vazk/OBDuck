@@ -1,0 +1,22 @@
+# `link_espnow` — device only
+
+`link::Link` over ESP-IDF's own `esp_now` API (D-073). The only firmware layer that knows ESP-NOW
+exists (invariant 9): it moves opaque bytes between MAC addresses and reports what the radio
+said about them. It parses nothing, chooses no key and retransmits nothing.
+
+| | |
+|---|---|
+| Wi-Fi | Station mode with no association, configuration in RAM, power save off, one fixed channel |
+| Peers | The broadcast peer at start; unicast peers by `add_peer()`, each with an optional 16-byte native LMK |
+| PMK | `Config::pmk`, unset by default. The project has not specified it (the step-4 proposal), so nothing uses LMK peers yet |
+| Receive | The ESP-IDF 5.5 receive-info callback copies the frame, its source MAC, RSSI and noise floor and an `esp_timer` timestamp into a static queue and returns; a static task delivers it to the handler. A full queue drops the frame and counts it, rather than blocking the Wi-Fi task |
+| Send | `esp_now_send()`; a full driver queue is `QUEUE_FULL`. The send callback counts completions and, for unicast, missing acknowledgements |
+| Payload | ESP-NOW v1's 250 bytes, even where both ends speak v2 |
+| Allocation | None after `start()`: the queue, its storage and the delivery task's stack are static. The Wi-Fi driver's own buffers are the application's sdkconfig; the protocol bench sets static TX buffers and traces what remains |
+
+The handler runs in the delivery task, and `current_rx_rssi()` and `current_rx_time_us()` say
+what the radio reported about the frame being delivered. ESP-NOW's callbacks carry no context
+pointer, so there is one `EspNowLink` per image.
+
+There is no host build: nothing here is logic that `link_loopback` and `radio_session` do not
+already test. `tools/ci/idf_compile_check` links it for esp32s3, and the protocol bench runs it.
