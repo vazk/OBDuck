@@ -11,17 +11,25 @@ namespace bench {
 
 namespace {
 
-// Decimal digits of an unsigned value, written backwards into `scratch`. No printf: the
-// formatter runs once per frame on a board, and this is both cheaper and the same on every
-// libc.
-std::size_t unsigned_digits(uint64_t value, char* scratch) {
+// What finish() puts at the end of a line that was cut. append() always keeps room for it.
+constexpr const char* TRUNCATED_MARK = " truncated=1";
+constexpr std::size_t TRUNCATED_MARK_BYTES = 12;
+
+// Decimal digits of an unsigned value, NUL-terminated, into `text` of at least 21 bytes. No
+// printf: the formatter runs once per frame on a board, and this is both cheaper and the same
+// on every libc.
+void decimal_text(uint64_t value, char* text) {
+    char scratch[20];
     std::size_t count = 0;
     do {
         scratch[count] = static_cast<char>('0' + (value % 10));
         value = value / 10;
         count = count + 1;
     } while (value != 0);
-    return count;
+    for (std::size_t index = 0; index < count; index = index + 1) {
+        text[index] = scratch[count - 1 - index];
+    }
+    text[count] = '\0';
 }
 
 const char* plane_text(uint8_t plane) {
@@ -50,16 +58,20 @@ LineBuilder::LineBuilder(char* out, std::size_t capacity, const char* type)
     append(RECORD_PREFIX);
     append(" ");
     append(type);
+    if (truncated_) {
+        // Not even the type and the mark fit: no line, rather than one that reads as another.
+        capacity_ = 0;
+    }
 }
 
 void LineBuilder::append(const char* text) {
-    if (capacity_ == 0) {
+    if (truncated_) {
         return;
     }
     const std::size_t length = std::strlen(text);
-    // One byte is kept for '\n' and one for the NUL.
-    if (length_ + length + 2 > capacity_) {
-        truncated_ = true;
+    // Room is always kept for the truncation mark, '\n' and the NUL.
+    if (length_ + length + TRUNCATED_MARK_BYTES + 2 > capacity_) {
+        cut();
         return;
     }
     std::memcpy(out_ + length_, text, length);
@@ -67,21 +79,39 @@ void LineBuilder::append(const char* text) {
     out_[length_] = '\0';
 }
 
+void LineBuilder::cut() {
+    // The pair being written goes whole and nothing is added after it, so the line ends at a
+    // key boundary with no gap in it; finish() says it was cut.
+    truncated_ = true;
+    if (capacity_ == 0) {
+        return;
+    }
+    length_ = pair_start_;
+    out_[length_] = '\0';
+}
+
+bool LineBuilder::begin_pair(const char* key) {
+    if (truncated_) {
+        return false;
+    }
+    pair_start_ = length_;
+    const std::size_t key_length = (key == nullptr) ? 0 : std::strlen(key);
+    if (key_length == 0 || key_length > MAX_KEY_CHARS) {
+        cut();
+        return false;
+    }
+    append(" ");
+    append(key);
+    append("=");
+    return !truncated_;
+}
+
 LineBuilder& LineBuilder::add_unsigned(const char* key, uint64_t value) {
-    char scratch[24];
-    const std::size_t count = unsigned_digits(value, scratch);
-    char text[48];
-    std::size_t position = 0;
-    text[position++] = ' ';
-    for (const char* cursor = key; *cursor != '\0' && position < 20; cursor = cursor + 1) {
-        text[position++] = *cursor;
+    if (begin_pair(key)) {
+        char digits[24];
+        decimal_text(value, digits);
+        append(digits);
     }
-    text[position++] = '=';
-    for (std::size_t index = 0; index < count; index = index + 1) {
-        text[position++] = scratch[count - 1 - index];
-    }
-    text[position] = '\0';
-    append(text);
     return *this;
 }
 
@@ -89,37 +119,27 @@ LineBuilder& LineBuilder::add(const char* key, int64_t value) {
     if (value >= 0) {
         return add_unsigned(key, static_cast<uint64_t>(value));
     }
-    char scratch[24];
-    const uint64_t magnitude = static_cast<uint64_t>(-(value + 1)) + 1;
-    const std::size_t count = unsigned_digits(magnitude, scratch);
-    char text[48];
-    std::size_t position = 0;
-    text[position++] = ' ';
-    for (const char* cursor = key; *cursor != '\0' && position < 20; cursor = cursor + 1) {
-        text[position++] = *cursor;
+    if (begin_pair(key)) {
+        char text[24];
+        text[0] = '-';
+        decimal_text(static_cast<uint64_t>(-(value + 1)) + 1, text + 1);
+        append(text);
     }
-    text[position++] = '=';
-    text[position++] = '-';
-    for (std::size_t index = 0; index < count; index = index + 1) {
-        text[position++] = scratch[count - 1 - index];
-    }
-    text[position] = '\0';
-    append(text);
     return *this;
 }
 
 LineBuilder& LineBuilder::add_text(const char* key, const char* value) {
-    append(" ");
-    append(key);
-    append("=");
-    append(value == nullptr ? "-" : value);
+    if (begin_pair(key)) {
+        append(value == nullptr ? "-" : value);
+    }
     return *this;
 }
 
 LineBuilder& LineBuilder::add_fixed(const char* key, int64_t value, uint32_t scale,
                                     int decimals) {
-    // value / scale, shown with `decimals` places, rounded half away from zero.
-    if (scale == 0) {
+    // value / scale, shown with `decimals` places, rounded half away from zero. More than 18
+    // places would overflow the power of ten.
+    if (scale == 0 || decimals < 0 || decimals > 18) {
         return add_text(key, "nan");
     }
     const bool negative = value < 0;
@@ -132,41 +152,34 @@ LineBuilder& LineBuilder::add_fixed(const char* key, int64_t value, uint32_t sca
     const uint64_t whole = scaled / power;
     const uint64_t fraction = scaled % power;
 
-    char scratch[24];
-    char text[64];
+    // A sign, 20 digits, a point and 18 places.
+    char text[48];
     std::size_t position = 0;
-    text[position++] = ' ';
-    for (const char* cursor = key; *cursor != '\0' && position < 20; cursor = cursor + 1) {
-        text[position++] = *cursor;
-    }
-    text[position++] = '=';
     if (negative && scaled != 0) {
         text[position++] = '-';
     }
-    std::size_t count = unsigned_digits(whole, scratch);
-    for (std::size_t index = 0; index < count; index = index + 1) {
-        text[position++] = scratch[count - 1 - index];
-    }
+    decimal_text(whole, text + position);
+    position = position + std::strlen(text + position);
     if (decimals > 0) {
         text[position++] = '.';
-        count = unsigned_digits(fraction, scratch);
-        for (int pad = static_cast<int>(count); pad < decimals; pad = pad + 1) {
+        char digits[24];
+        decimal_text(fraction, digits);
+        for (int pad = static_cast<int>(std::strlen(digits)); pad < decimals; pad = pad + 1) {
             text[position++] = '0';
         }
-        for (std::size_t index = 0; index < count; index = index + 1) {
-            text[position++] = scratch[count - 1 - index];
-        }
+        std::memcpy(text + position, digits, std::strlen(digits) + 1);
     }
-    text[position] = '\0';
-    append(text);
+    if (begin_pair(key)) {
+        append(text);
+    }
     return *this;
 }
 
 LineBuilder& LineBuilder::add_hex(const char* key, const uint8_t* bytes, std::size_t length) {
     static const char DIGITS[] = "0123456789abcdef";
-    append(" ");
-    append(key);
-    append("=");
+    if (!begin_pair(key)) {
+        return *this;
+    }
     for (std::size_t index = 0; index < length; index = index + 1) {
         const char pair[3] = {DIGITS[bytes[index] >> 4], DIGITS[bytes[index] & 0x0f], '\0'};
         append(pair);
@@ -178,11 +191,26 @@ std::size_t LineBuilder::finish() {
     if (capacity_ == 0) {
         return 0;
     }
-    // append() always left room for this.
+    // append() always left room for these.
+    if (truncated_) {
+        std::memcpy(out_ + length_, TRUNCATED_MARK, TRUNCATED_MARK_BYTES);
+        length_ = length_ + TRUNCATED_MARK_BYTES;
+    }
     out_[length_] = '\n';
     length_ = length_ + 1;
     out_[length_] = '\0';
     return length_;
+}
+
+void add_reject_counts(LineBuilder& line, const radio_session::Counters& counters) {
+    for (std::size_t reason = 0; reason < radio_session::REJECT_REASON_COUNT; reason = reason + 1) {
+        // One byte more than a key may hold, so a name too long for the bound reaches the
+        // builder over-long and is refused there, loudly, rather than shortened here.
+        char key[MAX_KEY_CHARS + 2] = "rej_";
+        std::strncat(key, radio_session::reject_reason_name(static_cast<radio_session::RejectReason>(reason)),
+                     sizeof(key) - 1 - std::strlen(key));
+        line.add_unsigned(key, counters.rejected[reason]);
+    }
 }
 
 std::size_t format_record(const Record& record, char* out, std::size_t capacity) {

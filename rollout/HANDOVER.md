@@ -89,9 +89,9 @@ Broken down task by task in [`execution/`](execution/README.md).
    PMK, deliver nothing; broadcast continues).
 2. **Close step 4.** A full one-hour 60 Hz run, which needs nobody at the bench. Decide the
    zero-allocation gate's wording, below. Record the measurements as a `D-nnn`, which is R4's
-   remaining half. Fix the report tool: it counts records left in a board's USB buffer before the
-   capture began (they looked like a 43-second outage), cuts keys at 19 characters, and can lose
-   the trailing fields of its widest line.
+   remaining half. The report tool's three faults are fixed (*Fix the bench report tool*): stale records before a
+   capture marker are dropped, keys may be 32 characters, and a cut line says so. That is proven
+   against a fake board only; the first capture on the boards is the real test.
 3. **Close step 4b:** switch the Hub off while `watch` runs and confirm no data within 500 ms.
 4. **Step 5: the Hub's RT on the Gauges,** on the simulated source first. The Gauge has to read its
    provisioned dictionary and key instead of the embedded demo dictionary, and the decisions below
@@ -205,7 +205,9 @@ Places where a test can pass while the code is wrong.
    not, which is why `flash_board.py` uses it.
 7. Opening an S3's built-in USB port with DTR and RTS low resets the chip; with pyserial's defaults
    it does not. The port also holds output while nobody reads it, so a capture can begin with stale
-   lines, even a stale ROM banner.
+   lines, even a stale ROM banner. `bench.py capture` now drains the port and waits for its own
+   `mark` echo; `--reset` types `reboot` after the marker instead of toggling DTR and RTS, so a hung
+   app needs resetting by hand.
 
 ## How the work was done
 

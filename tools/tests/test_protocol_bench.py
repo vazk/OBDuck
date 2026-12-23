@@ -9,13 +9,17 @@ The records' text format is pinned on the firmware side by bench_core_test; thes
 same lines.
 """
 
+import argparse
+import contextlib
 import functools
+import io
 import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import support  # noqa: F401  (puts tools/ on sys.path)
 
@@ -48,6 +52,10 @@ def stat_line(t, blocks=300, ring_drop=0, **counts):
     text = " ".join(f"{key}={value}" for key, value in fields.items())
     return (f"OBB1 stat t={t} role=B {text} ring_drop={ring_drop} heap_free=200000 "
             f"heap_min=190000 heap_blocks={blocks} heap_largest=100000 stack_rx=3000")
+
+
+def mark_line(t=45_000_000, role="B", token="5eedf00d5eedf00d"):
+    return f"OBB1 mark t={t} role={role} token={token}"
 
 
 def vec_lines(fail_class=None):
@@ -366,6 +374,260 @@ class ReportTests(unittest.TestCase):
                 for number, line in enumerate(handle, start=1):
                     self.assertFalse(line.rstrip("\n").endswith(" \\"),
                                      f"{name}:{number} continues a command onto another line")
+
+
+class CaptureMarkerTests(unittest.TestCase):
+    """A board's USB-Serial-JTAG port holds what the board printed while nobody read it, and a
+    capture opens on that. The report keeps nothing from before the board's echo of the
+    capture's marker, and never measures an interval across a marker."""
+
+    NAME = "60 Hz inter-arrival over the one-hour run"
+
+    @staticmethod
+    def held_lines():
+        # Role B booted and streamed while nobody listened. Its USB driver kept the first
+        # records and dropped the rest until the capture opened, 43 s later.
+        return [boot_line("B")] + [rx_line(2_000_000 + i * PERIOD_60HZ_US, i) for i in range(20)]
+
+    def test_records_held_from_before_the_capture_are_not_a_43_second_outage(self):
+        fresh = streaming_run(3601, start_us=45_000_000)[1:]
+        result = bench.evaluate(log_from(self.held_lines() + [mark_line()] + fresh))
+        entry = gate(result, self.NAME)
+        self.assertEqual(entry["verdict"], "PASS", entry)
+
+    def test_records_before_the_first_marker_are_dropped_and_counted(self):
+        fresh = [rx_line(45_000_000 + i * PERIOD_60HZ_US, 100 + i) for i in range(5)]
+        log = log_from(self.held_lines() + [mark_line()] + fresh)
+        self.assertEqual([len(segment.rx) for segment in log.segments], [5])
+        self.assertEqual(log.boots, [])
+        warnings = bench.evaluate(log)["warnings"]
+        self.assertTrue(any("21 records" in note for note in warnings), warnings)
+
+    def test_an_interval_never_spans_two_captures(self):
+        # Two captures appended to one file: the board ran on unheard between them.
+        first = [rx_line(2_000_000 + i * PERIOD_60HZ_US, i) for i in range(600)]
+        second = [rx_line(60_000_000 + i * PERIOD_60HZ_US, 5000 + i) for i in range(600)]
+        log = log_from([mark_line(t=1_000_000, token="aa")] + first + [mark_line(t=59_000_000, token="bb")] + second)
+        intervals = bench.rx_intervals(log)
+        self.assertEqual(len(intervals["segments"]), 2)
+        self.assertEqual(intervals["unexplained"], [])
+        self.assertLess(max(intervals["all"]), 20_000)
+
+    def test_a_log_without_a_marker_still_reports_and_says_stale_records_cannot_be_excluded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "b.log")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(streaming_run(5)) + "\n")
+            ran = subprocess.run([sys.executable, os.path.join(BENCH_DIR, "bench.py"), "report", path],
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertIn("no capture marker", ran.stdout)
+        self.assertIn("cannot be excluded", ran.stdout)
+        self.assertIn("60 Hz inter-arrival", ran.stdout)
+
+    def test_the_role_comes_from_the_marker_when_the_capture_saw_no_boot(self):
+        self.assertEqual(log_from([mark_line(role="A")]).role(), "A")
+
+    def test_after_a_marker_every_boot_is_a_restart_during_the_capture(self):
+        lines = [mark_line(), stat_line(5_000_000, rej_BAD_TAG=10, rej_REPLAY=12, rej_STALE_EPOCH=3,
+                                        rej_FOREIGN_PROJECT=4),
+                 boot_line("B").replace("reset=1", "reset=4")]
+        entry = gate(bench.evaluate(log_from(lines)), "Hostile inputs fail closed")
+        self.assertEqual(entry["verdict"], "FAIL", entry)
+        self.assertIn("reset reason 4", entry["detail"])
+
+
+class TruncatedRecordTests(unittest.TestCase):
+    """A line that did not fit its buffer on the board ends with `truncated=1`."""
+
+    CUT_STAT = ("OBB1 stat t=5000000 role=B rej_BAD_TAG=10 rej_REPLAY=12 rej_STALE_EPOCH=3 "
+                "rej_FOREIGN_PROJECT=4 truncated=1")
+
+    def test_a_record_cut_on_the_board_is_reported(self):
+        warnings = bench.evaluate(log_from([mark_line(), self.CUT_STAT]))["warnings"]
+        self.assertTrue(any("cut on the board" in note and "stat 1" in note for note in warnings), warnings)
+
+    def test_a_cut_final_stat_record_does_not_pass_the_fail_closed_gate(self):
+        # val_err and the other integrity counters were cut off, not zero.
+        entry = gate(bench.evaluate(log_from([mark_line(), self.CUT_STAT])), "Hostile inputs fail closed")
+        self.assertEqual(entry["verdict"], "NOT MEASURED", entry)
+        self.assertIn("cut", entry["detail"])
+
+    def test_every_key_the_firmware_writes_fits_the_key_bound(self):
+        header = support.read(os.path.join(BENCH_DIR, "components", "bench_core", "include", "obduck",
+                                           "bench", "records.hpp"))
+        bound = re.search(r"MAX_KEY_CHARS\s*=\s*(\d+)", header)
+        self.assertIsNotNone(bound, "records.hpp declares no MAX_KEY_CHARS")
+        source = support.read(os.path.join(BENCH_DIR, "firmware", "main", "bench_main.cpp"))
+        keys = re.findall(r"\.add(?:_unsigned|_text|_fixed|_hex)?\(\s*\"([^\"]+)\"", source)
+        self.assertGreater(len(keys), 50)
+        self.assertEqual([key for key in keys if len(key) > int(bound.group(1))], [])
+
+
+class FakeBoard:
+    """A bench board on its USB-Serial-JTAG port, as pyserial shows it to `capture`, and the
+    capture's clock. `held` is what the board queued while nobody read the port. Once the port
+    is open it sends `live`, one chunk every `period` seconds whatever the host does, and answers
+    `mark <token>` as the firmware does, `busy_s` later when its command task is busy, or
+    refuses it as an image older than the marker does. A read that finds nothing waits for the
+    next chunk or the port's timeout."""
+
+    def __init__(self, held=(), live=(), period=0.02, knows_mark=True, busy_s=0):
+        self.now = 1_767_000_000.0
+        self.timeout = 0.5
+        self.ready = [self.chunk(item) for item in held]
+        self.live = [self.chunk(item) for item in live]
+        self.period = period
+        self.next_live = self.now + period
+        self.knows_mark = knows_mark
+        self.busy_s = busy_s
+        self.answers = []
+        self.written = []
+
+    @staticmethod
+    def chunk(item):
+        return item if isinstance(item, bytes) else (item + "\n").encode("ascii")
+
+    def time(self):
+        return self.now
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now = self.now + seconds
+
+    def arrive(self):
+        while self.answers and self.answers[0][0] <= self.now:
+            self.ready.append(self.answers.pop(0)[1])
+        while self.live and self.next_live <= self.now:
+            self.ready.append(self.live.pop(0))
+            self.next_live = self.next_live + self.period
+
+    def read(self, size=1):
+        self.arrive()
+        if not self.ready:
+            limit = self.now + (self.timeout or 0)
+            if not self.live or self.next_live > limit:
+                self.now = limit
+                return b""
+            self.now = self.next_live
+            self.arrive()
+        self.now = self.now + 0.0005
+        return self.ready.pop(0)
+
+    def readline(self):
+        return self.read()
+
+    @property
+    def in_waiting(self):
+        self.arrive()
+        return sum(len(chunk) for chunk in self.ready)
+
+    def write(self, data):
+        self.written.append(bytes(data))
+        words = bytes(data).decode("ascii").split()
+        if words and words[0] == "mark":
+            if self.knows_mark:
+                answers = [b"OBB1 cmd t=1 result=OK\n", f"OBB1 mark t=2 role=B token={words[1]}\n".encode("ascii")]
+            else:
+                answers = [b"OBB1 cmd t=1 result=UNKNOWN_COMMAND\n"]
+            self.answers.extend((self.now + self.busy_s, answer) for answer in answers)
+            self.arrive()
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+def run_capture(board, reset=False, duration=40):
+    """`bench.py capture` against a FakeBoard: (exit status, the file it wrote, its stderr)."""
+    with tempfile.TemporaryDirectory() as directory:
+        out = os.path.join(directory, "capture.log")
+        args = argparse.Namespace(port="/dev/cu.fake", mac=None, out=out, duration=duration, reset=reset)
+        errors = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(bench, "open_port", lambda *_args, **_kwargs: board))
+            stack.enter_context(mock.patch.object(bench, "time", board))
+            stack.enter_context(mock.patch.object(bench.sys, "stdin", io.StringIO()))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(errors))
+            status = bench.command_capture(args)
+        text = support.read(out) if os.path.exists(out) else ""
+    return status, text, errors.getvalue()
+
+
+class CaptureTests(unittest.TestCase):
+    """What `capture` writes, from a board that held stale lines and streams fresh ones."""
+
+    HELD = (["ESP-ROM:esp32s3-20210327", "OBB1 boot t=900000 role=B reset=1 epoch=3"] +
+            [rx_line(2_000_000 + i * PERIOD_60HZ_US, i) for i in range(20)] +
+            [b"OBB1 rx t=2400000 e=1 c=2"])
+    LIVE = [rx_line(45_000_000 + i * PERIOD_60HZ_US, 2000 + i) for i in range(600)]
+
+    def assert_only_fresh(self, text):
+        lines = text.splitlines()
+        self.assertTrue(lines, "the capture wrote nothing")
+        self.assertEqual((bench.parse_record(lines[0]) or (None,))[0], "mark", lines[0])
+        self.assertNotIn("ESP-ROM", text)
+        self.assertNotIn("t=900000 ", text)
+        log = bench.load_lines(lines)
+        times = [int(record["t"]) for segment in log.segments for record in segment.rx]
+        self.assertTrue(times)
+        self.assertGreaterEqual(min(times), 45_000_000)
+        self.assertIn(self.LIVE[-1], text)
+
+    def test_a_capture_writes_nothing_the_board_held_from_before_it_opened(self):
+        status, text, _ = run_capture(FakeBoard(self.HELD, self.LIVE))
+        self.assertEqual(status, 0)
+        self.assert_only_fresh(text)
+
+    def test_the_marker_alone_keeps_out_held_lines_when_the_drain_ends_early(self):
+        # A streaming board is never quiet, so the drain stops at its limit; here, at once.
+        with mock.patch.object(bench, "DRAIN_LIMIT_S", 0, create=True):
+            status, text, _ = run_capture(FakeBoard(self.HELD, self.LIVE))
+        self.assertEqual(status, 0)
+        self.assert_only_fresh(text)
+
+    def test_a_line_split_across_reads_is_written_whole(self):
+        # readline() returned at its timeout half way through a line; the rest came next.
+        live = [b"OBB1 rx t=100 e=1 c=", "7 sz=65 topic=1 g=1 tus=100 open=1 dec=1 val=1 rssi=-40 ok=1",
+                rx_line(16767, 8)]
+        status, text, _ = run_capture(FakeBoard((), live, period=1.0), duration=10)
+        self.assertEqual(status, 0)
+        self.assertIn("OBB1 rx t=100 e=1 c=7 sz=65 topic=1 g=1 tus=100 open=1 dec=1 val=1 rssi=-40 ok=1\n",
+                      text)
+        rx = [record for segment in bench.load_lines(text.splitlines()).segments for record in segment.rx]
+        self.assertEqual([(record.get("c"), record.get("ok")) for record in rx], [("7", "1"), ("8", "1")])
+
+    def test_a_board_that_does_not_know_the_marker_is_captured_with_a_warning(self):
+        status, text, errors = run_capture(FakeBoard((), self.LIVE, knows_mark=False))
+        self.assertEqual(status, 0)
+        self.assertIn("marker", errors)
+        self.assertIn("UNKNOWN_COMMAND", errors)
+        self.assertIn(self.LIVE[-1], text)
+        self.assertNotIn("OBB1 mark", text)
+
+    def test_a_marker_echoed_late_is_kept_and_said_to_cut_off_what_came_before_it(self):
+        # The board was in a sweep when the capture opened; the echo came 8 s later.
+        status, text, errors = run_capture(FakeBoard((), self.LIVE, busy_s=8))
+        self.assertEqual(status, 0)
+        self.assertIn("had not echoed", errors)
+        self.assertIn("echoed the capture marker late", errors)
+        log = bench.load_lines(text.splitlines())
+        self.assertEqual(len(log.marks), 1)
+        self.assertGreater(log.discarded, 0)
+        self.assertIn(self.LIVE[-1], text)
+
+    def test_reset_restarts_the_board_after_its_marker_so_the_boot_record_is_kept(self):
+        board = FakeBoard((), self.LIVE)
+        run_capture(board, reset=True)
+        self.assertEqual(len(board.written), 2, board.written)
+        self.assertTrue(board.written[0].startswith(b"mark "), board.written)
+        self.assertEqual(board.written[1], b"reboot\n")
 
 
 class ProductIsolationTests(unittest.TestCase):

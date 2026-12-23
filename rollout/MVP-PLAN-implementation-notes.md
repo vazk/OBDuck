@@ -2833,6 +2833,27 @@ The stream-ID rule (high bit by logical address) assumes each peer knows the oth
 address. On the radio it does, from the frame header. In the provisioning bundle a Gauge has
 none: the step-5 decision in the handover's open decisions.
 
+## The bench report tool's three faults — 2026-12-23
+
+Fixed by an agent in its own worktree, every new test seen failing first (*Fix the bench report tool: stale records, cut keys, split lines*).
+
+- **Stale records.** ESP-IDF 5.5.5's USB-Serial-JTAG path keeps the oldest ~4 KB a board printed
+  while nobody read the port, then drops bytes. The capture now drains until the port is quiet,
+  sends `mark <token>`, and writes nothing until the board echoes it. The report drops records
+  before a log's first marker and starts a new stretch at each one. The 43-second case fails the
+  gate before the fix and passes after.
+- **Cut keys.** Only the numeric adds capped a key at 19 characters. Keys may now be 32; a longer
+  one is refused whole and the line is marked cut. The refusal counters come from
+  `add_reject_counts()`.
+- **Lost fields.** `LineBuilder` dropped a piece that did not fit, then kept appending. Each pair
+  now goes in whole or not at all, and a cut line ends `truncated=1`. If role B's last stat line
+  is cut, the fail-closed gate is NOT MEASURED, not a pass on missing zeros. On the host, a
+  `LineReader` joins partial reads.
+
+Not covered: if the board's 4 KB buffer stays full for 50 ms, ESP-IDF drops bytes, perhaps a
+newline, which would glue two records into one line, and the report does not detect that yet.
+`ring_drop` still counts since boot, not since the marker. Nothing here has run on a board.
+
 ## Cross-cutting issues and things needing attention
 
 ### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20

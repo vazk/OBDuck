@@ -85,11 +85,18 @@ second program opening the same port would take some of the board's lines.
 . ~/esp/esp-idf-v5.5.5/export.sh && python tools/protocol_bench/bench.py capture --mac 28:84:85:b0:8a:e4 --out bench-b.log
 ```
 
-The capture opens the port with pyserial's defaults, which leaves the board running. `--reset`
-opens it with DTR and RTS low instead, which restarts the board's application, so the capture
-starts at a `boot` record. Every ten seconds the capture prints how many records of each type
-it has seen. Ctrl-C stops it. `bench.py ports` lists the Espressif ports with their serial
-numbers; `bench.py send` sends one command to a board nobody is capturing.
+The capture opens the port with pyserial's defaults, which leaves the board running. A board's
+port holds what the board printed while nobody read it, from as long ago as its boot, and hands
+it over when a capture opens. So the capture first reads and drops whatever arrives until the
+port has been quiet for half a second (three seconds at most: a streaming board is never
+quiet), then sends
+`mark <token>` with a fresh token, and writes nothing until the board echoes it in a `mark`
+record. A board that refuses the marker (a bench image older than `mark`) or has not echoed it
+after five seconds (busy with a sweep, a heap window or the microbenchmarks) is captured
+without one, with a warning. `--reset` then types `reboot`, so the capture continues at a
+`boot` record. Every ten seconds the capture prints how many records of each type it has seen.
+Ctrl-C stops it. `bench.py ports` lists the Espressif ports with their serial numbers;
+`bench.py send` sends one command to a board nobody is capturing.
 
 ## The sessions
 
@@ -157,6 +164,12 @@ python3 tools/protocol_bench/bench.py report bench-b.log --tx bench-a.log
 
 `--json` gives the same as JSON. The command exits 1 when any gate fails.
 
+The report keeps nothing before a capture's first marker and never measures an interval across
+a marker, since the capture heard nothing in between. It reads a capture with no marker, from
+an older `bench.py`, whole, and warns that records the board held from before the capture
+cannot be excluded: they show as one long false gap. It also warns of any record cut on the
+board.
+
 ## What the report judges
 
 | Gate | From | Verdict |
@@ -184,7 +197,8 @@ microbenchmark table, the sweep and the scan — is the material for the decisio
 
 One line each, `OBB1 <type> key=value ...`. Times are microseconds since the board booted;
 latencies are nanoseconds from the CPU cycle counter at 160 MHz. Everything else on the port is
-log and is skipped.
+log and is skipped. Keys are at most 32 characters. A record that does not fit its line ends
+after its last whole pair with `truncated=1`; it is never cut silently.
 
 | Type | Board | Key fields |
 |---|---|---|
@@ -202,6 +216,7 @@ log and is skipped.
 | `scan`, `sweep` | both | the channel pre-screen |
 | `persist_reset` | both | the boot that persisted its epoch and restarted before sending |
 | `cmd` | both | the result of parsing a typed command |
+| `mark` | both | `t role token`: the echo of the capture's marker |
 
 `components/bench_core/test/bench_core_test.cpp` pins the per-frame formats, and
 `tools/tests/test_protocol_bench.py` parses them.

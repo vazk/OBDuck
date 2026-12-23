@@ -15,15 +15,23 @@ why: a gate the run did not exercise is never reported as passing.
 Record format: one line per record, `OBB1 <type> key=value ...`, as
 tools/protocol_bench/components/bench_core/src/records.cpp writes it. Lines that are not
 records - the ROM banner, ESP-IDF log lines - are skipped. Times are the board's microseconds
-since boot; latencies are nanoseconds.
+since boot; latencies are nanoseconds. A record that did not fit its line on the board ends
+with `truncated=1`.
+
+A board's port holds what the board printed while nobody read it, and hands it over when a
+capture opens. So `capture` starts with a marker the board echoes, and nothing before the
+echo is kept: not by `capture`, and not by `report`, which also never measures an interval
+across a marker.
 
 `report` needs only the standard library. `capture`, `send` and `ports` need pyserial, which
 ESP-IDF's Python has: run them in a shell where export.sh has been sourced.
 """
 
 import argparse
+import collections
 import json
 import os
+import secrets
 import sys
 import time
 
@@ -49,6 +57,19 @@ INTEGRITY_COUNTERS = ("val_err", "age_err", "bind_err", "struct_err")
 PASS = "PASS"
 FAIL = "FAIL"
 NOT_MEASURED = "NOT MEASURED"
+
+# The capture's start. A board's USB-Serial-JTAG port holds what the board printed while nobody
+# read it - the 4 KB its driver buffers, from as long ago as its boot, even a ROM banner - and
+# hands it over when a capture opens. The capture reads and drops whatever arrives until the
+# port has been quiet for DRAIN_QUIET_S, or for DRAIN_LIMIT_S at most: a streaming board is
+# never quiet. Then it sends `mark <token>`, a fresh token each time, and drops every line until
+# the board echoes it, so nothing it writes is older than the echo.
+READ_TIMEOUT_S = 0.5
+DRAIN_QUIET_S = 0.5
+DRAIN_LIMIT_S = 3.0
+MARK_WAIT_S = 5.0
+# Longer than any record: a line still without its end at this length is passed on as it is.
+MAX_LINE_BYTES = 8192
 
 
 # ---------------------------------------------------------------------------------------
@@ -82,7 +103,8 @@ def as_int(fields, key, default=None):
 
 
 class Segment:
-    """Everything between two boot records of one board: its clock starts again at a boot."""
+    """An unbroken stretch of one board's records: from a boot, where its clock starts again, or
+    from a capture marker, before which the capture heard nothing the board said."""
 
     def __init__(self, boot):
         self.boot = boot
@@ -91,9 +113,20 @@ class Segment:
 
 
 class BenchLog:
-    """The records of one board's capture, grouped by boot."""
+    """The records of one board's capture, grouped by boot and by capture marker.
+
+    Everything before the first marker may have waited on the board from before anyone
+    listened, so it is dropped and counted in `discarded`. A log with no marker, from an older
+    capture, is read whole, and `evaluate` warns that stale records could not be excluded."""
 
     def __init__(self):
+        self.marks = []
+        self.discarded = 0
+        self.clear()
+
+    def clear(self):
+        self.record_count = 0
+        self.truncated = []
         self.boots = []
         self.segments = []
         self.tx = []
@@ -118,6 +151,16 @@ class BenchLog:
         if record is None:
             return
         kind, fields = record
+        if kind == "mark":
+            if not self.marks:
+                self.discarded = self.record_count
+                self.clear()
+            self.marks.append(fields)
+            self.segments.append(Segment(None))
+            return
+        self.record_count = self.record_count + 1
+        if fields.get("truncated") == "1":
+            self.truncated.append(kind)
         if kind == "boot":
             self.boots.append(fields)
             self.segments.append(Segment(fields))
@@ -150,18 +193,22 @@ class BenchLog:
             self.persist_resets.append(fields)
 
     def role(self):
-        for boot in self.boots:
-            if "role" in boot:
-                return boot["role"]
+        for record in self.boots + self.marks:
+            if "role" in record:
+                return record["role"]
         return None
 
 
-def load(path):
+def load_lines(lines):
     log = BenchLog()
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
-        for line in handle:
-            log.feed(line)
+    for line in lines:
+        log.feed(line)
     return log
+
+
+def load(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        return load_lines(handle)
 
 
 # ---------------------------------------------------------------------------------------
@@ -473,13 +520,19 @@ def gate_fail_closed(rx_log):
         value = as_int(final, counter, 0) or 0
         if value:
             problems.append(f"{counter}={value}")
-    for boot in rx_log.boots[1:]:
+    # A marked capture begins at its marker, so every boot after it is a restart during the
+    # capture; an unmarked one is taken to begin at its first boot.
+    restarts = rx_log.boots if rx_log.marks else rx_log.boots[1:]
+    for boot in restarts:
         if boot.get("reset") not in EXPECTED_RESETS:
             problems.append(f"role B restarted with reset reason {boot.get('reset')}")
     detail = ("ctl's unknown-critical input waits for the ctl transport (D-074), not built yet; "
               + ", ".join(f"{reason} {count}" for reason, count in counts.items()))
     if problems:
         return gate(name, FAIL, detail="; ".join(problems) + "; " + detail)
+    if final.get("truncated") == "1":
+        return gate(name, NOT_MEASURED, detail="role B's last stat record was cut on the board, so a "
+                    "counter missing from it is unknown, not zero; " + detail)
     unexercised = [reason for reason, count in counts.items() if count == 0]
     if unexercised:
         return gate(name, NOT_MEASURED, detail=f"never injected: {', '.join(unexercised)}; " + detail)
@@ -544,6 +597,25 @@ def sections(rx_log, tx_log):
     return result
 
 
+def capture_warnings(rx_log, tx_log):
+    """What the reader needs before trusting the gates: records the capture could not vouch for."""
+    notes = []
+    for label, log in (("rx", rx_log), ("tx", tx_log)):
+        if log is None:
+            continue
+        name = f"role {log.role()}'s capture" if log.role() else f"the {label} capture"
+        if not log.marks:
+            notes.append(f"{name} has no capture marker, so records the board held from before the "
+                         "capture began cannot be excluded; they would show as one long false gap")
+        elif log.discarded:
+            notes.append(f"{name}: {log.discarded} records before its first capture marker were dropped")
+        if log.truncated:
+            kinds = ", ".join(f"{kind} {count}" for kind, count
+                              in sorted(collections.Counter(log.truncated).items()))
+            notes.append(f"{name}: records cut on the board, their trailing fields missing: {kinds}")
+    return notes
+
+
 def evaluate(rx_log, tx_log=None):
     cases = microbench_cases(rx_log, tx_log)
     gates = [
@@ -558,11 +630,15 @@ def evaluate(rx_log, tx_log=None):
         gate_vectors(tx_log, "A"),
         gate_fail_closed(rx_log),
     ]
-    return {"gates": gates, "sections": sections(rx_log, tx_log)}
+    return {"gates": gates, "warnings": capture_warnings(rx_log, tx_log), "sections": sections(rx_log, tx_log)}
 
 
 def render(result):
     lines = ["Protocol bench acceptance gates (rollout/PROTOCOL-BENCH.md)", ""]
+    if result["warnings"]:
+        lines.append("Warnings")
+        lines.extend(f"  {note}" for note in result["warnings"])
+        lines.append("")
     width = max(len(entry["name"]) for entry in result["gates"])
     for entry in result["gates"]:
         lines.append(f"  {entry['verdict']:<13} {entry['name']:<{width}}  {entry['value']}")
@@ -596,19 +672,67 @@ def find_port(mac):
     return plan[1]
 
 
-def open_port(device, reset):
+def open_port(device):
+    """The port with pyserial's defaults, which leave the board running."""
     import serial
     port = serial.Serial()
     port.port = device
     port.baudrate = 115200
-    port.timeout = 0.5
-    if reset:
-        # On the S3's USB-Serial-JTAG port, opening with DTR and RTS low restarts the chip
-        # into its application. Opened with pyserial's defaults it keeps running.
-        port.dtr = False
-        port.rts = False
+    port.timeout = READ_TIMEOUT_S
     port.open()
     return port
+
+
+class LineReader:
+    """Whole lines from a port. readline() returns at its timeout with whatever it has, which
+    can be half a line; that half is kept and joined to the rest, never passed on as a line of
+    its own, whose remainder would lack the OBB1 prefix and be dropped."""
+
+    def __init__(self, port):
+        self.port = port
+        self.partial = b""
+
+    def readline(self):
+        """The next whole line without its ending, or None when the read ended first."""
+        raw = self.port.readline()
+        if not raw:
+            return None
+        self.partial = self.partial + raw
+        if not self.partial.endswith(b"\n") and len(self.partial) < MAX_LINE_BYTES:
+            return None
+        raw, self.partial = self.partial, b""
+        return raw.decode("utf-8", errors="replace").rstrip("\r\n")
+
+
+def drain(port):
+    """Reads and drops what the board queued before the port opened (see DRAIN_QUIET_S). A read
+    takes what is waiting, or waits one read timeout for a byte."""
+    started = time.monotonic()
+    heard = started
+    while time.monotonic() - heard < DRAIN_QUIET_S and time.monotonic() - started < DRAIN_LIMIT_S:
+        if port.read(max(1, port.in_waiting)):
+            heard = time.monotonic()
+
+
+def await_marker(port, reader, token):
+    """Sends `mark <token>` and drops every line until the board echoes it. (echo, None), or
+    (None, why) when the board refused the command or had not echoed it after MARK_WAIT_S."""
+    port.write(f"mark {token}\n".encode("ascii"))
+    port.flush()
+    deadline = time.monotonic() + MARK_WAIT_S
+    while time.monotonic() < deadline:
+        text = reader.readline()
+        record = parse_record(text) if text is not None else None
+        if record is None:
+            continue
+        kind, fields = record
+        if kind == "mark" and fields.get("token") == token:
+            return text, None
+        if kind == "cmd" and fields.get("result") != "OK":
+            return None, (f"the board refused the capture marker ({fields.get('result')}): its bench "
+                          "image is older than `mark`")
+    return None, (f"the board had not echoed the capture marker after {MARK_WAIT_S:.0f} s: busy with a "
+                  "sweep, a heap window or the microbenchmarks, or not the bench")
 
 
 def forward_typed_commands(port):
@@ -626,7 +750,18 @@ def command_capture(args):
     device = args.port or find_port(args.mac)
     if device is None:
         return 2
-    port = open_port(device, args.reset)
+    port = open_port(device)
+    reader = LineReader(port)
+    drain(port)
+    token = secrets.token_hex(8)
+    echo, problem = await_marker(port, reader, token)
+    if problem is not None:
+        print(f"warning: {problem}. Capturing without a marker: records the board held from before "
+              "the capture cannot be excluded, and `report` will say so.", file=sys.stderr, flush=True)
+    if args.reset:
+        # After the marker, so the boot record that follows is kept.
+        port.write(b"reboot\n")
+        port.flush()
     if sys.stdin is not None and sys.stdin.isatty():
         import threading
         threading.Thread(target=forward_typed_commands, args=(port,), daemon=True).start()
@@ -634,16 +769,20 @@ def command_capture(args):
     counts = {}
     last_note = time.time()
     with open(args.out, "a", encoding="utf-8") as out:
+        if echo is not None:
+            out.write(f"@{time.time():.3f} {echo}\n")
         try:
             while deadline is None or time.time() < deadline:
-                raw = port.readline()
-                if not raw:
+                text = reader.readline()
+                if text is None:
                     continue
-                text = raw.decode("utf-8", errors="replace").rstrip("\r\n")
                 out.write(f"@{time.time():.3f} {text}\n")
                 record = parse_record(text)
                 if record is not None:
                     counts[record[0]] = counts.get(record[0], 0) + 1
+                    if echo is None and record[0] == "mark" and record[1].get("token") == token:
+                        print("note: the board echoed the capture marker late. In a file with no earlier "
+                              "marker, `report` drops every line before it.", file=sys.stderr, flush=True)
                 if time.time() - last_note >= 10:
                     out.flush()
                     last_note = time.time()
@@ -659,14 +798,15 @@ def command_send(args):
     device = args.port or find_port(args.mac)
     if device is None:
         return 2
-    port = open_port(device, False)
+    port = open_port(device)
+    reader = LineReader(port)
     port.write((args.command.strip() + "\n").encode("ascii"))
     port.flush()
     deadline = time.time() + args.wait
     while time.time() < deadline:
-        raw = port.readline()
-        if raw and RECORD_PREFIX in raw.decode("utf-8", errors="replace"):
-            print(raw.decode("utf-8", errors="replace").rstrip("\r\n"))
+        text = reader.readline()
+        if text is not None and RECORD_PREFIX in text:
+            print(text)
     port.close()
     return 0
 
@@ -708,7 +848,8 @@ def main(argv=None):
     capture.add_argument("--port", help="the port, when not found by MAC")
     capture.add_argument("--out", required=True)
     capture.add_argument("--duration", type=float, default=0, help="seconds; 0 runs until Ctrl-C")
-    capture.add_argument("--reset", action="store_true", help="restart the board's application on open")
+    capture.add_argument("--reset", action="store_true", help="restart the board's application once "
+                         "its marker is echoed, by typing `reboot`")
     capture.set_defaults(handler=command_capture)
 
     send = commands.add_parser("send", help="send one console command to a board that is not "

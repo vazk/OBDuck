@@ -65,6 +65,21 @@ bool parse_number(const char* text, uint32_t& value_out) {
     return true;
 }
 
+bool valid_token(const char* text) {
+    const std::size_t length = std::strlen(text);
+    if (length == 0 || length > MAX_MARK_TOKEN_CHARS) {
+        return false;
+    }
+    for (const char* cursor = text; *cursor != '\0'; cursor = cursor + 1) {
+        const char ch = *cursor;
+        const bool letter = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+        if (!letter && (ch < '0' || ch > '9')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 const char* parse_result_name(ParseResult result) {
@@ -195,6 +210,15 @@ ParseResult parse_command(const char* line, Command& command_out) {
             return ParseResult::BAD_ARGUMENT;
         }
         command_out.kind = CommandKind::HEAP;
+        return ParseResult::OK;
+    }
+
+    if (std::strcmp(verb, "mark") == 0) {
+        if (count != 2 || !valid_token(first)) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        std::memcpy(command_out.token, first, std::strlen(first) + 1);
+        command_out.kind = CommandKind::MARK;
         return ParseResult::OK;
     }
 

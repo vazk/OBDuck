@@ -16,16 +16,16 @@ Packages are numbered in the order of the handover's *What is left*. WP1 is in
 **Report-tool fixes** (`tools/protocol_bench`). Do these before WP1's bench work, which edits
 the same files.
 
-- [ ] **Records from before the capture.** `command_capture` writes every line it reads,
+- [x] **Records from before the capture.** `command_capture` writes every line it reads,
   including lines the board queued before anyone listened. Those stale `rx` records land in
   the same segment as fresh ones, and `rx_intervals` measures one long false gap: the
   "43-second outage". Fix: the capture sends a marker command on open and drops everything
   before the board echoes it. Test with a log that starts with stale lines.
-- [ ] **Keys cut at 19 characters.** `records.cpp` copies a key only while `position < 20`,
+- [x] **Keys cut at 19 characters.** `records.cpp` copies a key only while `position < 20`,
   so `rej_INCOMPATIBLE_MAJOR` leaves the board as `rej_INCOMPATIBLE_MA`. Fix: a key bound
   that fits the longest key with room to spare, and a `bench_core` test that uses the longest
   real key.
-- [ ] **Lost trailing fields.** Two candidates:
+- [x] **Lost trailing fields.** Two candidates:
   - `LineBuilder::append` drops text that does not fit, and `print_builder` never checks
     `truncated()`;
   - `bench.py` reads with a 0.5 s timeout, so `readline()` can return half a line. The rest

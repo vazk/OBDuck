@@ -16,11 +16,15 @@
 //                               restarts again before sending anything
 //   reboot                      both: restart now
 //   status                      both: print a stat record now
+//   mark <token>                both: echo the token in a `mark` record. bench.py's capture
+//                               sends one on opening the port and keeps nothing before the
+//                               echo: the port holds what the board printed while unread
 //   help
 
 #include "obduck/bench/bench.hpp"
 #include "obduck/bench/fault_link.hpp"
 
+#include <cstddef>
 #include <cstdint>
 
 namespace obduck {
@@ -39,8 +43,12 @@ enum class CommandKind : uint8_t {
     RESET_AFTER_PERSIST,
     REBOOT,
     STATUS,
-    HELP
+    HELP,
+    MARK
 };
+
+// `mark`'s token: 1 to 16 letters and digits, so its echo is one `token=` word.
+constexpr std::size_t MAX_MARK_TOKEN_CHARS = 16;
 
 struct Command {
     CommandKind kind = CommandKind::HELP;
@@ -52,6 +60,8 @@ struct Command {
     FaultMode fault = FaultMode::NONE;
     // FAULT foreign: another project's frames, from a second session.
     bool foreign = false;
+    // MARK: the token, NUL-terminated.
+    char token[MAX_MARK_TOKEN_CHARS + 1] = {};
 };
 
 enum class ParseResult : uint8_t { OK = 0, EMPTY = 1, UNKNOWN_COMMAND = 2, BAD_ARGUMENT = 3 };

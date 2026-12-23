@@ -120,6 +120,7 @@ void print_line(const char* line, std::size_t length) {
 }
 
 void print_builder(bench::LineBuilder& builder, char* line) {
+    // A line that did not fit is never cut silently: finish() ends it with `truncated=1`.
     const std::size_t length = builder.finish();
     print_line(line, length);
 }
@@ -595,12 +596,7 @@ void print_stat_b() {
         .add_unsigned("acc_pb", counters.accepted_project_beacons)
         .add_unsigned("acc_sb", counters.accepted_status_beacons)
         .add_unsigned("ignored_kind", counters.ignored_beacon_kinds);
-    for (std::size_t reason = 0; reason < radio_session::REJECT_REASON_COUNT; reason = reason + 1) {
-        char key[32] = "rej_";
-        std::strncat(key, radio_session::reject_reason_name(static_cast<radio_session::RejectReason>(reason)),
-                     sizeof(key) - 5);
-        builder.add_unsigned(key, counters.rejected[reason]);
-    }
+    bench::add_reject_counts(builder, counters);
     builder.add_unsigned("gaps", totals.sequence_gaps)
         .add_unsigned("missing", totals.missing_frames)
         .add_unsigned("maxgap", totals.largest_gap)
@@ -816,6 +812,7 @@ void print_help() {
         "OBB1 help rate <hz> | shape telemetry|zero|one|eight|sixteen|sixteen3|worst|max | stream on|off\n",
         "OBB1 help fault none|drop|corrupt|duplicate|replay|stale|foreign [every]\n",
         "OBB1 help bench [n] | heap [s] | vectors | scan | sweep | reset-after-persist | reboot | status\n",
+        "OBB1 help mark <token>: echo it in a mark record; bench.py's capture keeps nothing before it\n",
     };
     for (const char* text : LINES) {
         print_line(text, std::strlen(text));
@@ -883,6 +880,14 @@ void command_task(void*) {
             case bench::CommandKind::HELP:
                 print_help();
                 break;
+            case bench::CommandKind::MARK: {
+                // The capture's marker: bench.py keeps nothing it read before this record, so
+                // nothing the port held from before the capture opened is counted.
+                bench::LineBuilder mark(line, sizeof(line), "mark");
+                mark.add("t", esp_timer_get_time()).add_text("role", ROLE_A ? "A" : "B").add_text("token", command.token);
+                print_builder(mark, line);
+                break;
+            }
             case bench::CommandKind::SWEEP:
                 if (ROLE_A) {
                     xQueueSend(g_commands, &command, 0);

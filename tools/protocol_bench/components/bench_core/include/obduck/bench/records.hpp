@@ -9,18 +9,30 @@
 //
 // Times are microseconds since the board booted, on esp_timer. Stage latencies are
 // nanoseconds, from the CPU cycle counter.
+//
+// A line that does not fit its buffer is never cut silently: it ends after its last whole
+// pair, with `truncated=1`.
 
 #include <cstddef>
 #include <cstdint>
 
 namespace obduck {
+namespace radio_session {
+struct Counters;
+}
+
 namespace bench {
 
 constexpr const char* RECORD_PREFIX = "OBB1";
 
 // Long enough for any record below; a record that would not fit is cut at a key boundary
-// by the formatter, never mid-number.
+// by the formatter, never mid-number, and marked `truncated=1`.
 constexpr std::size_t RECORD_LINE_BYTES = 320;
+
+// The longest key a record may carry. The longest the firmware writes is
+// `rej_INCOMPATIBLE_MAJOR`, 22 characters. A longer key is refused whole, which cuts the line
+// there, rather than written shortened: a shortened key names another field, or none.
+constexpr std::size_t MAX_KEY_CHARS = 32;
 
 enum class RecordKind : uint8_t {
     // Role A, one per protected frame handed to the link.
@@ -71,6 +83,10 @@ std::size_t format_record(const Record& record, char* out, std::size_t capacity)
 // A line builder for the records that are not per frame: boot, stat, vec, mb, sweep, scan,
 // mode. Appends `key=value` pairs; never writes past `capacity` and always leaves a
 // NUL-terminated line.
+//
+// Each pair goes in whole or not at all. The first pair that does not fit, or whose key is
+// longer than MAX_KEY_CHARS, ends the line: nothing after it is added, and finish() appends
+// `truncated=1`, for which room is always kept.
 class LineBuilder {
 public:
     LineBuilder(char* out, std::size_t capacity, const char* type);
@@ -82,7 +98,8 @@ public:
     LineBuilder& add_fixed(const char* key, int64_t value, uint32_t scale, int decimals);
     LineBuilder& add_hex(const char* key, const uint8_t* bytes, std::size_t length);
 
-    // Appends '\n' and returns the line length.
+    // Appends `truncated=1` if the line was cut, then '\n', and returns the line length: 0
+    // when `capacity` cannot hold even the record type and that mark.
     std::size_t finish();
 
     bool truncated() const {
@@ -90,13 +107,21 @@ public:
     }
 
 private:
+    bool begin_pair(const char* key);
     void append(const char* text);
+    void cut();
 
     char* out_;
     std::size_t capacity_;
     std::size_t length_ = 0;
+    // Where the pair being written began: a pair that does not fit is taken back to here.
+    std::size_t pair_start_ = 0;
     bool truncated_ = false;
 };
+
+// stat's refusal counters: one `rej_<REASON>=n` per radio_session::RejectReason, in order.
+// Their keys are the longest any record carries.
+void add_reject_counts(LineBuilder& line, const radio_session::Counters& counters);
 
 }  // namespace bench
 }  // namespace obduck

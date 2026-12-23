@@ -230,13 +230,85 @@ OBDUCK_TEST(a_line_builder_writes_fixed_point_negatives_and_hex_and_never_overru
     OBDUCK_CHECK_EQ(std::string(line), std::string("OBB1 mb us=12.345 neg=-1.5 i=-7 mac=44bd0a\n"));
     OBDUCK_CHECK(!builder.truncated());
 
-    char tiny[20] = {};
+    char tiny[40] = {};
     obduck::bench::LineBuilder small(tiny, sizeof(tiny), "stat");
     small.add_unsigned("aaaaaaaaaa", 123456789);
     const std::size_t length = small.finish();
     OBDUCK_CHECK(small.truncated());
     OBDUCK_CHECK(length < sizeof(tiny));
     OBDUCK_CHECK_EQ(tiny[length - 1], '\n');
+    OBDUCK_CHECK_EQ(std::string(tiny), std::string("OBB1 stat truncated=1\n"));
+}
+
+OBDUCK_TEST(the_longest_key_the_firmware_writes_leaves_the_board_whole) {
+    // stat's refusal counters are `rej_` and a RejectReason's name; INCOMPATIBLE_MAJOR's is the
+    // longest key any record carries, and bench.py asks for it by its full name.
+    char line[obduck::bench::RECORD_LINE_BYTES] = {};
+    obduck::bench::LineBuilder builder(line, sizeof(line), "stat");
+    builder.add_unsigned("rej_INCOMPATIBLE_MAJOR", 3)
+        .add("rej_INCOMPATIBLE_MAJOR", -3)
+        .add_fixed("rej_INCOMPATIBLE_MAJOR", 1500, 1000, 1)
+        .add_text("rej_INCOMPATIBLE_MAJOR", "x");
+    builder.finish();
+    OBDUCK_CHECK(!builder.truncated());
+    OBDUCK_CHECK_EQ(std::string(line), std::string("OBB1 stat rej_INCOMPATIBLE_MAJOR=3 rej_INCOMPATIBLE_MAJOR=-3 "
+                                                   "rej_INCOMPATIBLE_MAJOR=1.5 rej_INCOMPATIBLE_MAJOR=x\n"));
+}
+
+OBDUCK_TEST(every_refusal_counter_reaches_the_stat_record_under_its_full_name) {
+    // Through the function print_stat_b calls, into a buffer the size of its line.
+    obduck::radio_session::Counters counters;
+    for (std::size_t reason = 0; reason < obduck::radio_session::REJECT_REASON_COUNT; reason = reason + 1) {
+        counters.rejected[reason] = 4000000000u + static_cast<uint32_t>(reason);
+    }
+    char line[1024] = {};
+    obduck::bench::LineBuilder builder(line, sizeof(line), "stat");
+    obduck::bench::add_reject_counts(builder, counters);
+    builder.add_unsigned("gaps", 0);
+    builder.finish();
+    OBDUCK_CHECK(!builder.truncated());
+    const std::string text(line);
+    for (std::size_t reason = 0; reason < obduck::radio_session::REJECT_REASON_COUNT; reason = reason + 1) {
+        const std::string key =
+            std::string("rej_") + obduck::radio_session::reject_reason_name(static_cast<RejectReason>(reason));
+        OBDUCK_CHECK(key.size() <= obduck::bench::MAX_KEY_CHARS);
+        const std::string pair = " " + key + "=" + std::to_string(4000000000u + reason) + " ";
+        OBDUCK_CHECK(text.find(pair) != std::string::npos);
+    }
+    OBDUCK_CHECK(text.find(" rej_INCOMPATIBLE_MAJOR=4000000003 ") != std::string::npos);
+}
+
+OBDUCK_TEST(a_key_longer_than_the_bound_is_refused_whole_not_shortened) {
+    // A shortened key names another field, or none: the line ends before it, and says so.
+    const char* too_long = "a_key_of_thirty_three_characters_";
+    OBDUCK_CHECK_EQ(std::strlen(too_long), obduck::bench::MAX_KEY_CHARS + 1);
+    char line[obduck::bench::RECORD_LINE_BYTES] = {};
+    obduck::bench::LineBuilder builder(line, sizeof(line), "stat");
+    builder.add_unsigned("t", 5).add_unsigned(too_long, 1).add_unsigned("ok", 1);
+    builder.finish();
+    OBDUCK_CHECK(builder.truncated());
+    OBDUCK_CHECK_EQ(std::string(line), std::string("OBB1 stat t=5 truncated=1\n"));
+}
+
+OBDUCK_TEST(a_line_that_does_not_fit_ends_at_a_whole_pair_and_says_it_was_cut) {
+    // The per-second stat lines are the widest. One that outgrows its buffer keeps every pair
+    // that fitted whole and ends with `truncated=1`, so bench.py never takes it for complete.
+    char line[64] = {};
+    obduck::bench::LineBuilder builder(line, sizeof(line), "stat");
+    builder.add_unsigned("link_rx", 123456).add_text("role", "B").add_unsigned("heap_largest", 4294967295u);
+    const std::size_t length = builder.finish();
+    OBDUCK_CHECK(builder.truncated());
+    OBDUCK_CHECK_EQ(std::string(line, length), std::string("OBB1 stat link_rx=123456 role=B truncated=1\n"));
+}
+
+OBDUCK_TEST(a_pair_that_does_not_fit_leaves_no_part_of_itself_and_nothing_after_it) {
+    // Not `first=` with its value missing, and no shorter pair slipped in after the gap.
+    char line[48] = {};
+    obduck::bench::LineBuilder builder(line, sizeof(line), "vec");
+    builder.add_unsigned("class", 3).add_text("first", "radio_rt_body_v1_sixteen_values_full").add_unsigned("fail", 0);
+    builder.finish();
+    OBDUCK_CHECK(builder.truncated());
+    OBDUCK_CHECK_EQ(std::string(line), std::string("OBB1 vec class=3 truncated=1\n"));
 }
 
 OBDUCK_TEST(the_ring_keeps_order_and_counts_what_it_drops) {
@@ -469,6 +541,20 @@ OBDUCK_TEST(every_command_parses) {
     for (const char* line : bare) {
         OBDUCK_CHECK(obduck::bench::parse_command(line, command) == ParseResult::OK);
     }
+}
+
+OBDUCK_TEST(a_capture_marker_carries_its_token) {
+    // bench.py's capture sends `mark <token>` on opening a port and drops every line before the
+    // board's echo of it.
+    Command command;
+    OBDUCK_CHECK(obduck::bench::parse_command("mark 0123456789abcdef\n", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::MARK);
+    OBDUCK_CHECK_EQ(std::string(command.token), std::string("0123456789abcdef"));
+
+    OBDUCK_CHECK(obduck::bench::parse_command("mark", command) == ParseResult::BAD_ARGUMENT);
+    OBDUCK_CHECK(obduck::bench::parse_command("mark ab cd", command) == ParseResult::BAD_ARGUMENT);
+    OBDUCK_CHECK(obduck::bench::parse_command("mark ab=cd", command) == ParseResult::BAD_ARGUMENT);
+    OBDUCK_CHECK(obduck::bench::parse_command("mark 0123456789abcdef0", command) == ParseResult::BAD_ARGUMENT);
 }
 
 OBDUCK_TEST(malformed_commands_are_refused_not_guessed_at) {
