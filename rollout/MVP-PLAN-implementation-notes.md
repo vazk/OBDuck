@@ -2683,6 +2683,27 @@ timeouts during the write were not looked at.
 **Opening the port without touching DTR and RTS** does not reset the chip; opening it with both
 set low resets it into the application. The touch counters were read the first way.
 
+## The ctl decisions recorded; the transport not built — 2026-12-22
+
+The owner approved D-074 (the ctl transport), D-075 (Echo) and D-076 (a fixed ESP-NOW PMK). The
+agent building the transport stopped when the session ended, at a clean point: the decisions are
+recorded with the docs/14 rewrite, Echo is in `control.proto`, `link_espnow` sets the PMK, and vector
+class 13 (`radio_ctl_fragment_v1.json`, 27 valid frames and 29 refusals written with `struct.pack`
+from docs/14's tables) is checked by a separate decoder that fails on a corrupted copy. Nothing
+half-built was left in the tree.
+
+What implementing the drafts showed, recorded in the handover's open decisions so the next session
+settles them before writing the transport: D-074's index rules contradict its own ACK and NACK
+frames; how a multi-fragment request ends is ambiguous; several frame-level details are unspecified;
+critical is marked twice; and Echo's `BUSY` stretches the registry. The single-fragment request can
+never reach `RETRY_EXHAUSTED`, because its sends fall at 0, 60, 180 and 420 ms and the 500 ms deadline
+comes first.
+
+Two smaller findings. D-075 did not grow `CtlEnvelope.body`, which at 200 bytes could not carry a
+1024-byte echo; it is now 1034, not 1033, because nanopb pads an odd-sized bytes array and would then
+accept 1034, which a test caught. And ESP-IDF 5.5.5's real default for encrypted ESP-NOW peers on
+the esp32s3 is 7, not the 6 that `esp_now.h`'s stale macro and the draft both say.
+
 ## Step 4 bench and step 4b Bridge on the boards — 2026-12-22
 
 **The bench** (`b405923`, `090d9a7`) ran on the Hub's Nano as role A and the Gauge board as role B,

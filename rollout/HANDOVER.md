@@ -4,7 +4,8 @@ This file tells a new session where the work stands. It is a status record, not 
 document. It decides nothing. A decision belongs in [`../docs/00-decisions.md`](../docs/00-decisions.md)
 as a `D-nnn` entry, and a scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-22. `main` is at `6ac6c94` or later.
+Date of this record: 2026-12-22. `main` is at `a15426d` or later, and the tree was clean when this
+session ended.
 
 ## Read these first
 
@@ -16,16 +17,18 @@ Date of this record: 2026-12-22. `main` is at `6ac6c94` or later.
 4. [`MVP-PLAN-implementation-notes.md`](MVP-PLAN-implementation-notes.md): what was built, what it
    cost, what surprised, and what it does not prove. The newest sections are nearest the end.
 
-## Work in flight when this was written
+## Where this session stopped
 
-- **The ctl transport (D-074, D-075, D-076)** was being built by an agent and was not committed
-  when this file was written. Run `git status`. If its files are there, check `make ci` and commit
-  them as one piece; if not, the work restarts from the approved drafts summarised in D-074 to D-076.
-  The decisions themselves are recorded by that work, so if `docs/00-decisions.md` stops at D-073,
-  they have not landed.
-- **Step 4b's last check** was under way: the Hub was moved to a USB charger, off the laptop, and
-  the Bridge kept showing its live values. The Hub had not yet been switched off to show no data
-  within 500 ms.
+- **D-074, D-075 and D-076 are recorded** (`a15426d`) with the docs/14 rewrite: the ctl transport's
+  flags, records, close codes and bounds, Echo in `control.proto`, and the fixed ESP-NOW PMK, which
+  `link_espnow` now sets. **The ctl transport itself is not built.** Neither is the envelope
+  dispatch, nor the bench's pairwise cases. The drafts left seven points open; they are in the
+  open decisions below, and docs/14 § CTL plane lists most of them as not yet specified.
+- **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
+  Bridge kept showing its live values, but the Hub was never switched off to show no data within
+  500 ms.
+- **The Gauge board still runs the protocol bench's role B** and is unplugged; the Bridge took its
+  USB socket.
 
 ## Prove the state before you trust this file
 
@@ -33,12 +36,12 @@ Date of this record: 2026-12-22. `main` is at `6ac6c94` or later.
 . /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22.23.2 && make ci
 ```
 
-Expected at `1e13a5e`, all passing with no compiler warnings and no skipped check:
+Expected at `a15426d`, all passing with no compiler warnings and no skipped check:
 
 | Gate | Result |
 |---|---|
 | Host C++ tests | 41 programs |
-| Schema and tool tests | 232 |
+| Schema and tool tests | 238 |
 | Console tests | 327 (one run in six once showed a failure whose test was not captured) |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5 |
 
@@ -57,7 +60,7 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 | **Step 4, the protocol bench** | Run on both boards. Passed: vector classes 1 to 8 on both (81 of 81 each); body 77 B, frame at most 250 B; encode and seal p99 0.37 ms and open and decode p99 0.39 ms at 240 MHz and -O2; hostile inputs refused with no restart; at 60 Hz, p99 inter-arrival 33.7 ms and no gap over 125 ms in 38 minutes; free heap unchanged across that run. Channel pre-screen shortlist: 1, 10, 3 |
 | **Step 4b, the receive-only Bridge** | Run on hardware. The Hub broadcasts simulated RT; a second Nano as the Bridge shows the Hub's values, dictionary identity and per-group ages through `watch`, and a held group as stale; with the Hub on a charger and no cable to the laptop, the values kept coming |
 | **Flashing** | Every board flashes without buttons: `python tools/flash_board.py build/<app> --mac <mac>`. The Gauge and Bridge keep the S3's built-in USB port (D-070); the Hub reboots into its bootloader on a 1200-baud request (D-072) |
-| **Decisions** | D-069 the receive-only Bridge as step 4b; D-070 the Gauge's built-in USB port; D-071 both 1.43 panel controllers; D-072 the Hub's bootloader request; D-073 ESP-IDF's `esp_now` directly; D-074 ctl transport, D-075 Echo and D-076 a fixed ESP-NOW PMK approved, recorded with their implementation |
+| **Decisions** | D-069 the receive-only Bridge as step 4b; D-070 the Gauge's built-in USB port; D-071 both 1.43 panel controllers; D-072 the Hub's bootloader request; D-073 ESP-IDF's `esp_now` directly; D-074 the ctl transport, D-075 Echo and D-076 a fixed ESP-NOW PMK, with docs/14 rewritten and an independent vector class 13 for ctl frames |
 
 ## The bench
 
@@ -72,7 +75,11 @@ there. The repository has no git remote, so this laptop holds the only copy.
 
 ## What is left, in order
 
-1. **Land the ctl transport** (D-074 to D-076), then run its bench cases on the boards: GetStatus
+1. **Settle the seven open ctl points** (open decisions, below), then **build the ctl transport**:
+   a `ctl_transport` component over `RadioSession::send_ctl_frame()` and `Receiver::on_ctl()`,
+   tested over `link_loopback` and acting as the firmware runner for vector class 13; then the
+   `CtlEnvelope` dispatch over `control.pb.h`, reusing `boot_identity::CommandTarget`; then the
+   bench's ctl roles and `bench.py`'s gates. Then run its bench cases on the boards: GetStatus
    over the radio within 500 ms under 60 Hz RT, a Gauge's Hub mutations refused, Echo at several
    sizes, and D-076's checks (matching PMK and LMK deliver; a wrong LMK, and separately a wrong
    PMK, deliver nothing; broadcast continues).
@@ -84,8 +91,8 @@ there. The repository has no git remote, so this laptop holds the only copy.
 3. **Close step 4b:** switch the Hub off while `watch` runs and confirm no data within 500 ms.
 4. **Step 5: the Hub's RT on the Gauges,** on the simulated source first. The Gauge has to read its
    provisioned dictionary and key instead of the embedded demo dictionary, and the decisions below
-   marked "step 5" come first. Raise ESP-IDF's encrypted-peer limit of 6 on the Hub before an
-   eight-Gauge roster.
+   marked "step 5" come first. Raise `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` to at least 8 on the Hub before an
+   eight-Gauge roster (the real default on ESP-IDF 5.5.5 is 7, not 6 as `esp_now.h` still says).
 5. **Step 2's vehicle half:** record a capture on the car
    (`python -m can.logger -i slcan -c <port> -b 500000 -f ~/obduck-captures/sti-1.asc`, with the
    Hub's diagnostics build), build the STI profile from it, and replace the simulated source.
@@ -118,6 +125,7 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 
 | Question | Blocks | Why |
 |---|---|---|
+| The ctl transport's open points: (1) D-074's index rules read literally also refuse ACK and NACK, which carry 0/0; docs/14 applies them only to DATA frames. (2) How a multi-fragment request ends, `DATA|CLOSE` or plain `DATA`. (3) Which data frames are acknowledged, whether non-final fragments are full, a bare CLOSE's index fields, the answer for an unknown stream (a new code such as `UNKNOWN_STREAM`), how long a closed stream is remembered, how the deadline grows for a multi-fragment response, and which envelope answers GetStatus over radio. (4) Both sides opening the same `stream_id`, the close code when the attempt bound runs out, how the ctl budget refills with no RT, whether `sender_id` must match the authenticated peer, and that `RETRY_EXHAUSTED` cannot occur on a single-fragment request inside its 500 ms deadline. (5) Critical is marked twice, by the flag and by `CtlEnvelope.critical`, and `control.proto` says an unknown non-critical message is ignored where D-074 closes it `UNSUPPORTED`. (6) Echo's `BUSY` means rate limited, where the registry defines it as no free stream slot | Building the ctl transport | Each changes byte-level behaviour; settle with the owner, or record a `D-nnn` as it is built |
 | The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | Reword to "none in our code, and no growth", or accept the driver's |
 | A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | Invariant 2 is per acquisition group; whether a stale group blanks every member |
 | The radio receive queue drops the newest frame of any plane when full | Step 5 | Latest-wins for RT and FIFO for ctl, above `link` |
@@ -142,7 +150,7 @@ Read this before reporting anything as working.
   board only in the log, before the display was on.
 - **The radio** has run on a bench, not in a car. Live-data loss on the bench's channel 6 was about
   6 % with bursts of at most 5 frames. The pairwise ctl path, native LMK peers and the PMK have
-  never run on a board.
+  never run on a board, and no firmware runs vector class 13 yet.
 - **The Bridge** has shown one Hub's simulated data. Whether its Wi-Fi station ever transmits on its
   own is not measured; only a sniffer shows that. Its firmware contains no send function, which
   the build checks.
