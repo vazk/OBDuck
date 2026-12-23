@@ -313,7 +313,7 @@ the keys they protect still exist in MVP.
   not the whole gate. Step 4 adds classes 3–5 and verifies the complete radio contract on
   both boards before the bench itself closes.
 
-**Status (2026-12-22).** Closed. A clean clone of `main` at `5739bbc` passes `make ci` on
+**Status (2026-12-22).** Closed. A clean clone of `main` at `1d3d965` passes `make ci` on
 ESP-IDF 5.5.5, including the firmware vector runners for classes 1, 2 and 6–8, and its
 generated nanopb and ts-proto code checks as up to date once the generator is fetched and the
 Console's packages are installed. The implementation notes give the commands.
@@ -703,7 +703,7 @@ one-way and a unit burned early is a unit you cannot debug.
 
 ## Corrective work packages from the 2026-09-20 review
 
-[`FINAL-REVIEW-2026-09-20.md`](FINAL-REVIEW-2026-09-20.md) reviewed commit `6602d72`. Its
+[`FINAL-REVIEW-2026-09-20.md`](FINAL-REVIEW-2026-09-20.md) reviewed commit `a9daf03`. Its
 findings are scheduled here as five packages, R1 to R5, which run alongside the numbered
 steps rather than replacing them. R1 and R2 start together. R3 starts once R1 has settled the
 dictionary form. R4 is a decision first and bench work second. R5 waits for its named
@@ -716,7 +716,7 @@ lands as one commit per defect, with a test shown red before the change and gree
 
 ### R1 — Small correctness fixes
 
-*Complete on 2026-09-20: commits `1aa5680` to the one that adds the end-to-end retirement
+*Complete on 2026-09-20: commits `46c7975` to the one that adds the end-to-end retirement
 test, one defect per commit, each test shown red before its fix and `make ci` green before
 the commit. The exit fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow`
 in `tools/tests/test_generator.py`.*
@@ -725,7 +725,7 @@ in `tools/tests/test_generator.py`.*
 especially the three in irreversible paths: slot allocation, the canonical form, and command
 identity.
 
-**Entry.** Commit `e932eea`, which records D-062 to D-064.
+**Entry.** Commit `df833f9`, which records D-062 to D-064.
 
 **Owned paths.** `tools/obduck_schema/`, `tools/tests/`, `tools/testdata/slots/`,
 `schema/generated/` and `schema/testvectors/` as regenerated outputs only,
@@ -893,11 +893,11 @@ waiting.
 
 | Item and its trigger | State |
 |---|---|
-| Before step 6 drives the protocol: the negotiated pipelining cap, request timeouts, and cross-reconnect retry above the client | Done, `63180fc` |
-| Before real project keys are stored: fsync and writer serialization in the secret store | Done, `f11c5e4` |
-| Before step 6: SLCAN identification by a harmless query before any Hello probe | Done, `7dc9ee8` |
-| At any time: the terminal 254-byte COBS boundary vector | Done, `049c29e` |
-| Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Done. Firmware `a4a1008`; the Console commit follows it |
+| Before step 6 drives the protocol: the negotiated pipelining cap, request timeouts, and cross-reconnect retry above the client | Done, `c4fc7e5` |
+| Before real project keys are stored: fsync and writer serialization in the secret store | Done, `097f7d2` |
+| Before step 6: SLCAN identification by a harmless query before any Hello probe | Done, `a79005b` |
+| At any time: the terminal 254-byte COBS boundary vector | Done, `08fe3ef` |
+| Before step 7 expands the message set: one production protobuf path per endpoint, nanopb and `ts-proto`, and removal of the hand-written message codecs | Done. Firmware `2430012`; the Console commit follows it |
 | At any time: the stale text in `versions.json`, the component READMEs, `app_console/README.md` and the status line of `PROJECT.md`; archiving the implementation notes by work package behind a short current-state index | Mostly done. `versions.json`, the `usb_protocol` and `wire` READMEs, the G2 note the cutoff made wrong, `docs/07-libraries.md`'s serialization verdicts, and the status banners in `PROJECT.md` and `README.md`. Outstanding: `app_console/README.md`, owned by the Gauge UX track, and archiving the implementation notes |
 
 **What the cutoff left behind, and why it is not smaller.** A generated codec is not a whole

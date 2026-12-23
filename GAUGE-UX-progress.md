@@ -13,10 +13,10 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   Phase 4 — firmware layout parity at the pre-hardware gate.
 - In progress: Phase 5 — board profiles and physical bring-up. The software half is done for the
   1.43 board. No board has run it, and the 1.64 board profiles are not started.
-- Starting commit: `f7cf2e1` on `main`.
+- Starting commit: `94008f1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
-  integration and verification. The separate R4/R5 work was merged by `b6604ff`. No agent work
+  integration and verification. The separate R4/R5 work was merged by `8e12237`. No agent work
   remains active.
 - Hardware evidence: the demo renders on one 1.43 board, a CO5300, at about 40 to 45 fps
   (2026-12-22), with the owner's requested orange styling. Step 3's exit criteria are met there.
@@ -59,8 +59,8 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
   or protocol values, and the mock performs no transfer or physical-device operation.
 - Added 12 Phase 2 tests across catalog integration, deterministic compilation, issue propagation,
   persistence isolation, revisions, and the mock compile/install/activate lifecycle.
-- Checkpointed phases 1 and 2 in `9bd3a22`, then merged the completed R4/R5 branch into `main`
-  with `b6604ff`.
+- Checkpointed phases 1 and 2 in `db67d2b`, then merged the completed R4/R5 branch into `main`
+  with `8e12237`.
 - Ran the integrated host, schema, Console, and firmware gates. The restricted macOS sandbox
   blocked ESP-IDF's process-information probe, so the unchanged firmware gate was rerun outside
   that sandbox and passed for `fw_hub`, `fw_gauge`, and `tools/ci/idf_compile_check`.

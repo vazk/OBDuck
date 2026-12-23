@@ -2,7 +2,7 @@
 
 Date: 2026-09-20
 
-Reviewed commit: `6602d72c639bc886b3ae3ccd679e5d1648e9c17e` on `main`, tag
+Reviewed commit: `a9daf03f598fe659619da87056aec1130628c5af` on `main`, tag
 `mvp-checkpoint-2026-09-20`. Every path below is relative to that commit's tree.
 
 This document is the consolidated implementation review of the checkpoint described by

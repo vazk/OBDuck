@@ -4,7 +4,7 @@ This file tells a new session where the work stands. It is a status record, not 
 document. It decides nothing. A decision belongs in [`../docs/00-decisions.md`](../docs/00-decisions.md)
 as a `D-nnn` entry, and a scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-22. `main` is at `a15426d` or later, and the tree was clean when this
+Date of this record: 2026-12-22. `main` is at `d9a565f` or later, and the tree was clean when this
 session ended.
 
 ## Read these first
@@ -21,7 +21,7 @@ session ended.
 
 ## Where this session stopped
 
-- **D-074, D-075 and D-076 are recorded** (`a15426d`) with the docs/14 rewrite: the ctl transport's
+- **D-074, D-075 and D-076 are recorded** (`d9a565f`) with the docs/14 rewrite: the ctl transport's
   flags, records, close codes and bounds, Echo in `control.proto`, and the fixed ESP-NOW PMK, which
   `link_espnow` now sets. **D-077 settles the points the drafts left open** (2026-12-23), with
   docs/14 § CTL plane rewritten and vector class 13 normative throughout. **D-078** closes a gap
@@ -40,7 +40,7 @@ session ended.
 . /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22 && make ci
 ```
 
-Expected at `a15426d`, all passing with no compiler warnings and no skipped check:
+Expected at `d9a565f`, all passing with no compiler warnings and no skipped check:
 
 | Gate | Result |
 |---|---|

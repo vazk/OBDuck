@@ -1171,7 +1171,7 @@ Two things stop it closing, and neither is code in this work package.
    used a small bounded hand-written codec whose output was checked byte for byte against
    `protoc --encode`, and the integration question was left out of a protocol gate on purpose.
    D-059 then vendored the runtime and D-065 recorded how the generator is obtained, and the
-   firmware's swap was carried out in `a4a1008` as predicted: mechanical, against the same
+   firmware's swap was carried out in `2430012` as predicted: mechanical, against the same
    vectors. The Console's followed it. Neither endpoint has a hand-written codec now. See
    *Corrective packages R1, R4 and R5* below.
 
@@ -1185,7 +1185,7 @@ Two things stop it closing, and neither is code in this work package.
 | `GetCanMode`/`SetCanMode`/`SetDiagnosticPoller` payloads | Not in the G2 families. The *authority* around them is implemented and tested, which is what the gate asks for |
 | Provisioning UI, project model, serial I/O | Step 6. `UsbClient` owns no I/O by design |
 | A radio transport for this protocol | G1 owns the radio. `TransportOrigin::RADIO` exists so the refusal can be tested, not because anything routes product records over ESP-NOW |
-| Generated nanopb/ts-proto code | See *Decisions needed* 4. Since superseded: both endpoints encode with generated code, the firmware from `a4a1008` and the Console in the commit after it |
+| Generated nanopb/ts-proto code | See *Decisions needed* 4. Since superseded: both endpoints encode with generated code, the firmware from `2430012` and the Console in the commit after it |
 
 ### Unverified
 
@@ -2001,7 +2001,7 @@ permanently stale. Refusing it is this component's judgement, not a written rule
 <!-- SECTION:open-issues -->
 ## Corrective packages R1, R4 and R5 — 2026-09-20
 
-The [2026-09-20 review](FINAL-REVIEW-2026-09-20.md) of commit `6602d72` was scheduled as five
+The [2026-09-20 review](FINAL-REVIEW-2026-09-20.md) of commit `a9daf03` was scheduled as five
 packages in `MVP-PLAN.md`. This entry records what was executed, on which branch, and what each
 piece does *not* prove. R2 had not started when it was written, and still has not. R3 started
 later the same day and has its own entry below.
@@ -2015,33 +2015,33 @@ rewrite landed together in one commit, as `CLAUDE.md` requires.
 
 | Commit | What |
 |---|---|
-| `5cb4c94` | Made a fresh CI run trustworthy: the schema job installs PyYAML, the vendored mbedTLS manifest check is executed rather than merely present, and `tools/ci/idf_compile_check` builds every shippable shared component for esp32s3. Without it a shared component could be host-clean and never compiled for the target while both products stayed green |
-| `e932eea` | D-062, D-063 and D-064 with their specification rewrites |
-| `5d65c6d` | The packages themselves |
+| `671af29` | Made a fresh CI run trustworthy: the schema job installs PyYAML, the vendored mbedTLS manifest check is executed rather than merely present, and `tools/ci/idf_compile_check` builds every shippable shared component for esp32s3. Without it a shared component could be host-clean and never compiled for the target while both products stayed green |
+| `df833f9` | D-062, D-063 and D-064 with their specification rewrites |
+| `775c2e7` | The packages themselves |
 
 ### R1 — small correctness fixes, complete
 
-Ten commits, `1aa5680` through `a6d41d2`, in the order the package lists them.
+Ten commits, `46c7975` through `2c4f5bc`, in the order the package lists them.
 
 | Commit | Defect closed |
 |---|---|
-| `1aa5680` | The schema model accepted a slot above 15 and emitted a 32-slot bound, against D-055's 16 |
-| `e61cc7a` | The lock refused a legal retirement, and `--check` passed on a registry missing a slot |
-| `a44ecd3` | A tombstone's canonical form (D-062), proved by feeding the generator's own output to the C++ parser |
-| `bf775eb` | A receiver kept rendering a member that an emitted acquisition group omitted (D-063) |
-| `89b5a65` | The Console opened negotiation on a Hello reply that had refused it |
-| `d97a981` | A persisted epoch that could not be read yielded a sequencer that still issued nonces |
-| `0a7160e` | Request IDs were predictable, and the result cache's comment claimed a guarantee it did not give (D-064) |
-| `c94c3b9` | `TelemetryPublisher` could tear an event between the acquisition and USB tasks. Proved red three times out of three before the fix, then a lock-free triple buffer |
-| `0325528` | A ten-byte varint could overflow, and out-of-domain integers were accepted |
-| `a6d41d2` | Not a defect: the end-to-end retirement fixture the package exits on |
+| `46c7975` | The schema model accepted a slot above 15 and emitted a 32-slot bound, against D-055's 16 |
+| `5bda0d7` | The lock refused a legal retirement, and `--check` passed on a registry missing a slot |
+| `00d720a` | A tombstone's canonical form (D-062), proved by feeding the generator's own output to the C++ parser |
+| `cf90f75` | A receiver kept rendering a member that an emitted acquisition group omitted (D-063) |
+| `e391e63` | The Console opened negotiation on a Hello reply that had refused it |
+| `37960cd` | A persisted epoch that could not be read yielded a sequencer that still issued nonces |
+| `6f0c59c` | Request IDs were predictable, and the result cache's comment claimed a guarantee it did not give (D-064) |
+| `2d85517` | `TelemetryPublisher` could tear an event between the acquisition and USB tasks. Proved red three times out of three before the fix, then a lock-free triple buffer |
+| `26fbebb` | A ten-byte varint could overflow, and out-of-domain integers were accepted |
+| `2c4f5bc` | Not a defect: the end-to-end retirement fixture the package exits on |
 
-`aff2e27` sits inside this range and records D-065, that the nanopb generator runs from a
+`9296fed` sits inside this range and records D-065, that the nanopb generator runs from a
 fetched checkout because no pip route to the pinned version exists.
 
 ### R4 — the RT decision, design half only
 
-`469e32e` records D-066: the RT body *is* the fixed layout, nanopb stays on the `ctl` plane,
+`fe7bee5` records D-066: the RT body *is* the fixed layout, nanopb stays on the `ctl` plane,
 and the bench measures the selected stack rather than choosing between two. The bench document,
 `MVP.md`, `docs/12`, `docs/14`, `docs/08` and the firmware comments were rewritten to match, so
 the repository no longer carries two RT representations without a decision.
@@ -2067,15 +2067,15 @@ measurement.
 
 ### R5 — hardening and cleanup, four of five items
 
-Developed on branch `r5-parallel` from `f7cf2e1`, then merged into `main` by `b6604ff`.
+Developed on branch `r5-parallel` from `94008f1`, then merged into `main` by `8e12237`.
 
 | Commit | Item |
 |---|---|
-| `63180fc` | The Console client exceeded the pipelining cap it had negotiated, never timed a request out, and lost a state-changing request across a reconnect |
-| `f11c5e4` | Secret-store writes reported success before the bytes were durable, and two concurrent writers raced on one temporary filename |
-| `7dc9ee8` | A Hello probe was sent at an SLCAN interface. It is now identified by its own version query first, and probed only when the reply says it is not SLCAN |
-| `049c29e` | The terminal 254-byte COBS boundary, the case where a maximal run ends the payload, was not in the framing corpus |
-| `a4a1008` | The firmware's half of the codec cutoff |
+| `c4fc7e5` | The Console client exceeded the pipelining cap it had negotiated, never timed a request out, and lost a state-changing request across a reconnect |
+| `097f7d2` | Secret-store writes reported success before the bytes were durable, and two concurrent writers raced on one temporary filename |
+| `a79005b` | A Hello probe was sent at an SLCAN interface. It is now identified by its own version query first, and probed only when the reply says it is not SLCAN |
+| `08fe3ef` | The terminal 254-byte COBS boundary, the case where a maximal run ends the payload, was not in the framing corpus |
+| `2430012` | The firmware's half of the codec cutoff |
 
 **The codec cutoff, firmware half.** `messages.cpp` no longer walks the wire: it
 converts between the typed structs and the generated nanopb structs. `pb.hpp` and `pb.cpp` are
@@ -2706,7 +2706,7 @@ the esp32s3 is 7, not the 6 that `esp_now.h`'s stale macro and the draft both sa
 
 ## Step 4 bench and step 4b Bridge on the boards — 2026-12-22
 
-**The bench** (`b405923`, `090d9a7`) ran on the Hub's Nano as role A and the Gauge board as role B,
+**The bench** (`5fbe890`, `6b1c2de`) ran on the Hub's Nano as role A and the Gauge board as role B,
 both flashed without buttons. The owner's sessions were driven by a script holding both ports, in
 `bench.py capture`'s log format.
 
@@ -2731,7 +2731,7 @@ both flashed without buttons. The owner's sessions were driven by a script holdi
 - Known report-tool defects, left: keys cut at 19 characters, the widest per-second line can lose its
   trailing fields, and records buffered before a capture are counted.
 
-**The Bridge** (`1e13a5e`) ran on a second Nano, MAC 44:bd:8d:7a:a0:e0, which arrived running
+**The Bridge** (`2c0af46`) ran on a second Nano, MAC 44:bd:8d:7a:a0:e0, which arrived running
 Espressif's default TinyUSB image, so its first flash needed BOOT and RESET. The Hub, reflashed
 without buttons, kept its revision-2 configuration and began broadcasting. The tool provisioned the
 Bridge as `bridge-1` at revision 2, and `watch` showed the Hub's values with the Hub's times and
@@ -2786,7 +2786,7 @@ the bench project reserved for it and the Gauge's project ID.
 ## Gate G1, closed by a clean-clone run — 2026-12-22
 
 The owner chose a clean-clone `make ci` over hosted CI. G1's exit wording in `MVP-PLAN.md` now
-says so. The run was on `main` at `5739bbc` with ESP-IDF 5.5.5 and Node 22.23.3:
+says so. The run was on `main` at `1d3d965` with ESP-IDF 5.5.5 and Node 22.23.3:
 
 ```
 git clone /Users/vazkus/workspace/esp-obd2-ecosystem /tmp/obduck-clean
