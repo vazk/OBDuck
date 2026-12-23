@@ -979,6 +979,92 @@ OBDUCK_TEST(add_peer_refuses_bad_addresses_duplicates_and_a_full_table) {
                  PeerStatus::TABLE_FULL);
 }
 
+OBDUCK_TEST(derive_peer_installs_nothing_and_install_peer_commits_what_it_derived) {
+    Rig rig;
+    Peer derived;
+    OBDUCK_CHECK(rig.hub.derive_peer(PEER_ADDRESS, PEER_MAC, keys().peer_id, keys().pair_root,
+                                     derived) == PeerStatus::OK);
+    OBDUCK_CHECK(rig.hub.find_peer(PEER_ADDRESS) == nullptr);
+    OBDUCK_CHECK(rig.hub.derive_peer(HUB_ADDRESS, PEER_MAC, keys().peer_id, keys().pair_root,
+                                     derived) == PeerStatus::INVALID_ADDRESS);
+
+    Peer again;
+    OBDUCK_CHECK(rig.hub.derive_peer(PEER_ADDRESS, PEER_MAC, keys().peer_id, keys().pair_root,
+                                     again) == PeerStatus::OK);
+    OBDUCK_CHECK(rig.hub.install_peer(again) == PeerStatus::OK);
+    const Peer* installed = rig.hub.find_peer(PEER_ADDRESS);
+    OBDUCK_CHECK(installed != nullptr);
+    OBDUCK_CHECK(installed != nullptr && installed->lmk == again.lmk);
+    OBDUCK_CHECK(rig.hub.install_peer(again) == PeerStatus::DUPLICATE);
+    OBDUCK_CHECK(rig.hub.derive_peer(PEER_ADDRESS, PEER_MAC, keys().peer_id, keys().pair_root,
+                                     derived) == PeerStatus::DUPLICATE);
+}
+
+OBDUCK_TEST(a_removed_peer_is_forgotten_and_its_reinstalled_edge_has_no_replay_history) {
+    Rig rig;
+    rig.pair();
+    const AeadKey rx_key = rig.hub.find_peer(PEER_ADDRESS)->rx_key;
+    NetHeader header;
+    header.src = PEER_ADDRESS;
+    header.dst = HUB_ADDRESS;
+    header.plane = static_cast<uint8_t>(obduck::wire::Plane::CTL);
+    header.epoch = 3;
+    const uint8_t body[3] = {1, 2, 3};
+    const Frame frame = forge(rx_key, header, body, sizeof(body));
+    rig.hub.receive(frame);
+    OBDUCK_CHECK_EQ(rig.hub.counters().accepted_ctl, static_cast<uint32_t>(1));
+
+    OBDUCK_CHECK(rig.hub.remove_peer(PEER_ADDRESS));
+    OBDUCK_CHECK(rig.hub.find_peer(PEER_ADDRESS) == nullptr);
+    OBDUCK_CHECK(!rig.hub.remove_peer(PEER_ADDRESS));
+    rig.hub.receive(frame);
+    OBDUCK_CHECK_EQ(rig.hub.counters().rejected_for(RejectReason::UNKNOWN_SENDER),
+                    static_cast<uint32_t>(1));
+
+    OBDUCK_CHECK(rig.hub.add_peer(PEER_ADDRESS, PEER_MAC, keys().peer_id, keys().pair_root) ==
+                 PeerStatus::OK);
+    rig.hub.receive(frame);
+    OBDUCK_CHECK_EQ(rig.hub.counters().accepted_ctl, static_cast<uint32_t>(2));
+}
+
+OBDUCK_TEST(lane_for_files_a_frame_by_its_magic_and_plane_and_reads_nothing_else) {
+    using obduck::radio_session::lane_for;
+    uint8_t bytes[12] = {0xA7, 0x01, 0x00, 0x00, 0x01, 0x01, 0, 0, 0, 0, 0, 0};
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), obduck::radio_session::LANE_RT);
+    bytes[5] = 0x02;
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), obduck::radio_session::LANE_CTL);
+    bytes[5] = 0x03;
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), obduck::radio_session::LANE_BEACON);
+    // Another major is still filed: the version gate is receive()'s, after the queue.
+    bytes[1] = 0x09;
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), obduck::radio_session::LANE_BEACON);
+    OBDUCK_CHECK_EQ(lane_for(bytes, 6), obduck::radio_session::LANE_BEACON);
+    OBDUCK_CHECK_EQ(lane_for(bytes, 5), -1);
+    bytes[5] = 0x04;
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), -1);
+    bytes[5] = 0x01;
+    bytes[0] = 0xA6;
+    OBDUCK_CHECK_EQ(lane_for(bytes, sizeof(bytes)), -1);
+    OBDUCK_CHECK_EQ(lane_for(nullptr, 12), -1);
+}
+
+OBDUCK_TEST(the_receive_lanes_are_d_080s_and_fit_a_lane_queue) {
+    using obduck::radio_session::RECEIVE_LANES;
+    OBDUCK_CHECK_EQ(RECEIVE_LANES[obduck::radio_session::LANE_RT].depth, static_cast<std::size_t>(4));
+    OBDUCK_CHECK(RECEIVE_LANES[obduck::radio_session::LANE_RT].when_full ==
+                 obduck::link::WhenFull::DROP_OLDEST);
+    OBDUCK_CHECK_EQ(RECEIVE_LANES[obduck::radio_session::LANE_CTL].depth, static_cast<std::size_t>(16));
+    OBDUCK_CHECK(RECEIVE_LANES[obduck::radio_session::LANE_CTL].when_full ==
+                 obduck::link::WhenFull::REFUSE_NEWEST);
+    OBDUCK_CHECK_EQ(RECEIVE_LANES[obduck::radio_session::LANE_BEACON].depth,
+                    static_cast<std::size_t>(4));
+    OBDUCK_CHECK(RECEIVE_LANES[obduck::radio_session::LANE_BEACON].when_full ==
+                 obduck::link::WhenFull::DROP_OLDEST);
+    obduck::link::LaneQueues queues;
+    OBDUCK_CHECK(queues.configure(RECEIVE_LANES, obduck::radio_session::RECEIVE_LANE_COUNT,
+                                  &obduck::radio_session::lane_for));
+}
+
 OBDUCK_TEST(ctl_to_a_peer_with_no_key_is_refused_before_a_nonce_is_spent) {
     Rig rig;
     const uint8_t body[1] = {1};

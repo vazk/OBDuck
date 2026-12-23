@@ -48,6 +48,10 @@ add_subdirectory(components/radio_session)
 # firmware runner for vector class 13.
 add_subdirectory(components/ctl_transport)
 
+# The task that owns the radio, in one order: received frames, RT, then ctl; and the peer
+# install that keeps the session and the link's native table together.
+add_subdirectory(components/radio_runner)
+
 # The persisted transmit epoch (D-045) over one durable cell. The NVS cell itself is
 # device-only, in epoch_store_nvs, and is not listed here.
 add_subdirectory(components/epoch_store)

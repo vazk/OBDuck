@@ -2845,6 +2845,26 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The radio runner, D-080's lanes, and peers installed in one step — 2026-12-23
+
+- **Lanes without plane knowledge.** D-080 files received frames by plane in the ESP-NOW receive
+  callback, but `link.hpp` says a link reads no payload. Both hold: `link::LaneQueues` is
+  generic (lane depths, a full-lane policy, a classifier passed in), and `radio_session`, which
+  already parses headers, owns the lane table and `lane_for()`. The images hand both to
+  `link_espnow` in their config. Without them a link keeps one FIFO of 16, as before.
+- **One order, one task.** `RadioRunner::run_once()` takes received frames, then sends RT when
+  due and refills the ctl budget, then polls the transport. Host tests on recording links show
+  RT leaving first even when a reply to a frame received in the same cycle is owed. At most 8
+  received frames are taken per cycle; the rest wait in their lanes.
+- **Peers.** `install_peer()` derives the keys, installs the native peer, then commits the
+  session's peer, and removes the native one again if the session refuses at the end. A test
+  makes another installer get there first between the two steps, to reach that rollback.
+
+Each new suite was shown failing on an injected defect: a lane policy inverted (3 failures),
+ctl polled before RT and the rollback removed (3 failures). Not proven: the task-notification
+wakeups and the critical sections, which are device-only; and the runner on any board, since no
+firmware uses it yet.
+
 ## The ctl stream state machine — 2026-12-23
 
 `CtlTransport` runs streams over caller-owned slots, to D-079 and the review's fixes. 44 host

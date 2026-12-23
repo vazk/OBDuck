@@ -9,6 +9,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 
 #include <cstring>
@@ -32,10 +33,10 @@ esp_err_t EspNowReceiveLink::start(const Config& config) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    rx_queue_ = xQueueCreateStatic(RX_QUEUE_DEPTH, sizeof(RxItem), rx_queue_storage_,
-                                   &rx_queue_control_);
-    if (rx_queue_ == nullptr) {
-        return ESP_ERR_NO_MEM;
+    // The lanes are set before the radio can call back into them (D-080).
+    if (config.lanes != nullptr &&
+        !lanes_.configure(config.lanes, config.lane_count, config.classifier)) {
+        return ESP_ERR_INVALID_ARG;
     }
     g_receive_instance = this;
 
@@ -122,7 +123,8 @@ void EspNowReceiveLink::on_receive(const esp_now_recv_info_t* info, const uint8_
         return;
     }
 
-    RxItem item;
+    link::Received item;
+    item.arrival_us = esp_timer_get_time();
     std::memcpy(item.frame.source.data(), info->src_addr, ESP_NOW_ETH_ALEN);
     if (info->des_addr != nullptr) {
         std::memcpy(item.frame.destination.data(), info->des_addr, ESP_NOW_ETH_ALEN);
@@ -134,9 +136,20 @@ void EspNowReceiveLink::on_receive(const esp_now_recv_info_t* info, const uint8_
     }
     stats.rssi_last = item.rssi;
 
-    // Never block the Wi-Fi task. A full queue drops the frame and says so: RT is lossy.
-    if (xQueueSend(self->rx_queue_, &item, 0) != pdTRUE) {
+    // Never block the Wi-Fi task. A full lane loses a frame and says so (D-080): RT is lossy.
+    taskENTER_CRITICAL(&self->lanes_lock_);
+    const link::FileResult filed = self->lanes_.file(item);
+    taskEXIT_CRITICAL(&self->lanes_lock_);
+    if (filed == link::FileResult::UNCLASSIFIED) {
+        stats.rx_unclassified = stats.rx_unclassified + 1;
+        return;
+    }
+    if (filed == link::FileResult::REFUSED_FULL ||
+        filed == link::FileResult::QUEUED_DROPPING_OLDEST) {
         stats.rx_dropped_queue_full = stats.rx_dropped_queue_full + 1;
+    }
+    if (self->rx_task_ != nullptr && filed != link::FileResult::REFUSED_FULL) {
+        xTaskNotifyGive(self->rx_task_);
     }
 }
 
@@ -145,17 +158,24 @@ void EspNowReceiveLink::delivery_task(void* argument) {
 }
 
 void EspNowReceiveLink::deliver_forever() {
-    static RxItem item;
+    // One item, reused: the lanes copy out into it, and nothing here allocates.
+    static link::Received item;
     while (true) {
-        if (xQueueReceive(rx_queue_, &item, portMAX_DELAY) != pdTRUE) {
-            continue;
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        while (true) {
+            taskENTER_CRITICAL(&lanes_lock_);
+            const bool taken = lanes_.take(item);
+            taskEXIT_CRITICAL(&lanes_lock_);
+            if (!taken) {
+                break;
+            }
+            const link::ReceiveHandler handler = handler_;
+            void* const context = handler_context_;
+            if (handler != nullptr) {
+                handler(context, item.frame);
+            }
+            stats_.rx_delivered = stats_.rx_delivered + 1;
         }
-        const link::ReceiveHandler handler = handler_;
-        void* const context = handler_context_;
-        if (handler != nullptr) {
-            handler(context, item.frame);
-        }
-        stats_.rx_delivered = stats_.rx_delivered + 1;
     }
 }
 

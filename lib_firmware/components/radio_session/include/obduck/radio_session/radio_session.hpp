@@ -50,6 +50,7 @@
 
 #include "obduck/beacon/beacon.hpp"
 #include "obduck/crypto/crypto.hpp"
+#include "obduck/link/lane_queues.hpp"
 #include "obduck/link/link.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/wire/frame.hpp"
@@ -67,6 +68,20 @@ namespace radio_session {
 // A Hub's MVP roster is up to eight Gauges (PROJECT.md: 2-8 around the dash). The table is
 // fixed so the receive path never allocates or evicts.
 constexpr std::size_t MAX_CTL_PEERS = 8;
+
+// D-080: the lanes a radio link files received frames into before this session sees them. RT
+// and beacons are latest wins, because a newer frame makes an older one worthless; ctl is
+// first in, first out, and no other lane takes its room.
+constexpr int LANE_RT = 0;
+constexpr int LANE_CTL = 1;
+constexpr int LANE_BEACON = 2;
+constexpr std::size_t RECEIVE_LANE_COUNT = 3;
+extern const link::LaneSpec RECEIVE_LANES[RECEIVE_LANE_COUNT];
+
+// A link::Classifier: the lane for a frame, from byte 0, the magic, and byte 5, the plane, of
+// the cleartext NetHeader, and nothing else. -1 for a frame too short to carry them, with
+// another magic, or of an unknown plane. It authenticates nothing; receive() does that.
+int lane_for(const uint8_t* payload, std::size_t length);
 
 // Why a received frame went no further. Every frame the link hands in either reaches an
 // upcall, is ignored as an unknown beacon kind, or is counted against exactly one of these.
@@ -273,9 +288,23 @@ public:
 
     // Derives the edge's directional ctl keys and LMK from its pair root (D-044) and adds
     // the peer. Configuration, not steady state: the derivation allocates inside mbedTLS.
+    // derive_peer() then install_peer().
     PeerStatus add_peer(uint8_t logical_address, const link::Address& mac,
                         const pair_keys::DeviceId& peer_device_id,
                         const pair_keys::PairRoot& pair_root);
+
+    // Derives a peer into `peer_out` and installs nothing, refusing whatever add_peer() would.
+    // A caller that must also install the native ESP-NOW peer does that next and commits here
+    // last, so a failure below leaves both tables as they were. The caller wipes `peer_out`.
+    PeerStatus derive_peer(uint8_t logical_address, const link::Address& mac,
+                           const pair_keys::DeviceId& peer_device_id,
+                           const pair_keys::PairRoot& pair_root, Peer& peer_out) const;
+
+    // Installs a peer derive_peer() made. Its replay history starts empty.
+    PeerStatus install_peer(const Peer& peer);
+
+    // Forgets a peer, wipes its keys and its replay history. False when there is none.
+    bool remove_peer(uint8_t logical_address);
 
     // The peer with this logical address, or nullptr.
     const Peer* find_peer(uint8_t logical_address) const;

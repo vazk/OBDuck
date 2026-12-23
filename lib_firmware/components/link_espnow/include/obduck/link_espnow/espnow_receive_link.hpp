@@ -13,8 +13,8 @@
 // fixed channel; power save off, because RT is a broadcast that is never retransmitted; the
 // configuration in RAM. No peer is added: ESP-NOW delivers broadcast frames without one.
 //
-// The receive callback copies the frame into a static queue and a task this layer owns hands
-// it on, exactly as EspNowLink does. ESP-NOW's callbacks carry no context, so an image starts
+// The receive callback files the frame into a receive lane (D-080) and a task this layer owns
+// hands it on, exactly as EspNowLink does with its own delivery task. ESP-NOW's callbacks carry no context, so an image starts
 // one ESP-NOW link of either kind, never both.
 
 #include "obduck/link/link.hpp"
@@ -35,7 +35,10 @@ namespace link_espnow {
 struct ReceiveStats {
     uint32_t rx_frames = 0;
     uint32_t rx_delivered = 0;
+    // Frames a full lane lost (D-080).
     uint32_t rx_dropped_queue_full = 0;
+    // Frames the classifier placed in no lane: not this system's.
+    uint32_t rx_unclassified = 0;
     uint32_t rx_dropped_oversized = 0;
     // send() calls, every one refused. Nonzero is a defect in the layer above.
     uint32_t refused_sends = 0;
@@ -71,11 +74,6 @@ public:
     ReceiveStats stats() const;
 
 private:
-    struct RxItem {
-        link::Frame frame;
-        int32_t rssi = 0;
-    };
-
     static void on_receive(const esp_now_recv_info_t* info, const uint8_t* data, int length);
     static void delivery_task(void* argument);
     void deliver_forever();
@@ -87,9 +85,9 @@ private:
     void* handler_context_ = nullptr;
     ReceiveStats stats_;
 
-    QueueHandle_t rx_queue_ = nullptr;
-    StaticQueue_t rx_queue_control_ = {};
-    uint8_t rx_queue_storage_[RX_QUEUE_DEPTH * sizeof(RxItem)] = {};
+    // Filed by the Wi-Fi task, taken by the delivery task: one short critical section each.
+    link::LaneQueues lanes_;
+    portMUX_TYPE lanes_lock_ = portMUX_INITIALIZER_UNLOCKED;
 
     TaskHandle_t rx_task_ = nullptr;
     StaticTask_t rx_task_control_ = {};

@@ -85,10 +85,12 @@ same target on Linux and macOS.
 
 | Component | What it is |
 |---|---|
-| [`link`](components/link) | The link-layer interface. `Address`, `Frame`, `Status`, `Link`. Carries opaque bytes and nothing else |
+| [`link`](components/link) | The link-layer interface. `Address`, `Frame`, `Status`, `Link`. Carries opaque bytes and nothing else. `LaneQueues`: received frames in lanes with their own depths and full-lane policies, filed by a classifier from above (D-080) |
 | [`link_loopback`](components/link_loopback) | In-memory `Link` for host tests. Explicit delivery, so a test controls when frames cross the wire, and seeded, deterministic loss, duplication, corruption and reordering |
-| [`link_espnow`](components/link_espnow) | **Device only.** `Link` over ESP-IDF's `esp_now` API (D-073): station mode, fixed channel, power save off, static receive queue. `EspNowReceiveLink` is the receive-only Bridge's, with no transmit path at all |
-| [`radio_session`](components/radio_session) | The frozen radio rules as one send path and one receive path over `Link`: key by plane and source, authentication, replay, RT and beacon decode, every refusal counted by reason |
+| [`link_espnow`](components/link_espnow) | **Device only.** `Link` over ESP-IDF's `esp_now` API (D-073): station mode, fixed channel, power save off, receive lanes (D-080), delivered by its own task or taken by the radio runner. `EspNowReceiveLink` is the receive-only Bridge's, with no transmit path at all |
+| [`radio_session`](components/radio_session) | The frozen radio rules as one send path and one receive path over `Link`: key by plane and source, authentication, replay, RT and beacon decode, every refusal counted by reason. D-080's receive lanes and `lane_for()`; peers derived, installed and removed apart |
+| [`ctl_transport`](components/ctl_transport) | The ctl fragment codec and stream state machine (D-074, D-077 to D-079): window, ACK and NACK, retransmission, deadlines, close codes, the transmit budget. Sends only from `poll()` |
+| [`radio_runner`](components/radio_runner) | The one task that owns the radio, in one order: received frames, RT, then ctl. And the peer install that keeps the session and the link's native table together |
 | [`rt_publisher`](components/rt_publisher) | The Hub's step 4b RT from a simulated source: a dictionary's groups at their rates with their own ages, one group holdable stale, and the two beacons, over `radio_session`. Takes the dictionary as a `TopicPlan`, so the Hub links no display component |
 | [`bridge_rx`](components/bridge_rx) | The receive-only Bridge's view of that RT (D-069): the dictionary bound by the Hub's beacon, per-group freshness through `gauge_ui`'s snapshot, the Hub's clock carried unchanged, and the Console's `TelemetryEvent`. No send path |
 | [`epoch_store`](components/epoch_store) | The persisted transmit epoch over one durable cell: tri-state load, read-back after each store, forward only (D-045) |

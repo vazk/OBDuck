@@ -1042,6 +1042,10 @@ extern "C" void app_main(void) {
     link_espnow::Config radio_config;
     radio_config.channel = corpus::IDENTITY_CHANNEL;
     radio_config.rx_task_core = 0;
+    // D-080: received frames queue by plane, RT and beacons latest wins, ctl first in first out.
+    radio_config.lanes = radio_session::RECEIVE_LANES;
+    radio_config.lane_count = radio_session::RECEIVE_LANE_COUNT;
+    radio_config.classifier = &radio_session::lane_for;
     const esp_err_t radio_status = g_radio.start(radio_config);
 
     g_session.set_cycle_clock(&cycle_clock);

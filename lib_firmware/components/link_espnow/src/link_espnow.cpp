@@ -43,12 +43,12 @@ esp_err_t EspNowLink::start(const Config& config) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Static storage, created before the radio can call back into it.
-    rx_queue_ = xQueueCreateStatic(RX_QUEUE_DEPTH, sizeof(RxItem), rx_queue_storage_,
-                                   &rx_queue_control_);
-    if (rx_queue_ == nullptr) {
-        return ESP_ERR_NO_MEM;
+    // The lanes are set before the radio can call back into them (D-080).
+    if (config.lanes != nullptr &&
+        !lanes_.configure(config.lanes, config.lane_count, config.classifier)) {
+        return ESP_ERR_INVALID_ARG;
     }
+    own_delivery_task_ = config.own_delivery_task;
     g_instance = this;
 
     esp_err_t err = esp_netif_init();
@@ -97,12 +97,15 @@ esp_err_t EspNowLink::start(const Config& config) {
         return err;
     }
 
-    rx_task_ = xTaskCreateStaticPinnedToCore(&EspNowLink::delivery_task, "link_espnow",
-                                             RX_TASK_STACK_BYTES / sizeof(StackType_t), this,
-                                             config.rx_task_priority, rx_task_stack_,
-                                             &rx_task_control_, config.rx_task_core);
-    if (rx_task_ == nullptr) {
-        return ESP_ERR_NO_MEM;
+    if (own_delivery_task_) {
+        rx_task_ = xTaskCreateStaticPinnedToCore(&EspNowLink::delivery_task, "link_espnow",
+                                                 RX_TASK_STACK_BYTES / sizeof(StackType_t), this,
+                                                 config.rx_task_priority, rx_task_stack_,
+                                                 &rx_task_control_, config.rx_task_core);
+        if (rx_task_ == nullptr) {
+            return ESP_ERR_NO_MEM;
+        }
+        notify_task_ = rx_task_;
     }
 
     started_ = true;
@@ -222,14 +225,14 @@ void EspNowLink::on_receive(const esp_now_recv_info_t* info, const uint8_t* data
         return;
     }
 
-    RxItem item;
+    link::Received item;
     std::memcpy(item.frame.source.data(), info->src_addr, ESP_NOW_ETH_ALEN);
     if (info->des_addr != nullptr) {
         std::memcpy(item.frame.destination.data(), info->des_addr, ESP_NOW_ETH_ALEN);
     }
     item.frame.length = static_cast<std::size_t>(length);
     std::memcpy(item.frame.payload.data(), data, item.frame.length);
-    item.time_us = now;
+    item.arrival_us = now;
     if (info->rx_ctrl != nullptr) {
         item.rssi = info->rx_ctrl->rssi;
         item.noise_floor = info->rx_ctrl->noise_floor;
@@ -246,10 +249,39 @@ void EspNowLink::on_receive(const esp_now_recv_info_t* info, const uint8_t* data
     stats.rssi_count = stats.rssi_count + 1;
     stats.noise_floor_last = item.noise_floor;
 
-    // Never block the Wi-Fi task. A full queue drops this frame and says so.
-    if (xQueueSend(self->rx_queue_, &item, 0) != pdTRUE) {
+    // Never block the Wi-Fi task. A full lane loses a frame and says so (D-080).
+    taskENTER_CRITICAL(&self->lanes_lock_);
+    const link::FileResult filed = self->lanes_.file(item);
+    taskEXIT_CRITICAL(&self->lanes_lock_);
+    if (filed == link::FileResult::UNCLASSIFIED) {
+        stats.rx_unclassified = stats.rx_unclassified + 1;
+        return;
+    }
+    if (filed == link::FileResult::REFUSED_FULL ||
+        filed == link::FileResult::QUEUED_DROPPING_OLDEST) {
         stats.rx_dropped_queue_full = stats.rx_dropped_queue_full + 1;
     }
+    TaskHandle_t const task = self->notify_task_;
+    if (task != nullptr && filed != link::FileResult::REFUSED_FULL) {
+        xTaskNotifyGive(task);
+    }
+}
+
+bool EspNowLink::take(link::Received& out) {
+    taskENTER_CRITICAL(&lanes_lock_);
+    const bool taken = lanes_.take(out);
+    taskEXIT_CRITICAL(&lanes_lock_);
+    if (taken) {
+        stats_.rx_delivered = stats_.rx_delivered + 1;
+    }
+    return taken;
+}
+
+link::LaneQueueStats EspNowLink::lane_stats() const {
+    taskENTER_CRITICAL(&lanes_lock_);
+    const link::LaneQueueStats copy = lanes_.stats();
+    taskEXIT_CRITICAL(&lanes_lock_);
+    return copy;
 }
 
 void EspNowLink::on_send_done(const esp_now_send_info_t* info, esp_now_send_status_t status) {
@@ -270,20 +302,19 @@ void EspNowLink::delivery_task(void* argument) {
 }
 
 void EspNowLink::deliver_forever() {
-    // One item, reused: the queue copies in and out of it, and nothing here allocates.
-    static RxItem item;
+    // One item, reused: the lanes copy out into it, and nothing here allocates.
+    static link::Received item;
     while (true) {
-        if (xQueueReceive(rx_queue_, &item, portMAX_DELAY) != pdTRUE) {
-            continue;
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        while (take(item)) {
+            current_rssi_ = item.rssi;
+            current_rx_time_us_ = item.arrival_us;
+            const link::ReceiveHandler handler = handler_;
+            void* const context = handler_context_;
+            if (handler != nullptr) {
+                handler(context, item.frame);
+            }
         }
-        current_rssi_ = item.rssi;
-        current_rx_time_us_ = item.time_us;
-        const link::ReceiveHandler handler = handler_;
-        void* const context = handler_context_;
-        if (handler != nullptr) {
-            handler(context, item.frame);
-        }
-        stats_.rx_delivered = stats_.rx_delivered + 1;
     }
 }
 

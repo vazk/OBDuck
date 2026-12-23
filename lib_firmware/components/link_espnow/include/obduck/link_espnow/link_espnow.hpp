@@ -19,13 +19,16 @@
 //     optional native LMK. The primary master key that native LMK encryption uses is set
 //     explicitly at every start, to the public constant ESPNOW_PMK (D-076), so two builds
 //     agree whatever ESP-IDF's own default is.
-//   - The receive callback runs in the Wi-Fi task. It copies the frame into a static queue
-//     and returns; a task this layer owns delivers it to the handler. Nothing is allocated
-//     after start(), and a full queue drops the frame and counts it: RT is lossy by design,
-//     and blocking the Wi-Fi task would lose more.
+//   - The receive callback runs in the Wi-Fi task. It files the frame into a receive lane
+//     (D-080) and returns. Either a task this layer owns delivers it to the handler, or the
+//     radio runner's task takes it with take(). Nothing is allocated after start(). A full
+//     lane loses a frame and counts it: RT is lossy by design, and blocking the Wi-Fi task
+//     would lose more. Which lane a frame goes in is the layer above's to say, through
+//     Config::classifier, because this layer does not parse a payload.
 //
 // ESP-NOW's callbacks carry no context pointer, so there is one EspNowLink per image.
 
+#include "obduck/link/lane_queues.hpp"
 #include "obduck/link/link.hpp"
 
 #include "esp_err.h"
@@ -40,10 +43,6 @@
 
 namespace obduck {
 namespace link_espnow {
-
-// Frames waiting for the delivery task. At 60 Hz RT plus beacons a handful is plenty; the
-// depth covers a delivery task held off for about a quarter of a second.
-constexpr std::size_t RX_QUEUE_DEPTH = 16;
 
 constexpr uint32_t RX_TASK_STACK_BYTES = 6144;
 
@@ -62,6 +61,18 @@ struct Config {
     // start. Anything but ESPNOW_PMK is test equipment's: the protocol bench sets another
     // value to record what a mismatched PMK does (D-079).
     std::array<uint8_t, 16> pmk = ESPNOW_PMK;
+
+    // D-080: the receive lanes, and the classifier that files a frame into one. Both come
+    // from the layer above (radio_session::RECEIVE_LANES and lane_for). Left empty, one FIFO
+    // lane of 16 that refuses the newest frame when full.
+    const link::LaneSpec* lanes = nullptr;
+    std::size_t lane_count = 0;
+    link::Classifier classifier = nullptr;
+
+    // True: a task this link owns hands each frame to the receive handler. False: the radio
+    // runner's task takes frames with take() and is woken through set_receive_notify().
+    // EspNowReceiveLink always delivers through its own task.
+    bool own_delivery_task = true;
 
     // The delivery task: it runs the receive handler, so the handler's work happens here.
     UBaseType_t rx_task_priority = 10;
@@ -82,7 +93,11 @@ struct Stats {
     // Frames the radio handed up, and what became of them.
     uint32_t rx_frames = 0;
     uint32_t rx_delivered = 0;
+    // Frames a full lane lost: refused by a first-in-first-out lane, or an older one dropped
+    // by a latest-wins lane. Per lane in lane_stats().
     uint32_t rx_dropped_queue_full = 0;
+    // Frames the classifier placed in no lane: not this system's.
+    uint32_t rx_unclassified = 0;
     uint32_t rx_dropped_oversized = 0;
 
     int32_t rssi_last = 0;
@@ -137,14 +152,19 @@ public:
     // The delivery task's least free stack since start, in bytes.
     uint32_t rx_task_stack_high_water_bytes() const;
 
-private:
-    struct RxItem {
-        link::Frame frame;
-        int32_t rssi = 0;
-        int32_t noise_floor = 0;
-        int64_t time_us = 0;
-    };
+    // Only without a delivery task (Config::own_delivery_task false): the received frame that
+    // arrived first, across every lane. False when none waits.
+    bool take(link::Received& out);
 
+    // Only without a delivery task: the task to notify, with xTaskNotifyGive(), each time a
+    // frame is filed.
+    void set_receive_notify(TaskHandle_t task) {
+        notify_task_ = task;
+    }
+
+    link::LaneQueueStats lane_stats() const;
+
+private:
     static void on_receive(const esp_now_recv_info_t* info, const uint8_t* data, int length);
     static void on_send_done(const esp_now_send_info_t* info, esp_now_send_status_t status);
     static void delivery_task(void* argument);
@@ -162,9 +182,11 @@ private:
 
     Stats stats_;
 
-    QueueHandle_t rx_queue_ = nullptr;
-    StaticQueue_t rx_queue_control_ = {};
-    uint8_t rx_queue_storage_[RX_QUEUE_DEPTH * sizeof(RxItem)] = {};
+    // Filed by the Wi-Fi task, taken by the delivering task: one short critical section each.
+    link::LaneQueues lanes_;
+    mutable portMUX_TYPE lanes_lock_ = portMUX_INITIALIZER_UNLOCKED;
+    TaskHandle_t volatile notify_task_ = nullptr;
+    bool own_delivery_task_ = true;
 
     TaskHandle_t rx_task_ = nullptr;
     StaticTask_t rx_task_control_ = {};

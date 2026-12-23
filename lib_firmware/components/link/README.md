@@ -18,6 +18,7 @@ secure and manager layers be unit-tested on a laptop. See
 | `Status` | `OK`, `NOT_STARTED`, `PAYLOAD_TOO_LARGE`, `QUEUE_FULL`, `UNKNOWN_PEER`, `INVALID_ARGUMENT` |
 | `Frame` | Fixed storage, no allocation, usable from a driver callback |
 | `ReceiveHandler` | A function pointer plus an opaque context, not `std::function`, which may allocate |
+| `LaneQueues` | Received frames waiting for the task that owns the radio, in up to 4 lanes with their own depths (24 frames in all). A full lane either drops its oldest frame or refuses the newcomer. Which lane a frame goes in is a `Classifier` from the layer above, so this layer still reads no payload (D-080) |
 
 `Status::OK` from `send()` means the link accepted the frame. It is not a delivery
 guarantee: `rt` is lossy by design and no link implementation retransmits on its own

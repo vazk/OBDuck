@@ -198,6 +198,10 @@ bool start() {
 
     link_espnow::Config link_config;
     link_config.channel = g_config.channel;
+    // D-080: received frames queue by plane, RT and beacons latest wins, ctl first in first out.
+    link_config.lanes = radio_session::RECEIVE_LANES;
+    link_config.lane_count = radio_session::RECEIVE_LANE_COUNT;
+    link_config.classifier = &radio_session::lane_for;
     const esp_err_t link = g_link.start(link_config);
     if (link != ESP_OK) {
         g_state.store(State::RADIO_FAILED);

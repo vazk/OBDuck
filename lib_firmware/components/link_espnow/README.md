@@ -9,10 +9,10 @@ said about them. It parses nothing, chooses no key and retransmits nothing.
 | Wi-Fi | Station mode with no association, configuration in RAM, power save off, one fixed channel |
 | Peers | The broadcast peer at start; unicast peers by `add_peer()`, each with an optional 16-byte native LMK |
 | PMK | `Config::pmk`, set at every start by both links. It defaults to `ESPNOW_PMK`, the public constant of D-076 (`OBDuck-PMK-v1` and three zero bytes); only test equipment sets another value |
-| Receive | The ESP-IDF 5.5 receive-info callback copies the frame, its source MAC, RSSI and noise floor and an `esp_timer` timestamp into a static queue and returns; a static task delivers it to the handler. A full queue drops the frame and counts it, rather than blocking the Wi-Fi task |
+| Receive | The ESP-IDF 5.5 receive-info callback copies the frame, its source MAC, RSSI and noise floor and an `esp_timer` timestamp into a receive lane, under a short critical section, and returns. Lanes and classifier come from `Config` (D-080; the images pass `radio_session::RECEIVE_LANES` and `lane_for`); without them, one FIFO lane of 16. Either a static task delivers each frame to the handler, or, with `own_delivery_task` false, the radio runner's task takes them and is woken by a notification. A full lane loses a frame and counts it, rather than blocking the Wi-Fi task |
 | Send | `esp_now_send()`; a full driver queue is `QUEUE_FULL`. The send callback counts completions and, for unicast, missing acknowledgements |
 | Payload | ESP-NOW v1's 250 bytes, even where both ends speak v2 |
-| Allocation | None after `start()`: the queue, its storage and the delivery task's stack are static. The Wi-Fi driver's own buffers are the application's sdkconfig; the protocol bench sets static TX buffers and traces what remains |
+| Allocation | None after `start()`: the lanes, their storage and the delivery task's stack are static. The Wi-Fi driver's own buffers are the application's sdkconfig; the protocol bench sets static TX buffers and traces what remains |
 
 `EspNowReceiveLink` is the receive-only Bridge's (D-069): the same Wi-Fi arrangement with no
 broadcast peer and no send callback, a `send()` that refuses every frame and counts it, and no

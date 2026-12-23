@@ -168,20 +168,32 @@ and 7.
   fill the ctl queue before authentication; that is a radio denial of service, which nothing
   at this layer prevents. Depths: RT 4, beacons 4, ctl 16. Arrival times are for measurement;
   the transport's timers keep the task's own forward-only clock.
-- [ ] **A radio runner.** One task, one order on every cycle:
+- [x] **A radio runner.** One task, one order on every cycle:
   1. hand received frames to `RadioSession::receive()`, which feeds ctl to the transport;
   2. if RT is due, send it and call `on_rt_sent()`;
   3. call `CtlTransport::poll()`, which sends what the budget allows.
 
   It takes an injected clock, so a host test can show that RT made due while ACKs, closes and
   retransmissions are queued leaves the device first.
-- [ ] **Transactional peer installation.** Split `RadioSession::add_peer()` so the keys are
+- [x] **Transactional peer installation.** Split `RadioSession::add_peer()` so the keys are
   derived into a value first. The native ESP-NOW peer is installed with its LMK next, and the
   session's peer is committed last; a native failure leaves both tables unchanged. Tests:
   - the native add fails, and a retry succeeds;
   - a duplicate is refused;
   - a re-installed peer has its replay state reset.
-- [ ] Host tests for queue overflow by plane, wakeups, RT-first order, and stop and restart.
+- [x] Host tests for queue overflow by plane, RT-first order, and clearing the lanes on a
+  restart. The wakeups are FreeRTOS task notifications in `link_espnow`, device-only; a board
+  run is their test.
+
+What was built: `link::LaneQueues`, generic lanes filed by a classifier from above, so `link`
+still reads no payload. `radio_session` gives D-080's lane table and `lane_for()`. `link_espnow`
+files into the lanes under a short critical section, and either its own task delivers or the
+runner takes; the Hub, Bridge and bench images pass D-080's lanes. The runner,
+`lib_firmware/components/radio_runner`, takes at most 8 received frames per cycle, so a flood
+delays RT by a bounded amount. `RadioSession` splits `add_peer()` into `derive_peer()`,
+`install_peer()` and `remove_peer()`, and `radio_runner::install_peer()` installs the native
+peer between the two halves, removing it again if the session refuses. No firmware uses the
+runner yet: the bench does in §1.6, the Hub and Gauge in step 5.
 
 **Commit:** *Run the radio in one order, queue by plane, and install peers in one step.*
 

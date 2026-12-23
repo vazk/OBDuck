@@ -5,6 +5,29 @@
 namespace obduck {
 namespace radio_session {
 
+const link::LaneSpec RECEIVE_LANES[RECEIVE_LANE_COUNT] = {
+    {4, link::WhenFull::DROP_OLDEST},
+    {16, link::WhenFull::REFUSE_NEWEST},
+    {4, link::WhenFull::DROP_OLDEST},
+};
+
+int lane_for(const uint8_t* payload, std::size_t length) {
+    if (payload == nullptr || length <= wire::OFFSET_PLANE ||
+        payload[wire::OFFSET_MAGIC] != wire::NET_MAGIC) {
+        return -1;
+    }
+    switch (payload[wire::OFFSET_PLANE]) {
+        case static_cast<uint8_t>(wire::Plane::RT):
+            return LANE_RT;
+        case static_cast<uint8_t>(wire::Plane::CTL):
+            return LANE_CTL;
+        case static_cast<uint8_t>(wire::Plane::BEACON):
+            return LANE_BEACON;
+        default:
+            return -1;
+    }
+}
+
 const char* reject_reason_name(RejectReason reason) {
     switch (reason) {
         case RejectReason::OVERSIZED:
@@ -144,6 +167,18 @@ bool RadioSession::configure(const SessionConfig& config) {
 PeerStatus RadioSession::add_peer(uint8_t logical_address, const link::Address& mac,
                                   const pair_keys::DeviceId& peer_device_id,
                                   const pair_keys::PairRoot& pair_root) {
+    Peer derived;
+    PeerStatus status = derive_peer(logical_address, mac, peer_device_id, pair_root, derived);
+    if (status == PeerStatus::OK) {
+        status = install_peer(derived);
+    }
+    crypto::secure_zero(&derived, sizeof(derived));
+    return status;
+}
+
+PeerStatus RadioSession::derive_peer(uint8_t logical_address, const link::Address& mac,
+                                     const pair_keys::DeviceId& peer_device_id,
+                                     const pair_keys::PairRoot& pair_root, Peer& peer_out) const {
     if (!configured_) {
         return PeerStatus::NOT_CONFIGURED;
     }
@@ -154,15 +189,11 @@ PeerStatus RadioSession::add_peer(uint8_t logical_address, const link::Address& 
     if (find_peer(logical_address) != nullptr) {
         return PeerStatus::DUPLICATE;
     }
-
-    Peer* slot = nullptr;
-    for (Peer& candidate : peers_) {
-        if (!candidate.in_use) {
-            slot = &candidate;
-            break;
-        }
+    bool room = false;
+    for (const Peer& candidate : peers_) {
+        room = room || !candidate.in_use;
     }
-    if (slot == nullptr) {
+    if (!room) {
         return PeerStatus::TABLE_FULL;
     }
 
@@ -196,13 +227,50 @@ PeerStatus RadioSession::add_peer(uint8_t logical_address, const link::Address& 
     derived.logical_address = logical_address;
     derived.mac = mac;
     derived.device_id = peer_device_id;
-    *slot = derived;
+    peer_out = derived;
     crypto::secure_zero(&derived, sizeof(derived));
+    return PeerStatus::OK;
+}
 
+PeerStatus RadioSession::install_peer(const Peer& peer) {
+    if (!configured_) {
+        return PeerStatus::NOT_CONFIGURED;
+    }
+    if (!peer.in_use || peer.logical_address == wire::ADDRESS_BROADCAST ||
+        peer.logical_address == wire::ADDRESS_INVALID ||
+        peer.logical_address == config_.own_address) {
+        return PeerStatus::INVALID_ADDRESS;
+    }
+    if (find_peer(peer.logical_address) != nullptr) {
+        return PeerStatus::DUPLICATE;
+    }
+    Peer* slot = nullptr;
+    for (Peer& candidate : peers_) {
+        if (!candidate.in_use) {
+            slot = &candidate;
+            break;
+        }
+    }
+    if (slot == nullptr) {
+        return PeerStatus::TABLE_FULL;
+    }
+    *slot = peer;
     // A new edge starts with no replay history: nothing it sent before now was authentic to
     // this device.
-    pairwise_replay_.reset(logical_address);
+    pairwise_replay_.reset(peer.logical_address);
     return PeerStatus::OK;
+}
+
+bool RadioSession::remove_peer(uint8_t logical_address) {
+    for (Peer& candidate : peers_) {
+        if (candidate.in_use && candidate.logical_address == logical_address) {
+            crypto::secure_zero(&candidate, sizeof(candidate));
+            candidate = Peer();
+            pairwise_replay_.reset(logical_address);
+            return true;
+        }
+    }
+    return false;
 }
 
 const Peer* RadioSession::find_peer(uint8_t logical_address) const {
