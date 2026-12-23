@@ -153,8 +153,7 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
   is not in the current TypeScript compilation. The Console-local generated artifact now solves
   this without introducing a second hand-maintained dictionary.
 - The vendor lists SH8601 and CO5300 for the 1.43 product. The firmware identifies the panel at boot
-  and drives either, which conflicts with D-036 and `docs/03-hardware.md`. The owner has that
-  decision open; see `rollout/HANDOVER.md`.
+  and drives either (D-071). The first unit is a CO5300.
 - The 1.64 V1 and V2 boards have different pin assignments and incompatible vendor examples. They
   share editor geometry but not a firmware board profile.
 - The current `fw_gauge/main/display` implementation is fixed to 466 x 466. Its pins are filled in

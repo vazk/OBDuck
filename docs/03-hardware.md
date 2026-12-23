@@ -192,17 +192,19 @@ CAN hardware or make authority inherent in the B board.
 
 ## Device C — Gauge
 
-> **Current MVP/V1 reference (D-006): Waveshare ESP32-S3-Touch-AMOLED-1.43.**
-> The selected board is definitively **SH8601** with **FT3168** touch. Board notes, pinout
-> caveats and the graphics budget are in [`10-display-ui.md`](10-display-ui.md).
+> **Current MVP/V1 reference (D-006, D-071): Waveshare ESP32-S3-Touch-AMOLED-1.43.**
+> It ships with either an **SH8601** or a **CO5300** panel controller, and **FT3168** touch.
+> Board notes, pinout caveats and the graphics budget are in
+> [`10-display-ui.md`](10-display-ui.md).
 
 This selects the current display implementation, not an eternal end-system vendor lock. A
 later C revision may change module/panel if it preserves the display contract, performance,
 recovery path, and environmental requirements.
 
-MVP/V1 supports this one panel/touch combination. Do not add runtime controller detection or
-drivers for similarly named boards; a different module is a later C hardware variant with
-its own board-support component and qualification.
+MVP/V1 supports this board's two panel controllers, chosen at boot from the panel's ID as the
+vendor's demo does, and refuses any other (D-071). It does not add drivers for similarly named
+boards: a different module is a later C hardware variant with its own board-support component
+and qualification.
 
 **Graphics budget.** 466 × 466 × 2 B = **434 KB** per full frame. Plan:
 - PSRAM framebuffer(s), DMA transfers, LVGL 9 with partial/dirty-rect refresh.

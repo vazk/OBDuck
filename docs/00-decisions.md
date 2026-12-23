@@ -1748,3 +1748,30 @@ the log in the default build, and boot messages and panics in both.**
 - The Hub keeps TinyUSB. It needs SLCAN and the product protocol on separate interfaces (D-038),
   which one built-in port cannot provide, so its flashing still needs the buttons.
 - The receive-only Bridge (D-069) needs one product port, and can use the same arrangement.
+
+## D-071 — The 1.43 Gauge board ships with either panel controller, and the firmware drives both
+
+D-006 said the board is SH8601 with FT3168 touch, and D-036 fixed that identity: current-state
+documents were not to present CO5300 as an alternative, and MVP/V1 was to have no controller
+detection. Waveshare's product page now lists the panel as "SH8601/C05300" and touch as
+"FT3168/FT6146", and the vendor's own demo for this board reads the panel ID at boot and picks an
+init sequence from it. The owner's first unit is a CO5300 (2026-12-22): its ID read returns 0xFF,
+and driven as a CO5300, with that controller's 6-column offset, its picture sits where it should.
+An SH8601-only build would refuse it.
+
+**The Waveshare ESP32-S3-Touch-AMOLED-1.43 is one board with two possible panel controllers,
+SH8601 and CO5300. The Gauge firmware reads the panel ID at boot and drives either, as the
+vendor's demo does: `0x86` is SH8601, `0x33` is CO5300, and `0xFF` is treated as CO5300 with a
+logged warning, because an undriven line also reads 0xFF. Any other ID is refused and the panel
+is sent nothing. This supersedes D-036's single-controller rule for this board. D-036's choice
+of the board, and of FT3168 touch, stands.**
+
+- Both controllers go through `espressif/esp_lcd_sh8601` with per-controller init sequences, as
+  the vendor's demo does. No second driver component is added.
+- 0xFF is the weak case: a CO5300 and a dead line read the same. It is acceptable because the
+  picture shows the difference at once, and anything unexpected is refused rather than guessed.
+- This is not general autodetection. Any other module is still a separate C hardware variant
+  with its own qualification, as D-036 says. The two 1.64 boards in the Gauge UX plan are
+  separate board profiles and are unaffected.
+- The display-profile IDs already distinguish `WAVESHARE_143_SH8601` and `WAVESHARE_143_CO5300`,
+  so a layout can target either.

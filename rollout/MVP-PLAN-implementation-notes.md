@@ -2490,6 +2490,7 @@ All fixed before the first compile succeeded, and none of the fixes has been obs
   and that brief was written without having read D-036 or `docs/03-hardware.md`, which say one
   controller and no detection. `docs/10-display-ui.md` was rewritten to what is built, so it
   disagrees with D-036 until the owner decides. See the handover's open decisions.
+  *Resolved 2026-12-22 by D-071: the owner's first unit is a CO5300.*
 - **The flush blocks on a semaphore given from the DMA ISR**, so LVGL code in flash never runs
   from an ISR once provisioning writes flash. It gives up rendering during DMA, so the second
   partial buffer buys less than it would otherwise.

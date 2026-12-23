@@ -63,7 +63,8 @@ end work belong to V1.
 
 ### Display C prototype
 
-- Waveshare ESP32-S3-Touch-AMOLED-1.43 prototype module with **SH8601** panel controller
+- Waveshare ESP32-S3-Touch-AMOLED-1.43 prototype module with an **SH8601** or **CO5300** panel
+  controller, identified at boot (D-071),
   and **FT3168** touch controller.
 - Every display runs ESP-NOW directly.
 - Every display has a stable project device ID and an individual pairwise CTL key for

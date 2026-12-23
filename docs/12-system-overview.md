@@ -56,7 +56,7 @@ measured RF failure, not a parallel implementation requirement.
 | Hardware | Software |
 |---|---|
 | Waveshare ESP32-S3-Touch-AMOLED-1.43 *(prototype module)* | `ui/` — LVGL 9 gauges, view set, asset cache |
-| 466×466 AMOLED, **SH8601**, QSPI | `sigdict/` — dictionary + RT frame decoder |
+| 466×466 AMOLED, **SH8601 or CO5300**, QSPI | `sigdict/` — dictionary + RT frame decoder |
 | **FT3168** touch (I2C) | `link_espnow/` — subscriber |
 | QMI8658 IMU, PCF85063 RTC, SD slot | |
 | Recessed provision button + concealed recovery pads *(V1 product)* | `provision/` — displayed-code PAKE + atomic config slots |
@@ -110,7 +110,7 @@ flowchart TB
     LAP["LAPTOP<br/>Console (Electron)<br/>project admin key + ECU key"]
 
     subgraph DEVC["DEVICE C — Gauges, 2 to 8"]
-        C1["Display 1<br/>ESP32-S3 + SH8601 AMOLED"]
+        C1["Display 1<br/>ESP32-S3 + AMOLED"]
         C2["Display 2"]
         CN["Display N"]
     end
@@ -515,7 +515,7 @@ numbering:
 | **W0** | Firmware, Electron/TypeScript, host-test, and CI skeletons with pinned tools | Every executable target has a repeatable build/test entry point |
 | **1** | Hub TWAI + SN65HVD230 prototype, TX gate, modes 0–2, SLCAN | PC CAN tools safely see the STI |
 | **2** | STI profile, schema generator, host replay, firmware vector runner, generated Console types | Vehicle data and contracts are reproducible |
-| **3** | SH8601/FT3168/LVGL Gauge with simulated values | Display and stale-state behavior work without radio dependencies |
+| **3** | SH8601 or CO5300 panel, FT3168 touch and LVGL Gauge with simulated values | Display and stale-state behavior work without radio dependencies |
 | **G1** | Firmware radio known-answer tests | KDF, AEAD, replay, and beacon rules are executable before transport code |
 | **4** | Two-board ESP-NOW protocol bench | Measures the selected RT encoding and radio stack |
 | **4b** | Receive-only Bridge; the Hub publishes simulated RT | The Console sees live telemetry over the radio with no cable to the car |
