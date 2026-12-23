@@ -1,6 +1,6 @@
 # Gauge UX progress
 
-Last updated: 2026-09-20
+Last updated: 2026-11-08
 
 This is the resumable handoff log for [`GAUGE-UX-plan.md`](GAUGE-UX-plan.md). Update it whenever a
 meaningful slice starts or finishes. Do not use it to make architecture decisions; those belong in
@@ -11,13 +11,15 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 - Completed phases: Phase 1 — Console domain model and validation; Phase 2 — deterministic
   bundle intermediate representation and mock service boundary; Phase 3 — editor and preview;
   Phase 4 — firmware layout parity at the pre-hardware gate.
-- Next phase: Phase 5 — board profiles and physical bring-up.
+- In progress: Phase 5 — board profiles and physical bring-up. The software half is done for the
+  1.43 board. No board has run it, and the 1.64 board profiles are not started.
 - Starting commit: `f7cf2e1` on `main`.
 - Worktree state at start: clean.
 - Parallel work: Phase 2 used three non-overlapping Terra agent slices, followed by root-agent
   integration and verification. The separate R4/R5 work was merged by `b6604ff`. No agent work
   remains active.
-- Hardware evidence: none. Existing display sources remain unproved on a physical board.
+- Hardware evidence: none. The display sources compile and link on the pinned toolchain and remain
+  unproved on a physical board.
 
 ## Completed in this workstream
 
@@ -130,10 +132,11 @@ meaningful slice starts or finishes. Do not use it to make architecture decision
 
 ## In progress
 
-Phase 4 is complete at its intended pre-hardware boundary. All host-testable behavior and the
-device-adapter source changes are present. The LVGL/panel/touch files are still excluded from the
-firmware build by the existing Phase 5 gate, so no claim is made that those sources compile against
-the final dependency pins or work on a physical board.
+Phase 5, software half, done 2026-11-08 for the 1.43 board: LVGL, panel and touch dependencies are
+pinned, the pin map is filled from the vendor schematic and demo code, the display sources compile
+in every firmware build with no warnings, and `fw_gauge/README.md` § *Bring-up* gives the procedure.
+No claim is made that any of it works on a physical board. Details are in
+`rollout/MVP-PLAN-implementation-notes.md`.
 
 ## Design context
 
@@ -148,12 +151,13 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 - `schema/generated/signals.ts` is generated for the Console but is outside `app_console/src` and
   is not in the current TypeScript compilation. The Console-local generated artifact now solves
   this without introducing a second hand-maintained dictionary.
-- The 1.43 product name may cover panel-controller variants. Verify the actual board before choosing
-  the firmware target profile.
+- The vendor lists SH8601 and CO5300 for the 1.43 product. The firmware identifies the panel at boot
+  and drives either, which conflicts with D-036 and `docs/03-hardware.md`. The owner has that
+  decision open; see `rollout/HANDOVER.md`.
 - The 1.64 V1 and V2 boards have different pin assignments and incompatible vendor examples. They
   share editor geometry but not a firmware board profile.
-- The current `fw_gauge/main/display` implementation is fixed to 466 x 466 and SH8601, excluded
-  from the build, and has an intentionally blank pin map.
+- The current `fw_gauge/main/display` implementation is fixed to 466 x 466. Its pins are filled in
+  and await the owner's sign-off, `OBDUCK_GAUGE_PINS_VERIFIED`; until then it touches no display GPIO.
 - FT3168 compatibility with the selected ESP-IDF touch component is an assumption until tested.
 
 ## Resume checklist
@@ -167,6 +171,9 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 
 ## Test log
 
+- 2026-11-08, `make ci` on pinned ESP-IDF 5.5.5: 33 host programs, 166 schema tests, 23 Console files
+  and 313 tests, lint clean, `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` built, no compiler
+  warnings. Nothing was run on a board.
 - `npm run typecheck`: passed.
 - `npm run lint`: passed.
 - Focused review regressions passed before the full suite, including editor workflow, service,
@@ -245,7 +252,7 @@ durable interpretation is in `.impeccable.md`; it is inspiration, not copied lay
 
 ## Next exact action
 
-Begin Phase 5 by reconciling and pinning the LVGL/panel/touch dependencies, then verify the actual
-board revisions and pin maps before enabling the excluded display sources. Compile first, then bring
-up one named board at a time and record physical evidence. Keep DisplayBundle bytes and installation
-out of scope until the later format decision.
+Finish Phase 5 on the 1.43 board: follow `fw_gauge/README.md` § *Bring-up*, record the panel ID,
+touch behaviour, rotation, frame times and memory, then settle the D-036 question. Bring up one named
+board at a time and record physical evidence. Keep DisplayBundle bytes and installation out of scope
+until the later format decision.

@@ -47,7 +47,7 @@ rather than assuming every board sold under the product name is identical.
   render a believable numeric value.
 - Display work must preserve partial rendering, small dirty regions, true-black OLED backgrounds,
   pixel shift, and explicit no-data states.
-- The current display source is uncompiled and no display behavior has been proved on hardware.
+- The display source compiles, and no display behavior has been proved on hardware.
   Documentation and progress reports must keep that distinction visible.
 - The serialized `DisplayBundle`, its compatibility identifier, size limits, asset encodings, and
   renderer ABI are not frozen. Before implementing its wire decoder or activation path, add a

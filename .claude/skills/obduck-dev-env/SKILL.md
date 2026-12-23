@@ -90,6 +90,22 @@ Then, **in every shell where you intend to build firmware**:
 . $HOME/esp/esp-idf/export.sh
 ```
 
+### Two checkouts on this machine
+
+`~/esp/esp-idf` moved to v6.0.1, where `crypto` does not compile because mbedTLS 4 has no
+`mbedtls/chachapoly.h`. The pinned version lives beside it, cloned shallow so that it stays
+small, and shares `~/.espressif`:
+
+```bash
+git clone -b v5.5.5 --depth 1 --recursive --shallow-submodules --jobs 8 https://github.com/espressif/esp-idf.git ~/esp/esp-idf-v5.5.5
+cd ~/esp/esp-idf-v5.5.5 && ./install.sh esp32s3
+. ~/esp/esp-idf-v5.5.5/export.sh
+```
+
+A build directory configured under one checkout fails under the other: delete it. A stale
+`sdkconfig` silently ignores changes to `sdkconfig.defaults`: delete that too when a default
+does not seem to take effect.
+
 ### The gotcha that will bite repeatedly
 
 `export.sh` sets `IDF_PATH` and puts `idf.py` on `PATH` **for the current shell only**. It is

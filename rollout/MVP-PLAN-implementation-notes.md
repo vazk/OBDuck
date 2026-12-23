@@ -1202,6 +1202,7 @@ Two things stop it closing, and neither is code in this work package.
   the Console's resume path exercises — is tested and works, because `connection_reset()`
   deliberately preserves staging. Surviving a power cycle needs a flash-backed implementation
   of that interface plus its metadata, and that is firmware storage work, not protocol work.
+  *Done 2026-11-08: see the R3 device-half section.*
   What *is* guaranteed either way, and is tested: the active configuration never changes before
   a successful commit.
 - **The digest is a stand-in in tests.** `Digest` is an injected interface; the host tests
@@ -1979,12 +1980,13 @@ permanently stale. Refusing it is this component's judgement, not a written rule
   registry components above and every version in this repository is pinned in `versions.json`.
   Writing those versions into a manifest would create a second source of truth for them, so
   the manifest is not written. `fw_gauge/README.md` has the four-step activation recipe.
+  *Superseded 2026-11-08: see the step 3 section below.*
 - **The pin map is deliberately blank.** Every constant in `main/display/board_pins.hpp` is
   `-1` and the file `#error`s unless `OBDUCK_GAUGE_PINS_VERIFIED` is defined, because
   `docs/10-display-ui.md` records that the published pinout table lists a GPIO that does not
   exist on ESP32-S3 and double-assigns two others. A plausible guess compiled into firmware
   looks like knowledge; driving a QSPI clock onto the SD card's chip select is hardware
-  damage, not a failed build.
+  damage, not a failed build. *Superseded 2026-11-08: see the step 3 section below.*
 - **The buffer strategy is arithmetic, not measurement.** Two 466 × 40 px partial buffers,
   37,280 B each, 74,560 B total in internal SRAM against a 434 KB full frame. Nothing has
   measured the frame rate, the QSPI clock ceiling, or the actual internal-SRAM headroom on a
@@ -2242,6 +2244,9 @@ The lesson for parallel tracks: a decision's number is only settled when it land
 
 ### What none of this proves
 
+*The four bullets below were superseded on 2026-11-08 by the R3 device-half section: the code now
+exists. None of it has run on a board.*
+
 - **No flash has been written.** The store runs against memory that behaves like NOR flash.
   The ESP-IDF partition driver behind `SlotStorage` does not exist yet.
 - **No USB CDC transport feeds the dispatcher on a device.** The end-to-end test builds records
@@ -2254,6 +2259,333 @@ The lesson for parallel tracks: a decision's number is only settled when it land
   describes.
 - **The dictionary's `source` field has no length bound** in the schema model, so the bundle's
   8 KB dictionary limit is a ceiling with headroom rather than a derived maximum.
+
+## Step 1 — Passive CAN capture, receive half — 2026-10-25 *(listen-only over SLCAN; TX gate not fitted)*
+
+Started on the owner's request with one Hub board, an SN65HVD230 breakout and daily car
+access. The `TX_ENABLE` OR gate and the reference USB-CAN adapter are still not on the bench,
+so this is step 1 without its transmit half and without its two hardware exit checks.
+
+### The bench as found
+
+| | |
+|---|---|
+| CAN pins | TX GPIO4, RX GPIO5, chosen by the owner and checked against the S3's strapping, flash, PSRAM and USB pins. Recorded in `hardware/mvp-hub/pin-budget.md`, which also starts that step 1 artifact |
+| Breakout | Pins 3.3V, GND, CANH, CANL, CRX, CTX. No 120 Ω fitted. **No `Rs` pin**, so the transceiver's standby mode is not available as a stopgap mute |
+| Board USB | One native USB-C, no UART bridge |
+
+### What was built
+
+| Piece | Where |
+|---|---|
+| Frame, bitrates, the mode ladder, the diagnostic allowlist, the transmit policy, and `Bus` over a `Controller` seam | `lib_firmware/components/can` |
+| A recording fake controller, exported to other components' tests | `can/test_support/obduck/can/fake_controller.hpp`, target `obduck_can_fake` |
+| LAWICEL SLCAN over `Bus` | `lib_firmware/components/slcan` |
+| The TWAI controller, device only | `lib_firmware/components/can_twai` |
+| TinyUSB with two named CDC interfaces, and the wiring between them, SLCAN and TWAI | `fw_hub/main` |
+| esp_tinyusb 2.4.0 and tinyusb 0.21.0~2, pinned in both places, with a test that they agree | `versions.json`, `fw_hub/main/idf_component.yml`, `tools/tests/test_versions_pins.py` |
+
+### Choices made here, and why
+
+- **No transmitting mode exists on this board.** `board_pins.hpp` says no gate is fitted, the
+  gates therefore read disabled, and the ladder refuses modes 1 and 2. A `static_assert` makes
+  setting the constant to true fail to compile until the gate's sense input is read, so a
+  fitted gate cannot be declared without being wired. Nothing in this build requests a mode
+  change; that is `SetCanMode`, on the product interface.
+- **In listen-only the TWAI TX signal is not routed to the pin at all.** The 5.5 driver accepts
+  a listen-only node with no TX GPIO. GPIO4 is a plain output held HIGH instead, set first in
+  `app_main` and again after every stop, because the driver's teardown leaves the pin floating.
+  This is firmware defence in depth, not invariant 5's gate, and the README says so.
+- **`O` in mode 0 opens a receiving channel.** python-can and `slcand` send `O`, and a refusal
+  would leave the tool with nothing. Transmit commands then answer BELL one by one.
+- **Acceptance filters and custom bit timing answer BELL** rather than being acknowledged and
+  ignored.
+- **The second CDC interface carries the log for now.** docs/17 gives the Hub SLCAN and the
+  product interface. The product transport is R3 and not written, the board has no UART
+  bridge, and esp_tinyusb allows two CDC interfaces. R3 replaces the log interface; when it
+  does, the log needs another home or goes away on this board. This is an implementation stage,
+  not a design change, so it has no `D-nnn`. *Superseded 2026-11-08: the second interface is now
+  a build-time choice, product protocol by default. See the R3 device-half section.*
+- **The TinyUSB pins are written twice.** The component manager reads only the manifest and
+  `dependencies.lock` is gitignored, so the manifest must pin exactly. The new test makes the
+  copy checkable.
+
+### Commands actually run
+
+- `make host-test` from a clean `build/host`: 30 executables pass, including `can_mode_test`
+  (12 cases), `can_bus_test` (13) and `slcan_test` (24).
+- `idf.py -C fw_hub -B build/fw_hub build`: clean, no warnings in the new sources. Image 0x41290
+  bytes. `sdkconfig` shows two CDC interfaces and no secondary console.
+- `python3 tools/run_tests.py --pattern "test_versions_pins*"`: 3 pass.
+- python-can 4.5.0 against the real `slcan::Session` on a pseudo-terminal, in a scratch
+  harness that was not committed: it sent `C`, `S6`, `O`, `O`, `V`, then a `t7DF` frame;
+  it received every delivered frame; the controller started once, listen-only; nothing was
+  transmitted and the session counted one refusal. The second `O` is python-can's own and
+  answers BELL, which python-can reads and ignores.
+
+### The suites were proved able to fail
+
+Ten defects were injected, one at a time, and the suites rebuilt and run. Nine were caught at
+once: transmit ignoring listen-only, mode 0 not forcing listen-only, a wrong extended
+diagnostic mask, mode 2 without the unrestricted policy, mode 1 without the gate, `L` opening
+normal, an off-by-one in the command buffer, and a transmit parser accepting trailing
+characters. The tenth, a restart that skipped stopping the controller, passed. The fake now
+counts a start that was not preceded by a stop, two tests assert that count is zero, and the
+same mutation is caught. An eleventh, mode 1 permitting any data frame, was caught by both
+`can_mode_test` and `slcan_test`. The pin test was also run with `==` loosened to `>=` in the
+manifest, and it failed.
+
+**A trap in running mutations this way.** A file restored within the same second as the build
+of its mutated copy keeps a timestamp make considers current, so the next build silently keeps
+the mutated object. One run here reported a failure that came from a stale binary, not the
+code, and a mutation that broke the build under `-Werror` looked uncaught because the old
+binary ran. The verdicts above come from a second run that waits a second, touches the file
+after each change, checks the build succeeded, and confirms the suite is green again after
+each restore.
+
+### First board session — 2026-10-25
+
+The Hub board was flashed and driven from the laptop over its two USB ports, with no CAN bus
+attached.
+
+- **It enumerated as designed.** `OBDuck Hub (MVP prototype)`, serial from the MAC, ports
+  `…1` (SLCAN) and `…3` (log). The status line read `can mode LISTEN_ONLY, tx gate disabled`.
+- **The first `F` after `O` reset the Hub.** The ESP-IDF TWAI driver accepts
+  `tx_queue_depth = 0` for a listen-only node and creates no queue, but `twai_node_get_info()`
+  calls `uxQueueSpacesAvailable()` on that queue unconditionally, and FreeRTOS asserts on a
+  NULL queue. The panic text was not visible, because this board brings out no UART, so the
+  cause was read from the driver source and confirmed by the fix: `can_twai` now always gives
+  the driver a queue. Listen-only still routes no TX pin and the driver still refuses to
+  transmit. The status line now also reports the last reset reason, which is how the next
+  crash will show up.
+- **After the fix**, on the board: `V0101`, `N2E04`; `S6` and `O` accepted; the controller
+  started listen-only with the TX pin not routed; an OBD request `t7DF…` and an extended
+  `T18DB33F1…` both answered BELL and were counted as refused; `M` and an `S` while open
+  answered BELL; `C` stopped the controller.
+- **`F` read `F20`, error passive, with no frames received.** The board's CANH and CANL went to
+  no bus and no termination, so this is read as noise on a floating transceiver rather than a
+  defect. Not yet checked on a terminated bus.
+
+**The image on the board was built with ESP-IDF 6.0.1, not the pinned 5.5.5.** The shared
+`~/esp/esp-idf` checkout moved to v6.0.1 during the session, and the owner chose a one-off 6.x
+build over a second 5.5.5 checkout. Three things had to give, none of them committed:
+picolibc's `hal/assert.h` breaks under C++ with `-Werror`, so a scratch defaults file selected
+newlib; mbedTLS 4 has no `mbedtls/chachapoly.h`, so `crypto` was dropped from
+`fw_hub/CMakeLists.txt` for that build and the line restored; and the build used its own
+directory and `sdkconfig`. Those three are the start of a 6.x port's list, not a decision to
+move. The fix itself compiled under 5.5.5's toolchain only as part of the earlier `make ci`
+run's sources; the changed `can_twai.cpp` and `hub_main.cpp` have not been rebuilt against
+5.5.5.
+
+### Second board session — 2026-12-22
+
+The diagnostics build of the 2026-11-08 sources, built with ESP-IDF 5.5.5, was flashed to the Hub
+over native USB from download mode, with no CAN bus attached. esptool reported an ESP32-S3
+(QFN56) revision v0.2 with 8 MB embedded PSRAM (AP_3v3), and all three images verified by hash.
+After a RESET the Hub enumerated as `OBDuck Hub (MVP prototype)` with two ports. The log port
+printed `can mode LISTEN_ONLY, tx gate disabled` every 10 s, and when an SLCAN host opened a
+channel it printed `started at 500000 bit/s, listen-only, TX pin not routed`. No frame arrived,
+as expected with no bus. Bench checks 2 and 3, the CTX voltage during RESET and the termination,
+were not part of this session.
+
+Two things cost time when flashing. esptool's reset after writing leaves this board in the ROM
+bootloader, so RESET has to be tapped by hand. In download mode `ioreg` names the device
+`USB JTAG_serial debug unit`, with an underscore where the slash is, so a script waiting for
+the slash never sees it.
+
+The diagnostics build compiles with two `-Wunused-function` warnings in `fw_hub/main/hub_usb.cpp`:
+the product interface's callbacks are unused when the log takes the second interface. `make ci`
+builds only the default variant, so it does not see them.
+
+### On the car — 2026-12-22
+
+The diagnostics build, wired to the OBD-II port on pins 6, 14 and ground, powered from the
+laptop's USB with the laptop on battery. With the ignition off the bus was silent. With the
+ignition on and the engine off, `tools/can_monitor` received about 1,080 frames per second
+across 17 standard IDs, at rates from 20 to 101 Hz, all with DLC 8. The Hub reported no
+controller errors, no drops and no refused transmits, and the monitor saw no malformed lines
+and no BELLs. That is the first evidence that 500 kbit/s is the right rate: a wrong rate gives
+bus errors and no valid frames. No capture was recorded, so step 2 still has no input.
+
+**A USB dropout looked like a car problem and was not.** Moved off the dock onto the laptop's
+own USB-C port, the Hub enumerated, then dropped within a second, and afterwards the laptop
+saw no cable at all on either port. The kernel log said `cableChangeOccurred: cable
+disconnected`, which is the USB-C port losing the cable, not the device resetting, and there
+was no over-current event. Unplugged from the car and re-plugged, the Hub came straight back;
+reconnected to the car with the cable held still, USB stayed up through ground, CANH, CANL and
+ignition. The likely cause is the harness tugging the board's USB-C socket. `log show` with a
+`cableChangeOccurred` predicate separates the two cases quickly.
+
+### A bench monitor page
+
+`tools/can_monitor` was added on the owner's request for something to watch at the car instead
+of a log file. It serves a loopback-only page from the Hub's SLCAN and log ports: connection,
+valid-frame count and rate, the `F` flags, the Hub's status line, per-ID data with changed bytes
+highlighted, and decodes the user types in. It ships no STI decode, because none is known and
+the committed DBC is a placeholder; a typed decode is labelled a candidate and shows NO DATA
+after a second without its frame. Checked against the real Hub (connection, flags and status
+parsed, no frames as expected with nothing on the bus) and against the scratch pty harness
+feeding invented frames (rates, highlighting, a decode, and NO DATA once the source stopped).
+`tools/tests/test_can_monitor.py` has 12 tests.
+
+### What none of this proves
+
+- **Nothing has seen a CAN frame.** *Superseded 2026-12-22: live traffic received on the car;
+  see above.* Pin parking, the receive interrupt and the bitrate on the
+  car are compiled, not observed. The USB descriptors and the SLCAN command path are now
+  observed on the board.
+- **CTX during reset is unknown.** From reset to `app_main` nothing in firmware holds GPIO4.
+  The README's bench procedure measures it and calls for a 10 kΩ pull-up if it is not HIGH.
+- **Step 1 is not complete.** Its exit needs the `TX_ENABLE` gate verified on a scope,
+  `candump`-equivalent traffic from the STI, and a cross-check against a reference adapter.
+  Modes 1 and 2 are written and host-tested as policy but cannot be entered on this hardware.
+- **The bitrate is assumed.** 500 kbit/s is the expected STI rate. Step 2 records the real one.
+  *Superseded 2026-12-22: frames arrive at 500 kbit/s with no bus errors.*
+
+## Step 3 / R2 — the Gauge display, up to the first flash — 2026-11-08 *(compiled; no board has run it)*
+
+Done on the owner's request, in parallel with R3's device half, with no board attached. The owner
+will validate on the device. Every firmware result below was built with ESP-IDF v5.5.5 from
+`~/esp/esp-idf-v5.5.5`, installed beside the shared checkout because `crypto` does not compile on
+6.0.1.
+
+### Findings from the vendor's material
+
+| Question | Finding | Source |
+|---|---|---|
+| Pins | CS 9, CLK 10, D0 to D3 11 to 14, RESET 21, touch SDA 47, SCL 48. TE, touch INT and touch RST are not wired | Schematic and demo V3, ESP-IDF and Arduino `07_LVGL_Test`, agree on every pin. The MCU and display sheets use different net names, joined only by the GPIO table printed on the schematic |
+| Panel controller | The product page says "SH8601/C05300" and does not say which a unit carries. The demo reads RDID1 (0xDA) and chooses an init table and a 6-column X offset | Product page, demo |
+| Touch | The product page says "FT3168/FT6146". The FT3168 datasheet v0.6 has no register map | Evidence for FT5x06 compatibility is precedent: the demo's reads of 0x02 to 0x06 and a Waveshare BSP's note |
+| USB | USB-C goes straight to GPIO19 and GPIO20 through 22 ohm. There is no USB-UART bridge. UART0 is on J10 | Schematic |
+| Battery ADC | GPIO4, not GPIO5. `docs/10-display-ui.md` corrected | Schematic, demo's ADC1_CH3 |
+| GPIO42 (`OLED_EN`) | Reaches the panel only through R9, marked NC. R2 holds enable high and the firmware leaves GPIO42 alone | Schematic |
+
+Not established: which panel and touch controller the owner's unit carries, what a real CO5300
+returns (the datasheet says 0x33, the vendor constant says 0xFF, and 0xFF is also what an undriven
+line reads), FT3168 register semantics, and the mounting orientation.
+
+### Traps that would have compiled and then failed on the panel
+
+All fixed before the first compile succeeded, and none of the fixes has been observed working.
+
+- `lv_obj` gesture bubbling delivered swipes to the screen, not the root, so swipes never fired.
+- Brightness used a bare `0x51` instead of the 32-bit QSPI command encoding.
+- `esp_lcd_panel_io_rx_param` reads D1 and the panel answers on D0, hence a bit-banged ID read.
+  The firmware frames it with CS per the datasheets; the vendor leaves CS low.
+- The registry driver's default init sequence is not for this panel.
+- A 3.5 KB main stack would overflow in LVGL. It is 16 KB now.
+- `apply_palette` invalidated whole widgets on every update.
+- Partial areas were not rounded to even boundaries.
+
+### Choices made here, and why
+
+- **The pin sign-off moved from build time to boot time.** `make ci` has to compile the display
+  code, and an `#error` until a person signs off made that impossible. The firmware now builds
+  unconditionally and, until `OBDUCK_GAUGE_PINS_VERIFIED` is defined, logs why and touches no
+  panel or touch GPIO. The macro is still the owner's and nothing sets it.
+- **The sign-off is read through `const volatile bool`.** Without it the optimiser deleted the
+  display path and the build "passed" at 348 KB without linking LVGL at all.
+- **Two controllers with selection at boot.** The brief for this work asked for it where cheap,
+  and that brief was written without having read D-036 or `docs/03-hardware.md`, which say one
+  controller and no detection. `docs/10-display-ui.md` was rewritten to what is built, so it
+  disagrees with D-036 until the owner decides. See the handover's open decisions.
+- **The flush blocks on a semaphore given from the DMA ISR**, so LVGL code in flash never runs
+  from an ISR once provisioning writes flash. It gives up rendering during DMA, so the second
+  partial buffer buys less than it would otherwise.
+- **The demo shifts pixels every 30 s** so that the check takes seconds. The shipping three-minute
+  default in `gauge_ui` is unchanged.
+
+### Build surprises
+
+C++ rejects the drivers' designated-initialiser macros, so those configs are filled by hand. LVGL
+9.6 deprecates `lv_obj_add_flag`. A stale `sdkconfig` silently ignores changes to
+`sdkconfig.defaults`; the one in the tree said 2 MB flash and was deleted. The vendor demo's own
+`sdkconfig` says 4 MB on this 16 MB board.
+
+## R3 — the device half and the command-line tool — 2026-11-08 *(host-proved and compiled; no board has run it)*
+
+Completes everything in R3 that does not need a board, and wires both applications.
+
+### What was built
+
+| Piece | Where |
+|---|---|
+| Power-cut-safe flash staging: record, progress bitmap, scrub at boot | `FlashStagingStore` in `lib_firmware/components/provisioning` |
+| Device state and identity for `Hello` | `device_state` in the same component |
+| A host device behind a pseudo-terminal | `provisioning/test/provision_device_sim.cpp` |
+| Record session logic (host-tested), FreeRTOS pump and TinyUSB output (device only) | `lib_firmware/components/usb_transport` |
+| `esp_partition` glue, device only | `lib_firmware/components/provisioning_flash` |
+| The wiring both applications share | `lib_firmware/components/product_stack` |
+| Hub and Gauge wiring, partition tables | `fw_hub/main`, `fw_hub/partitions.csv`, `fw_gauge/main/gauge_usb.*`, `fw_gauge/partitions.csv` |
+| The tool: project store, session, serial link, command line | `app_console/src/provisioning/` |
+
+Both partition tables carry `prov_a` and `prov_b` of 12 KB and `prov_stage` of 16 KB. They are
+sized from nanopb's bundle maximum of 8883 B, enforced at compile time and at boot.
+
+### Choices made here, and why
+
+- **The Hub's second interface is a build-time choice**, product protocol by default.
+  `sdkconfig.diagnostics` builds the log variant, and that image cannot be provisioned. In the
+  default build failures reach the operator through `human_detail` and the fault flags. SLCAN is
+  never multiplexed. The Gauge has no SLCAN, so it carries the product protocol and the log at
+  once.
+- **Secrets are a 0600 JSON file in a 0700 directory** the tool refuses to create inside any git
+  work tree, because `SecretStore` needs Electron and the tool runs in Node.
+- Decisions these imply are listed in the handover's open decisions. None has a `D-nnn` yet.
+
+### The suites were proved able to fail
+
+`provisioning_staging_test` was red 18 of 19 against a stub and `usb_transport_session_test` 12 of
+12. `provisioning_device_state_test` was red 5 of 7; the two that passed were shown red later by
+mutation. The dispatcher's four new seam cases were written with the code, so their red came from
+mutation. 13 mutations on the C++ side and 8 on the Console side were each confirmed red, among
+them digest check removed, data before claim, restart before queue, keys in the public file, 0644
+secrets and resume from 0. Two mutants survived at first: one exposed a real gap in the
+progress-hole test, which was strengthened, and one was badly chosen and replaced.
+
+The power-cut sweep over the whole transaction takes every unit at the edges and every third unit
+across chunk bodies. A full-resolution run also passed, in about 15 s.
+
+### Surprises
+
+- `make` went red with mutant behaviour after a mutation was restored within the same second as a
+  build, because the objects were stale. Touching the sources fixed it.
+- The product interface buffers the `V\r` SLCAN probe with no delimiter, so the tool sends a 0x00
+  before `Hello`.
+- The tool has to install its response waiter before writing: a fast device answers before the
+  write completes.
+- PTY hangup differs by OS: macOS returns read 0 with POLLHUP and Linux returns EIO.
+- A `back()` on an empty reply vector in a test crashed and looked like a hang.
+
+### Cost
+
+About 18 KB of extra static memory plus heap on the Hub. The Gauge keeps the buffers in PSRAM. Hub
+image 324,816 B in a 1 MB partition, Gauge 756,096 B in 3 MB.
+
+### Flash writes against the running display
+
+Verified from source and the linked ELF: `panel.cpp` sets no `intr_flags`, so the LCD SPI interrupt
+is masked while the cache is off, which is what keeps its flash-resident callback safe.
+`on_color_trans_done`, `spi_intr` and `xQueueGiveFromISR` are in IRAM. The display buffers are
+internal DMA memory. Assumed, unmeasured: a slow sector erase, 400 ms at the datasheet maximum, may
+exceed `FLUSH_TIMEOUT_MS` of 200 and count a harmless flush timeout during provisioning.
+
+### Commands actually run
+
+`make ci` on v5.5.5: 33 host programs and 456 cases, 166 schema tests, 23 Console files and 313
+tests, lint clean, all three firmware builds, no compiler warnings. Both applications were then
+built again from a blank configuration in a scratch directory: the resulting `sdkconfig` matches
+the tree's exactly, and the Gauge image is the same size.
+
+### What none of this proves
+
+- **No board has run any of it.** See the handover's list for the items, which is kept current.
+- **The PTY test proves the protocol, not the USB.** It runs the real tool and the real firmware
+  stack, and replaces TinyUSB and flash with a pseudo-terminal and memory.
+- **R3's exit is not met.** It needs a Hub and a Gauge provisioned by the tool on real boards and
+  rebooting into the new configuration.
+- **Neither device uses what it stores.** The renderer stays on the embedded dictionary and no
+  radio reads the keys. That is step 5.
 
 ## Cross-cutting issues and things needing attention
 

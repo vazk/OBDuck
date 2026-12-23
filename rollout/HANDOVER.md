@@ -4,7 +4,7 @@ This file tells a new session where the work stands. It is a status record, not 
 document. It decides nothing. A decision belongs in [`../docs/00-decisions.md`](../docs/00-decisions.md)
 as a `D-nnn` entry, and a scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-09-20.
+Date of this record: 2026-12-22.
 
 A consolidated review of this checkpoint is recorded in
 [`FINAL-REVIEW-2026-09-20.md`](FINAL-REVIEW-2026-09-20.md), against commit `6602d72`, tag
@@ -32,19 +32,20 @@ Read them in this order. Each one answers a different question.
 Run the full check yourself. Do not accept the numbers below without running it.
 
 ```bash
-. /Users/vazkus/esp/esp-idf/export.sh && nvm use 22.23.2 && make ci
+. /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22.23.2 && make ci
 ```
 
 Expected result, all passing:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 27 executables, 360 cases, after the vendored mbedTLS manifest check |
-| Schema tests | 149 tests |
-| Console tests | 20 files, 291 tests |
-| Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 |
+| Host C++ tests | 33 executables, 456 cases, after the vendored mbedTLS manifest check |
+| Schema tests | 168 tests |
+| Console tests | 23 files, 313 tests |
+| Firmware | `fw_hub`, `fw_gauge` and `tools/ci/idf_compile_check` build for esp32s3 on ESP-IDF 5.5.5 with no compiler warnings. The first configure fetches esp_tinyusb, tinyusb, LVGL and the panel and touch drivers from the Espressif registry |
 
-These numbers are the integrated state on `main`. The firmware build may need to run outside a
+These numbers were run on 2026-11-08 against the working tree. Everything since `45251bc` is
+still uncommitted: the step 1 Hub work, step 3 and R3's device half. The firmware build may need to run outside a
 restricted macOS sandbox because ESP-IDF's Python tooling reads host process information through
 `sysctl`.
 
@@ -62,16 +63,16 @@ Gauge UX Phase 4 is complete at its pre-hardware boundary. Its editor-session me
 `app_console/src/renderer/`. The Console compiler and C++ interpreter share a committed golden,
 the firmware model has bounded semantic validation and explicit safe display states, and the
 reported editor/service/runtime defects have regression tests. `GAUGE-UX-progress.md` records the
-exact capability boundary and remaining hardware limitations. The LVGL/panel/touch sources remain
-excluded until Phase 5 pins their dependencies and verifies each board revision.
+exact capability boundary and remaining hardware limitations. The LVGL, panel and touch sources now
+compile in every firmware build, which is Phase 5's software half. They have not run on a board.
 
 `make help` lists every command. CI runs the same commands, so a private invocation will
 drift from CI.
 
-## Four environment traps that cost time
+## Five environment traps that cost time
 
 Read [`../.claude/skills/obduck-dev-env/SKILL.md`](../.claude/skills/obduck-dev-env/SKILL.md)
-before you debug a build failure. These four caused real failures in the last session:
+before you debug a build failure. These five caused real failures in recent sessions:
 
 1. ESP-IDF puts `idf.py` on `PATH` for the current shell only. You must source `export.sh` in
    every new shell. The message `idf.py: command not found` almost always means an unsourced
@@ -84,6 +85,11 @@ before you debug a build failure. These four caused real failures in the last se
 4. The `.gitignore` rule `secrets/` matches a directory of that name at any depth. A source
    directory called `secrets/` becomes invisible to `git status` with no warning. One agent
    lost its source this way.
+5. Two ESP-IDF checkouts exist. `~/esp/esp-idf-v5.5.5` is the pinned one. `~/esp/esp-idf` is on
+   6.0.1, where `crypto` does not compile because mbedTLS 4 has no `chachapoly.h`. A `build/`
+   directory configured under one fails under the other, so delete it. A stale `sdkconfig`
+   silently ignores changes to `sdkconfig.defaults`, so delete that too when a default does
+   not seem to take effect.
 
 ## What is done
 
@@ -94,16 +100,18 @@ before you debug a build failure. These four caused real failures in the last se
 | Step 2 vehicle half | Not started. It needs the car and the hardware in the procurement list |
 | Gate G1, radio wire format | Implemented and passing on the host. The gate is not closed |
 | Gate G2, USB product protocol | Implemented in both endpoints and passing. The gate is not closed |
-| Step 3, Gauge bring-up | Logic complete and tested. The display code is written but never compiled |
-| Steps 1, 4, 5, 6, 7, 8, 9 | Not started |
+| Step 3, Gauge bring-up | Code complete and compiling (2026-11-08). The display stack builds in every firmware build, the pin map is filled from the vendor schematic and demo code, and the firmware identifies the panel controller at boot. Not run on a board. `fw_gauge/README.md` § *Bring-up* is the procedure and the list of what to expect |
+| Step 1, passive CAN capture | Receive half built and host-tested, and run on the board with no bus attached (2026-10-25): USB, SLCAN commands and the transmit refusals work, and a driver crash on `F` was found and fixed. On the car (2026-12-22, ignition on, engine off) it received live traffic: about 1,080 frames per second across 17 IDs at 500 kbit/s, with no errors, drops or malformed lines. No capture was recorded. Listen-only TWAI on GPIO4/GPIO5, LAWICEL SLCAN on a named TinyUSB CDC interface, the mode ladder with modes 1 and 2 refused because no `TX_ENABLE` gate is fitted. See `fw_hub/README.md` for flashing and the car procedure. Open: the gate and its scope check, a recorded capture for step 2, and the reference-adapter cross-check. The default build now carries the Console product protocol on the second USB interface; `fw_hub/README.md` describes the diagnostics build that keeps the log |
+| Steps 4, 5, 6, 7, 8, 9 | Not started |
+| Decision D-069 | The MVP gains a receive-only Bridge as step 4b, after the protocol bench, and step 2's vehicle half follows it. The rollout and current-state documents are rewritten to match. Nothing is built yet |
 | Checkpoint and review record | Commit `6602d72`, tag `mvp-checkpoint-2026-09-20`, is the tree as reviewed; `bed3252` adds the review record |
 | CI trustworthiness | Commit `5cb4c94`: the schema job installs PyYAML, the mbedTLS manifest is executed, and a compile check builds every shippable shared component for esp32s3 |
 | Decisions D-062 to D-065 | `e932eea` records D-062 to D-064 with their specification rewrites; D-065 records how the nanopb generator is really obtained |
 | Package R1, small correctness fixes | Complete. Ten commits from `1aa5680` on, one defect each, every test shown red before its fix, `make ci` green before each. The end-to-end retirement fixture is `test_a_retirement_goes_end_to_end_through_the_supported_workflow` |
 | Package R4, the RT decision | Everything that does not need hardware is done. `469e32e` records D-066 and rewrites the current-state documents and the bench; vector classes 3 to 5 are committed and the host codec passes them. The two-board measurements remain |
 | Package R5, hardening and cleanup | Complete. Five items, listed below. Both endpoints now encode with a generated codec |
-| Package R3, the provisioning slice | The firmware half works on the host, end to end. D-068 names the bundle's contents; `lib_firmware/components/provisioning` validates it, keeps the active configuration in two power-safe slots, and plugs into the dispatcher's commit path. A test provisions a Gauge over real USB records and reads its keys back after a reboot. The Console's bundle builder rebuilds a shared protoc-authored vector byte for byte, and the firmware accepts that vector, so what the Console builds the device accepts. Remaining: the flash-backed slot storage and USB transport in `fw_hub` and `fw_gauge`, and the rest of the command-line tool - key generation, bench secrets, and the serial session |
-| Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. See `GAUGE-UX-progress.md` |
+| Package R3, the provisioning slice | Complete up to the hardware boundary (2026-11-08). D-068 names the bundle's contents. Flash slot storage, flash-backed staging that survives a reboot, the USB transport on both boards and the command-line tool are written, and both applications compile. The real tool drives the real firmware stack over a pseudo-terminal on the host, including a cable bump, a power cut and a lost commit reply. Its exit still needs a Hub and a Gauge provisioned by the tool on real boards and rebooting into the new configuration |
+| Gauge UX | Phases 1 and 2 are complete at `9bd3a22`; Phase 3 now meets its no-hardware exit gate with the editor, preview, local drafts, and import/export. Phase 5's software half is done with step 3. See `GAUGE-UX-progress.md` |
 
 ### What R5 has landed, in order
 
@@ -124,21 +132,43 @@ work. There is still no git remote, so no hosted workflow has ever run.
 
 Read this section before you report anything as working.
 
-- No hardware has ever run any of this code. No ESP32 board was attached at any point.
-- Everything under `fw_gauge/main/display/` is written but never compiled. It needs three
-  component versions recorded in `versions.json` first. `fw_gauge/README.md` gives the
-  four-step recipe.
-- The pin map in `main/display/board_pins.hpp` is blank on purpose. Every constant is `-1` and
-  the build stops until somebody fills them from the schematic. The published pinout table
-  lists a GPIO that does not exist on the ESP32-S3 and assigns two pins twice.
+- Only the step 1 Hub build has run on hardware. Its USB interfaces, SLCAN commands, receive
+  path and the 500 kbit/s rate are observed on the car with the ignition on and the engine off.
+  Nothing has been observed with the engine running, and nothing has been cross-checked
+  against a second adapter. The October image was built with ESP-IDF 6.0.1 as a one-off, because the shared
+  `~/esp/esp-idf` checkout moved off the pinned 5.5.5; the notes record what the 6.x build
+  needed. On 2026-12-22 the diagnostics build of the 2026-11-08 sources, on 5.5.5, ran on the
+  Hub with no bus attached: it boots listen-only with the TX gate disabled, and TWAI starts at
+  500 kbit/s with the TX pin not routed. The default build, with the product protocol on its
+  second interface, has not run on a board.
+- The step 1 Hub cannot transmit, by design, and that is enforced in firmware only. The TWAI
+  TX signal is never routed to GPIO4 and the pin is held HIGH, but invariant 5's hardware
+  gate is not fitted. Whether CTX is HIGH between reset and `app_main` is unmeasured;
+  `fw_hub/README.md` says how to check it before the car.
+- Everything under `fw_gauge/main/display/` compiles and links and has never run. Unobserved:
+  the panel ID values, both init sequences, the bit-banged ID read, QSPI at 40 MHz, smoothness,
+  frame times, touch, gestures, stack headroom, PSRAM boot, colour order and rotation. The
+  vendor's demo rotates 90 degrees in software and this firmware does not.
+- The pin map in `main/display/board_pins.hpp` comes from the vendor schematic and demo code,
+  which agree on every pin, and nobody has checked it against a board. `OBDUCK_GAUGE_PINS_VERIFIED`
+  is the owner's sign-off and is defined nowhere. Until it is, the firmware boots, logs why,
+  and touches no panel or touch GPIO.
+- Nothing of R3's device glue has run: TinyUSB descriptors and DTR behaviour on real hosts, the
+  `esp_partition` layer and real flash timing, torn programming below byte granularity, the
+  FreeRTOS pump, `esp_restart`, real factory MACs, `bootloader_random`, and whether CAN stays
+  quiet during provisioning. Both devices store a configuration and neither reads it for the
+  radio yet; that is step 5.
 - Gate G1 closes when the vectors pass in CI. There is no git remote, so no workflow has ever
   run. Gate G2 closes after step 5 supplies a real telemetry source.
 - Nothing proves the two endpoints agree except the committed `protoc` vectors that both
   sides decode and re-encode. Both reach those bytes through a generated codec now, which
-  removes a class of divergence but is not the same as having talked to each other. No
-  Console has been connected to a Hub, on any branch.
-- The FT3168 touch controller is assumed to share the FT5x06 register map. Nobody has checked
-  this against hardware.
+  removes a class of divergence. On the host, the real command-line tool has now driven the
+  real firmware stack over a pseudo-terminal. No Console or tool has been connected to a
+  real board, and the Electron Console's own UI has not driven a session.
+- The FT3168 touch controller is assumed to share the FT5x06 register map. The evidence is the
+  vendor demo's register reads and a Waveshare BSP's note, which is precedent and not proof.
+  The FT5x06 driver also writes tuning registers 0x80 to 0x89 at init and the vendor demo
+  does not: if touch is present but erratic, suspect that first.
 
 ## Where to look first in a code review
 
@@ -174,6 +204,13 @@ These are the places where a test can pass while the code is wrong.
    Console. Neither generated codec is a whole decoder. `app_console/src/protocol/wire_guard.ts`
    adds what ts-proto leaves out, and deleting a call to it causes no type error - it quietly
    makes the Console accept messages the firmware rejects.
+10. `fw_gauge/main/gauge_main.cpp` reads the pin sign-off through `const volatile bool`. Made
+    an ordinary constant, the optimiser deletes the display path and the build still passes,
+    at about half the size, without linking LVGL.
+11. The Gauge's flush blocks on a semaphore given from the DMA ISR, so LVGL code in flash never
+    runs from an ISR while provisioning writes flash. The LCD SPI interrupt is deliberately
+    not IRAM-flagged: masking it while the cache is off is what keeps its flash-resident
+    callback safe.
 
 ## Open decisions that block later work
 
@@ -183,6 +220,11 @@ halves, per `CLAUDE.md`.
 | Question | Blocks | Why it matters |
 |---|---|---|
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current value of 32 cites a bitmap width that D-055 replaced with 16. A `D-nnn` must say whether the bound is one topic or a sum across topics |
+| The Gauge firmware drives SH8601 or CO5300 after an ID read; D-036 and `docs/03-hardware.md` say one controller and no detection | Treating step 3 as current state | Waveshare's product page now lists both and its demo selects by ID. Either a `D-nnn` supersedes D-036 and `docs/03` is rewritten, or the firmware refuses anything but SH8601 and `docs/10` is restored. The first board's boot log shows which panel it carries |
+| No MVP step installs a layout, though MVP acceptance requires adding one without a firmware rebuild | Step 9 | Gauge UX phases 6 and 7 are the only work that delivers it, and `MVP-PLAN.md` does not schedule them |
+| Whether a Gauge's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the project revision and existing Gauges keep the older one |
+| Built, with no `D-nnn` yet: the pinned panel driver is `espressif/esp_lcd_sh8601` where D-006 names the Waveshare fork; `Hello.hardware_revision` carries the hardware string, capped at 24 characters; a device restarts if the connection drops while a commit reply is held; bench secrets are a 0600 JSON file because `SecretStore` needs Electron; the Hub's second USB interface is a build-time choice between product protocol and log | Nothing | Each changes or extends something the documents state. Record them, or change them |
+| V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format has to change when flash encryption arrives |
 
 Four entries that stood here on 2026-09-20 are no longer decisions. What the provisioning
 bundle carries closed as D-068. The acquisition-group
@@ -197,27 +239,32 @@ closes each one. The RT encoding itself closed as D-066.
 
 ## What to do next
 
-Step 1 needs the `TX_ENABLE` OR gate, which is not on the bench. The procurement table in
-`MVP-PLAN.md` lists what each step needs.
+The order agreed on 2026-12-22 puts the radio on the laptop before any vehicle work (D-069).
 
-Work that needs no new hardware is scheduled as packages R1 to R5 in
-[`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective work packages*. R1 is complete and R4's decision
-half is done.
+1. **Housekeeping.** Commit the work since `45251bc`, close G1, and fix the diagnostics
+   build's two warnings. G1's exit wording needs a hosted CI run and no remote exists: either
+   add one, or change the wording to accept `make ci` from a clean clone on the pinned
+   toolchain. Undecided.
+2. **The first bench session for step 3 and R3.** Flash the Gauge and walk `fw_gauge/README.md`
+   § *Bring-up*, recording the panel ID, touch and rotation. That closes step 3 and R2, and the
+   boot log answers the panel-controller question above. Then provision a Gauge and a Hub with
+   the command-line tool and reboot each into its configuration, which closes R3. Meter CTX on
+   the Hub while RESET is held.
+3. **Step 4, the protocol bench**, once step 3 and G1 close: an ESP-NOW link, bench firmware on
+   both Nano boards, and a host tool for the timing report. Whether to adopt
+   `espressif/esp-now` or use the raw ESP-IDF API needs a decision first. The measurements
+   become a `D-nnn`, which is R4's remaining half.
+4. **Step 4b, the receive-only Bridge.** The Hub publishes simulated RT and the bench's second
+   board serves it to the laptop.
+5. **Step 5 on the simulated source**, then step 2's vehicle half, which needs a recorded
+   capture from the car, then step 5's exit on real signals.
 
-R5 is complete. Start these, in parallel:
+Step 1's transmit half waits for the `TX_ENABLE` OR gate, and its cross-check for a reference
+USB-CAN adapter. Neither is on the bench and neither blocks items 1 to 4. The procurement table
+in `MVP-PLAN.md` lists what each step needs.
 
-1. **R2**, the physical Gauge bring-up, on the two boards on the bench.
-2. **R3**, the provisioning slice, now its device-facing half. The firmware core is done and
-   host-proved. What is left is what a board needs: slot storage over two flash partitions,
-   the USB CDC transport feeding the dispatcher in `fw_hub` and `fw_gauge`, and the
-   command-line tool that drives the transaction. Without all three, arriving boards cannot
-   be provisioned, and step 5 cannot start. `fw_gauge/main` is the Gauge UX track's file, so
-   the Gauge wiring needs agreeing with that track first.
-3. **R4**'s remaining half: vector classes 3 to 5 from the frozen layout, then the two-board
-   measurements as a `D-nnn`.
-4. A git remote and a push, so the hosted workflow runs for the first time. Expect the first
-   run to need fixes in the firmware job's action inputs, which were written from
-   documentation and never executed.
+R1, R4's decision half and R5 are complete. See [`MVP-PLAN.md`](MVP-PLAN.md) § *Corrective
+work packages*.
 
 An implementer of one package reads this file, `PROJECT.md`, the relevant current-state
 specification, `docs/00-decisions.md` and the package. The review record is not required
