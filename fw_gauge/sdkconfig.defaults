@@ -27,6 +27,12 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 
+# LVGL renders in software on the CPU, so the CPU clock and the optimisation level set the frame
+# rate. At ESP-IDF's defaults, 160 MHz and -Og, the first board ran at about 18 frames per second
+# and the needle moved in visible steps (2026-12-22).
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
 # LVGL renders on app_main's task, in the arc and label code. The 3.5 KB default is a stack
 # overflow. Sized generously for a first run; the status line reports what is really used.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

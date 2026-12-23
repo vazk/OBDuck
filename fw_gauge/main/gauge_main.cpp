@@ -208,6 +208,10 @@ void build_demo_layout(DisplayProfileId profile) {
                             WidgetKind::LAMP}) {
         GaugeStyle style;
         style.kind = kind;
+        // Labels and units stay dimmer than values, as the burn-in list asks, but the 44% grey
+        // default was barely readable on the panel (owner, 2026-12-22): an AMOLED renders dark
+        // greys darker still. About 63% keeps them clearly secondary and legible.
+        style.colors.muted_rgb = 0xA0A5A0u;
         g_layout.add_style(style);
     }
 

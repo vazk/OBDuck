@@ -37,7 +37,10 @@
 // Step 3 is not paperwork. It is the difference between "these numbers came from somewhere"
 // and "these numbers came from this board".
 
-// #define OBDUCK_GAUGE_PINS_VERIFIED
+// Signed off by the owner on 2026-12-22, for the Waveshare ESP32-S3-Touch-AMOLED-1.43, on the
+// evidence of the vendor schematic and the vendor's demo code agreeing on every pin, and of this
+// unit's factory firmware driving its panel. The unit is in an enclosure, so no pin was metered.
+#define OBDUCK_GAUGE_PINS_VERIFIED
 
 #include <cstdint>
 
