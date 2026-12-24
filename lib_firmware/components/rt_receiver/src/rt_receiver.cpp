@@ -76,6 +76,7 @@ void HubReceiver::bind(const beacon::ProjectBeacon& body) {
     }
     forget_values();
     binding_ = Binding::BOUND;
+    binding_generation_ = binding_generation_ + 1;
 }
 
 void HubReceiver::mismatch() {
@@ -83,6 +84,7 @@ void HubReceiver::mismatch() {
         counters_.dictionary_mismatches = counters_.dictionary_mismatches + 1;
         forget_values();
         binding_ = Binding::DICTIONARY_MISMATCH;
+        binding_generation_ = binding_generation_ + 1;
     }
 }
 

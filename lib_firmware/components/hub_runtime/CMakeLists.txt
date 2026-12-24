@@ -1,6 +1,7 @@
 # Component: hub_runtime - the Hub's runtime as a directly attached Console sees it: its own RT
 # as TelemetryEvent (gate G2, D-081), and the domain state behind ExecuteCommand (step 7,
-# D-082).
+# D-082). And the Hub's radio in the parts that are not ESP-NOW (step 5): its roster as pairwise
+# peers, and its answer to a Gauge's ctl GetStatus (radio_peers.hpp).
 #
 # Written against rt_publisher's observer and usb_protocol's messages only, so its tests drive
 # the Hub's real publisher over link_loopback. It takes the dictionary as a TelemetryLayout,
@@ -8,15 +9,16 @@
 
 if(ESP_PLATFORM)
     idf_component_register(
-        SRCS "src/telemetry_view.cpp" "src/commands.cpp"
+        SRCS "src/telemetry_view.cpp" "src/commands.cpp" "src/radio_peers.cpp"
         INCLUDE_DIRS "include"
-        REQUIRES rt_publisher usb_protocol wire
+        REQUIRES rt_publisher usb_protocol wire provisioning radio_runner ctl_dispatch crypto
     )
     return()
 endif()
 
-obduck_host_library(obduck_hub_runtime src/telemetry_view.cpp src/commands.cpp)
-target_link_libraries(obduck_hub_runtime PUBLIC obduck_rt_publisher obduck_usb_protocol obduck_wire)
+obduck_host_library(obduck_hub_runtime src/telemetry_view.cpp src/commands.cpp src/radio_peers.cpp)
+target_link_libraries(obduck_hub_runtime PUBLIC obduck_rt_publisher obduck_usb_protocol obduck_wire
+                      obduck_provisioning obduck_radio_runner obduck_ctl_dispatch)
 
 # The view against the Hub's real publisher and plan, read from the committed dictionary by
 # product_stack's host half.

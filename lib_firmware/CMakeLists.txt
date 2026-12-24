@@ -104,6 +104,11 @@ add_subdirectory(components/product_stack)
 add_subdirectory(components/rt_receiver)
 add_subdirectory(components/bridge_rx)
 
+# The Gauge's radio configuration and its join: a beacon's candidate Hub installed as a peer,
+# then proved by a pairwise GetStatus (step 5). Its test runs a Hub and a Gauge, each on its own
+# radio runner, over link_loopback.
+add_subdirectory(components/gauge_link)
+
 # The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host
 # tests run with everything else, but kept outside components/ so that no product build can
 # find it: it carries the committed vectors' public test keys, which D-060 keeps out of every

@@ -214,6 +214,12 @@ public:
     // Safe from another task.
     void set_state_revision(uint32_t revision);
 
+    // The state revision last set, as the next StatusBeacon carries it. The Hub's radio
+    // GetStatus reports it, so the beacon and the report agree. Safe from another task.
+    uint32_t state_revision() const {
+        return state_revision_.load(std::memory_order_acquire);
+    }
+
     // One step: the beacons that are due, then one RT frame carrying every group due now,
     // then the observer. `now_us` is the Hub's monotonic time since boot, which is the
     // frame's t_us.

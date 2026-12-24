@@ -149,6 +149,13 @@ public:
         return binding_;
     }
 
+    // Moves each time the binding changes. A Gauge's interpreter resolves names only against a
+    // bound dictionary, so the Gauge calls LayoutInterpreter::set_dictionary() again when this
+    // moves.
+    uint32_t binding_generation() const {
+        return binding_generation_;
+    }
+
     const ReceiverCounters& counters() const {
         return counters_;
     }
@@ -189,6 +196,7 @@ private:
     MillisClock clock_;
     gauge_ui::SignalSnapshot snapshot_;
     Binding binding_ = Binding::WAITING_FOR_HUB;
+    uint32_t binding_generation_ = 0;
     ReceiverCounters counters_;
 
     bool has_expectation_ = false;
