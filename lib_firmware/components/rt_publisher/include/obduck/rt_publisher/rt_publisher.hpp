@@ -8,14 +8,20 @@
 // component is that publisher, written against radio_session only, so it runs on the host
 // over link_loopback exactly as it runs on the Hub over ESP-NOW (invariant 9).
 //
-// THE PLAN, NOT THE DICTIONARY. The publisher needs four facts from the dictionary: the topic,
-// each declared acquisition group's member slots and rate, and which slots are booleans. They
-// arrive as a TopicPlan, built by whoever parsed the dictionary. That keeps this component,
-// and so fw_hub, from depending on the Gauge's display component (gauge_ui): on the Hub the
-// plan is built by product_stack, which already holds the injected canonical parser (D-068).
+// THE PLAN, NOT THE DICTIONARY. The publisher needs five facts from the dictionary: the topic,
+// each declared acquisition group's member slots and rate, which slots are booleans, and each
+// slot's unit. They arrive as a TopicPlan, built by whoever parsed the dictionary. That keeps
+// this component, and so fw_hub, from depending on the Gauge's display component (gauge_ui):
+// on the Hub the plan is built by product_stack, which already holds the injected canonical
+// parser (D-068).
 //
-// NO VEHICLE CONSTANTS. Values are anonymous waveforms between 0 and 100 whose period comes
-// from the slot index, and booleans alternate. Nothing here knows what a signal means.
+// RANGES BY UNIT, NOT BY SIGNAL. Each value is a sine whose period comes from the slot index,
+// across a range chosen by the slot's declared unit: rpm 0..8000, V 11..15, and the others in
+// rt_publisher.cpp. The dictionary declares a unit for every signal and no range, so the unit
+// is all there is to go on. Nothing here knows what a signal means: two slots in rpm sweep
+// alike, a unit not in the table sweeps 0..100, and booleans alternate. No vehicle's
+// constants either: the spans fit any road vehicle, nothing but this simulation reads them,
+// and a vehicle's own numbers come from its profile (lib_firmware/README.md).
 //
 // ONE GROUP CAN BE HELD. A held group is simply not emitted while its window is open: frames
 // keep flowing and stop mentioning it, which is the stale case a frame-level timeout cannot
@@ -51,6 +57,9 @@ constexpr uint8_t MVP_DICT_ID = 1;
 // emits every due group of one topic in one frame.
 constexpr std::size_t MAX_GROUPS = 8;
 
+// docs/14: a unit is at most 11 bytes; one more for the terminator.
+constexpr std::size_t MAX_UNIT_BYTES = 12;
+
 struct GroupPlan {
     // The group's active member slots. A wire group carries exactly these.
     uint16_t members = 0;
@@ -65,6 +74,9 @@ struct TopicPlan {
     GroupPlan groups[MAX_GROUPS];
     // Slots declared `bool`: simulated as 0 or 1, never a fraction.
     uint16_t boolean_slots = 0;
+    // Each active slot's declared unit, terminated; empty for a slot not in the plan. The
+    // simulated range comes from it (see the comment at the top of this file).
+    char units[wire::MAX_SLOTS_PER_TOPIC][MAX_UNIT_BYTES] = {};
 };
 
 // One to MAX_GROUPS groups, each with members and a period, no slot in two groups.

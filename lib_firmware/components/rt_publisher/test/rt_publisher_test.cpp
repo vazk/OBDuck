@@ -150,6 +150,44 @@ std::size_t groups_emitted(SimulatedTopic& source, uint64_t now_ms, wire::RtGrou
     return source.sample(now_ms, out, rt_publisher::MAX_GROUPS);
 }
 
+void set_unit(TopicPlan& plan, uint8_t slot, const char* unit) {
+    std::memset(plan.units[slot], 0, sizeof(plan.units[slot]));
+    std::memcpy(plan.units[slot], unit, std::strlen(unit));
+}
+
+// The three groups with the committed dictionary's units on their slots.
+TopicPlan three_groups_with_units() {
+    TopicPlan plan = three_groups();
+    const char* const units[] = {"rpm", "kph", "pct", "degC", "degC", "kPa", "V", "bool"};
+    for (uint8_t slot = 0; slot < 8; slot = slot + 1) {
+        set_unit(plan, slot, units[slot]);
+    }
+    return plan;
+}
+
+struct Span {
+    float low = INFINITY;
+    float high = -INFINITY;
+};
+
+// The lowest and highest value a slot takes over a minute, every slot's period several times.
+Span span_of(const SimulatedTopic& source, uint8_t slot) {
+    Span span;
+    for (uint64_t now = 0; now < 60000; now = now + 7) {
+        const float value = source.value_for_slot(slot, now);
+        span.low = value < span.low ? value : span.low;
+        span.high = value > span.high ? value : span.high;
+    }
+    return span;
+}
+
+// Within [low, high], and reaching within 1% of the span of both ends.
+bool sweeps(const Span& span, float low, float high) {
+    const float margin = (high - low) * 0.01f;
+    return span.low >= low && span.high <= high && span.low <= low + margin &&
+           span.high >= high - margin;
+}
+
 }  // namespace
 
 // --- the plan --------------------------------------------------------------------------------
@@ -269,6 +307,43 @@ OBDUCK_TEST(values_are_anonymous_sweeps_and_booleans_are_zero_or_one) {
     OBDUCK_CHECK(moved);
     // Deterministic: the same instant gives the same value.
     OBDUCK_CHECK(source.value_for_slot(3, 12345) == source.value_for_slot(3, 12345));
+}
+
+OBDUCK_TEST(each_slot_sweeps_the_range_of_its_declared_unit) {
+    SimulatedTopic source;
+    OBDUCK_CHECK(source.attach(three_groups_with_units()));
+    OBDUCK_CHECK(sweeps(span_of(source, 0), 0.0f, 8000.0f));     // rpm
+    OBDUCK_CHECK(sweeps(span_of(source, 1), 0.0f, 200.0f));      // kph
+    OBDUCK_CHECK(sweeps(span_of(source, 2), 0.0f, 100.0f));      // pct
+    OBDUCK_CHECK(sweeps(span_of(source, 3), -10.0f, 110.0f));    // degC
+    OBDUCK_CHECK(sweeps(span_of(source, 4), -10.0f, 110.0f));    // degC
+    OBDUCK_CHECK(sweeps(span_of(source, 5), 20.0f, 250.0f));     // kPa
+    OBDUCK_CHECK(sweeps(span_of(source, 6), 11.0f, 15.0f));      // V
+    for (uint64_t now = 0; now < 60000; now = now + 37) {
+        const float value = source.value_for_slot(7, now);
+        OBDUCK_CHECK(value == 0.0f || value == 1.0f);
+    }
+}
+
+OBDUCK_TEST(the_range_follows_the_unit_not_the_slot_and_an_unknown_unit_sweeps_zero_to_one_hundred) {
+    TopicPlan plan = three_groups_with_units();
+    set_unit(plan, 0, "furlong");
+    set_unit(plan, 5, "rpm");
+    plan.units[6][0] = '\0';
+    SimulatedTopic source;
+    OBDUCK_CHECK(source.attach(plan));
+    OBDUCK_CHECK(sweeps(span_of(source, 0), 0.0f, 100.0f));
+    OBDUCK_CHECK(sweeps(span_of(source, 5), 0.0f, 8000.0f));
+    OBDUCK_CHECK(sweeps(span_of(source, 6), 0.0f, 100.0f));
+
+    // A unit is matched whole: neither a prefix nor a different case is the same unit.
+    set_unit(plan, 0, "rp");
+    set_unit(plan, 5, "RPM");
+    set_unit(plan, 6, "Volts");
+    OBDUCK_CHECK(source.attach(plan));
+    OBDUCK_CHECK(sweeps(span_of(source, 0), 0.0f, 100.0f));
+    OBDUCK_CHECK(sweeps(span_of(source, 5), 0.0f, 100.0f));
+    OBDUCK_CHECK(sweeps(span_of(source, 6), 0.0f, 100.0f));
 }
 
 OBDUCK_TEST(a_held_group_is_not_emitted_while_the_others_keep_coming) {

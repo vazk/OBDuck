@@ -3,6 +3,7 @@
 #include "obduck/rt_publisher/rt_publisher.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace obduck {
 namespace rt_publisher {
@@ -10,17 +11,50 @@ namespace {
 
 constexpr float MAX_RATE_HZ = 1000.0f;
 
-// The anonymous waveform: a 0..100 sweep whose period grows with the slot index, so
-// neighbouring signals visibly move at different speeds. Not a vehicle's numbers.
+// The waveform: a sine across the slot's range whose period grows with the slot index, so
+// neighbouring signals visibly move at different speeds.
 constexpr uint32_t BASE_PERIOD_MS = 2000;
 constexpr uint32_t PERIOD_STEP_MS = 700;
 constexpr double PI = 3.14159265358979323846;
+
+struct UnitRange {
+    const char* unit;
+    float min;
+    float max;
+};
+
+// The range a value in each unit sweeps. The dictionary declares a unit for every signal and
+// no range (docs/14), so the unit is all there is to go on. Each covers what a road vehicle
+// shows in that unit, whichever signal carries it; the shipped dictionary's units are here.
+// A test pattern's spans, not limits: nothing but this simulation reads them.
+constexpr UnitRange UNIT_RANGES[] = {
+    {"rpm", 0.0f, 8000.0f},
+    {"kph", 0.0f, 200.0f},
+    {"pct", 0.0f, 100.0f},
+    {"degC", -10.0f, 110.0f},
+    {"kPa", 20.0f, 250.0f},
+    {"V", 11.0f, 15.0f},
+};
+
+// A unit not in the table, or none, sweeps an anonymous 0..100.
+constexpr UnitRange UNKNOWN_UNIT_RANGE = {"", 0.0f, 100.0f};
 
 // One below the RT stale sentinel: a group this late is very late, not "unknown".
 constexpr uint64_t MAX_AGE_MS = 0xFFFEu;
 
 uint32_t slot_period_ms(uint8_t slot) {
     return BASE_PERIOD_MS + PERIOD_STEP_MS * slot;
+}
+
+// Matched whole and by case, as docs/14 spells a unit: "rp" is not "rpm", and "v" is not "V".
+// Bounded by the field, so a unit that fills it without a terminator is read safely.
+const UnitRange& range_for_unit(const char (&unit)[MAX_UNIT_BYTES]) {
+    for (const UnitRange& range : UNIT_RANGES) {
+        if (std::strncmp(unit, range.unit, MAX_UNIT_BYTES) == 0) {
+            return range;
+        }
+    }
+    return UNKNOWN_UNIT_RANGE;
 }
 
 }  // namespace
@@ -119,13 +153,18 @@ float SimulatedTopic::value_for_slot(uint8_t slot, uint64_t now_ms) const {
     if (attached_ && (plan_.boolean_slots & (1u << slot)) != 0) {
         return ((now_ms / period) % 2u) == 0 ? 0.0f : 1.0f;
     }
+    const UnitRange& range = attached_ && slot < wire::MAX_SLOTS_PER_TOPIC
+                                 ? range_for_unit(plan_.units[slot])
+                                 : UNKNOWN_UNIT_RANGE;
     const double phase = static_cast<double>(now_ms % period) / static_cast<double>(period);
-    const double value = 50.0 + 50.0 * std::sin(2.0 * PI * phase);
-    if (value <= 0.0) {
-        return 0.0f;
+    const double middle = (static_cast<double>(range.min) + static_cast<double>(range.max)) / 2.0;
+    const double half_span = (static_cast<double>(range.max) - static_cast<double>(range.min)) / 2.0;
+    const double value = middle + half_span * std::sin(2.0 * PI * phase);
+    if (value <= range.min) {
+        return range.min;
     }
-    if (value >= 100.0) {
-        return 100.0f;
+    if (value >= range.max) {
+        return range.max;
     }
     return static_cast<float>(value);
 }

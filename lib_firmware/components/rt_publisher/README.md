@@ -8,11 +8,15 @@ so its tests run over `link_loopback` exactly as it runs on the Hub over ESP-NOW
 
 | Piece | Does |
 |---|---|
-| `TopicPlan` | The four facts the publisher needs from a dictionary: the topic, each declared group's active members and period, and which slots are booleans. Built by `product_stack::topic_plan_from_dictionary()` on the Hub, so this component does not depend on `gauge_ui` |
-| `SimulatedTopic` | Each group due on its own cadence, acquired at the instant it fell due, so its age is how late it is sent. Every member in one wire group (D-063). Anonymous 0..100 waveforms whose period comes from the slot index; booleans alternate. One group can be held: not emitted while its window is open, while the others continue |
+| `TopicPlan` | The five facts the publisher needs from a dictionary: the topic, each declared group's active members and period, which slots are booleans, and each active slot's unit. Built by `product_stack::topic_plan_from_dictionary()` on the Hub, so this component does not depend on `gauge_ui` |
+| `SimulatedTopic` | Each group due on its own cadence, acquired at the instant it fell due, so its age is how late it is sent. Every member in one wire group (D-063). A sine whose period comes from the slot index, across a range chosen by the slot's unit: rpm 0..8000, kph 0..200, pct 0..100, degC -10..110, kPa 20..250, V 11..15, and 0..100 for any other unit; booleans alternate. One group can be held: not emitted while its window is open, while the others continue |
 | `HubPublisher` | `start()` sends both beacons at once; `tick()` sends the beacons that are due, then one RT frame with every group due, stamped with the Hub's monotonic time. Every refusal is counted |
 
-**No vehicle constants.** Nothing here knows what a signal means (`lib_firmware/README.md`).
+**Ranges by unit, not by signal.** The dictionary declares a unit for every signal and no
+range, so the unit chooses the range. Nothing here knows what a signal means: two slots in rpm
+sweep alike. The ranges are not a vehicle's constants either (`lib_firmware/README.md`): they
+fit any road vehicle, nothing but this simulation reads them, and a vehicle's own numbers come
+from its profile.
 
 **`dict_id` is fixed at `MVP_DICT_ID` (1).** `docs/14-wire-format.md` binds it to the full
 dictionary hash in the authenticated `JoinAccept`; MVP has no join yet and a receive-only Bridge
@@ -21,6 +25,6 @@ never joins, so the `ProjectBeacon` carries the hash it stands for, as the proto
 **The `StatusBeacon` always says listen-only.** Starting RT never enables vehicle-bus
 transmission (D-049).
 
-`rt_publisher_test` covers the plan rules, the cadence and ages, complete groups, the held
-group, the beacons, and that nothing reaches the air before the epoch is persisted.
+`rt_publisher_test` covers the plan rules, the cadence and ages, complete groups, each unit's
+range, the held group, the beacons, and that nothing reaches the air before the epoch is persisted.
 `bridge_rx_test` drives this publisher into the Bridge's receiver.

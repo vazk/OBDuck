@@ -28,8 +28,9 @@ enum class PlanStatus : uint8_t {
 const char* plan_status_name(PlanStatus status);
 
 // Parses `text` and fills `plan`: one group per declared acquisition group that has an
-// active member, in declaration order, with its active members and its rate as a period.
-// Retired slots are never members. `plan.dict_id` is rt_publisher::MVP_DICT_ID.
+// active member, in declaration order, with its active members and its rate as a period, and
+// each active slot's unit. Retired slots are never members and carry no unit. `plan.dict_id`
+// is rt_publisher::MVP_DICT_ID.
 PlanStatus topic_plan_from_dictionary(const uint8_t* text, std::size_t length,
                                       rt_publisher::TopicPlan& plan);
 

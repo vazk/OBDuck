@@ -4,12 +4,17 @@
 
 #include "obduck/gauge_ui/dictionary.hpp"
 
+#include <cstring>
+
 namespace obduck {
 namespace product_stack {
 namespace {
 
 static_assert(rt_publisher::MAX_GROUPS == gauge_ui::MAX_ACQUISITION_GROUPS,
               "the publisher holds as many groups as the runtime dictionary may declare");
+static_assert(rt_publisher::MAX_UNIT_BYTES == gauge_ui::MAX_UNIT_BYTES &&
+                  wire::MAX_SLOTS_PER_TOPIC == gauge_ui::MAX_SLOTS_PER_TOPIC,
+              "each slot's unit is copied into the plan whole, terminator included");
 
 // Several kilobytes: static, not on the caller's stack. Boot and the host tests are the only
 // callers, and neither calls concurrently.
@@ -47,6 +52,7 @@ PlanStatus topic_plan_from_dictionary(const uint8_t* text, std::size_t length,
         if (descriptor->type == gauge_ui::SignalType::BOOL) {
             booleans = static_cast<uint16_t>(booleans | (1u << slot));
         }
+        std::memcpy(plan.units[slot], descriptor->unit, sizeof(plan.units[slot]));
     }
 
     plan.dict_id = rt_publisher::MVP_DICT_ID;
