@@ -86,6 +86,11 @@ All three live in `wire_guard.ts` and `generated/descriptors.ts`, and every deco
 guard before decoding. Removing that call does not cause a type error; it quietly makes the
 Console accept messages the firmware rejects.
 
+One more correction lives in `messages.ts`: **ts-proto reads every enum as `int32`**, so a
+status code, device kind, provisioning state or CAN mode at or above 2^31, which the guard
+accepts as a 32-bit value, would decode as a negative number. Every decoder passes each enum
+through `wire_uint32()`, which gives back the value on the wire.
+
 One trap worth stating: a string's `max_size` in `schema/*.options` is the character budget
 **plus one**, because nanopb's C array also holds a terminator. `descriptors.ts` emits the
 budget, one less than the option.
@@ -102,11 +107,11 @@ npm test
 | File | What it proves |
 |---|---|
 | `framing.test.ts` | The committed vectors reproduce exactly; the failure corpus is discarded for the specified reason with the specified *first* error; COBS round-trips across the 254-byte run boundary; the reader's buffers never grow |
-| `messages.test.ts` | Every payload vector decodes into the named fields and re-encodes to protoc's exact bytes; over-bound fields are refused; an unknown field from a newer minor is skipped |
+| `messages.test.ts` | Every payload vector decodes into the named fields and re-encodes to protoc's exact bytes; over-bound fields are refused, a bare `ResponseStatus` nested as the firmware's runner nests it; an unknown field from a newer minor is skipped; every enum at or above 2^31 decodes as the value on the wire |
 | `commands.test.ts` | Wire-format class 9 (`command_authority_v1.json`): every local-USB command built to protoc's bytes or refused for its one fault, every answer decoded and re-encoded exactly, the boot nonce learned and forgotten scenario by scenario; the radio steps are left to the firmware with a count |
 | `authority.test.ts` | The shared registry and authority corpus, the outbound guard, and what this build implements |
 | `usb_client.test.ts` | Negotiation, request identity and retry, unsolicited-response rejection, version-mismatch reporting, telemetry coalescing, and `ExecuteCommand`'s id, sender, nonce and retry |
-| `fuzz.test.ts` | 20 000 hostile streams and 20 000 random payloads with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made; 40 000 mutated `ExecuteCommandResponse`s that decode within every bound or throw `CommandDecodeError` |
+| `fuzz.test.ts` | 20 000 hostile streams with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made; 40 000 payloads up to 2048 bytes, mutated from `usb_messages_v1.json` or noise, across all 19 G2 decoders, each of which returns a message within every bound or null, never throws, and takes both paths; 40 000 mutated `ExecuteCommandResponse`s that decode within every bound or throw `CommandDecodeError` |
 | `vector_corpus.test.ts` | The corpus is present and large enough that the loops above are not vacuous |
 
 ## Not built here

@@ -111,11 +111,16 @@ describe("the shared authority checks", () => {
                 origin_from_name(string_field(entry, "origin")),
                 role_from_name(string_field(entry, "peer_role"))
             );
+            const message_type = number_field(entry, "message_type");
             expect(result.status).toBe(number_field(expectation, "status"));
             expect(result.detail_code).toBe(number_field(expectation, "detail_code"));
-            // Every check in the corpus is a no-state-change case; a boundary that is only
-            // enforced when nothing happens would not be a boundary.
-            expect(boolean_field(expectation, "state_changed")).toBe(false);
+            // `allowed` is what a caller branches on, so it must say what the status says.
+            expect(result.allowed).toBe(result.status === STATUS_CODE.OK);
+            // The Console cannot watch the Hub's state, but its answer says whether the request
+            // could change it: only an allowed request of a mutating type can.
+            expect(result.allowed && mutates_hub_state(message_type)).toBe(
+                boolean_field(expectation, "state_changed")
+            );
         }
     );
 

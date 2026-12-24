@@ -17,6 +17,9 @@
 //   - Encoding needs domain checks the generated writer does not make. `BinaryWriter.uint32`
 //     wraps a negative number silently, which would put a value on the wire that the
 //     firmware refuses and no Console test would notice.
+//   - Decoding needs one correction the generated reader does not make: it reads an enum as
+//     `int32`, so a status code at or above 2^31 that the guard accepted would come back
+//     negative. `wire_uint32()` gives back the value on the wire.
 //
 // Every decoder walks the payload through `wire_guard.accepts()` before decoding it. That is
 // where wire-type strictness, the schema's bounds and varint sanity are enforced; without it
@@ -274,9 +277,9 @@ const require_float = (value: number, field: string): number => {
 
 // --- shape conversion --------------------------------------------------------
 //
-// `status_or_default`, `status_to_pb`, `report_from_pb` and `report_to_pb` are exported for
-// `commands.ts` alone: `ExecuteCommandResponse` carries the same preamble and the same
-// `StatusReport`, and one conversion of each is what keeps the two from drifting.
+// `status_or_default`, `status_to_pb`, `report_from_pb`, `report_to_pb` and `wire_uint32` are
+// exported for `commands.ts` alone: `ExecuteCommandResponse` carries the same preamble and the
+// same `StatusReport`, and one conversion of each is what keeps the two from drifting.
 
 /** A submessage the sender omitted. `undefined` in generated code, `null` in ours. */
 const from_optional = <T, U>(value: T | undefined, convert: (value: T) => U): U | null => {
@@ -293,6 +296,14 @@ export const status_or_default = (value: pb.ResponseStatus | undefined): Respons
     return value === undefined ? empty_response_status() : status_from_pb(value);
 };
 
+/**
+ * An enum field as it was on the wire. ts-proto reads every enum as `int32`, so a five-byte
+ * varint at or above 2^31 comes back negative. The wire guard has already held every 32-bit
+ * field to 32 bits, unsigned, and `>>> 0` gives back that value. Every enum a decoder hands
+ * out goes through this; `commands.ts` uses it for `CommandResult.status`.
+ */
+export const wire_uint32 = (value: number): number => value >>> 0;
+
 // --- ResponseStatus ----------------------------------------------------------
 
 export const status_to_pb = (message: ResponseStatus): pb.ResponseStatus => ({
@@ -302,7 +313,7 @@ export const status_to_pb = (message: ResponseStatus): pb.ResponseStatus => ({
 });
 
 const status_from_pb = (message: pb.ResponseStatus): ResponseStatus => ({
-    status: message.status,
+    status: wire_uint32(message.status),
     detail_code: message.detail_code,
     human_detail: message.human_detail
 });
@@ -367,7 +378,7 @@ export const report_from_pb = (message: ctl.StatusReport): StatusReport => ({
     project_revision: message.project_revision,
     state_revision: message.state_revision,
     boot_nonce: message.boot_nonce,
-    can_mode: message.can_mode,
+    can_mode: wire_uint32(message.can_mode),
     streaming: message.streaming,
     logging: message.logging,
     storage_fault: message.storage_fault,
@@ -504,11 +515,11 @@ export const encode_hello_response = (message: HelloResponse): Uint8Array => {
 export const decode_hello_response = (data: Uint8Array): HelloResponse | null => {
     return read(pb.HelloResponse, "obduck.usb.HelloResponse", data, (message) => ({
         status: status_or_default(message.status),
-        device_kind: message.device_kind,
+        device_kind: wire_uint32(message.device_kind),
         hardware_revision: message.hardware_revision,
         firmware_version: message.firmware_version,
         supported: from_optional(message.supported, range_from_pb),
-        provisioning_state: message.provisioning_state,
+        provisioning_state: wire_uint32(message.provisioning_state),
         factory_wifi_mac: message.factory_wifi_mac,
         device_id: message.device_id,
         project_id: message.project_id,
@@ -547,7 +558,7 @@ export const decode_get_status_response = (data: Uint8Array): GetStatusResponse 
         report: from_optional(message.report, report_from_pb),
         telemetry_subscription_active: message.telemetry_subscription_active,
         log_read_session_active: message.log_read_session_active,
-        provisioning_state: message.provisioning_state,
+        provisioning_state: wire_uint32(message.provisioning_state),
         pending_transaction_id: message.pending_transaction_id
     }));
 };

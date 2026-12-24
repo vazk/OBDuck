@@ -70,8 +70,6 @@ const OK: ResponseStatus = { status: STATUS_CODE.OK, detail_code: 0, human_detai
 const same = (left: Uint8Array, right: Uint8Array): boolean =>
     left.length === right.length && left.every((byte, index) => byte === right[index]);
 
-const decode_record_stream = (bytes: Uint8Array): unknown[] => new RecordReader().push_chunk(bytes);
-
 class FakeDevice implements DeviceLink {
     readonly #options: FakeDeviceOptions;
     #handlers: LinkHandlers = { data: () => undefined, lost: () => undefined };
@@ -333,6 +331,40 @@ class FakeDevice implements DeviceLink {
     #swallowed = false;
 }
 
+/** A device seen from the session's side of the link: every chunk it hands over is kept. */
+class TappedLink implements DeviceLink {
+    readonly received: Uint8Array[] = [];
+    readonly #device: FakeDevice;
+
+    constructor(device: FakeDevice) {
+        this.#device = device;
+    }
+
+    set_handlers(handlers: LinkHandlers): void {
+        this.#device.set_handlers({
+            data: (chunk) => {
+                this.received.push(chunk);
+                handlers.data(chunk);
+            },
+            lost: () => {
+                handlers.lost();
+            }
+        });
+    }
+
+    open(): Promise<void> {
+        return this.#device.open();
+    }
+
+    write(bytes: Uint8Array): Promise<void> {
+        return this.#device.write(bytes);
+    }
+
+    close(): Promise<void> {
+        return this.#device.close();
+    }
+}
+
 
 const OPTIONS = {
     report: () => undefined,
@@ -465,9 +497,19 @@ describe("ProvisionSession", () => {
         await expect(session.provision(plan_for(bundle_of(2500)))).rejects.toBeInstanceOf(LinkLostError);
     });
 
-    it("exchanges a record stream the framing recognises", () => {
-        // Guards this file's own fake: everything it emits is real framing.
-        expect(decode_record_stream(new Uint8Array(0)).length).toBe(0);
-        expect(MAX_BUNDLE).toBeGreaterThan(0);
+    it("is handed only whole response records by the fake, each one the framing accepts", async () => {
+        // Guards this file's own fake. The session's reader discards what it cannot frame and
+        // says nothing, so a fake that also emitted garbage would pass every test above.
+        const tapped = new TappedLink(new FakeDevice());
+        const session = new ProvisionSession(tapped, OPTIONS);
+        await session.connect();
+        await session.provision(plan_for(bundle_of(3000)));
+
+        expect(tapped.received.length).toBeGreaterThan(5);
+        for (const chunk of tapped.received) {
+            const outcomes = new RecordReader().push_chunk(chunk);
+            expect(outcomes.map((outcome) => outcome.status)).toStrictEqual(["record"]);
+            expect(outcomes[0]?.validation.header?.flags).toBe(FLAG_RESPONSE);
+        }
     });
 });

@@ -29,7 +29,7 @@
 
 import * as ctl from "./generated/control";
 import * as pb from "./generated/usb";
-import { report_from_pb, report_to_pb, status_or_default, status_to_pb } from "./messages";
+import { report_from_pb, report_to_pb, status_or_default, status_to_pb, wire_uint32 } from "./messages";
 import type { ResponseStatus, StatusReport } from "./messages";
 import { BOUNDS, STATUS_CODE } from "./usb_constants";
 import { inspect } from "./wire_guard";
@@ -282,13 +282,8 @@ const result_to_pb = (message: CommandResult): ctl.CommandResult => ({
     human_detail: message.human_detail
 });
 
-/**
- * ts-proto reads an enum as `int32`, so a five-byte varint at or above 2^31 comes back
- * negative. The wire guard has already held every 32-bit field to 32 bits, and `>>> 0` gives
- * back the value that was on the wire, in that domain.
- */
-const wire_uint32 = (value: number): number => value >>> 0;
-
+/** `status` is an enum, which ts-proto reads as `int32`; `wire_uint32` gives back the value
+ * on the wire, as `messages.ts` does for the preamble and the report. */
 const result_from_pb = (message: ctl.CommandResult): CommandResult => ({
     request_id: message.request_id,
     status: wire_uint32(message.status),
@@ -332,12 +327,10 @@ export const decode_execute_command_response = (data: Uint8Array): ExecuteComman
     } catch (error) {
         throw new CommandDecodeError(RESPONSE_MESSAGE, `did not decode: ${String(error)}`);
     }
-    const status = status_or_default(message.status);
-    const report = message.report === undefined ? null : report_from_pb(message.report);
     return {
-        status: { ...status, status: wire_uint32(status.status) },
+        status: status_or_default(message.status),
         result: message.result === undefined ? null : result_from_pb(message.result),
-        report: report === null ? null : { ...report, can_mode: wire_uint32(report.can_mode) }
+        report: message.report === undefined ? null : report_from_pb(message.report)
     };
 };
 

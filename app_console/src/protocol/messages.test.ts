@@ -57,7 +57,20 @@ import {
     encode_write_provision_chunk_request,
     encode_write_provision_chunk_response
 } from "./messages";
+import type { ResponseStatus } from "./messages";
 import { BOUNDS, MAX_PAYLOAD_SIZE, MAX_PROVISION_CHUNK_BYTES } from "./usb_constants";
+
+/** A protobuf varint, for building payloads by hand. */
+const varint = (value: number): number[] => {
+    const bytes: number[] = [];
+    let rest = value;
+    while (rest >= 0x80) {
+        bytes.push((rest % 0x80) | 0x80);
+        rest = Math.floor(rest / 0x80);
+    }
+    bytes.push(rest);
+    return bytes;
+};
 
 interface RoundTripResult {
     decoded: boolean;
@@ -142,7 +155,14 @@ const CODECS: Readonly<Record<string, Codec>> = {
         encode_unsubscribe_telemetry_response
     ),
     "obduck.usb.TelemetryEvent": codec(decode_telemetry_event, encode_telemetry_event),
-    "obduck.usb.ResponseStatus": codec(decode_response_preamble, () => null)
+    // Only ever seen nested. The corpus encodes it on its own, so it is nested here as field 1
+    // of a response payload and read back through the preamble decoder, as the firmware's
+    // runner does. Read bare, field 3 would be an unknown field of the preamble and skipped, and
+    // the payload would fail for having no preamble rather than for the status's own bounds.
+    "obduck.usb.ResponseStatus": codec(
+        (data) => decode_response_preamble(Uint8Array.from([(1 << 3) | 2, ...varint(data.length), ...data])),
+        () => null
+    )
 };
 
 const file = load_vector("usb_messages_v1.json");
@@ -289,6 +309,14 @@ describe("tolerance and rejection", () => {
         expect((chosen as Codec).round_trip(hex_field(entry, "encoded_hex")).decoded).toBe(false);
     });
 
+    it("reads a ResponseStatus at exactly its bound through the nesting the rejected case uses", () => {
+        // The control for string_field_over_bound: the same nesting must accept 96 characters, or
+        // that case would pass by failing closed on something other than the bound.
+        const status_codec = CODECS["obduck.usb.ResponseStatus"] as Codec;
+        const exact = Uint8Array.from([(3 << 3) | 2, BOUNDS.HUMAN_DETAIL, ...new Array<number>(BOUNDS.HUMAN_DETAIL).fill(0x61)]);
+        expect(status_codec.round_trip(exact).decoded).toBe(true);
+    });
+
     it("refuses a bounded field one byte over its limit instead of shortening it", () => {
         const over = new Uint8Array([(8 << 3) | 2, 17, ...new Array<number>(17).fill(1)]);
         expect(decode_hello_response(over)).toBeNull();
@@ -304,5 +332,59 @@ describe("tolerance and rejection", () => {
             bytes.push((3 << 3) | 2, signal.length, ...signal);
         }
         expect(decode_telemetry_event(Uint8Array.from(bytes))).toBeNull();
+    });
+});
+
+describe("enum fields at or above 2^31", () => {
+    // ts-proto reads every enum as int32, so a five-byte varint at or above 2^31 comes back from
+    // the generated decoder as a negative number. The wire guard accepts it, because it holds a
+    // 32-bit field to 32 bits unsigned, so the decoder must hand back the value on the wire.
+    const HIGH_BIT = 0x80000000;
+    const ALL_ONES = 0xffffffff;
+
+    const nested = (field: number, inner: number[]): number[] => [(field << 3) | 2, inner.length, ...inner];
+
+    const preamble_with = (status: number): Uint8Array => Uint8Array.from(nested(1, [0x08, ...varint(status)]));
+
+    type StatusCarrier = (data: Uint8Array) => { status: ResponseStatus } | null;
+
+    const RESPONSE_DECODERS: [string, StatusCarrier][] = [
+        ["ResponsePreamble", (data) => {
+            const status = decode_response_preamble(data);
+            return status === null ? null : { status };
+        }],
+        ["HelloResponse", decode_hello_response],
+        ["GetStatusResponse", decode_get_status_response],
+        ["BeginProvisionResponse", decode_begin_provision_response],
+        ["WriteProvisionChunkResponse", decode_write_provision_chunk_response],
+        ["GetProvisionStatusResponse", decode_get_provision_status_response],
+        ["CommitProvisionResponse", decode_commit_provision_response],
+        ["AbortProvisionResponse", decode_abort_provision_response],
+        ["SubscribeTelemetryResponse", decode_subscribe_telemetry_response],
+        ["UnsubscribeTelemetryResponse", decode_unsubscribe_telemetry_response]
+    ];
+
+    it.each(RESPONSE_DECODERS)("%s reads the preamble's status code as the value on the wire", (_name, decode) => {
+        for (const value of [HIGH_BIT, ALL_ONES]) {
+            expect(decode(preamble_with(value))?.status.status).toBe(value);
+        }
+    });
+
+    it("HelloResponse reads device_kind and provisioning_state as the values on the wire", () => {
+        const hello = decode_hello_response(Uint8Array.from([
+            (2 << 3) | 0, ...varint(HIGH_BIT),
+            (6 << 3) | 0, ...varint(ALL_ONES)
+        ]));
+        expect(hello?.device_kind).toBe(HIGH_BIT);
+        expect(hello?.provisioning_state).toBe(ALL_ONES);
+    });
+
+    it("GetStatusResponse reads provisioning_state and the report's can_mode as the values on the wire", () => {
+        const status = decode_get_status_response(Uint8Array.from([
+            ...nested(2, [(6 << 3) | 0, ...varint(ALL_ONES)]),
+            (5 << 3) | 0, ...varint(HIGH_BIT)
+        ]));
+        expect(status?.report?.can_mode).toBe(ALL_ONES);
+        expect(status?.provisioning_state).toBe(HIGH_BIT);
     });
 });
