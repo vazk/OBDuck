@@ -132,7 +132,11 @@ describe("a discovered device, described", () => {
         expect(model.warnings).toHaveLength(3);
         expect(model.facts).toContainEqual(["Serial", "none"]);
         expect(model.relation).toMatchObject({ tone: "bad" });
-        expect(model.relation.label).toContain("factory-reset gesture");
+        expect(model.relation.label).toContain("erasing its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash");
+        // MVP firmware has no factory-reset gesture, so no text sends the operator looking for one.
+        expect(IPC_ERROR_WORDING.DEVICE_IDENTITY.advice).toContain("prov_stage");
+        expect(IPC_ERROR_WORDING.DEVICE_IDENTITY.advice).toContain("NVS holds the radio epoch");
+        expect(JSON.stringify(IPC_ERROR_WORDING)).not.toContain("gesture");
         expect(describe_device(device({ relation: "this_project", record_name: "left" })).relation.label).toBe("In this project as left");
     });
 

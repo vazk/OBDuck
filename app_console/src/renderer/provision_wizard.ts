@@ -139,13 +139,13 @@ const candidate_for = (
         return refuse("Refused: it speaks another product-protocol major.");
     }
     if (device.relation === "other_project") {
-        return refuse("It belongs to another project; re-homing it needs its factory-reset gesture.");
+        return refuse("It belongs to another project; to recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch.");
     }
     // A faulted unit keeps its IDs (D-086), so it is still only its own record's.
     if ((device.relation === "this_project" || device.relation === "faulted") && hello.device_id_hex !== "" &&
         hello.device_id_hex !== target_device_id_hex) {
         return refuse(device.record_name === null
-            ? "It holds an ID this project no longer has; it needs its factory-reset gesture."
+            ? "It holds an ID this project no longer has; to recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch."
             : `It is ${device.record_name} in this project, not ${target}.`);
     }
     if ((device.relation === "factory" || (device.relation === "faulted" && hello.device_id_hex === "")) &&

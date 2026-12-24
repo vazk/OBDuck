@@ -92,7 +92,7 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     },
     DEVICE_IDENTITY: {
         title: "The device holds an identity this project cannot provision over",
-        advice: "It belongs to another project or to another record. Re-homing it needs the device's factory-reset gesture."
+        advice: "It belongs to another project or to another record. To recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch."
     },
     PENDING_TRANSACTION: {
         title: "The device holds another unfinished provisioning transaction",

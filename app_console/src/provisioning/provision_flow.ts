@@ -5,8 +5,8 @@
 // What it decides that the session does not:
 //
 //   - Which record the attached device is. A device that already holds a stable ID must be
-//     that record; anything else would need a factory reset (docs/17), so it is refused before
-//     the project changes. A factory device under a new name becomes a new record.
+//     that record; anything else would need its provisioning partitions erased, so it is
+//     refused before the project changes. A factory device under a new name becomes a new record.
 //   - Which transaction ID to use. A pending one the project wrote down for this exact bundle
 //     is resumed; otherwise a fresh random one. It is written down before Begin, so a crash
 //     right after Begin is resumable.
@@ -97,14 +97,14 @@ const record_for_device = (store: ProjectStore, hello: HelloResponse, role: Devi
         if (hex_of(hello.project_id) !== store.document.project_id_hex) {
             throw new DeviceIdentityError(
                 `the device belongs to project ${hex_of(hello.project_id) || "none"}, not this one; ` +
-                    "re-homing it needs its factory-reset gesture"
+                    "to recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch"
             );
         }
         if (held_id !== target_id) {
             const holder = store.device_by_id(held_id);
             throw new DeviceIdentityError(
                 holder === null
-                    ? `the device is ${held_id}, which this project no longer holds; it needs its factory-reset gesture`
+                    ? `the device is ${held_id}, which this project no longer holds; to recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch`
                     : `the device is ${holder.name} in this project, not ${role === "hub" ? "the Hub" : name}`
             );
         }

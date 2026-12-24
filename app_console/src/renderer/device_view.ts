@@ -31,6 +31,9 @@ export const ROLE_TITLES: Readonly<Record<DeviceRoleName, string>> = {
 export const NO_STABLE_KEY_WARNING =
     "No USB serial number: this device cannot be recognised after a replug, and two identical units look the same until probed.";
 
+/** MVP firmware has no factory-reset gesture: a unit another project or record holds is recovered this way. */
+const RECOVER_BY_ERASING = "recover it by erasing its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch";
+
 const short_hex = (hex: string): string => (hex.length > 12 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex);
 
 const version_text = (major: number | null, minor: number | null): string =>
@@ -106,13 +109,13 @@ const relation_of = (device: DiscoveredDevice): DeviceViewModel["relation"] => {
                 : { label: "Factory-fresh: no identity yet", tone: "neutral" };
         case "this_project":
             return device.record_name === null
-                ? { label: "From this project, but its record is gone: needs its factory-reset gesture", tone: "bad" }
+                ? { label: `From this project, but its record is gone: ${RECOVER_BY_ERASING}`, tone: "bad" }
                 : { label: `In this project as ${device.record_name}`, tone: "good" };
         case "other_project":
             return {
                 label: project_id === ""
                     ? "Not usable with this project"
-                    : `Belongs to another project (${short_hex(project_id)}); re-homing needs its factory-reset gesture`,
+                    : `Belongs to another project (${short_hex(project_id)}); ${RECOVER_BY_ERASING}`,
                 tone: "bad"
             };
         case "faulted":

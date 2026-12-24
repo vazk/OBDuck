@@ -67,7 +67,8 @@ export type IpcErrorCode =
     /** The device is not the role the operator asked for. */
     | "WRONG_DEVICE_KIND"
     /** The device holds an identity this project cannot provision over (another project, or
-     * another record's unit). Re-homing needs the device's factory-reset gesture. */
+     * another record's unit). It is recovered by erasing its provisioning partitions
+     * (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch. */
     | "DEVICE_IDENTITY"
     /** Another transaction is pending on the device. Repeat with `replace_pending: true` only
      * after the operator confirms discarding it (docs/17). */
@@ -199,7 +200,8 @@ export interface ProtocolCompatibility {
  * How the device relates to the open project:
  *   factory        no stable ID yet; any record may be provisioned onto it.
  *   this_project   provisioned in the open project as `record_name`.
- *   other_project  provisioned in another project; re-homing needs its factory-reset gesture.
+ *   other_project  provisioned in another project; recovered by erasing its provisioning
+ *                  partitions with esptool, never all of flash.
  *   faulted        its stored configuration failed validation at boot (D-087), and it is not
  *                  another project's: it runs nothing and needs provisioning again, as
  *                  `record_name` when it still names this project's record.

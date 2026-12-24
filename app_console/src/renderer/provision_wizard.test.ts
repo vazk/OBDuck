@@ -173,7 +173,7 @@ describe("which attached unit may be provisioned onto a record", () => {
         expect(for_right?.get("own")).toMatchObject({ eligible: false, reason: "It is left in this project, not right." });
         expect(for_right?.get("fresh")).toMatchObject({ eligible: true });
         expect(for_right?.get("fresh")?.reason).toContain("you will be asked");
-        expect(for_right?.get("foreign")?.reason).toContain("factory-reset gesture");
+        expect(for_right?.get("foreign")?.reason).toContain("prov_a, prov_b, prov_stage");
         expect(for_right?.get("busy")?.reason).toContain("Busy");
         expect(for_right?.get("old")?.reason).toContain("another product-protocol major");
         // Only units of the step's kind are offered at all.

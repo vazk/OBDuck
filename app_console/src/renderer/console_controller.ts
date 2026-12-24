@@ -269,7 +269,7 @@ export class ConsoleController {
     async replace_gauge(name: string): Promise<boolean> {
         const agreed = await this.#confirm(
             `Replace Gauge ${name} with a new unit? It gets a new ID, pair root and address; ` +
-                "the outgoing unit is no longer this record and needs its factory-reset gesture to be used again. " +
+                "the outgoing unit is no longer this record; to use it again, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch. " +
                 "The broadcast key is rotated, so every device needs provisioning."
         );
         return agreed && this.#change("replace_gauge", name, "project_replace_gauge");
