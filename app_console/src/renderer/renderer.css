@@ -1501,9 +1501,67 @@ button:disabled {
 
 .live-layout {
     display: grid;
-    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-columns: 280px minmax(0, 1fr) minmax(300px, 340px);
     min-height: 0;
     overflow: hidden;
+}
+
+.hub-pane {
+    border-right: 0;
+    border-left: 1px solid var(--line);
+}
+
+.hub-pane select,
+.hub-pane input {
+    min-height: 32px;
+    padding: 4px 8px;
+    color: var(--ink-strong);
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    font-size: 0.72rem;
+}
+
+.hub-marker {
+    margin-top: var(--space-2);
+}
+
+.tone-text-warn {
+    color: oklch(48% 0.1 70);
+}
+
+:root[data-theme="dark"] .tone-text-warn {
+    color: oklch(85% 0.1 85);
+}
+
+.hub-facts dd.tone-text-warn,
+.hub-facts dd.tone-text-bad {
+    font-weight: 700;
+}
+
+.command-line {
+    display: grid;
+    gap: 2px;
+    margin-top: var(--space-2);
+    font-size: 0.7rem;
+}
+
+.command-line:empty {
+    display: none;
+}
+
+.command-line-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--ink-strong);
+    font-weight: 700;
+}
+
+.command-line-text {
+    color: var(--ink-muted);
+    overflow-wrap: anywhere;
 }
 
 .live-controls {

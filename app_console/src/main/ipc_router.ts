@@ -13,12 +13,14 @@ import {
     IPC_METHODS
 } from "../ipc/console_ipc";
 import type {
+    HubCommand,
     IpcError,
     IpcErrorCode,
     IpcMethod,
     IpcMethodResult,
     IpcRequest,
-    IpcResponse
+    IpcResponse,
+    LogMarkerKindName
 } from "../ipc/console_ipc";
 import {
     InsideRepositoryError,
@@ -39,6 +41,7 @@ import {
 import { MissingSecretError } from "../secret_store/project_secrets";
 import { ConsoleError } from "./console_service";
 import type { ConsoleService } from "./console_service";
+import { MAX_LOG_LABEL } from "./hub_commands";
 
 class InvalidRequest extends Error {}
 
@@ -81,6 +84,42 @@ const one_of = <T extends string>(fields: Fields, key: string, allowed: readonly
         throw new InvalidRequest(`${key} must be one of ${allowed.join(", ")}`);
     }
     return value as T;
+};
+
+const MAX_UINT32 = 0xffffffff;
+
+const LOG_MARKERS = ["generic", "run_start", "run_end", "fault"] as const satisfies readonly LogMarkerKindName[];
+
+/** One `HubCommand`, checked field by field: the renderer composes it, so it is untrusted. */
+const hub_command_of = (raw: unknown): HubCommand => {
+    const fields = object_of(raw);
+    const kind = one_of(fields, "kind", [
+        "set_streaming",
+        "select_telemetry_plan",
+        "start_log",
+        "stop_log",
+        "add_log_marker",
+        "get_log_status"
+    ] as const);
+    switch (kind) {
+        case "set_streaming":
+            return { kind, enabled: boolean_of(fields, "enabled") };
+        case "select_telemetry_plan":
+            return { kind, plan_id: integer_of(fields, "plan_id", 0, MAX_UINT32) };
+        case "start_log": {
+            const label = fields["label"];
+            // The bound is the firmware's nanopb bound, in UTF-8 bytes; an empty label is allowed.
+            if (typeof label !== "string" || Buffer.byteLength(label, "utf8") > MAX_LOG_LABEL) {
+                throw new InvalidRequest(`label must be a string of at most ${String(MAX_LOG_LABEL)} UTF-8 bytes`);
+            }
+            return { kind, plan_id: integer_of(fields, "plan_id", 0, MAX_UINT32), label };
+        }
+        case "add_log_marker":
+            return { kind, marker: one_of(fields, "marker", LOG_MARKERS) };
+        case "stop_log":
+        case "get_log_status":
+            return { kind };
+    }
 };
 
 type Handler<M extends IpcMethod> = (service: ConsoleService, raw: unknown) => Promise<IpcResponse<M>>;
@@ -130,7 +169,15 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
             requested_hz: integer_of(fields, "requested_hz", 1, 50)
         });
     },
-    live_stop: (service, raw) => service.stop_live(string_of(object_of(raw), "live_id", 64))
+    live_stop: (service, raw) => service.stop_live(string_of(object_of(raw), "live_id", 64)),
+    hub_get_status: (service, raw) => service.hub_get_status({ device_handle: string_of(object_of(raw), "device_handle", 64) }),
+    hub_execute_command: (service, raw) => {
+        const fields = object_of(raw);
+        return service.hub_execute_command({
+            device_handle: string_of(fields, "device_handle", 64),
+            command: hub_command_of(fields["command"])
+        });
+    }
 };
 
 const error_of = (code: IpcErrorCode, error: Error): IpcError => ({ code, message: error.message, detail: null });

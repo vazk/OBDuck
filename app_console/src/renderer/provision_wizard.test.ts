@@ -18,6 +18,7 @@ const record = (name: string, role: DeviceSummary["role"], change: Partial<Devic
     provisioned_revision: null,
     needs_provisioning: true,
     in_hub_roster: false,
+    in_provisioned_hub_roster: false,
     pending_transaction_id_hex: null,
     ...change
 });
@@ -101,12 +102,26 @@ describe("the provisioning wizard's order", () => {
         expect(hub_stale.steps[0]?.status).toBe("waiting_for_vehicle_unit");
 
         const done = build_wizard(project([
-            provisioned_gauge("left", "021111111111"),
+            { ...provisioned_gauge("left", "021111111111"), in_provisioned_hub_roster: true },
             record("hub", "hub", { provisioned_revision: 2, needs_provisioning: false })
         ]), []);
         expect(done.steps[0]?.status).toBe("provisioned");
         expect(done.complete).toBe(true);
         expect(done.next_step_key).toBeNull();
+    });
+
+    it("does not show a Gauge the Hub already admits as waiting when the Hub needs provisioning for another", () => {
+        // The Hub holds left's entry; adding right made the Hub need provisioning, not left wait.
+        const wizard = build_wizard(project([
+            { ...provisioned_gauge("left", "021111111111"), in_provisioned_hub_roster: true },
+            provisioned_gauge("right", "022222222222", 3),
+            record("hub", "hub", { provisioned_revision: 2, needs_provisioning: true })
+        ], 3), []);
+        expect(wizard.steps.map((step) => [step.key, step.status])).toEqual([
+            ["gauge:left", "provisioned"],
+            ["gauge:right", "waiting_for_vehicle_unit"],
+            ["hub", "needs_provisioning"]
+        ]);
     });
 });
 

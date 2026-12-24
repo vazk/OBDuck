@@ -35,6 +35,9 @@ const PROBE_TIMEOUT_MS = 1500;
 /** At most this often does a live view forward its latest event to the renderer. */
 const LIVE_FLUSH_INTERVAL_MS = 50;
 const LIVE_RECONNECT_DELAY_MS = 500;
+/** How many times one ExecuteCommand's bytes go out, same request ID, before the Console says
+ * it had no answer. */
+const COMMAND_ATTEMPTS = 3;
 
 /**
  * Report whether the OS protected-secret store is usable, without touching any secret.
@@ -107,6 +110,7 @@ export const register_ipc_handlers = (): void => {
         choose_directory,
         emit: broadcast_event,
         session_options: {},
+        command_attempts: COMMAND_ATTEMPTS,
         probe_options: { request_timeout_ms: PROBE_TIMEOUT_MS, reconnect_attempts: 1, reconnect_delay_ms: 100 },
         live_flush_interval_ms: LIVE_FLUSH_INTERVAL_MS,
         live_reconnect_delay_ms: LIVE_RECONNECT_DELAY_MS

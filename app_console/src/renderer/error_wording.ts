@@ -71,7 +71,8 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     },
     DEVICE_BUSY: {
         title: "Another operation is using this device",
-        advice: "Wait for the provisioning to finish, or stop the live view that holds it."
+        advice: "Wait for the provisioning or the Hub command to finish, or stop the live view that holds it. " +
+            "Hub commands share a live view's connection, so only provisioning keeps them out."
     },
     NOT_PRODUCT_PORT: {
         title: "That interface is the Hub's SLCAN port, not its Console port",
@@ -109,6 +110,25 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         title: "That device is not provisioned in the open project",
         advice: "There is nothing to show until it is. Provision it first."
     },
+    HUB_STATE_CHANGED: {
+        title: "The Hub refused the command as out of date",
+        advice: "It named another Hub boot or another project revision, so nothing was applied. " +
+            "The Console read the Hub's status again; the message says which it was."
+    },
+    NEEDS_STORAGE: {
+        title: "This Hub has no log storage yet",
+        advice: "Logging needs storage, which this Hub build does not have (it arrives with step 8). Nothing was started, stopped or marked."
+    },
+    REQUEST_ID_CONFLICT: {
+        title: "The Hub holds a different command under this request ID",
+        advice: "It did not run this one, and the Console does not take it for success. " +
+            "Request IDs are random, so this is a rare collision or another Console's command. Read the status before sending again."
+    },
+    COMMAND_UNANSWERED: {
+        title: "The Hub did not answer the command",
+        advice: "The same bytes went out more than once without an answer, so it may or may not have run. " +
+            "Every command sets a state, so sending it again is safe; read the status to see what the Hub holds."
+    },
     INTERNAL: {
         title: "Something failed inside the Console",
         advice: "Report it with the text below."
@@ -125,6 +145,11 @@ export const describe_error_detail = (detail: IpcErrorDetail | null): string | n
     }
     if (detail.kind === "pending_transaction") {
         return `Pending transaction ${detail.pending_transaction_id_hex}`;
+    }
+    if (detail.kind === "hub_command") {
+        const human = detail.human_detail === "" ? "" : `: ${detail.human_detail}`;
+        return `Request ${detail.request_id.toString(16).padStart(8, "0")} answered ${detail.status_name} ` +
+            `(${String(detail.status)}), detail ${detail.detail_name} (${String(detail.detail_code)})${human}`;
     }
     return `The device speaks protocol ${String(detail.device_major)}.${String(detail.device_minor)}`;
 };

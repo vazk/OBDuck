@@ -13,6 +13,21 @@
 // Provisioning goes through the same `prepare_provision`/`run_provision` and `ProvisionSession`
 // the bench tool uses, so the transaction rules (resume, the operator-confirmed replace of a
 // pending transaction, confirm-by-Hello, D-085's spent transaction ID) are one implementation.
+//
+// A live view and the Hub's commands share one `DeviceConnection` per port, which keeps the
+// Hub's boot nonce and any interrupted command for as long as the project is open. A port is
+// busy while provisioning holds it or a lease on its connection is held; provisioning and
+// discovery leave a busy port alone, and a command or a live view on a port provisioning holds
+// is refused `DEVICE_BUSY`.
+//
+// Step 7's commands (docs/17 § Live telemetry and commands): every `ExecuteCommand` carries the
+// project's Console ID as `sender_id` (D-084), the project's revision, a fresh CSPRNG request ID
+// and the Hub's current boot nonce, which a zero-nonce `GetStatus` learns first when the Console
+// holds none. A timeout or a reconnect resends the same bytes (D-064, D-082); a different payload
+// never goes under an old ID. Every refusal becomes an IPC error with words: `WRONG_STATE` with
+// detail `NONE` reads the status again and says whether the Hub restarted or holds another
+// revision, the log commands' `WRONG_STATE` says the Hub has no log storage, and
+// `REQUEST_ID_CONFLICT` is never taken for success. Nothing branches on `human_detail`.
 
 import { randomBytes } from "node:crypto";
 
@@ -21,6 +36,12 @@ import type {
     DeviceSummary,
     DiscoveredDevice,
     DiscoverRequest,
+    HubCommand,
+    HubCommandKind,
+    HubCommandRequest,
+    HubCommandResponse,
+    HubStatus,
+    HubStatusRequest,
     IpcErrorCode,
     IpcErrorDetail,
     LiveStartRequest,
@@ -30,10 +51,13 @@ import type {
     ProvisioningStateName,
     ProvisionRequest,
     ProvisionResponse,
-    ConsoleEvent
+    ConsoleEvent,
+    TelemetryPlan
 } from "../ipc/console_ipc";
-import type { HelloResponse } from "../protocol/messages";
-import { PROTOCOL_MAJOR, PROTOCOL_MINOR, PROVISIONING_STATE } from "../protocol/usb_constants";
+import { wildcard_boot_nonce } from "../protocol/commands";
+import type { Command, ExecuteCommandResponse } from "../protocol/commands";
+import type { HelloResponse, StatusReport } from "../protocol/messages";
+import { DEVICE_ROLE, PROTOCOL_MAJOR, PROTOCOL_MINOR, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
 import { hex_of, ProjectStore } from "../provisioning/project_store";
 import type { DeviceRecord, SecretBackends } from "../provisioning/project_store";
 import { prepare_provision, role_of_kind, run_provision } from "../provisioning/provision_flow";
@@ -48,6 +72,22 @@ import type { DictionaryLabels } from "../provisioning/telemetry_view";
 import type { SecretStore } from "../secret_store/secret_store";
 import { select_probe_candidates } from "../serial/port_discovery";
 import type { SerialPortDescriptor, UsbDeviceGroup } from "../serial/serial_types";
+import { CommandNotSentError, CommandUnansweredError, DeviceConnection } from "./device_connection";
+import type { CommandExchange, ConnectionOptions } from "./device_connection";
+import {
+    COMMAND_TITLES,
+    detail_name,
+    hub_status_of,
+    mutates,
+    read_telemetry_plan,
+    refusal_code,
+    refusal_words,
+    state_changed_words,
+    status_name,
+    to_protocol_command,
+    what_changed
+} from "./hub_commands";
+import { provisioned_hub_roster } from "./hub_roster";
 import { LiveView } from "./live_view";
 
 /** Espressif's USB vendor ID: the Hub's TinyUSB device and the Gauge's USB-Serial-JTAG. */
@@ -76,8 +116,10 @@ export interface ConsoleServiceDependencies {
     load_dictionary: () => Promise<Uint8Array>;
     choose_directory: (purpose: "create" | "open") => Promise<string | null>;
     emit: (event: ConsoleEvent) => void;
-    /** Session timing for provisioning and live views. */
+    /** Session timing for provisioning, live views and commands. */
     session_options: Partial<SessionOptions>;
+    /** How many times one `ExecuteCommand`'s bytes go out before the Console gives up. */
+    command_attempts: number;
     /** Session timing for discovery probes, which should give up quickly. */
     probe_options: Partial<SessionOptions>;
     live_flush_interval_ms: number;
@@ -129,14 +171,43 @@ const compatibility_of = (hello: HelloResponse): ProtocolCompatibility => {
     };
 };
 
+interface Refused {
+    status: number;
+    detail_code: number;
+    human_detail: string;
+}
+
+/**
+ * The refusal an answer carries, or null for a success. The preamble decides, as for every type
+ * (D-083); from docs/17's step 2 on the `CommandResult` carries the same codes. An OK preamble
+ * with no result, or with a result that is not OK, is not a success either.
+ */
+const refusal_of = (answer: ExecuteCommandResponse): Refused | null => {
+    const result = answer.result;
+    if (answer.status.status !== STATUS_CODE.OK) {
+        return { status: answer.status.status, detail_code: answer.status.detail_code, human_detail: result?.human_detail ?? answer.status.human_detail };
+    }
+    if (result === null) {
+        return { status: STATUS_CODE.INTERNAL_ERROR, detail_code: 0, human_detail: "the answer carried no CommandResult" };
+    }
+    if (result.status !== STATUS_CODE.OK) {
+        return { status: result.status, detail_code: result.detail_code, human_detail: result.human_detail };
+    }
+    return null;
+};
+
 export class ConsoleService {
     readonly #deps: ConsoleServiceDependencies;
     #store: ProjectStore | null = null;
     #labels: DictionaryLabels | null = null;
     #handles = new Map<string, HandleEntry>();
     #last_discovery = new Map<string, DiscoveredDevice>();
+    /** Ports provisioning holds. */
     #busy = new Set<string>();
+    /** One per port, for as long as the project is open. */
+    #connections = new Map<string, DeviceConnection>();
     #live = new Map<string, { view: LiveView; open_path: string }>();
+    #plan: TelemetryPlan | null = null;
     #next_handle = 1;
 
     constructor(deps: ConsoleServiceDependencies) {
@@ -179,6 +250,11 @@ export class ConsoleService {
         for (const live_id of Array.from(this.#live.keys())) {
             await this.stop_live(live_id);
         }
+        // The nonce and any interrupted command belong to this project's Console ID.
+        for (const connection of this.#connections.values()) {
+            await connection.close();
+        }
+        this.#connections.clear();
         this.#store = null;
         return null;
     }
@@ -222,7 +298,7 @@ export class ConsoleService {
 
         for (const group of groups) {
             const busy_entry = Array.from(this.#handles.entries()).find(
-                ([, entry]) => entry.device_key === group.device_key && this.#busy.has(entry.open_path)
+                ([, entry]) => entry.device_key === group.device_key && this.#is_busy(entry.open_path)
             );
             if (busy_entry !== undefined) {
                 // A device in use keeps its handle and its last identification; probing it would
@@ -304,14 +380,11 @@ export class ConsoleService {
         const labels = await this.#dictionary_labels();
         const entry = this.#require_handle(request.device_handle);
         if (this.#busy.has(entry.open_path)) {
-            throw new ConsoleError("DEVICE_BUSY", "another operation holds this device");
+            throw new ConsoleError("DEVICE_BUSY", "provisioning holds this device");
         }
-        this.#busy.add(entry.open_path);
         const live_id = `live-${randomBytes(6).toString("hex")}`;
-        const session = new ProvisionSession(this.#deps.make_link(entry.open_path), {
-            ...this.#deps.session_options,
-            sender_id: store.console_id
-        });
+        // A command to the same Hub travels on this connection too.
+        const session = this.#connection_for(store, entry.open_path).lease();
         const view = new LiveView({
             live_id,
             session,
@@ -332,8 +405,7 @@ export class ConsoleService {
         try {
             await view.start();
         } catch (error: unknown) {
-            this.#busy.delete(entry.open_path);
-            await session.close();
+            await session.release();
             throw error;
         }
         this.#live.set(live_id, { view, open_path: entry.open_path });
@@ -347,8 +419,195 @@ export class ConsoleService {
         }
         this.#live.delete(live_id);
         await live.view.stop();
-        this.#busy.delete(live.open_path);
         return null;
+    }
+
+    // --- Hub commands (MVP step 7) -------------------------------------------------------------
+
+    /** `ExecuteCommand(GetStatus)` with the zero nonce: the report, and the nonce learned. */
+    async hub_get_status(request: HubStatusRequest): Promise<HubStatus> {
+        const store = this.#require_store();
+        const plan = await this.#telemetry_plan();
+        return this.#with_hub(store, request.device_handle, async (connection) => {
+            const report = await this.#read_status(store, connection);
+            return this.#hub_status(store, connection, report, plan);
+        });
+    }
+
+    async hub_execute_command(request: HubCommandRequest): Promise<HubCommandResponse> {
+        const store = this.#require_store();
+        const plan = await this.#telemetry_plan();
+        const command = request.command;
+        return this.#with_hub(store, request.device_handle, async (connection) => {
+            // A mutation needs the Hub's current nonce, and the wildcard is GetStatus's alone.
+            if (connection.boot_nonce === null) {
+                await this.#read_status(store, connection);
+            }
+            const sent_nonce = connection.boot_nonce;
+            const exchange = await this.#execute(connection, store, to_protocol_command(command), command.kind);
+            const answer = this.#answer_of(exchange, command.kind);
+            const refused = refusal_of(answer);
+            if (refused !== null) {
+                throw await this.#refusal(store, connection, plan, command, exchange.request_id, sent_nonce, refused);
+            }
+            let hub_status: HubStatus | null = null;
+            if (mutates(command.kind)) {
+                // The status after the change, so the window shows what the Hub now holds.
+                try {
+                    hub_status = this.#hub_status(store, connection, await this.#read_status(store, connection), plan);
+                } catch {
+                    hub_status = null;
+                }
+            }
+            return {
+                command: command.kind,
+                request_id: exchange.request_id,
+                attempts: exchange.attempts,
+                state_revision: answer.result?.state_revision ?? 0,
+                hub_status
+            };
+        });
+    }
+
+    /** Holds the port for one command's exchanges, on the connection a live view may share. */
+    async #with_hub<T>(store: ProjectStore, device_handle: string, work: (connection: DeviceConnection) => Promise<T>): Promise<T> {
+        const entry = this.#require_handle(device_handle);
+        if (this.#busy.has(entry.open_path)) {
+            throw new ConsoleError("DEVICE_BUSY", "provisioning holds this device; commands wait until it finishes");
+        }
+        const lease = this.#connection_for(store, entry.open_path).lease();
+        try {
+            const hello = await lease.connect();
+            if (hello.device_kind !== DEVICE_ROLE.HUB) {
+                throw new ConsoleError("WRONG_DEVICE_KIND", "only the Hub takes commands, and this device is not a Hub");
+            }
+            if (hex_of(hello.device_id) !== store.document.hub_device_id_hex ||
+                hex_of(hello.project_id) !== store.document.project_id_hex ||
+                hello.provisioning_state === PROVISIONING_STATE.FACTORY) {
+                throw new ConsoleError("NOT_IN_PROJECT", "this Hub is not the open project's provisioned Hub");
+            }
+            return await work(lease.connection);
+        } finally {
+            await lease.release();
+        }
+    }
+
+    async #execute(
+        connection: DeviceConnection,
+        store: ProjectStore,
+        command: Command,
+        kind: HubCommandKind,
+        boot_nonce?: Uint8Array
+    ): Promise<CommandExchange> {
+        const what = COMMAND_TITLES[kind];
+        try {
+            return await connection.execute(
+                boot_nonce === undefined
+                    ? { project_revision: store.revision, command }
+                    : { project_revision: store.revision, command, boot_nonce },
+                what
+            );
+        } catch (error: unknown) {
+            if (error instanceof CommandUnansweredError) {
+                throw new ConsoleError("COMMAND_UNANSWERED", error.message);
+            }
+            if (error instanceof CommandNotSentError) {
+                throw new ConsoleError("INTERNAL", error.message);
+            }
+            throw error;
+        }
+    }
+
+    /** An answer that did not decode is a failure, never a success (D-083). */
+    #answer_of(exchange: CommandExchange, kind: HubCommandKind): ExecuteCommandResponse {
+        const answer = exchange.arrival.command;
+        if (answer === null) {
+            throw new ConsoleError(
+                "DEVICE_REFUSED",
+                `the Hub's answer to ${COMMAND_TITLES[kind]} did not decode, so nothing is taken to have run`,
+                { kind: "device_refused", stage: COMMAND_TITLES[kind], status: STATUS_CODE.INTERNAL_ERROR, detail_code: 0, human_detail: "" }
+            );
+        }
+        return answer;
+    }
+
+    /** GetStatus with the zero nonce, whatever nonce the Console holds: the bootstrap. */
+    async #read_status(store: ProjectStore, connection: DeviceConnection): Promise<StatusReport> {
+        const exchange = await this.#execute(connection, store, { kind: "get_status", args: {} }, "get_status", wildcard_boot_nonce());
+        const answer = this.#answer_of(exchange, "get_status");
+        const refused = refusal_of(answer);
+        if (refused !== null || answer.report === null) {
+            const status = refused?.status ?? STATUS_CODE.OK;
+            const detail_code = refused?.detail_code ?? 0;
+            throw new ConsoleError(
+                "DEVICE_REFUSED",
+                refused === null
+                    ? "the Hub answered GetStatus OK without a status report"
+                    : `GetStatus refused: ${status_name(status)}/${detail_name(detail_code)}. ${refusal_words("get_status", status, detail_code, null)}`,
+                { kind: "device_refused", stage: "GetStatus", status, detail_code, human_detail: refused?.human_detail ?? "" }
+            );
+        }
+        return answer.report;
+    }
+
+    #hub_status(store: ProjectStore, connection: DeviceConnection, report: StatusReport, plan: TelemetryPlan): HubStatus {
+        return hub_status_of(report, {
+            project_id_hex: store.document.project_id_hex,
+            console_project_revision: store.revision,
+            dictionary_sha256_hex: this.#labels === null ? "" : hex_of(this.#labels.identity),
+            telemetry_plan: plan,
+            known_nonce: connection.boot_nonce
+        });
+    }
+
+    async #refusal(
+        store: ProjectStore,
+        connection: DeviceConnection,
+        plan: TelemetryPlan,
+        command: HubCommand,
+        request_id: number,
+        sent_nonce: Uint8Array | null,
+        refused: Refused
+    ): Promise<ConsoleError> {
+        const code = refusal_code(command.kind, refused.status, refused.detail_code);
+        const plan_id = command.kind === "select_telemetry_plan" || command.kind === "start_log" ? command.plan_id : null;
+        let words = refusal_words(command.kind, refused.status, refused.detail_code, plan_id);
+        let changed: "boot" | "revision" | "unknown" | null = null;
+        let hub_status: HubStatus | null = null;
+        if (code === "HUB_STATE_CHANGED") {
+            // docs/17 steps 3 and 5 give a stale nonce and a stale revision this one answer. The
+            // client has forgotten the nonce; the status read now says which it was.
+            let fresh: StatusReport | null = null;
+            try {
+                fresh = await this.#read_status(store, connection);
+                hub_status = this.#hub_status(store, connection, fresh, plan);
+            } catch {
+                fresh = null;
+            }
+            changed = what_changed(sent_nonce, fresh, store.revision);
+            words = state_changed_words(command.kind, changed, fresh, store.revision);
+        }
+        const detail: IpcErrorDetail = {
+            kind: "hub_command",
+            command: command.kind,
+            request_id,
+            status: refused.status,
+            status_name: status_name(refused.status),
+            detail_code: refused.detail_code,
+            detail_name: detail_name(refused.detail_code),
+            human_detail: refused.human_detail,
+            changed,
+            hub_status
+        };
+        return new ConsoleError(code, `${COMMAND_TITLES[command.kind]} refused: ${detail.status_name}/${detail.detail_name}. ${words}`, detail);
+    }
+
+    async #telemetry_plan(): Promise<TelemetryPlan> {
+        if (this.#plan === null) {
+            await this.#dictionary_labels();
+            this.#plan = read_telemetry_plan(await this.#deps.load_dictionary());
+        }
+        return this.#plan;
     }
 
     // --- internals -----------------------------------------------------------------------------
@@ -382,9 +641,33 @@ export class ConsoleService {
         return entry;
     }
 
+    /** Provisioning holds the port, or a live view or a command holds its connection. */
+    #is_busy(open_path: string): boolean {
+        return this.#busy.has(open_path) || (this.#connections.get(open_path)?.in_use ?? false);
+    }
+
+    #connection_for(store: ProjectStore, open_path: string): DeviceConnection {
+        let connection = this.#connections.get(open_path);
+        if (connection === undefined) {
+            const session = this.#deps.session_options;
+            const options: Partial<ConnectionOptions> = {
+                sender_id: store.console_id,
+                command_attempts: this.#deps.command_attempts,
+                ...(session.request_timeout_ms === undefined ? {} : { request_timeout_ms: session.request_timeout_ms }),
+                ...(session.reconnect_attempts === undefined ? {} : { reconnect_attempts: session.reconnect_attempts }),
+                ...(session.reconnect_delay_ms === undefined ? {} : { reconnect_delay_ms: session.reconnect_delay_ms }),
+                ...(session.slcan_probe_ms === undefined ? {} : { slcan_probe_ms: session.slcan_probe_ms }),
+                ...(session.random_request_id === undefined ? {} : { random_request_id: session.random_request_id })
+            };
+            connection = new DeviceConnection(this.#deps.make_link(open_path), options);
+            this.#connections.set(open_path, connection);
+        }
+        return connection;
+    }
+
     async #with_device<T>(open_path: string, work: () => Promise<T>): Promise<T> {
-        if (this.#busy.has(open_path)) {
-            throw new ConsoleError("DEVICE_BUSY", "another operation holds this device");
+        if (this.#is_busy(open_path)) {
+            throw new ConsoleError("DEVICE_BUSY", "another operation holds this device: a provisioning, a live view or a Hub command");
         }
         this.#busy.add(open_path);
         try {
@@ -419,7 +702,7 @@ export class ConsoleService {
         return this.#labels;
     }
 
-    #device_summary(store: ProjectStore, record: DeviceRecord): DeviceSummary {
+    #device_summary(store: ProjectStore, record: DeviceRecord, admitted = provisioned_hub_roster(store)): DeviceSummary {
         return {
             name: record.name,
             role: record.role,
@@ -430,6 +713,7 @@ export class ConsoleService {
             provisioned_revision: record.provisioned_revision,
             needs_provisioning: store.needs_provisioning(record),
             in_hub_roster: record.role === "gauge" && record.factory_mac_hex !== null,
+            in_provisioned_hub_roster: record.role === "gauge" && admitted.has(record.device_id_hex),
             pending_transaction_id_hex: record.pending_transaction?.transaction_id_hex ?? null
         };
     }
@@ -438,6 +722,7 @@ export class ConsoleService {
         const store = this.#require_store();
         const labels = await this.#dictionary_labels();
         const document = store.document;
+        const admitted = provisioned_hub_roster(store);
         return {
             directory: store.directory,
             name: document.name,
@@ -449,7 +734,7 @@ export class ConsoleService {
             secret_store_kind: store.secret_store_kind,
             secret_store_backend: store.secrets_description,
             dictionary: { name: labels.name, sha256_hex: hex_of(labels.identity) },
-            devices: document.devices.map((record) => this.#device_summary(store, record))
+            devices: document.devices.map((record) => this.#device_summary(store, record, admitted))
         };
     }
 

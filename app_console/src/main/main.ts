@@ -1,8 +1,9 @@
-// Electron main process.
+// Electron main process: the entry point, and nothing else.
 //
-// W0 scope: open one window and expose the two adapters this wave delivers, so the window
-// can prove they run in the real application. There is no project model, no provisioning
-// wizard and no telemetry view here — those are steps 6 to 8.
+// It registers the IPC handlers and opens the window. Everything those handlers serve is wired
+// in `console_window.ts` and decided in `console_service.ts`: the project model and its keys,
+// discovery by Hello, the provisioning wizard, the live view, and the Hub's step 7 commands, all
+// over the typed contract in `../ipc/console_ipc.ts`. Log retrieval is step 8 and is not here.
 
 import { app, BrowserWindow } from "electron";
 import { create_console_window, register_ipc_handlers } from "./console_window";

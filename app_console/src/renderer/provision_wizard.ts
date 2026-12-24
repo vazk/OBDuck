@@ -4,7 +4,9 @@
 // The order is MVP step 6's: Gauges first, Hub last. A Gauge's MAC reaches the project when the
 // Gauge is provisioned, and the Hub's roster carries that MAC, so the Hub waits until no Gauge
 // needs provisioning and at least one Gauge is in its roster (a Hub's roster must hold one). A
-// Gauge provisioned before its Hub shows "Waiting for vehicle unit". "Hub last" is the wizard's
+// provisioned Gauge shows "Waiting for vehicle unit" until the configuration the Hub was last
+// provisioned with admits it (`in_provisioned_hub_roster`), so a Gauge the Hub already lists is
+// not shown waiting because the Hub needs provisioning for another one. "Hub last" is the wizard's
 // order, not a protocol limit, and a Bridge (not in the roster, D-069) may go at any time.
 //
 // Which attached unit may be provisioned onto which record follows the rules the main process
@@ -61,8 +63,6 @@ export const display_name = (device: Pick<DeviceSummary, "name" | "role">): stri
 
 const address_text = (address: number): string => `0x${address.toString(16).padStart(2, "0")}`;
 
-const hub_is_pending = (hub: DeviceSummary | undefined): boolean => hub === undefined || hub.needs_provisioning;
-
 /** Why the Hub may not be provisioned yet, or null when it may. */
 export const hub_blocked_reason = (project: ProjectSummary): string | null => {
     const gauges = project.devices.filter((device) => device.role === "gauge");
@@ -77,13 +77,18 @@ export const hub_blocked_reason = (project: ProjectSummary): string | null => {
     return null;
 };
 
-const gauge_status = (gauge: DeviceSummary, hub: DeviceSummary | undefined): [StepStatus, string] => {
+/**
+ * A provisioned Gauge waits for the vehicle unit until the configuration the Hub was last
+ * provisioned with admits it. A Hub that needs provisioning for another Gauge's sake still admits
+ * every Gauge it already lists, so the Hub's own state is not the question.
+ */
+const gauge_status = (gauge: DeviceSummary): [StepStatus, string] => {
     if (gauge.needs_provisioning) {
         return ["needs_provisioning", gauge.pending_transaction_id_hex === null
             ? "Needs provisioning"
             : "Needs provisioning: an unfinished transaction will resume"];
     }
-    if (gauge.in_hub_roster && hub_is_pending(hub)) {
+    if (!gauge.in_provisioned_hub_roster) {
         return ["waiting_for_vehicle_unit", WAITING_FOR_VEHICLE_UNIT];
     }
     return ["provisioned", `Provisioned at revision ${String(gauge.provisioned_revision)}`];
@@ -158,7 +163,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
     const steps: WizardStep[] = [];
 
     for (const gauge of project.devices.filter((device) => device.role === "gauge")) {
-        const [status, status_label] = gauge_status(gauge, hub);
+        const [status, status_label] = gauge_status(gauge);
         steps.push({
             key: `gauge:${gauge.name}`,
             role: "gauge",

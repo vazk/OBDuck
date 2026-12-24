@@ -12,14 +12,18 @@
 // keeps trying until stopped. A refusal a retry cannot change (another dictionary, another
 // protocol major) ends it as `failed`.
 //
+// The view runs over a `LiveSession`, in the Console a `ConnectionLease` on the device's one
+// shared connection (`device_connection.ts`), so the Hub's commands can travel on the same
+// connection while the view is live. Reconnecting is the connection's: the view asks it to
+// connect, and resubscribes, because a subscription belongs to the connection it was made on.
+//
 // A group the device marks stale shows every member as no data, never some members a value
 // (D-084 (2)), whatever an individual signal's `valid` says.
 
 import type { ConsoleEvent, LiveGroup, LiveState, LiveTelemetry } from "../ipc/console_ipc";
-import type { TelemetryEvent } from "../protocol/messages";
+import type { HelloResponse, SubscribeTelemetryResponse, TelemetryEvent } from "../protocol/messages";
 import { hex_of } from "../provisioning/project_store";
 import { DeviceRefusedError, LinkLostError } from "../provisioning/provision_session";
-import type { ProvisionSession } from "../provisioning/provision_session";
 import { AGE_UNKNOWN } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
 
@@ -57,14 +61,27 @@ export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabel
     };
 };
 
+/** What a live view needs of its connection. `ConnectionLease` is the Console's. */
+export interface LiveSession {
+    connect(): Promise<HelloResponse>;
+    readonly device: HelloResponse | null;
+    on_telemetry(handler: ((event: TelemetryEvent) => void) | null): void;
+    /** Called when a connected link dies other than by a release: the reconnect cue. */
+    on_link_lost(handler: (() => void) | null): void;
+    subscribe_telemetry(requested_hz: number, expected_dictionary_sha256: Uint8Array): Promise<SubscribeTelemetryResponse>;
+    unsubscribe_telemetry(): Promise<void>;
+    /** The view is done with the connection. */
+    release(): Promise<void>;
+}
+
 export interface LiveViewOptions {
     live_id: string;
-    session: ProvisionSession;
+    session: LiveSession;
     labels: DictionaryLabels;
     requested_hz: number;
     emit: (event: ConsoleEvent) => void;
     /** Checked after every connect: throws when the device is not one this view may show. */
-    check_device: (session: ProvisionSession) => Promise<void>;
+    check_device: (session: LiveSession) => Promise<void>;
     flush_interval_ms: number;
     reconnect_delay_ms: number;
 }
@@ -111,7 +128,7 @@ export class LiveView {
         session.on_telemetry(null);
         session.on_link_lost(null);
         await session.unsubscribe_telemetry().catch(() => undefined);
-        await session.close();
+        await session.release();
         this.#state("stopped", null);
     }
 
@@ -136,7 +153,6 @@ export class LiveView {
         this.#state("reconnecting", "the link went away");
         try {
             while (!this.#stopped) {
-                await this.#options.session.close();
                 await sleep(this.#options.reconnect_delay_ms);
                 if (this.#stopped) {
                     return;
@@ -160,7 +176,7 @@ export class LiveView {
         this.#stopped = true;
         this.#options.session.on_link_lost(null);
         this.#options.session.on_telemetry(null);
-        void this.#options.session.close();
+        void this.#options.session.release();
         const message = error instanceof DeviceRefusedError || error instanceof Error ? error.message : String(error);
         this.#state("failed", message);
     }

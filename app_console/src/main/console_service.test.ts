@@ -129,6 +129,7 @@ beforeEach(async () => {
             events.push(event);
         },
         session_options: { request_timeout_ms: 300, reconnect_attempts: 3, reconnect_delay_ms: 5, slcan_probe_ms: 5 },
+        command_attempts: 3,
         probe_options: { request_timeout_ms: 100, reconnect_attempts: 1, reconnect_delay_ms: 1, slcan_probe_ms: 5 },
         live_flush_interval_ms: 20,
         live_reconnect_delay_ms: 10

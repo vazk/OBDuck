@@ -38,7 +38,9 @@ const METHODS = [
     "devices_discover",
     "device_provision",
     "live_start",
-    "live_stop"
+    "live_stop",
+    "hub_get_status",
+    "hub_execute_command"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof METHODS)[number]>;

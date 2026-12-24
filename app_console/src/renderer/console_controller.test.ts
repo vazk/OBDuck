@@ -17,6 +17,7 @@ import type {
     ConsoleEvent,
     DeviceSummary,
     DiscoveredDevice,
+    HubStatus,
     IpcError,
     IpcErrorCode,
     IpcMethod,
@@ -26,7 +27,9 @@ import type {
 } from "../ipc/console_ipc";
 import { ConsoleService } from "../main/console_service";
 import { register_console_ipc } from "../main/ipc_router";
+import { SimulatedHub } from "../main/simulated_hub";
 import { ProjectStore } from "../provisioning/project_store";
+import type { DeviceLink } from "../provisioning/provision_session";
 import { SimulatedDevice } from "../provisioning/simulated_device";
 import { SecretStore } from "../secret_store/secret_store";
 import type { EncryptionBackend } from "../secret_store/secret_store";
@@ -95,6 +98,7 @@ const record = (name: string, role: DeviceSummary["role"], change: Partial<Devic
     provisioned_revision: null,
     needs_provisioning: true,
     in_hub_roster: false,
+    in_provisioned_hub_roster: false,
     pending_transaction_id_hex: null,
     ...change
 });
@@ -364,6 +368,94 @@ describe("the live view", () => {
     });
 });
 
+describe("Hub commands", () => {
+    const hub_status = (change: Partial<HubStatus> = {}): HubStatus => ({
+        project_id_hex: "bb".repeat(16),
+        project_matches: true,
+        hub_device_id_hex: HUB_ID,
+        project_revision: 2,
+        console_project_revision: 2,
+        state_revision: 0,
+        boot_nonce_known: true,
+        boot_tag: "1a2b3c4d",
+        can_mode: "listen_only",
+        can_mode_value: 0,
+        streaming: true,
+        logging: false,
+        storage_fault: false,
+        configuration_fault: false,
+        last_error: 0,
+        dictionary_sha256_hex: "dd".repeat(32),
+        dictionary_matches: true,
+        fw_version: "sim",
+        uptime_us: 1_000_000,
+        telemetry_plan: { plan_id: 1, name: "powertrain" },
+        ...change
+    });
+    const the_hub = attached("usb-1", "hub", { relation: "this_project", record_name: "hub" });
+
+    it("reads the status, sends a command, and shows the status the Hub holds after it", async () => {
+        const { bridge, controller } = await started({
+            devices_discover: () => ok([the_hub]),
+            hub_get_status: () => ok(hub_status()),
+            hub_execute_command: () => ok({
+                command: "set_streaming",
+                request_id: 0x99,
+                attempts: 1,
+                state_revision: 1,
+                hub_status: hub_status({ streaming: false, state_revision: 1 })
+            })
+        });
+        await controller.discover();
+        expect(await controller.read_hub_status("usb-1")).toBe(true);
+        expect(controller.state.hub).toMatchObject({ device_handle: "usb-1", status: { streaming: true }, runs: { get_status: { phase: "done" } } });
+
+        expect(await controller.hub_command("usb-1", { kind: "set_streaming", enabled: false })).toBe(true);
+        expect(bridge.calls.at(-1)).toEqual({
+            method: "hub_execute_command",
+            request: { device_handle: "usb-1", command: { kind: "set_streaming", enabled: false } }
+        });
+        expect(controller.state.hub).toMatchObject({ in_flight: null, status: { streaming: false }, runs: { set_streaming: { phase: "done" } } });
+    });
+
+    it("shows a refusal as refused, with a notice in words, and not as done", async () => {
+        const { controller } = await started({
+            devices_discover: () => ok([the_hub]),
+            hub_execute_command: () => fail("REQUEST_ID_CONFLICT", "SetStreaming refused: REQUEST_ID_CONFLICT/NONE. The Hub holds a different command")
+        });
+        await controller.discover();
+        expect(await controller.hub_command("usb-1", { kind: "set_streaming", enabled: true })).toBe(false);
+        expect(controller.state.hub.runs.set_streaming).toMatchObject({ phase: "refused", code: "REQUEST_ID_CONFLICT" });
+        expect(controller.state.notices[0]?.error).toMatchObject({
+            code: "REQUEST_ID_CONFLICT",
+            title: "The Hub holds a different command under this request ID"
+        });
+    });
+
+    it("sends one command at a time, and only to a Hub of the latest scan", async () => {
+        let answer: (value: IpcMethodResult<"hub_execute_command">) => void = () => undefined;
+        const { bridge, controller } = await started({
+            devices_discover: () => ok([the_hub]),
+            hub_execute_command: () => new Promise((resolve) => {
+                answer = resolve;
+            })
+        });
+        expect(await controller.hub_command("usb-1", { kind: "stop_log" })).toBe(false);
+        expect(controller.state.notices[0]?.error).toMatchObject({ code: "UNKNOWN_DEVICE_HANDLE" });
+        expect(methods(bridge)).not.toContain("hub_execute_command");
+
+        await controller.discover();
+        const first = controller.hub_command("usb-1", { kind: "stop_log" });
+        expect(controller.state.hub.in_flight).toBe("stop_log");
+        expect(await controller.hub_command("usb-1", { kind: "get_log_status" })).toBe(false);
+        expect(controller.state.notices[0]).toMatchObject({ tone: "warn", title: "Wait for the Hub's answer" });
+        answer(fail("NEEDS_STORAGE", "StopLog refused: WRONG_STATE/NOT_IMPLEMENTED_IN_THIS_BUILD. This Hub build has no log storage"));
+        expect(await first).toBe(false);
+        expect(controller.state.hub).toMatchObject({ in_flight: null, log_storage: "absent", runs: { stop_log: { phase: "refused" } } });
+        expect(methods(bridge).filter((method) => method === "hub_execute_command")).toHaveLength(1);
+    });
+});
+
 // --- the real main process behind the bridge ---------------------------------------------------
 
 const DICTIONARY_PATH = resolve(__dirname, "../../../schema/generated/sigdict_canonical_v1.txt");
@@ -414,14 +506,15 @@ const wait_for = async (predicate: () => boolean, what: string): Promise<void> =
 };
 
 describe("against the real main process", () => {
-    it("creates a project, provisions a Gauge first and the Hub last, and shows the Hub's live telemetry", async () => {
+    it("creates a project, provisions a Gauge first and the Hub last, shows the Hub's live telemetry, and commands the Hub", async () => {
         const scratch = await mkdtemp(join(tmpdir(), "obduck-renderer-"));
         scratch_directories.push(scratch);
         const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
         await secret_store.load();
-        const devices = new Map<string, SimulatedDevice>([
+        const hub = new SimulatedHub({ factory_mac: Uint8Array.of(2, 9, 9, 9, 9, 9) });
+        const devices = new Map<string, DeviceLink>([
             ["/dev/gauge", new SimulatedDevice({ role: "gauge" })],
-            ["/dev/hub", new SimulatedDevice({ role: "hub", factory_mac: Uint8Array.of(2, 9, 9, 9, 9, 9) })]
+            ["/dev/hub", hub]
         ]);
         const listeners = new Set<(event: ConsoleEvent) => void>();
         const seen: ConsoleEvent[] = [];
@@ -445,6 +538,7 @@ describe("against the real main process", () => {
                 }
             },
             session_options: { request_timeout_ms: 300, reconnect_attempts: 3, reconnect_delay_ms: 5, slcan_probe_ms: 5 },
+            command_attempts: 3,
             probe_options: { request_timeout_ms: 100, reconnect_attempts: 1, reconnect_delay_ms: 1, slcan_probe_ms: 5 },
             live_flush_interval_ms: 20,
             live_reconnect_delay_ms: 10
@@ -497,7 +591,7 @@ describe("against the real main process", () => {
 
             expect(await controller.start_live(handle_of("hub"), 10)).toBe(true);
             expect(controller.state.live?.phase).toBe("live");
-            devices.get("/dev/hub")?.send_telemetry({
+            hub.device.send_telemetry({
                 monotonic_us: 5000,
                 sequence: 1,
                 dropped_since_last: 3,
@@ -506,6 +600,16 @@ describe("against the real main process", () => {
             });
             await wait_for(() => controller.state.live?.telemetry !== null, "telemetry");
             expect(controller.state.live).toMatchObject({ device_dropped_total: 3, dictionary: controller.state.project?.dictionary });
+
+            // The Hub panel, while the live view holds the same connection.
+            expect(await controller.read_hub_status(handle_of("hub"))).toBe(true);
+            expect(controller.state.hub.status).toMatchObject({ project_matches: true, streaming: true, boot_nonce_known: true });
+            expect(await controller.hub_command(handle_of("hub"), { kind: "set_streaming", enabled: false })).toBe(true);
+            expect(controller.state.hub.status).toMatchObject({ streaming: false, state_revision: 1 });
+            expect(hub.streaming).toBe(false);
+            expect(await controller.hub_command(handle_of("hub"), { kind: "start_log", plan_id: 1, label: "pull 1" })).toBe(false);
+            expect(controller.state.hub).toMatchObject({ log_storage: "absent", runs: { start_log: { phase: "refused", code: "NEEDS_STORAGE" } } });
+            expect(controller.state.live?.phase).toBe("live");
             expect(await controller.stop_live()).toBe(true);
 
             // Nothing the renderer holds carries a key.

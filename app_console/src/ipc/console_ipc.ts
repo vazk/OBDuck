@@ -78,12 +78,39 @@ export type IpcErrorCode =
     | "BUNDLE_INVALID"
     /** The device is not provisioned in the open project, so it has nothing to show. */
     | "NOT_IN_PROJECT"
+    /** `WRONG_STATE` with detail `NONE`: the command named another boot or another project
+     * revision. Nothing was applied. The Console has read the Hub's status again; the detail
+     * carries it and says which of the two it was. */
+    | "HUB_STATE_CHANGED"
+    /** A log command answered `WRONG_STATE`: this Hub build has no log storage (WP9). */
+    | "NEEDS_STORAGE"
+    /** The Hub holds a different command under this request ID. Never a success. */
+    | "REQUEST_ID_CONFLICT"
+    /** No answer came after every retry of the same bytes. The command may or may not have
+     * run; each sets a state, so sending it again is safe. */
+    | "COMMAND_UNANSWERED"
     | "INTERNAL";
 
 export type IpcErrorDetail =
     | { kind: "device_refused"; stage: string; status: number; detail_code: number; human_detail: string }
     | { kind: "pending_transaction"; pending_transaction_id_hex: string }
-    | { kind: "version_mismatch"; device_major: number; device_minor: number };
+    | { kind: "version_mismatch"; device_major: number; device_minor: number }
+    | {
+          kind: "hub_command";
+          command: HubCommandKind;
+          request_id: number;
+          status: number;
+          /** The status code's stable name, e.g. `WRONG_STATE`. */
+          status_name: string;
+          detail_code: number;
+          detail_name: string;
+          /** Diagnostic only: nothing branches on it. */
+          human_detail: string;
+          /** HUB_STATE_CHANGED: which changed, judged from the status read after the refusal. */
+          changed: "boot" | "revision" | "unknown" | null;
+          /** The status read after the refusal, or null when that read failed too. */
+          hub_status: HubStatus | null;
+      };
 
 export interface IpcError<Code extends IpcErrorCode = IpcErrorCode> {
     code: Code;
@@ -109,8 +136,14 @@ export interface DeviceSummary {
     provisioned_revision: number | null;
     /** The device needs a USB provisioning to hold what the project now says. */
     needs_provisioning: boolean;
-    /** A Gauge's: whether the Hub's roster lists it (it does once its MAC is known). */
+    /** A Gauge's: whether the roster the Hub's next bundle carries lists it (it does once its
+     * MAC is known). */
     in_hub_roster: boolean;
+    /** A Gauge's: whether the configuration the Hub was last provisioned with admits it as the
+     * project now describes it: the same ID, MAC and address, under the current broadcast key.
+     * False before the Hub's first provisioning. A provisioned Gauge for which this is false is
+     * "Waiting for vehicle unit". */
+    in_provisioned_hub_roster: boolean;
     /** A transaction the Console wrote down and has not seen finish. */
     pending_transaction_id_hex: string | null;
 }
@@ -271,6 +304,85 @@ export interface LiveStopRequest {
 
 export type EmptyRequest = Record<string, never>;
 
+// --- Hub commands (MVP step 7) ----------------------------------------------------------------
+
+/** `obduck.ctl.CanMode`, by name. "unknown" for a value this Console does not know. */
+export type CanModeName = "listen_only" | "diagnostic" | "unrestricted" | "programming" | "unknown";
+
+/** `obduck.ctl.LogMarkerKind`, the kinds a Console may send. */
+export type LogMarkerKindName = "generic" | "run_start" | "run_end" | "fault";
+
+/** The state-changing commands and `GetLogStatus`. `GetStatus` is `hub_get_status`. */
+export type HubCommand =
+    | { kind: "set_streaming"; enabled: boolean }
+    | { kind: "select_telemetry_plan"; plan_id: number }
+    | { kind: "start_log"; plan_id: number; label: string }
+    | { kind: "stop_log" }
+    | { kind: "add_log_marker"; marker: LogMarkerKindName }
+    | { kind: "get_log_status" };
+
+export type HubCommandKind = HubCommand["kind"] | "get_status";
+
+/** The telemetry plan the project's dictionary defines: in MVP the Hub holds this one only. */
+export interface TelemetryPlan {
+    plan_id: number;
+    name: string;
+}
+
+/** The Hub's `StatusReport`, as public data, beside what the open project says. */
+export interface HubStatus {
+    project_id_hex: string;
+    /** The Hub's project is the open one. */
+    project_matches: boolean;
+    hub_device_id_hex: string;
+    /** The revision the Hub's active configuration holds. */
+    project_revision: number;
+    /** The open project's revision, which every command carries. Commands are refused while
+     * the two differ: the Hub then needs provisioning. */
+    console_project_revision: number;
+    state_revision: number;
+    /** Whether the Console holds the Hub's current boot nonce, so a mutation can be sent. */
+    boot_nonce_known: boolean;
+    /** The first four bytes of the boot nonce, so the operator sees a restart. Not a key. */
+    boot_tag: string;
+    can_mode: CanModeName;
+    can_mode_value: number;
+    streaming: boolean;
+    logging: boolean;
+    storage_fault: boolean;
+    configuration_fault: boolean;
+    /** The stable error-code registry's value; zero means none. */
+    last_error: number;
+    dictionary_sha256_hex: string;
+    /** The Hub's dictionary is the project's. */
+    dictionary_matches: boolean;
+    fw_version: string;
+    uptime_us: number;
+    /** The plan `select_telemetry_plan` and `start_log` name, from the project's dictionary. */
+    telemetry_plan: TelemetryPlan;
+}
+
+export interface HubStatusRequest {
+    device_handle: string;
+}
+
+export interface HubCommandRequest {
+    device_handle: string;
+    command: HubCommand;
+}
+
+export interface HubCommandResponse {
+    command: HubCommand["kind"];
+    /** The request ID every attempt carried. */
+    request_id: number;
+    /** How many times the same bytes went out: more than one after a timeout or a reconnect. */
+    attempts: number;
+    /** The Hub's state revision after the command; it moves only when the state did. */
+    state_revision: number;
+    /** The status read after the command, or null when that read failed. */
+    hub_status: HubStatus | null;
+}
+
 /** Every method: its request, its answer, and the error codes it may return. */
 export interface IpcMethods {
     choose_directory: { request: ChooseDirectoryRequest; response: string | null; errors: "INVALID_REQUEST" | "INTERNAL" };
@@ -350,6 +462,48 @@ export interface IpcMethods {
             | "INTERNAL";
     };
     live_stop: { request: LiveStopRequest; response: null; errors: "INVALID_REQUEST" | "INTERNAL" };
+    /** `ExecuteCommand(GetStatus)` with the zero nonce: the Hub's report, and its boot nonce
+     * learned for the commands that follow. Shares a live view's connection to the same Hub. */
+    hub_get_status: {
+        request: HubStatusRequest;
+        response: HubStatus;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "UNKNOWN_DEVICE_HANDLE"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "WRONG_DEVICE_KIND"
+            | "NOT_IN_PROJECT"
+            | "DEVICE_REFUSED"
+            | "COMMAND_UNANSWERED"
+            | "INTERNAL";
+    };
+    /** One `ExecuteCommand` of step 7's operation set: a fresh random request ID, the project's
+     * Console ID and revision, and the Hub's current boot nonce (read first when unknown). A
+     * timeout or a reconnect resends the same bytes. Shares a live view's connection. */
+    hub_execute_command: {
+        request: HubCommandRequest;
+        response: HubCommandResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "UNKNOWN_DEVICE_HANDLE"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "WRONG_DEVICE_KIND"
+            | "NOT_IN_PROJECT"
+            | "DEVICE_REFUSED"
+            | "HUB_STATE_CHANGED"
+            | "NEEDS_STORAGE"
+            | "REQUEST_ID_CONFLICT"
+            | "COMMAND_UNANSWERED"
+            | "INTERNAL";
+    };
 }
 
 export type IpcMethod = keyof IpcMethods;
@@ -375,7 +529,9 @@ export const IPC_METHODS = [
     "devices_discover",
     "device_provision",
     "live_start",
-    "live_stop"
+    "live_stop",
+    "hub_get_status",
+    "hub_execute_command"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof IPC_METHODS)[number]>;

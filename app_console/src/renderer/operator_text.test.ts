@@ -11,7 +11,8 @@ const CONTRACT_CODES: IpcErrorCode[] = [
     "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "PROJECT_INVALID", "INSIDE_REPOSITORY",
     "NEEDS_MIGRATION", "SECRET_STORE_UNAVAILABLE", "RECORD_CONFLICT", "UNKNOWN_DEVICE_HANDLE", "DEVICE_BUSY",
     "NOT_PRODUCT_PORT", "LINK_LOST", "VERSION_MISMATCH", "WRONG_DEVICE_KIND", "DEVICE_IDENTITY", "PENDING_TRANSACTION",
-    "DEVICE_REFUSED", "BUNDLE_INVALID", "NOT_IN_PROJECT", "INTERNAL"
+    "DEVICE_REFUSED", "BUNDLE_INVALID", "NOT_IN_PROJECT", "HUB_STATE_CHANGED", "NEEDS_STORAGE", "REQUEST_ID_CONFLICT",
+    "COMMAND_UNANSWERED", "INTERNAL"
 ];
 
 const device = (change: Partial<DiscoveredDevice>): DiscoveredDevice => ({
@@ -66,6 +67,14 @@ describe("IPC errors in words", () => {
             message: "major 2",
             detail: { kind: "version_mismatch", device_major: 2, device_minor: 1 }
         }).detail).toBe("The device speaks protocol 2.1");
+        expect(describe_ipc_error({
+            code: "REQUEST_ID_CONFLICT",
+            message: "SetStreaming refused",
+            detail: {
+                kind: "hub_command", command: "set_streaming", request_id: 0x2a, status: 9, status_name: "REQUEST_ID_CONFLICT",
+                detail_code: 0, detail_name: "NONE", human_detail: "", changed: null, hub_status: null
+            }
+        }).detail).toBe("Request 0000002a answered REQUEST_ID_CONFLICT (9), detail NONE (0)");
     });
 
     it("still says something for a code this Console does not know, and for a call that rejected", () => {

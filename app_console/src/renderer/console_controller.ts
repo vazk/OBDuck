@@ -18,12 +18,15 @@
 //     is swallowed.
 //   - Live events can arrive before `live_start` answers (the main process says `connecting`
 //     and `live` while starting), so they are held until the answer names the view.
+//   - Hub commands go one at a time, only to a Hub of the latest discovery, and each shows its
+//     in-flight, done or refused state (`hub_model.ts`). A refusal is never shown as done.
 
 import type {
     ConsoleBridge,
     ConsoleEvent,
     DeviceRoleName,
     DiscoveredDevice,
+    HubCommand,
     IpcError,
     IpcErrorCode,
     IpcMethod,
@@ -34,6 +37,8 @@ import type {
 import { describe_device } from "./device_view";
 import { describe_ipc_error, rejected_call_error } from "./error_wording";
 import type { OperatorMessage } from "./error_wording";
+import { begin_command, command_done, command_failed, initial_hub_state, status_read } from "./hub_model";
+import type { HubPanelState } from "./hub_model";
 import { apply_live_event, begin_live, is_live_active } from "./live_model";
 import type { LiveViewState } from "./live_model";
 import { describe_project_change, display_name, hub_blocked_reason } from "./provision_wizard";
@@ -75,6 +80,7 @@ export interface ConsoleState {
     provisioning: ProvisionRun | null;
     last_change: ProjectChange | null;
     live: LiveViewState | null;
+    hub: HubPanelState;
     notices: Notice[];
 }
 
@@ -101,6 +107,7 @@ export const initial_console_state = (): ConsoleState => ({
     provisioning: null,
     last_change: null,
     live: null,
+    hub: initial_hub_state(),
     notices: []
 });
 
@@ -396,6 +403,56 @@ export class ConsoleController {
         return true;
     }
 
+    // --- Hub commands (MVP step 7) -------------------------------------------------------------
+
+    /** Reads the Hub's status: a zero-nonce GetStatus, which also teaches the main process the boot nonce. */
+    async read_hub_status(device_handle: string): Promise<boolean> {
+        if (!this.#hub_may_send(device_handle)) {
+            return false;
+        }
+        this.#set({ hub: begin_command(this.#state.hub, device_handle, { kind: "get_status" }) });
+        const result = await this.#call("hub_get_status", { device_handle });
+        if (result.ok) {
+            this.#set({ hub: status_read(this.#state.hub, result.value) });
+            return true;
+        }
+        this.#set({ hub: command_failed(this.#state.hub, { kind: "get_status" }, result.error) });
+        this.#error(result.error);
+        return false;
+    }
+
+    /** One command of step 7's operation set. The main process draws its request ID and nonce. */
+    async hub_command(device_handle: string, command: HubCommand): Promise<boolean> {
+        if (!this.#hub_may_send(device_handle)) {
+            return false;
+        }
+        this.#set({ hub: begin_command(this.#state.hub, device_handle, command) });
+        const result = await this.#call("hub_execute_command", { device_handle, command });
+        if (result.ok) {
+            this.#set({ hub: command_done(this.#state.hub, command, result.value) });
+            return true;
+        }
+        this.#set({ hub: command_failed(this.#state.hub, command, result.error) });
+        this.#error(result.error);
+        return false;
+    }
+
+    #hub_may_send(device_handle: string): boolean {
+        if (this.#state.project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        if (this.#state.hub.in_flight !== null) {
+            this.#notice("warn", "Wait for the Hub's answer", "One Hub command at a time: the last one has not been answered yet.");
+            return false;
+        }
+        if (!this.is_current_handle(device_handle)) {
+            this.#error(local_error("UNKNOWN_DEVICE_HANDLE", `${device_handle} is not from the last discovery; discover again`));
+            return false;
+        }
+        return true;
+    }
+
     /** One main-process event. Public so a test can deliver one directly. */
     handle_event(event: ConsoleEvent): void {
         if (event.type === "provision_progress") {
@@ -509,6 +566,7 @@ export class ConsoleController {
             project,
             last_change: null,
             provisioning: null,
+            hub: initial_hub_state(),
             discovery: { ...this.#state.discovery, devices: [] }
         });
     }

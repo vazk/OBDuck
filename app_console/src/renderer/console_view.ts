@@ -4,10 +4,11 @@
 // is tested there. A section is redrawn only when the slice of state it shows changed, so a live
 // view at 20 events a second does not rebuild the wizard's selects under the operator's pointer.
 
-import type { DeviceSummary, DiscoveredDevice, ProjectSummary } from "../ipc/console_ipc";
+import type { DeviceSummary, DiscoveredDevice, HubCommandKind, LogMarkerKindName, ProjectSummary } from "../ipc/console_ipc";
 import type { ConsoleController, ConsoleState, Notice } from "./console_controller";
 import { describe_device } from "./device_view";
 import type { Tone } from "./device_view";
+import { hub_display, project_hub_handles } from "./hub_model";
 import { is_live_active, live_display } from "./live_model";
 import { build_wizard, display_name, step_address_text } from "./provision_wizard";
 import type { WizardStep } from "./provision_wizard";
@@ -88,6 +89,8 @@ export class ConsoleView {
     #drawn_mode: ConsoleMode | null = null;
     /** The operator's chosen unit per wizard step, kept across redraws while still offered. */
     #chosen = new Map<string, string>();
+    /** The telemetry plan the last Hub status named, for the plan and log buttons. */
+    #hub_plan_id: number | null = null;
     #on_mode: (mode: ConsoleMode) => void;
 
     constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void) {
@@ -190,6 +193,43 @@ export class ConsoleView {
         by_id<HTMLButtonElement>("live_stop_button").addEventListener("click", () => {
             void controller.stop_live();
         });
+
+        const hub = (): string => by_id<HTMLSelectElement>("hub_device").value;
+        const plan_id = (): number | null => this.#hub_plan_id;
+        by_id<HTMLButtonElement>("hub_status_button").addEventListener("click", () => {
+            void controller.read_hub_status(hub());
+        });
+        by_id<HTMLButtonElement>("hub_stream_on").addEventListener("click", () => {
+            void controller.hub_command(hub(), { kind: "set_streaming", enabled: true });
+        });
+        by_id<HTMLButtonElement>("hub_stream_off").addEventListener("click", () => {
+            void controller.hub_command(hub(), { kind: "set_streaming", enabled: false });
+        });
+        by_id<HTMLButtonElement>("hub_plan_select").addEventListener("click", () => {
+            const plan = plan_id();
+            if (plan !== null) {
+                void controller.hub_command(hub(), { kind: "select_telemetry_plan", plan_id: plan });
+            }
+        });
+        by_id<HTMLButtonElement>("hub_log_start").addEventListener("click", () => {
+            const plan = plan_id();
+            if (plan !== null) {
+                void controller.hub_command(hub(), { kind: "start_log", plan_id: plan, label: by_id<HTMLInputElement>("hub_log_label").value });
+            }
+        });
+        by_id<HTMLButtonElement>("hub_log_stop").addEventListener("click", () => {
+            void controller.hub_command(hub(), { kind: "stop_log" });
+        });
+        by_id<HTMLButtonElement>("hub_log_status").addEventListener("click", () => {
+            void controller.hub_command(hub(), { kind: "get_log_status" });
+        });
+        by_id<HTMLButtonElement>("hub_marker_add").addEventListener("click", () => {
+            const marker = by_id<HTMLSelectElement>("hub_marker_kind").value as LogMarkerKindName;
+            void controller.hub_command(hub(), { kind: "add_log_marker", marker });
+        });
+        by_id<HTMLSelectElement>("hub_device").addEventListener("change", () => {
+            this.#draw_hub(this.#controller.state);
+        });
     }
 
     // --- drawing -------------------------------------------------------------------------------
@@ -214,6 +254,9 @@ export class ConsoleView {
         }
         if (project_changed || devices_changed || live_changed || mode_changed) {
             this.#draw_live(state);
+        }
+        if (project_changed || devices_changed || drawn.hub !== state.hub || mode_changed) {
+            this.#draw_hub(state);
         }
         if (drawn.notices !== state.notices) {
             this.#draw_notices(state.notices);
@@ -271,7 +314,11 @@ export class ConsoleView {
                 record.logical_address === null ? null : `address 0x${record.logical_address.toString(16)}`,
                 `ID ${short_hex(record.device_id_hex)}`,
                 record.factory_mac_hex === null ? "MAC not yet known" : `MAC ${record.factory_mac_hex}`,
-                record.role === "gauge" ? (record.in_hub_roster ? "in the Hub's roster" : "not yet in the Hub's roster") : null
+                record.role === "gauge"
+                    ? (record.in_provisioned_hub_roster
+                        ? "the Hub admits it"
+                        : record.in_hub_roster ? "in the Hub's next roster: the Hub needs provisioning" : "not yet in the Hub's roster")
+                    : null
             ].filter((part): part is string => part !== null).join(" · ");
             return element("div", "record-row",
                 element("div", "record-main", element("strong", null, display_name(record)), badge(status, tone)),
@@ -474,6 +521,74 @@ export class ConsoleView {
                 element("th", null, signal.name),
                 element("td", "live-value", signal.value_text),
                 element("td", "live-unit", signal.no_data ? "" : signal.unit)))))));
+    }
+
+    #draw_hub(state: ConsoleState): void {
+        const select = by_id<HTMLSelectElement>("hub_device");
+        const handles = project_hub_handles(state.discovery.devices);
+        const previous = select.value;
+        select.replaceChildren(...handles.map((handle) => {
+            const device = state.discovery.devices.find((candidate) => candidate.device_handle === handle);
+            const option = element("option", null,
+                `Hub · ${device?.usb.port_path ?? handle}${device?.busy === true ? " (in use: a live view or a command)" : ""}`);
+            option.value = handle;
+            return option;
+        }));
+        if (handles.includes(previous)) {
+            select.value = previous;
+        } else if (handles[0] !== undefined) {
+            select.value = handles[0];
+        }
+        const chosen = handles.length === 0 ? null : select.value;
+        select.disabled = handles.length < 2;
+
+        const display = hub_display(state.hub, { project: state.project, device_handle: chosen, operation: state.operation });
+        this.#hub_plan_id = display.plan?.plan_id ?? null;
+        by_id("hub_blocked").textContent = display.blocked ?? display.mutation_blocked ?? "";
+        by_id("hub_status_heading").textContent = display.heading;
+        const facts = by_id("hub_facts");
+        facts.replaceChildren(...display.facts.flatMap((fact) => {
+            const value = element("dd", fact.tone === "neutral" ? null : `tone-text-${fact.tone}`, fact.detail);
+            value.title = fact.detail;
+            return [element("dt", null, fact.term), value];
+        }));
+
+        const may_send = display.blocked === null;
+        const may_mutate = display.mutation_blocked === null;
+        by_id<HTMLButtonElement>("hub_status_button").disabled = !may_send;
+        const on = by_id<HTMLButtonElement>("hub_stream_on");
+        const off = by_id<HTMLButtonElement>("hub_stream_off");
+        on.disabled = !display.streaming.can_start;
+        off.disabled = !display.streaming.can_stop;
+        on.setAttribute("aria-pressed", display.streaming.on === true ? "true" : "false");
+        off.setAttribute("aria-pressed", display.streaming.on === false ? "true" : "false");
+
+        const plan = display.plan;
+        by_id("hub_plan_note").textContent = plan === null
+            ? "Read the status first: it names the plan. An MVP Hub holds one plan, its dictionary's topic."
+            : `Plan ${String(plan.plan_id)}, ${plan.name}: the one plan an MVP Hub holds, its dictionary's topic. Selecting it changes nothing.`;
+        by_id<HTMLButtonElement>("hub_plan_select").disabled = !may_mutate || plan === null;
+
+        by_id("hub_log_note").textContent = display.log_note;
+        by_id<HTMLButtonElement>("hub_log_start").disabled = !may_mutate || plan === null;
+        by_id<HTMLButtonElement>("hub_log_stop").disabled = !may_mutate;
+        by_id<HTMLButtonElement>("hub_marker_add").disabled = !may_mutate;
+        by_id<HTMLButtonElement>("hub_log_status").disabled = !may_mutate;
+
+        const kinds: HubCommandKind[] = [
+            "get_status", "set_streaming", "select_telemetry_plan", "start_log", "stop_log", "add_log_marker", "get_log_status"
+        ];
+        for (const kind of kinds) {
+            const line = display.lines[kind];
+            const node = by_id(`hub_line_${kind}`);
+            if (line === undefined) {
+                node.replaceChildren();
+                continue;
+            }
+            node.replaceChildren(
+                element("div", "command-line-head", badge(line.phase_label, line.tone), element("span", null, line.asked)),
+                element("div", "command-line-text", line.text));
+        }
     }
 
     #draw_notices(notices: readonly Notice[]): void {

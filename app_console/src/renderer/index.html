@@ -25,7 +25,7 @@
 
                 <nav class="mode-nav" aria-label="Console screens">
                     <button class="mode-tab" type="button" data-mode="fleet" aria-pressed="true">Project &amp; provisioning</button>
-                    <button class="mode-tab" type="button" data-mode="live" aria-pressed="false">Live telemetry</button>
+                    <button class="mode-tab" type="button" data-mode="live" aria-pressed="false">Live telemetry &amp; Hub</button>
                     <button class="mode-tab" type="button" data-mode="studio" aria-pressed="false">Display Studio</button>
                 </nav>
 
@@ -181,6 +181,68 @@
                         </dl>
                     </div>
                     <div id="live_groups" class="live-groups"></div>
+                </section>
+
+                <section class="fleet-pane hub-pane" aria-labelledby="hub_heading">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Hub</span>
+                            <h2 id="hub_heading">Status and commands</h2>
+                        </div>
+                    </div>
+                    <p class="pane-note">Commands go only to this project's Hub, over its own USB port, and share a live view's connection to it.</p>
+                    <label class="form-field">
+                        <span>Hub</span>
+                        <select id="hub_device"></select>
+                    </label>
+                    <div class="live-actions">
+                        <button id="hub_status_button" class="button quiet" type="button">Read status</button>
+                    </div>
+                    <p id="hub_blocked" class="pane-note"></p>
+                    <div id="hub_line_get_status" class="command-line" aria-live="polite"></div>
+
+                    <h3 id="hub_status_heading" class="subheading">Status not read yet</h3>
+                    <dl id="hub_facts" class="project-facts hub-facts"></dl>
+
+                    <h3 class="subheading">Streaming</h3>
+                    <p class="pane-note">For this Hub boot only: a restart streams again. CAN mode and logging are not touched.</p>
+                    <div class="live-actions">
+                        <button id="hub_stream_on" class="button quiet" type="button">Start streaming</button>
+                        <button id="hub_stream_off" class="button quiet" type="button">Stop streaming</button>
+                    </div>
+                    <div id="hub_line_set_streaming" class="command-line" aria-live="polite"></div>
+
+                    <h3 class="subheading">Telemetry plan</h3>
+                    <p id="hub_plan_note" class="pane-note"></p>
+                    <div class="live-actions">
+                        <button id="hub_plan_select" class="button quiet" type="button">Select plan</button>
+                    </div>
+                    <div id="hub_line_select_telemetry_plan" class="command-line" aria-live="polite"></div>
+
+                    <h3 class="subheading">Log</h3>
+                    <p id="hub_log_note" class="pane-note"></p>
+                    <label class="form-field">
+                        <span>Label, up to 32 bytes</span>
+                        <input id="hub_log_label" type="text" maxlength="32" autocomplete="off" />
+                    </label>
+                    <div class="live-actions">
+                        <button id="hub_log_start" class="button quiet" type="button">Start log</button>
+                        <button id="hub_log_stop" class="button quiet" type="button">Stop log</button>
+                        <button id="hub_log_status" class="button quiet" type="button">Log status</button>
+                    </div>
+                    <div class="input-with-button hub-marker">
+                        <select id="hub_marker_kind" aria-label="Marker kind">
+                            <option value="generic">Marker</option>
+                            <option value="run_start">Run start</option>
+                            <option value="run_end">Run end</option>
+                            <option value="fault">Fault</option>
+                        </select>
+                        <button id="hub_marker_add" class="button quiet" type="button">Add marker</button>
+                    </div>
+                    <div id="hub_line_start_log" class="command-line" aria-live="polite"></div>
+                    <div id="hub_line_stop_log" class="command-line" aria-live="polite"></div>
+                    <div id="hub_line_add_log_marker" class="command-line" aria-live="polite"></div>
+                    <div id="hub_line_get_log_status" class="command-line" aria-live="polite"></div>
                 </section>
             </section>
 
