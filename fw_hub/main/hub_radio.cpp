@@ -31,6 +31,13 @@ using namespace obduck;
 
 const char* TAG = "hub_radio";
 
+// Every roster entry is an encrypted ESP-NOW peer at its factory MAC. ESP-IDF's default allows
+// 7; sdkconfig.defaults sets 9, for a full roster and a future Bridge courier. A stale sdkconfig
+// that overrode it built a Hub whose eighth Gauge the link refused, so the build refuses it.
+static_assert(CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM >= hub_runtime::MAX_ROSTER,
+              "CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM must hold every Gauge of a full roster; "
+              "delete a stale sdkconfig so sdkconfig.defaults applies");
+
 // The epoch lives in NVS in a namespace of its own (epoch_store_nvs). The protocol bench
 // uses another, so a board moved between the two never shares a sequence.
 constexpr const char* NVS_NAMESPACE = "obduck_hub";
@@ -386,7 +393,8 @@ void log_status() {
     const radio_session::Counters& session = g_session.counters();
     ESP_LOGI(TAG, "radio: publishing, rt %lu frames %lu groups, beacons %lu/%lu, send failures %lu "
                   "(%s); peers %u; ctl rx %lu sent %lu rtx %lu, get_status answered %lu; refused "
-                  "%lu (bad tag %lu, unknown sender %lu); runner cycles %lu, cut short %lu",
+                  "%lu (bad tag %lu, unknown sender %lu); runner cycles %lu, cut short %lu; task "
+                  "stack free %u of %lu B",
              static_cast<unsigned long>(counters.rt_frames),
              static_cast<unsigned long>(counters.rt_groups),
              static_cast<unsigned long>(counters.project_beacons),
@@ -399,7 +407,9 @@ void log_status() {
              static_cast<unsigned long>(session.rejected_total()),
              static_cast<unsigned long>(session.rejected_for(radio_session::RejectReason::BAD_TAG)),
              static_cast<unsigned long>(session.rejected_for(radio_session::RejectReason::UNKNOWN_SENDER)),
-             static_cast<unsigned long>(runner.cycles), static_cast<unsigned long>(runner.cycles_cut_short));
+             static_cast<unsigned long>(runner.cycles), static_cast<unsigned long>(runner.cycles_cut_short),
+             static_cast<unsigned>(uxTaskGetStackHighWaterMark(g_task)),
+             static_cast<unsigned long>(TASK_STACK_BYTES));
 }
 
 }  // namespace radio

@@ -107,7 +107,7 @@ make firmware-build
 from the repository root, with ESP-IDF sourced. To build only this application:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_bridge -B build/fw_bridge -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_bridge -B build/fw_bridge -DSDKCONFIG=$PWD/build/fw_bridge/sdkconfig -DIDF_TARGET=esp32s3 build
 ```
 
 Use the `esp-idf-v5.5.5` checkout. After changing `sdkconfig.defaults`, delete

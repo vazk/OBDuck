@@ -204,7 +204,10 @@ ESP-NOW's native peer at its factory MAC with the derived LMK (`hub_runtime::Ros
 pairwise `GetStatus` is answered through `ctl_dispatch` by `hub_runtime::RadioStatus`, with what
 the USB `GetStatus` reports; every radio mutation is refused (D-048).
 `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` is 9: eight Gauges and a future Bridge courier.
-ESP-IDF 5.5.5's default is 7; delete `sdkconfig` after pulling this change.
+ESP-IDF 5.5.5's default is 7. `hub_radio.cpp` refuses to compile with fewer than the roster's
+maximum, and `tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory,
+so a stale one in `fw_hub/` no longer overrides `sdkconfig.defaults`. The radio's status line
+gives its task's free stack.
 
 **One task owns the radio** (`radio_runner`): received frames, then RT when due, then ctl, so
 ctl never delays RT (invariant 4). It wakes on a received frame and on the 5 ms timer that was

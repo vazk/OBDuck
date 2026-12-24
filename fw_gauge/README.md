@@ -62,12 +62,17 @@ configuration and the join are [`gauge_link`](../lib_firmware/components/gauge_l
 | Radio | `link_espnow` with no delivery task of its own; one task owns the radio (`radio_runner`), woken by each received frame and every 10 ms. The epoch is persisted in NVS, namespace `obduck_gauge`, before the first ctl frame (D-045) |
 | Beacon | The Hub's `ProjectBeacon` is judged by `evaluate_project_beacon`: project, Hub ID, a revision not lower than the Gauge's own (D-084), dictionary, channel. A candidate binds the dictionary, so RT renders |
 | Join | The candidate's MAC is installed as the session's peer at 0x01 and ESP-NOW's native peer with its LMK (`install_peer`), then a pairwise `GetStatus` must name the provisioned Hub before the binding is committed |
-| Render | The 50 Hz loop evaluates the layout against the receiver's snapshot under the radio's lock. A stale group blanks every member (D-084); 500 ms without RT blanks everything |
+| Render | The 50 Hz loop evaluates the layout against the receiver's snapshot under the radio's lock, at a time read after taking it. A stale group blanks every member (D-084); 500 ms without RT blanks everything; a Hub restart blanks everything until its new boot's beacon (D-086) |
 | Foot of the screen | `DICT` and the first 8 bytes of the provisioned dictionary's SHA-256; `OUT OF SYNC` when the Hub's beacon names another. The status line logs the full hash |
 
 Wi-Fi and lwIP allocate from PSRAM first (`sdkconfig.defaults`): with the radio linked about
 86 KB of internal RAM is left after the static image, and the display's partial buffers take
-74.5 KB of it. Delete `sdkconfig` after pulling this change.
+74.5 KB of it, as two contiguous internal DMA blocks. So the display is set up before Wi-Fi
+starts, and the boot log gives the largest free internal DMA block before and after each step.
+`gauge_radio.cpp` refuses to compile without `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`, and
+`tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory, so a stale
+one in `fw_gauge/` no longer overrides `sdkconfig.defaults`. The radio's status line gives its
+task's free stack.
 
 ## What the demo shows
 
@@ -118,7 +123,7 @@ configure fetches LVGL and the drivers from the Espressif component registry, so
 network once. To build only this application:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -DSDKCONFIG=$PWD/build/fw_gauge/sdkconfig -DIDF_TARGET=esp32s3 build
 ```
 
 Use the `esp-idf-v5.5.5` checkout. `~/esp/esp-idf` is 6.0.1, where this does not build.

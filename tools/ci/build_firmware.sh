@@ -43,10 +43,19 @@ case "${reported_version}" in
         ;;
 esac
 
+# Each build keeps its sdkconfig in its own build directory, as the bench's do. Left in the
+# source directory, an sdkconfig from an earlier configure outlives every later change to
+# sdkconfig.defaults and silently wins over it: that built a Hub with ESP-IDF's 7 encrypted
+# peers and a Gauge whose Wi-Fi took internal RAM the display needs. hub_radio.cpp and
+# gauge_radio.cpp refuse to compile with either value wrong.
 for application in fw_hub fw_gauge fw_bridge tools/ci/idf_compile_check; do
     build_name="$(basename "${application}")"
+    build_dir="${OBDUCK_REPO_ROOT}/build/${build_name}"
+    if [ -f "${OBDUCK_REPO_ROOT}/${application}/sdkconfig" ]; then
+        obduck_warn "${application}/sdkconfig exists and is ignored: this build uses ${build_dir}/sdkconfig. Delete it."
+    fi
     obduck_heading "idf.py build ${application} (target ${pinned_target})"
-    idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${OBDUCK_REPO_ROOT}/build/${build_name}" -DIDF_TARGET="${pinned_target}" build
+    idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${build_dir}" -DSDKCONFIG="${build_dir}/sdkconfig" -DIDF_TARGET="${pinned_target}" build
 done
 
 # D-069: the Bridge transmits nothing on the radio. Its link (link_espnow's

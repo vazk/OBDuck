@@ -20,11 +20,19 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "sdkconfig.h"
 
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <new>
+
+// Wi-Fi and lwIP must allocate from PSRAM first: the display's two partial buffers need the
+// internal DMA RAM they would otherwise take (fw_gauge/README.md). A stale sdkconfig that
+// overrode sdkconfig.defaults built a Gauge without it, so the build refuses it.
+#if !defined(CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP) || !CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP
+#error "CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP must be set; delete a stale sdkconfig so sdkconfig.defaults applies"
+#endif
 
 namespace obduck_gauge {
 namespace radio {
@@ -290,12 +298,16 @@ bool start() {
     return true;
 }
 
-void evaluate(gauge_ui::LayoutInterpreter& interpreter, uint32_t now, gauge_ui::RenderPlan& plan) {
+void evaluate(gauge_ui::LayoutInterpreter& interpreter, gauge_ui::RenderPlan& plan) {
     if (g_lock == nullptr) {
-        interpreter.evaluate(g_receiver.snapshot(), now, plan);
+        interpreter.evaluate(g_receiver.snapshot(), now_ms(), plan);
         return;
     }
     xSemaphoreTake(g_lock, portMAX_DELAY);
+    // The clock is read under the lock, as the Bridge reads it. Read before, a frame the radio
+    // task applied in between would be newer than `now`, and its age, now minus its arrival,
+    // would wrap to a false NO SIGNAL.
+    const uint32_t now = now_ms();
     if (g_receiver.binding_generation() != g_resolved_generation) {
         // Names resolve only against a bound dictionary, and the beacon is what binds it.
         g_resolved_generation = g_receiver.binding_generation();
@@ -362,7 +374,8 @@ void log_status() {
              "groups %lu, beacons %lu/%lu, ignored %lu; dropped unbound %lu, not hub %lu, out of "
              "order %lu; join: candidates %lu, installs %lu (refused %lu), get_status %lu (failed "
              "%lu, refused %lu); ctl sent %lu rtx %lu; refused %lu (bad tag %lu, replay %lu); link "
-             "rx %lu, queue full %lu, rssi %ld; dictionary %s",
+             "rx %lu, queue full %lu, rssi %ld; hub restarts %lu (other epoch %lu); task stack "
+             "free %u of %lu B; dictionary %s",
              rt_receiver::binding_name(binding), receiving ? "receiving" : "nothing fresh",
              gauge_link::join_state_name(join), hub[0], hub[1], hub[2], hub[3], hub[4], hub[5],
              static_cast<unsigned long>(hub_revision),
@@ -386,7 +399,10 @@ void log_status() {
              static_cast<unsigned long>(session.rejected_for(radio_session::RejectReason::REPLAY)),
              static_cast<unsigned long>(link.rx_frames),
              static_cast<unsigned long>(link.rx_dropped_queue_full), static_cast<long>(link.rssi_last),
-             hash);
+             static_cast<unsigned long>(counters.hub_restarts),
+             static_cast<unsigned long>(counters.dropped_other_epoch),
+             static_cast<unsigned>(uxTaskGetStackHighWaterMark(g_task)),
+             static_cast<unsigned long>(RADIO_STACK_BYTES), hash);
 }
 
 }  // namespace radio

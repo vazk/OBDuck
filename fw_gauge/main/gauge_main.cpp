@@ -257,6 +257,18 @@ void log_unverified_banner() {
     ESP_LOGE(TAG, "****************************************************************");
 }
 
+// The largest block lvgl_init() can take its partial buffers from, around each boot step: it
+// needs two contiguous PARTIAL_BUFFER_BYTES blocks of internal DMA-capable RAM, and Wi-Fi's start
+// takes internal RAM of its own.
+void log_internal_dma(const char* when) {
+    ESP_LOGI(TAG, "internal DMA RAM %s: largest free block %u B, free %u B (the display needs two "
+                  "of %u B)",
+             when,
+             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+             static_cast<unsigned>(obduck_gauge::board::PARTIAL_BUFFER_BYTES));
+}
+
 void log_display_failed_notice() {
     ESP_LOGE(TAG, "display did not come up: running without it. The reason is earlier in "
                   "this log, or reset the board to see it again.");
@@ -310,7 +322,7 @@ void tick(uint32_t now) {
     }
 
     RenderPlan plan;
-    obduck_gauge::radio::evaluate(g_interpreter, now, plan);
+    obduck_gauge::radio::evaluate(g_interpreter, plan);
 
     char notice[48];
     obduck_gauge::radio::notice(notice, sizeof(notice));
@@ -372,6 +384,7 @@ extern "C" void app_main(void) {
     // The product stack first, so a Gauge whose display never comes up can still be
     // provisioned. Nothing in this path touches the display, and no GPIO of the panel or
     // touch controller is configured by it.
+    log_internal_dma("at boot");
     obduck::product_stack::Config product;
     product.device_kind = obduck::usb_protocol::DEVICE_ROLE_GAUGE;
     product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
@@ -382,16 +395,18 @@ extern "C" void app_main(void) {
     if (!obduck::product_stack::start(product)) {
         ESP_LOGE(TAG, "product protocol did not start");
     }
+    log_internal_dma("after the product stack");
     if (!obduck_gauge::usb::start(&obduck::product_stack::received,
                                   &obduck::product_stack::line_state)) {
         ESP_LOGE(TAG, "USB did not start; no Console product interface");
     }
+    log_internal_dma("after USB");
 
-    // Invariant 1. A Gauge with no dictionary it can prove it understands does not fall back to
-    // something plausible; it renders nothing and says why. The radio never waits for the
-    // display, so it starts first.
-    obduck_gauge::radio::start();
-
+    // The display's buffers before Wi-Fi. lvgl_init() needs two contiguous blocks of internal
+    // DMA-capable RAM, and Wi-Fi's start takes internal RAM of its own, which can leave no
+    // block that large. The radio does not wait for the display to work: it starts next,
+    // whatever the display did.
+    //
     // The sign-off. Everything in display/ is behind this branch: until the owner has signed
     // off, not one panel or touch GPIO is configured and no bus is started.
     DisplayProfileId profile = DisplayProfileId::WAVESHARE_143_SH8601;
@@ -412,6 +427,12 @@ extern "C" void app_main(void) {
     } else {
         log_unverified_banner();
     }
+    log_internal_dma("after the display");
+
+    // Invariant 1. A Gauge with no dictionary it can prove it understands does not fall back to
+    // something plausible; it renders nothing and says why.
+    obduck_gauge::radio::start();
+    log_internal_dma("after the radio");
 
     build_demo_layout(profile);
 

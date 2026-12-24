@@ -38,10 +38,9 @@ bool start();
 
 // The renderer's one view of the radio, under the radio's lock: re-resolves the interpreter's
 // layout when the dictionary's binding changed, then evaluates `plan` from the receiver's
-// snapshot at `now_ms`. Without a provisioned dictionary the interpreter has none, so every
-// widget is BLOCKED.
-void evaluate(obduck::gauge_ui::LayoutInterpreter& interpreter, uint32_t now_ms,
-              obduck::gauge_ui::RenderPlan& plan);
+// snapshot at the time read after the lock was taken, so no frame is newer than it. Without a
+// provisioned dictionary the interpreter has none, so every widget is BLOCKED.
+void evaluate(obduck::gauge_ui::LayoutInterpreter& interpreter, obduck::gauge_ui::RenderPlan& plan);
 
 // One line for the foot of the screen: the provisioned dictionary's hash, shortened, or why
 // nothing is shown.
