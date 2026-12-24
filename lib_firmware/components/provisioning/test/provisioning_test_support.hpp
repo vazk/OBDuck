@@ -235,12 +235,14 @@ inline const TestIds& test_ids() {
     return ids;
 }
 
-inline std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision = 2) {
+// `project` names another project than test_ids()'s, when given.
+inline std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision = 2,
+                                         const uint8_t* project = nullptr) {
     static Bundle bundle;
     bundle = obduck_provisioning_ProvisioningBundle_init_zero;
     bundle.format_version = 1;
     const TestIds& ids = test_ids();
-    std::memcpy(bundle.project_id.bytes, ids.project, 16);
+    std::memcpy(bundle.project_id.bytes, project == nullptr ? ids.project : project, 16);
     bundle.project_id.size = 16;
     bundle.project_revision = revision;
     std::memcpy(bundle.device_id.bytes, ids.gauge, 16);
@@ -267,13 +269,14 @@ inline std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision
 }
 
 inline usb_protocol::BundleManifest gauge_manifest(const std::vector<uint8_t>& bundle,
-                                                   uint32_t revision) {
+                                                   uint32_t revision,
+                                                   const uint8_t* project = nullptr) {
     const TestIds& ids = test_ids();
     usb_protocol::BundleManifest manifest;
     manifest.bundle_format_version = usb_protocol::SUPPORTED_BUNDLE_FORMAT_VERSION;
     manifest.target_device_id.assign(ids.gauge, 16);
     manifest.target_hardware.assign(GAUGE_HARDWARE);
-    manifest.project_id.assign(ids.project, 16);
+    manifest.project_id.assign(project == nullptr ? ids.project : project, 16);
     manifest.project_revision = revision;
     manifest.encoded_size = bundle.size();
     manifest.decoded_size_limit = bundle.size();

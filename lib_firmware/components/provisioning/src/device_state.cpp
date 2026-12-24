@@ -10,6 +10,17 @@
 
 namespace obduck {
 namespace provisioning {
+namespace {
+
+bool is_stable_id(const uint8_t* id) {
+    uint8_t accumulated = 0;
+    for (std::size_t index = 0; index < STABLE_ID_BYTES; index = index + 1) {
+        accumulated = static_cast<uint8_t>(accumulated | id[index]);
+    }
+    return accumulated != 0;
+}
+
+}  // namespace
 
 bool load_active_configuration(const ConfigStore& store, const DictionaryCheck& dictionary,
                                const DeviceIdentity& identity, uint8_t* buffer,
@@ -57,7 +68,14 @@ bool load_active_configuration(const ConfigStore& store, const DictionaryCheck& 
     const BundleValidation validation =
         validate_bundle(buffer, length, expected, dictionary, decoded);
     if (!validation.ok()) {
+        // It does not run. Its stored IDs and revision stay, so the device is still that
+        // project's and is reprovisioned only within it (D-086).
         state.configuration_fault = true;
+        if (is_stable_id(device_id) && is_stable_id(project_id)) {
+            state.device_id.assign(device_id, STABLE_ID_BYTES);
+            state.project_id.assign(project_id, STABLE_ID_BYTES);
+            state.project_revision = expected.project_revision;
+        }
         return false;
     }
 

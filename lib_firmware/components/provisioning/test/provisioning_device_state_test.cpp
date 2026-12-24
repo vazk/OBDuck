@@ -131,11 +131,102 @@ OBDUCK_TEST(a_configuration_for_other_hardware_is_refused_and_reported_as_a_faul
                                            rig.buffer.size(), *rig.decoded, state);
     OBDUCK_CHECK(!rig.loaded);
     OBDUCK_CHECK(state.configuration_fault);
-    // Nothing from a configuration this device cannot use leaks into its identity.
-    OBDUCK_CHECK(state.device_id.empty());
-    OBDUCK_CHECK(state.project_id.empty());
+    // It does not run, and nothing a running configuration reports is claimed for it: no
+    // dictionary, and no active bytes a repeat commit could be answered from.
+    OBDUCK_CHECK(state.dictionary_sha256.empty());
+    OBDUCK_CHECK(state.active_bundle_sha256.empty());
+    OBDUCK_CHECK_EQ(state.active_bundle_bytes, uint64_t{0});
+    // D-086: its stored IDs and revision stay, so it is still the project's device and is
+    // reprovisioned only within that project.
+    OBDUCK_CHECK(std::memcmp(state.device_id.data(), test_ids().gauge, 16) == 0);
+    OBDUCK_CHECK(std::memcmp(state.project_id.data(), test_ids().project, 16) == 0);
+    OBDUCK_CHECK_EQ(state.project_revision, 3u);
     OBDUCK_CHECK_EQ(hello_for(state).provisioning_state,
-                    static_cast<uint32_t>(PROVISIONING_STATE_FACTORY));
+                    static_cast<uint32_t>(PROVISIONING_STATE_PROVISIONED));
+}
+
+namespace {
+
+// The rules a firmware update tightened: the stored dictionary no longer passes.
+class RefusingDictionaryCheck : public DictionaryCheck {
+public:
+    bool is_canonical(const uint8_t*, std::size_t) const override {
+        return false;
+    }
+};
+
+Exchange begin_for(Dispatcher& dispatcher, const BundleManifest& manifest, uint8_t seed,
+                   uint32_t request_id) {
+    BeginProvisionRequest begin;
+    begin.transaction_id = make_transaction_id(seed);
+    begin.has_manifest = true;
+    begin.manifest = manifest;
+    begin.replace_pending = true;
+    std::vector<uint8_t> payload(MAX_PROVISION_REQUEST_ENCODED, 0);
+    std::size_t length = 0;
+    encode_begin_provision_request(begin, payload.data(), payload.size(), length);
+    payload.resize(length);
+    return exchange_record(dispatcher, MessageType::BEGIN_PROVISION, request_id, payload);
+}
+
+}  // namespace
+
+OBDUCK_TEST(a_faulted_device_still_refuses_another_projects_bundle) {
+    // D-086: re-homing a device into another project takes the gesture, and a configuration
+    // that no longer validates does not make the device anybody's.
+    Rig rig;
+    const std::vector<uint8_t> active = gauge_bundle(6, 3);
+    OBDUCK_CHECK(rig.store.commit(active.data(), active.size(), 3) == StoreError::OK);
+    DeviceState state;
+    state.kind = DEVICE_ROLE_GAUGE;
+    const RefusingDictionaryCheck tightened;
+    rig.loaded = load_active_configuration(rig.store, tightened, gauge_identity(), rig.buffer.data(),
+                                           rig.buffer.size(), *rig.decoded, state);
+    OBDUCK_CHECK(!rig.loaded);
+    OBDUCK_CHECK(state.configuration_fault);
+
+    MemoryStagingStore<16384> staging;
+    Sha256Staged digest;
+    UsbBundleActivator activator(rig.store, rig.dictionary, gauge_identity(), rig.buffer.data(),
+                                 rig.buffer.size(), *rig.decoded);
+    DispatcherConfig config;
+    config.device = state;
+    config.staging = &staging;
+    config.digest = &digest;
+    config.activator = &activator;
+    Dispatcher dispatcher(config);
+    OBDUCK_CHECK(ask_hello(dispatcher).ok());
+
+    uint8_t other_project[16];
+    fill_pattern(other_project, 16, 0x90);
+    const std::vector<uint8_t> foreign = gauge_bundle(6, 4, other_project);
+    const BundleManifest foreign_manifest = gauge_manifest(foreign, 4, other_project);
+
+    // At BeginProvision, before a byte is staged.
+    const Exchange began = begin_for(dispatcher, foreign_manifest, 0xc0, 10);
+    OBDUCK_CHECK_EQ(began.status, static_cast<uint32_t>(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(began.detail, static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    OBDUCK_CHECK(!dispatcher.staging_active());
+
+    // And again at commit, from the project the store holds.
+    const uint32_t sequence = rig.store.active_sequence();
+    staging.clear();
+    OBDUCK_CHECK(staging.write(0, foreign.data(), foreign.size()));
+    const ActivationResult refused = activator.activate(staging, foreign.size(), foreign_manifest);
+    OBDUCK_CHECK(!refused.activated);
+    OBDUCK_CHECK(refused.status == StatusCode::INVALID_ARGUMENT);
+    OBDUCK_CHECK_EQ(refused.detail_code, static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    OBDUCK_CHECK_EQ(std::string(refused.reason), std::string("WRONG_PROJECT"));
+    OBDUCK_CHECK_EQ(rig.store.active_sequence(), sequence);
+
+    // Its own project, at its own revision, is how it recovers.
+    const std::vector<uint8_t> own = gauge_bundle(9, 3);
+    const BundleManifest own_manifest = gauge_manifest(own, 3);
+    OBDUCK_CHECK(begin_for(dispatcher, own_manifest, 0xd0, 11).ok());
+    staging.clear();
+    OBDUCK_CHECK(staging.write(0, own.data(), own.size()));
+    OBDUCK_CHECK(activator.activate(staging, own.size(), own_manifest).activated);
+    OBDUCK_CHECK_EQ(rig.store.active_sequence(), sequence + 1);
 }
 
 OBDUCK_TEST(a_gauge_bundle_on_a_hub_is_a_configuration_fault) {

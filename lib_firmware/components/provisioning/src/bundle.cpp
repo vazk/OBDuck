@@ -181,6 +181,7 @@ const char* bundle_error_name(BundleError error) {
         case BundleError::ADDRESS_INVALID: return "ADDRESS_INVALID";
         case BundleError::ADDRESS_CONFLICT: return "ADDRESS_CONFLICT";
         case BundleError::MAC_CONFLICT: return "MAC_CONFLICT";
+        case BundleError::WRONG_PROJECT: return "WRONG_PROJECT";
     }
     return "UNKNOWN";
 }
@@ -222,9 +223,14 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
         return refuse(BundleError::WRONG_HARDWARE);
     }
 
-    // 5. Agrees with the manifest, and is not older than what is running.
+    // 5. Agrees with the manifest, stays in the project the device holds (D-086), and is not
+    //    older than what is running.
     if (!same_id(bundle.project_id, expected.project_id)) {
         return refuse(BundleError::PROJECT_MISMATCH);
+    }
+    if (expected.active_project_id != nullptr &&
+        !same_id(bundle.project_id, expected.active_project_id)) {
+        return refuse(BundleError::WRONG_PROJECT);
     }
     if (bundle.project_revision != expected.project_revision) {
         return refuse(BundleError::REVISION_MISMATCH);

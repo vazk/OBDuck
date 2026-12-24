@@ -123,11 +123,12 @@ struct Ids {
 };
 const Ids IDS;
 
-std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision = 2) {
+std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision = 2,
+                                  const uint8_t* project = IDS.project) {
     static Bundle bundle;
     bundle = obduck_provisioning_ProvisioningBundle_init_zero;
     bundle.format_version = 1;
-    std::memcpy(bundle.project_id.bytes, IDS.project, 16);
+    std::memcpy(bundle.project_id.bytes, project, 16);
     bundle.project_id.size = 16;
     bundle.project_revision = revision;
     std::memcpy(bundle.device_id.bytes, IDS.gauge, 16);
@@ -153,12 +154,13 @@ std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision = 2) {
     return out;
 }
 
-BundleManifest manifest_for(const std::vector<uint8_t>& bundle, uint32_t revision = 2) {
+BundleManifest manifest_for(const std::vector<uint8_t>& bundle, uint32_t revision = 2,
+                            const uint8_t* project = IDS.project) {
     BundleManifest manifest;
     manifest.bundle_format_version = SUPPORTED_BUNDLE_FORMAT_VERSION;
     manifest.target_device_id.assign(IDS.gauge, 16);
     manifest.target_hardware.assign(HARDWARE);
-    manifest.project_id.assign(IDS.project, 16);
+    manifest.project_id.assign(project, 16);
     manifest.project_revision = revision;
     manifest.encoded_size = bundle.size();
     manifest.decoded_size_limit = bundle.size();
@@ -269,7 +271,7 @@ Answer exchange(Dispatcher& dispatcher, MessageType type, uint32_t request_id,
 // Reusing request IDs with new payloads on one connection is REQUEST_ID_CONFLICT, correctly:
 // a real Console draws them at random (D-064).
 Answer provision(Device& device, const std::vector<uint8_t>& bundle, uint32_t revision = 2,
-                 uint8_t transaction_seed = 0xc0) {
+                 uint8_t transaction_seed = 0xc0, const uint8_t* project = IDS.project) {
     HelloRequest hello;
     hello.console_protocol_major = PROTOCOL_MAJOR;
     hello.console_version.assign("0.1.0");
@@ -279,7 +281,7 @@ Answer provision(Device& device, const std::vector<uint8_t>& bundle, uint32_t re
     const uint32_t base = static_cast<uint32_t>(transaction_seed) * 1000u;
     exchange(*device.dispatcher, MessageType::HELLO, base + 1, buffer, length);
 
-    const BundleManifest manifest = manifest_for(bundle, revision);
+    const BundleManifest manifest = manifest_for(bundle, revision, project);
     uint8_t transaction[16];
     fill(transaction, 16, transaction_seed);
 
@@ -399,6 +401,58 @@ OBDUCK_TEST(an_older_revision_is_refused_and_the_active_one_stays) {
     OBDUCK_CHECK_EQ(refused.detail, static_cast<uint32_t>(DetailCode::ROLLBACK_REVISION));
     OBDUCK_CHECK_EQ(device.store.active_revision(), 3u);
     OBDUCK_CHECK_EQ(device.store.active_sequence(), sequence);
+}
+
+OBDUCK_TEST(a_provisioned_device_refuses_another_projects_manifest_at_begin) {
+    // D-086: moving a device to another project takes the gesture, never a USB transaction.
+    Device device;
+    OBDUCK_CHECK_EQ(provision(device, gauge_bundle(6, 2), 2, 0xc0).status, 0u);
+    const uint32_t sequence = device.store.active_sequence();
+
+    uint8_t other[16];
+    fill(other, 16, 0x90);
+    const Answer refused = provision(device, gauge_bundle(6, 3, other), 3, 0xd0, other);
+    OBDUCK_CHECK_EQ(refused.status, static_cast<uint32_t>(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(refused.detail, static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    OBDUCK_CHECK(!device.dispatcher->staging_active());
+    OBDUCK_CHECK_EQ(device.store.active_sequence(), sequence);
+    OBDUCK_CHECK(std::memcmp(device.dispatcher->device().project_id.data(), IDS.project, 16) == 0);
+
+    // The same project at the next revision is what reprovisioning is.
+    OBDUCK_CHECK_EQ(provision(device, gauge_bundle(6, 3), 3, 0xe0).status, 0u);
+    OBDUCK_CHECK_EQ(device.store.active_sequence(), sequence + 1);
+}
+
+OBDUCK_TEST(a_commit_of_another_projects_bundle_is_refused_by_the_activator_too) {
+    // The second line: whatever BeginProvision let through, the activator compares the bundle
+    // with the project of the configuration the store holds.
+    Device device;
+    uint8_t other[16];
+    fill(other, 16, 0x90);
+    const std::vector<uint8_t> foreign = gauge_bundle(6, 3, other);
+    const BundleManifest foreign_manifest = manifest_for(foreign, 3, other);
+    auto run = [&](const std::vector<uint8_t>& bytes, const BundleManifest& manifest) {
+        device.staging.clear();
+        device.staging.write(0, bytes.data(), bytes.size());
+        return device.activator.activate(device.staging, bytes.size(), manifest);
+    };
+
+    // A factory device has no project yet, so either one is its first.
+    const std::vector<uint8_t> own = gauge_bundle(6, 2);
+    OBDUCK_CHECK(run(own, manifest_for(own, 2)).activated);
+    const uint32_t sequence = device.store.active_sequence();
+
+    const ActivationResult refused = run(foreign, foreign_manifest);
+    OBDUCK_CHECK(!refused.activated);
+    OBDUCK_CHECK(refused.status == StatusCode::INVALID_ARGUMENT);
+    OBDUCK_CHECK_EQ(refused.detail_code, static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    OBDUCK_CHECK_EQ(std::string(refused.reason), std::string("WRONG_PROJECT"));
+    OBDUCK_CHECK_EQ(device.store.active_sequence(), sequence);
+    OBDUCK_CHECK_EQ(device.store.active_revision(), 2u);
+
+    const std::vector<uint8_t> next = gauge_bundle(6, 3);
+    OBDUCK_CHECK(run(next, manifest_for(next, 3)).activated);
+    OBDUCK_CHECK_EQ(device.store.active_sequence(), sequence + 1);
 }
 
 OBDUCK_TEST(a_storage_failure_is_reported_as_one_and_the_previous_configuration_stays) {

@@ -576,7 +576,7 @@ OBDUCK_TEST(a_hub_or_a_bridge_carrying_an_address_of_its_own_is_refused) {
 }
 
 OBDUCK_TEST(every_error_has_a_name) {
-    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::MAC_CONFLICT);
+    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::WRONG_PROJECT);
          value = value + 1) {
         const std::string name = bundle_error_name(static_cast<BundleError>(value));
         OBDUCK_CHECK(!name.empty());

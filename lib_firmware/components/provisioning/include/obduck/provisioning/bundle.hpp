@@ -84,7 +84,10 @@ enum class BundleError : uint8_t {
     ADDRESS_CONFLICT,
     // D-086. Two roster entries with one factory MAC: the link holds one native peer per MAC,
     // so the second would take over the first's. Names the second.
-    MAC_CONFLICT
+    MAC_CONFLICT,
+    // D-086. The device holds a configuration of another project. Moving a device to another
+    // project takes the gesture, never a provisioning transaction.
+    WRONG_PROJECT
 };
 
 const char* bundle_error_name(BundleError error);
@@ -116,6 +119,9 @@ struct BundleExpectation {
     // The configuration already active, if there is one.
     bool has_active = false;
     uint32_t active_revision = 0;
+    // The project of the configuration the device holds, whether or not it still validates, or
+    // null when it holds none whose project can be read (D-086).
+    const uint8_t* active_project_id = nullptr;  // STABLE_ID_BYTES
 };
 
 struct BundleValidation {

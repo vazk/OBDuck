@@ -583,6 +583,14 @@ Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& val
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::WRONG_TARGET));
     }
+    // D-086: a device holding a configuration, even one that no longer validates, stays in its
+    // project. Another project's manifest is refused before a byte is staged; moving a device to
+    // another project takes the gesture. The activator checks again at commit.
+    if (!device_.project_id.empty() &&
+        !bounded_equal(manifest.project_id, device_.project_id)) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    }
     if (manifest.sha256.length() != 32) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));

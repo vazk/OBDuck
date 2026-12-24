@@ -19,9 +19,11 @@
 //   dictionary_sha256      empty                SHA-256 of the bundle's dictionary text
 //
 // A configuration that the digest says is whole but no longer validates - the firmware's rules
-// changed, the bundle was written for different hardware - does not get to run. It is reported
-// as configuration_fault with no project: invariant 1, never act on what you cannot prove you
-// understand.
+// changed, the bundle was written for different hardware - does not get to run: invariant 1,
+// never act on what you cannot prove you understand. It is reported as configuration_fault with
+// its stored device ID, project ID and revision, and no dictionary or active bytes: the device
+// is still that project's, and is reprovisioned only within it (D-086). One that does not decode
+// reports no project.
 
 #include "obduck/provisioning/bundle.hpp"
 #include "obduck/provisioning/config_store.hpp"
