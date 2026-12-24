@@ -9,6 +9,8 @@
 //                                         |
 //                                         +->  hub_console (the Hub's own RT as TelemetryEvent)
 //                                                ->  product_stack  ->  Console product CDC
+//   Console product CDC  ->  product_stack (ExecuteCommand, D-082)  ->  hub_console
+//                        ->  rt_publisher (SetStreaming, for the current boot only)
 //
 // The radio shares nothing with the CAN path: it reads the provisioned dictionary, not the
 // bus, until step 2 defines the runtime telemetry plan (D-068, D-069).
@@ -257,6 +259,7 @@ extern "C" void app_main(void) {
     product.task_name = "hub_product";
     product.on_configuration = &on_configuration;
     product.status_source = &obduck_hub::radio::status_source();
+    product.command_executor = &obduck_hub::console::command_executor();
 #if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     product.output = &discard_output;
 #else

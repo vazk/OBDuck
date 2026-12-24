@@ -37,6 +37,101 @@ bool is_identifier_16(const TransactionId& value) {
     return value.length() == 16;
 }
 
+// An ExecuteCommand result as the CommandTarget records it, in its 32 opaque bytes (D-082):
+//
+//   0   u64  fingerprint of the request payload. CommandTarget keys on no payload, so this is
+//            what tells a retry from a reused request ID with another payload
+//   8   u8   status
+//   9   u16  detail_code
+//   11  u32  state_revision
+//   15  u8   reason length
+//   16       the reason, at most MAX_RECORDED_REASON_CHARS
+//
+// Little-endian. A replay is rebuilt from these, which is why it matches the first answer
+// byte for byte: the first answer carries the same bounded reason.
+constexpr std::size_t RECORD_FINGERPRINT = 0;
+constexpr std::size_t RECORD_STATUS = 8;
+constexpr std::size_t RECORD_DETAIL = 9;
+constexpr std::size_t RECORD_STATE_REVISION = 11;
+constexpr std::size_t RECORD_REASON_LENGTH = 15;
+constexpr std::size_t RECORD_REASON = 16;
+static_assert(RECORD_REASON + MAX_RECORDED_REASON_CHARS <= boot_identity::MAX_RESULT_BYTES,
+              "a recorded command result must fit CommandTarget's result");
+
+struct RecordedCommand {
+    uint64_t fingerprint = 0;
+    uint32_t status = 0;
+    uint32_t detail_code = 0;
+    uint32_t state_revision = 0;
+    const char* reason = "";
+    std::size_t reason_length = 0;
+};
+
+void put_le(uint8_t* out, uint64_t value, std::size_t width) {
+    for (std::size_t index = 0; index < width; ++index) {
+        out[index] = static_cast<uint8_t>((value >> (8 * index)) & 0xff);
+    }
+}
+
+uint64_t get_le(const uint8_t* in, std::size_t width) {
+    uint64_t value = 0;
+    for (std::size_t index = 0; index < width; ++index) {
+        value |= static_cast<uint64_t>(in[index]) << (8 * index);
+    }
+    return value;
+}
+
+// False when a field does not fit its width; such a result is answered and not recorded,
+// which costs a retry its replay and nothing else (D-064).
+bool pack_recorded(const RecordedCommand& in, boot_identity::CommandResult& out) {
+    if (in.status > 0xffu || in.detail_code > 0xffffu ||
+        in.reason_length > MAX_RECORDED_REASON_CHARS) {
+        return false;
+    }
+    out = boot_identity::CommandResult();
+    put_le(&out.bytes[RECORD_FINGERPRINT], in.fingerprint, 8);
+    put_le(&out.bytes[RECORD_STATUS], in.status, 1);
+    put_le(&out.bytes[RECORD_DETAIL], in.detail_code, 2);
+    put_le(&out.bytes[RECORD_STATE_REVISION], in.state_revision, 4);
+    put_le(&out.bytes[RECORD_REASON_LENGTH], in.reason_length, 1);
+    for (std::size_t index = 0; index < in.reason_length; ++index) {
+        out.bytes[RECORD_REASON + index] = static_cast<uint8_t>(in.reason[index]);
+    }
+    out.length = RECORD_REASON + in.reason_length;
+    return true;
+}
+
+// `out.reason` points into `in`, which must outlive it.
+bool unpack_recorded(const boot_identity::CommandResult& in, RecordedCommand& out) {
+    if (in.length < RECORD_REASON) {
+        return false;
+    }
+    const std::size_t reason_length =
+        static_cast<std::size_t>(get_le(&in.bytes[RECORD_REASON_LENGTH], 1));
+    if (reason_length > MAX_RECORDED_REASON_CHARS || in.length != RECORD_REASON + reason_length) {
+        return false;
+    }
+    out.fingerprint = get_le(&in.bytes[RECORD_FINGERPRINT], 8);
+    out.status = static_cast<uint32_t>(get_le(&in.bytes[RECORD_STATUS], 1));
+    out.detail_code = static_cast<uint32_t>(get_le(&in.bytes[RECORD_DETAIL], 2));
+    out.state_revision = static_cast<uint32_t>(get_le(&in.bytes[RECORD_STATE_REVISION], 4));
+    out.reason = reinterpret_cast<const char*>(&in.bytes[RECORD_REASON]);
+    out.reason_length = reason_length;
+    return true;
+}
+
+// The characters of `reason` an answer carries, at most `limit`.
+std::size_t reason_length(const char* reason, std::size_t limit) {
+    std::size_t length = 0;
+    while (reason != nullptr && reason[length] != '\0' && length < limit) {
+        ++length;
+    }
+    return length;
+}
+
+// A refusal that is never recorded keeps all the reason the field holds.
+constexpr std::size_t UNRECORDED_REASON_CHARS = HumanDetail::MAX_CHARS;
+
 }  // namespace
 
 Dispatcher::Dispatcher(const DispatcherConfig& config)
@@ -45,7 +140,9 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
       staging_(config.staging),
       digest_(config.digest),
       activator_(config.activator),
-      status_source_(config.status_source) {
+      status_source_(config.status_source),
+      command_target_(config.command_target),
+      command_executor_(config.command_executor) {
     if (staging_ != nullptr && device_.max_bundle_bytes == 0) {
         device_.max_bundle_bytes = static_cast<uint32_t>(staging_->capacity());
     }
@@ -225,13 +322,20 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
                                  static_cast<uint32_t>(DetailCode::HUB_ONLY));
     }
 
-    if (!is_implemented_in_g2(message_type)) {
+    // ExecuteCommand is step 7's, not G2's, and needs its CommandTarget and executor.
+    const bool execute_command =
+        message_type == static_cast<uint16_t>(MessageType::EXECUTE_COMMAND);
+    if (!is_implemented_in_g2(message_type) && !(execute_command && commands_available())) {
         return make_status_reply(
             message_type, request_id, StatusCode::UNSUPPORTED,
             static_cast<uint32_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
     }
 
     const bool state_changing = mutates_hub_state(message_type);
+    // D-082: one cache per request. ExecuteCommand's is the CommandTarget's, which checks the
+    // boot nonce first; looking it up here would answer a captured command before its nonce
+    // was read.
+    const bool cached_here = state_changing && !execute_command;
 
     // "The Console must finish Hello negotiation before any state-changing request."
     if (state_changing && !hello_completed_) {
@@ -240,7 +344,7 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
     }
 
     uint64_t fingerprint = 0;
-    if (state_changing) {
+    if (cached_here) {
         fingerprint =
             fingerprint_payload(message_type, validation.payload, validation.payload_length);
         bool conflict = false;
@@ -283,6 +387,9 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
         case MessageType::UNSUBSCRIBE_TELEMETRY:
             reply = handle_unsubscribe(validation);
             break;
+        case MessageType::EXECUTE_COMMAND:
+            reply = handle_execute_command(validation);
+            break;
         default:
             reply = make_status_reply(
                 message_type, request_id, StatusCode::UNSUPPORTED,
@@ -290,7 +397,7 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
             break;
     }
 
-    if (state_changing && reply.has_record) {
+    if (cached_here && reply.has_record) {
         cache_store(request_id, message_type, fingerprint, reply.record, reply.record_length);
     }
     return reply;
@@ -400,24 +507,7 @@ Dispatcher::Reply Dispatcher::handle_get_status(const ValidationResult& validati
     GetStatusResponse response;
     response.status.status = static_cast<uint32_t>(StatusCode::OK);
     response.has_report = true;
-    response.report.project_id = device_.project_id;
-    response.report.hub_device_id = device_.device_id;
-    response.report.project_revision = device_.project_revision;
-    response.report.state_revision = device_.state_revision;
-    response.report.boot_nonce = device_.boot_nonce;
-    response.report.streaming = device_.streaming;
-    response.report.logging = device_.logging;
-    response.report.storage_fault = device_.storage_fault;
-    response.report.configuration_fault = device_.configuration_fault;
-    response.report.dictionary_sha256 = device_.dictionary_sha256;
-    response.report.fw_version = device_.firmware_version;
-    response.report.uptime_us = device_.uptime_us;
-    if (status_source_ != nullptr) {
-        const LiveStatus live = status_source_->live_status();
-        response.report.streaming = live.streaming;
-        response.report.configuration_fault = device_.configuration_fault || live.configuration_fault;
-        response.report.uptime_us = live.uptime_us;
-    }
+    fill_status_report(response.report);
     response.telemetry_subscription_active = telemetry_subscribed_;
     response.log_read_session_active = false;
     response.provisioning_state =
@@ -439,6 +529,27 @@ Dispatcher::Reply Dispatcher::handle_get_status(const ValidationResult& validati
                              validation.header.request_id, payload, payload_length);
     reply.status = static_cast<uint32_t>(StatusCode::OK);
     return reply;
+}
+
+void Dispatcher::fill_status_report(StatusReport& report) const {
+    report.project_id = device_.project_id;
+    report.hub_device_id = device_.device_id;
+    report.project_revision = device_.project_revision;
+    report.state_revision = device_.state_revision;
+    report.boot_nonce = device_.boot_nonce;
+    report.streaming = device_.streaming;
+    report.logging = device_.logging;
+    report.storage_fault = device_.storage_fault;
+    report.configuration_fault = device_.configuration_fault;
+    report.dictionary_sha256 = device_.dictionary_sha256;
+    report.fw_version = device_.firmware_version;
+    report.uptime_us = device_.uptime_us;
+    if (status_source_ != nullptr) {
+        const LiveStatus live = status_source_->live_status();
+        report.streaming = live.streaming;
+        report.configuration_fault = device_.configuration_fault || live.configuration_fault;
+        report.uptime_us = live.uptime_us;
+    }
 }
 
 Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& validation) {
@@ -884,6 +995,167 @@ Dispatcher::Reply Dispatcher::handle_unsubscribe(const ValidationResult& validat
     Reply reply = make_reply(type, request_id, payload, payload_length);
     reply.status = static_cast<uint32_t>(StatusCode::OK);
     return reply;
+}
+
+Dispatcher::Reply Dispatcher::command_reply(uint32_t request_id, StatusCode status,
+                                            uint32_t detail_code, uint32_t state_revision,
+                                            const char* reason, std::size_t reason_length,
+                                            const StatusReport* report) {
+    const uint16_t type = static_cast<uint16_t>(MessageType::EXECUTE_COMMAND);
+    ExecuteCommandResponse response;
+    response.status.status = static_cast<uint32_t>(status);
+    response.status.detail_code = detail_code;
+    response.has_result = true;
+    response.result.request_id = request_id;
+    response.result.status = static_cast<uint32_t>(status);
+    response.result.detail_code = detail_code;
+    response.result.state_revision = state_revision;
+    if (reason != nullptr && reason_length != 0) {
+        response.status.human_detail.assign(reason, reason_length);
+        response.result.human_detail.assign(reason, reason_length);
+    }
+    if (report != nullptr) {
+        response.has_report = true;
+        response.report = *report;
+    }
+
+    uint8_t payload[MAX_EXECUTE_COMMAND_RESPONSE_ENCODED] = {};
+    std::size_t payload_length = 0;
+    if (!encode_execute_command_response(response, payload, sizeof(payload), payload_length)) {
+        return make_status_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0);
+    }
+    Reply reply = make_reply(type, request_id, payload, payload_length);
+    reply.status = static_cast<uint32_t>(status);
+    return reply;
+}
+
+Dispatcher::Reply Dispatcher::handle_execute_command(const ValidationResult& validation) {
+    // Authority, the Hello gate and the build's support were settled before this was called:
+    // docs/17's step 1. What follows is its steps 2 to 6, and nothing before step 6 changes
+    // any state.
+    const uint16_t type = static_cast<uint16_t>(MessageType::EXECUTE_COMMAND);
+    const uint32_t request_id = validation.header.request_id;
+    const uint32_t malformed = static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD);
+    const uint32_t invalid_identifier = static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER);
+    const uint32_t none = static_cast<uint32_t>(DetailCode::NONE);
+
+    // 2. The payload.
+    CommandRequest command;
+    if (!decode_command_request(validation.payload, validation.payload_length, command)) {
+        return command_reply(request_id, StatusCode::INVALID_ARGUMENT, malformed, 0, nullptr, 0,
+                             nullptr);
+    }
+    if (command.request_id != request_id) {
+        // docs/17: one operation, one idempotency identity.
+        const char* reason = "REQUEST_ID_MISMATCH";
+        return command_reply(request_id, StatusCode::INVALID_ARGUMENT, malformed, 0, reason,
+                             reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
+    }
+    if (command.kind == CommandKind::NONE) {
+        // Unset, or a newer sender's command: refused, never a no-op.
+        return command_reply(request_id, StatusCode::UNSUPPORTED,
+                             static_cast<uint32_t>(DetailCode::UNKNOWN_MESSAGE_TYPE), 0, nullptr,
+                             0, nullptr);
+    }
+    // Never padded: a short nonce in a zeroed array would be the GetStatus wildcard.
+    if (command.sender_id.length() != boot_identity::SENDER_ID_BYTES ||
+        command.boot_nonce.length() != boot_identity::BOOT_NONCE_BYTES) {
+        return command_reply(request_id, StatusCode::INVALID_ARGUMENT, invalid_identifier, 0,
+                             nullptr, 0, nullptr);
+    }
+
+    // 3 and 4. The boot identity, then the result cache, in CommandTarget's order (D-082).
+    boot_identity::SenderId sender_id = {};
+    boot_identity::BootNonce boot_nonce = {};
+    for (std::size_t index = 0; index < sender_id.size(); ++index) {
+        sender_id[index] = command.sender_id.data()[index];
+        boot_nonce[index] = command.boot_nonce.data()[index];
+    }
+    const bool get_status = command.kind == CommandKind::GET_STATUS;
+    const boot_identity::CommandClass command_class =
+        get_status ? boot_identity::CommandClass::GET_STATUS
+                   : boot_identity::CommandClass::STATE_CHANGING;
+    const uint64_t fingerprint =
+        fingerprint_payload(type, validation.payload, validation.payload_length);
+    boot_identity::CommandResult recorded;
+    const boot_identity::CommandVerdict verdict =
+        command_target_->evaluate(command_class, sender_id, boot_nonce, request_id, recorded);
+    switch (verdict) {
+        case boot_identity::CommandVerdict::ACCEPT_AND_EXECUTE:
+            break;
+        case boot_identity::CommandVerdict::ACCEPT_CACHED_RESULT: {
+            RecordedCommand replay;
+            if (unpack_recorded(recorded, replay) && replay.fingerprint == fingerprint) {
+                return command_reply(request_id, static_cast<StatusCode>(replay.status),
+                                     replay.detail_code, replay.state_revision, replay.reason,
+                                     replay.reason_length, nullptr);
+            }
+            // Another payload under a recorded key. Not recorded over: the first request's
+            // answer stays for its own retry.
+            return command_reply(request_id, StatusCode::REQUEST_ID_CONFLICT, none, 0, nullptr,
+                                 0, nullptr);
+        }
+        // The answers ctl_dispatch gives these on the radio: one operation, one answer.
+        case boot_identity::CommandVerdict::REJECT_ZERO_NONCE: {
+            const char* reason = "ZERO_BOOT_NONCE";
+            return command_reply(request_id, StatusCode::WRONG_STATE, none, 0, reason,
+                                 reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
+        }
+        case boot_identity::CommandVerdict::REJECT_STALE_BOOT_NONCE: {
+            const char* reason = "STALE_BOOT_NONCE";
+            return command_reply(request_id, StatusCode::WRONG_STATE, none, 0, reason,
+                                 reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
+        }
+        case boot_identity::CommandVerdict::REJECT_TARGET_FAULT:
+            break;
+    }
+    if (verdict != boot_identity::CommandVerdict::ACCEPT_AND_EXECUTE) {
+        // Accepted only by name: a verdict this code does not list is refused, not run.
+        const char* reason = "BOOT_IDENTITY_FAULT";
+        return command_reply(request_id, StatusCode::INTERNAL_ERROR, none, 0, reason,
+                             reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
+    }
+
+    if (get_status) {
+        // The bootstrap: never recorded, and it names the nonce the request was checked
+        // against, which the Console needs for every other command.
+        StatusReport report;
+        fill_status_report(report);
+        report.boot_nonce.assign(command_target_->boot_nonce().data(),
+                                 boot_identity::BOOT_NONCE_BYTES);
+        return command_reply(request_id, StatusCode::OK, none, device_.state_revision, nullptr,
+                             0, &report);
+    }
+
+    // 5 and 6. The project revision the Console composed this against, then the command.
+    CommandOutcome outcome;
+    if (command.project_revision != device_.project_revision) {
+        outcome.status = StatusCode::WRONG_STATE;
+        outcome.reason = "PROJECT_REVISION";
+    } else {
+        outcome = command_executor_->execute(command, device_.state_revision + 1);
+    }
+    if (outcome.changed) {
+        ++device_.state_revision;
+    }
+
+    RecordedCommand record;
+    record.fingerprint = fingerprint;
+    record.status = static_cast<uint32_t>(outcome.status);
+    record.detail_code = outcome.detail_code;
+    record.state_revision = outcome.status == StatusCode::OK ? device_.state_revision : 0;
+    record.reason = outcome.reason;
+    record.reason_length = reason_length(outcome.reason, MAX_RECORDED_REASON_CHARS);
+    // GetLogStatus is a query: nothing to make idempotent, as CommandTarget treats GetStatus.
+    if (command.kind != CommandKind::GET_LOG_STATUS) {
+        boot_identity::CommandResult packed;
+        if (pack_recorded(record, packed)) {
+            command_target_->record_result(boot_identity::CommandClass::STATE_CHANGING, sender_id,
+                                           request_id, packed);
+        }
+    }
+    return command_reply(request_id, outcome.status, record.detail_code, record.state_revision,
+                         record.reason, record.reason_length, nullptr);
 }
 
 std::size_t Dispatcher::build_telemetry_event_record(uint8_t* out, std::size_t capacity) {

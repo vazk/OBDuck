@@ -24,9 +24,9 @@ Step 1's receive half: passive CAN capture over SLCAN. R3's provisioning: the Co
 product protocol on the second USB interface, the active configuration and an in-flash staging
 slot on their own partitions, and a restart into a newly committed configuration. Step
 4b's radio: RT from a simulated source and the two beacons, under the provisioned broadcast
-key, for the receive-only Bridge (see *Radio* below). And gate G2's live telemetry: a Console on
+key, for the receive-only Bridge (see *Radio* below). Gate G2's live telemetry: a Console on
 the product interface subscribes and receives the Hub's own RT as `TelemetryEvent` (see *Live
-telemetry* below).
+telemetry* below). And step 7's USB half: `ExecuteCommand` (see *Commands* below).
 
 - The TWAI controller on GPIO4 (TX) and GPIO5 (RX) feeds an SN65HVD230. The record is
   [`../hardware/mvp-hub/pin-budget.md`](../hardware/mvp-hub/pin-budget.md).
@@ -60,7 +60,8 @@ sdkconfig.diagnostics overlay for the diagnostics build (below)
 main/
   hub_main.cpp        wiring: TWAI -> SLCAN session -> USB, and the product stack onto its port
   hub_radio.cpp       step 4b: NVS epoch, ESP-NOW, the RT publisher task, GetStatus's live half
-  hub_console.cpp     G2: the Console's view of the Hub's own RT, hung on the publisher
+  hub_console.cpp     G2 and step 7: the Console's view of the Hub's own RT, hung on the
+                      publisher, and the commands handed to the product stack
   hub_usb.cpp         TinyUSB descriptors and the two CDC interfaces
   board_pins.hpp      the pin map, the hardware string and whether the TX gate is fitted
   Kconfig.projbuild   which protocol the second USB interface carries; the simulated hold
@@ -183,8 +184,10 @@ step of `app_main`, after CAN is up listen-only (D-049):
   carrying its own age, protected under the provisioned broadcast key. `rt_publisher` decides
   what is sent and when; `product_stack` reads the plan out of the dictionary with the parser
   provisioning already injects, so `fw_hub` itself never depends on `gauge_ui`.
-- **`ProjectBeacon` and `StatusBeacon`** at once, then every second. The `StatusBeacon` says
-  streaming and CAN mode listen-only, always: starting RT never enables bus transmission.
+- **`ProjectBeacon` and `StatusBeacon`** at once, then every second, including while a Console
+  has stopped RT (see *Commands*). The `StatusBeacon` says whether RT is streaming, carries the
+  state revision, and says CAN mode listen-only, always: starting RT never enables bus
+  transmission.
 - **One group held stale.** The simulated source stops publishing one acquisition group for
   10 s of every 30 s, the last group the dictionary declares by default, while the others
   carry on. That is step 4b's invariant 2 check on the receiving side. `idf.py menuconfig` →
@@ -229,6 +232,28 @@ Gate G2 (D-081). A Console on the product interface sends `SubscribeTelemetry` a
 An unprovisioned Hub, or one whose dictionary gives no layout, serves no events. The
 dictionary the view reads is the one the radio's plan is read from, through the same parser
 (`product_stack/telemetry_layout.cpp`).
+
+## Commands
+
+Step 7's USB half (D-082). A Console on the product interface sends `ExecuteCommand` carrying the
+shared `CommandRequest`, with its provisioned manager ID as `sender_id`, the request ID of the
+record, the project revision and the Hub's current boot nonce, which `GetStatus` returns. Every
+command is checked through the product stack's one `CommandTarget` before anything runs, and a
+retry of the same request ID is answered from its record, across a cable reconnect, until the Hub
+reboots. In this build:
+
+- **`SetStreaming`** stops or resumes RT on the radio for the current boot only (D-049). The
+  `StatusBeacon` continues while RT is stopped and its streaming flag says so, `GetStatus` reports
+  `streaming` off, and the Console's live telemetry keeps coming, because acquisition is not RT. A
+  reboot streams again.
+- **`SelectTelemetryPlan`** knows one plan, the dictionary's topic; its `plan_id` is `topic.id`.
+- **The log commands** answer `WRONG_STATE` (`NOT_IMPLEMENTED_IN_THIS_BUILD`, `NO_LOG_STORAGE`):
+  there is no storage before step 8.
+- **`GetStatus`** inside `ExecuteCommand` takes the zero nonce and answers as the product
+  protocol's `GetStatus` does.
+
+A Gauge is refused every mutation, and a command whose nonce is from a previous boot, or zero, is
+refused before it is looked up. No command reaches CAN.
 
 ## Build and flash
 

@@ -179,8 +179,29 @@ bool HubPublisher::start(const HubIdentity& identity, uint64_t now_ms) {
     identity_ = identity;
     beacons_.on_project_active(now_ms);
     beacons_.on_boot_identity_ready(now_ms);
-    started_ = true;
+    // Whatever was asked for before start is where the first beacons begin, not a change.
+    streaming_applied_ = streaming_requested_.load(std::memory_order_acquire);
+    state_revision_applied_ = state_revision_.load(std::memory_order_acquire);
+    started_.store(true, std::memory_order_release);
     return true;
+}
+
+void HubPublisher::set_streaming(bool enabled) {
+    streaming_requested_.store(enabled, std::memory_order_release);
+}
+
+bool HubPublisher::streaming_requested() const {
+    return streaming_requested_.load(std::memory_order_acquire);
+}
+
+bool HubPublisher::streaming() const {
+    // The request, not what the last tick applied: a Console that has just been told OK reads
+    // the state it asked for, and the publisher's task applies it within one tick.
+    return is_started() && streaming_requested();
+}
+
+void HubPublisher::set_state_revision(uint32_t revision) {
+    state_revision_.store(revision, std::memory_order_release);
 }
 
 void HubPublisher::record(radio_session::SendStatus status) {
@@ -191,10 +212,21 @@ void HubPublisher::record(radio_session::SendStatus status) {
 }
 
 void HubPublisher::tick(uint64_t now_us) {
-    if (!started_) {
+    if (!started_.load(std::memory_order_acquire)) {
         return;
     }
     const uint64_t now_ms = now_us / 1000u;
+
+    // A change asked for since the last tick takes effect here, and a StatusBeacon says so at
+    // once rather than at the next second (docs/14, within the rate limit). Before the beacons,
+    // so this tick's beacon already carries it.
+    const bool streaming = streaming_requested_.load(std::memory_order_acquire);
+    const uint32_t state_revision = state_revision_.load(std::memory_order_acquire);
+    if (streaming != streaming_applied_ || state_revision != state_revision_applied_) {
+        streaming_applied_ = streaming;
+        state_revision_applied_ = state_revision;
+        beacons_.on_state_change(now_ms);
+    }
 
     if (beacons_.due_project_beacon(now_ms)) {
         beacon::ProjectBeacon body;
@@ -214,7 +246,9 @@ void HubPublisher::tick(uint64_t now_us) {
         // Listen-only, always: nothing in this build changes the CAN mode (D-049: starting
         // RT never enables vehicle-bus transmission).
         body.can_mode = 0;
-        body.status_flags = beacon::STATUS_FLAG_STREAMING;
+        // What is true on the air: stopped RT is not streaming, whatever the boot policy.
+        body.status_flags = streaming_applied_ ? beacon::STATUS_FLAG_STREAMING : 0;
+        body.state_revision = state_revision_applied_;
         body.project_revision = identity_.project_revision;
         body.boot_nonce = identity_.boot_nonce;
         const radio_session::SendStatus status = session_.send_status_beacon(body);
@@ -224,8 +258,10 @@ void HubPublisher::tick(uint64_t now_us) {
         record(status);
     }
 
+    // Acquisition keeps its cadence whether or not RT goes out, so the observer keeps hearing
+    // it and a restarted RT resumes on schedule rather than with a burst of old acquisitions.
     const std::size_t count = source_.sample(now_ms, groups_, MAX_GROUPS);
-    if (count > 0) {
+    if (count > 0 && streaming_applied_) {
         wire::RtBodyHeader header;
         header.dict_id = source_.plan().dict_id;
         header.topic_id = source_.plan().topic_id;

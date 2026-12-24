@@ -15,8 +15,8 @@ two run the same vector corpus because they are the two product-USB endpoints (D
 | `framing.hpp` | COBS, CRC-16/CCITT-FALSE, the 16-byte `UsbHeader`, the ordered receive validation, and `RecordReceiver` |
 | `message_types.hpp` | The frozen message registry and the per-type properties the dispatcher enforces |
 | `bounded.hpp` | The fixed-capacity bytes and string field types the payload structs are built from |
-| `messages.hpp` | The G2 payloads from `schema/usb.proto`: response preamble, Hello, GetStatus, the provisioning transaction, telemetry |
-| `dispatcher.hpp` | Authority, the negotiation gate, request idempotency, and the provisioning state machine |
+| `messages.hpp` | The G2 payloads from `schema/usb.proto`: response preamble, Hello, GetStatus, the provisioning transaction, telemetry. And step 7's `ExecuteCommand`: the shared `obduck.ctl.CommandRequest` and `ExecuteCommandResponse` |
+| `dispatcher.hpp` | Authority, the negotiation gate, request idempotency, the provisioning state machine, and `ExecuteCommand`'s checks through `boot_identity::CommandTarget` |
 | `telemetry.hpp` | The single-slot backpressure publisher |
 
 ## Three things that are not style choices
@@ -67,7 +67,15 @@ the consumer's own operation, because the producer keeps publishing across the r
   `human_detail`, naming the operation that failed.
 - **Transport.** Nothing here opens a USB device, and nothing knows it is on USB. That is
   invariant 9 and it is what lets the whole gate be verified on a laptop.
-- **Commands (step 7) and logs (step 8).** Their type numbers are in the registry and the
+- **The Hub's domain.** `ExecuteCommand` (step 7) is checked here, in `docs/17`'s order:
+  authority, the payload, then the boot nonce and the result cache through
+  `boot_identity::CommandTarget`, then the project revision. Only then does an injected
+  `CommandExecutor` run the command, and its result is recorded in that boot-scoped cache, never
+  in the dispatcher's per-connection one (D-082). The recorded result carries a fingerprint of
+  the request, so a reused request ID with another payload is still `REQUEST_ID_CONFLICT`, and a
+  replay is rebuilt byte for byte. A dispatcher given no target and executor answers
+  `ExecuteCommand` as not implemented, as a Gauge's and a Bridge's do.
+- **Logs (step 8).** Their type numbers are in the registry and the
   dispatcher answers `UNSUPPORTED` for them, which is the fail-closed behaviour: a receiver
   never treats a type it cannot execute as a success.
 - **SLCAN.** A separate CDC interface. It is never wrapped in this protocol and this protocol
@@ -98,6 +106,7 @@ make host-test
 | `usb_framing_test` | The committed vectors reproduce exactly; the failure corpus is discarded for the specified reason with the specified *first* error; COBS round-trips across the 254-byte run boundary; CRC catches every single-bit flip; the receiver resynchronises |
 | `usb_messages_test` | Every payload vector decodes into the named fields and re-encodes to protoc's exact bytes; bounded fields over their limit are refused, not truncated; an unknown field from a newer minor is skipped |
 | `usb_dispatcher_test` | The shared authority corpus; Hello negotiation across supported, newer-minor and unsupported-major; the full provisioning transaction including duplicate chunk, conflicting overlap, wrong target, rollback, bad digest, incomplete bundle, out of space, cable removal and duplicate commit |
+| `usb_command_test` | `ExecuteCommand` against a real `CommandTarget`: who may ask, malformed and mismatched requests, the zero-nonce `GetStatus`, zero and stale nonces refused before the cache, a captured command after a reboot, a target with no identity, the project revision, the state revision, byte-identical replays across a reconnect, `REQUEST_ID_CONFLICT`, eviction, and the dispatcher's own cache never answering one |
 | `usb_telemetry_test` | Acquisition runs at full rate whatever the reader does; the next event is current state; the publisher does not grow |
 | `usb_fuzz_test` | 200 000 hostile streams and 120 000 random payloads with zero allocations, bounded buffers, guaranteed resynchronisation, and no active-configuration mutation |
 

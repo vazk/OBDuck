@@ -34,6 +34,14 @@ static_assert(sizeof(obduck_usb_TelemetryEvent::ages) / sizeof(obduck_usb_Acquis
                   MAX_ACQUISITION_GROUPS,
               "usb.options TelemetryEvent.ages max_count must equal MAX_ACQUISITION_GROUPS");
 
+// The budgets the dispatcher sizes its buffers from hold the widest message nanopb can emit.
+static_assert(MAX_COMMAND_REQUEST_ENCODED >= obduck_ctl_CommandRequest_size,
+              "MAX_COMMAND_REQUEST_ENCODED is smaller than nanopb's bound");
+static_assert(MAX_EXECUTE_COMMAND_RESPONSE_ENCODED >= obduck_usb_ExecuteCommandResponse_size,
+              "MAX_EXECUTE_COMMAND_RESPONSE_ENCODED is smaller than nanopb's bound");
+static_assert(sizeof(obduck_ctl_StartLogCommand::label) == LogLabel::MAX_CHARS + 1,
+              "control.options StartLogCommand.label and LogLabel must agree");
+
 // --- generic plumbing ----------------------------------------------------------------------
 
 template <typename Generated>
@@ -830,6 +838,164 @@ bool decode_telemetry_event(const uint8_t* data, std::size_t length,
     }
     message_out.dropped_since_last = generated.dropped_since_last;
     message_out.sequence = generated.sequence;
+    return true;
+}
+
+
+// --- ExecuteCommand --------------------------------------------------------------------------
+
+namespace {
+
+bool result_to_generated(obduck_ctl_CommandResult& out, const CommandResult& in) {
+    out.request_id = in.request_id;
+    out.status = static_cast<obduck_ctl_StatusCode>(in.status);
+    out.detail_code = in.detail_code;
+    out.state_revision = in.state_revision;
+    return string_to_generated(out.human_detail, in.human_detail);
+}
+
+bool result_from_generated(CommandResult& out, const obduck_ctl_CommandResult& in) {
+    out.request_id = in.request_id;
+    out.status = static_cast<uint32_t>(in.status);
+    out.detail_code = in.detail_code;
+    out.state_revision = in.state_revision;
+    return string_from_generated(out.human_detail, in.human_detail);
+}
+
+}  // namespace
+
+bool encode_command_request(const CommandRequest& message, uint8_t* out, std::size_t capacity,
+                            std::size_t& length_out) {
+    length_out = 0;
+    obduck_ctl_CommandRequest generated = obduck_ctl_CommandRequest_init_zero;
+    if (!bytes_to_generated(generated.sender_id, message.sender_id) ||
+        !bytes_to_generated(generated.boot_nonce, message.boot_nonce)) {
+        return false;
+    }
+    generated.request_id = message.request_id;
+    generated.project_revision = message.project_revision;
+    switch (message.kind) {
+        case CommandKind::NONE:
+            break;
+        case CommandKind::GET_STATUS:
+            generated.which_command = obduck_ctl_CommandRequest_get_status_tag;
+            break;
+        case CommandKind::SET_STREAMING:
+            generated.which_command = obduck_ctl_CommandRequest_set_streaming_tag;
+            generated.command.set_streaming.enabled = message.enabled;
+            break;
+        case CommandKind::SELECT_TELEMETRY_PLAN:
+            generated.which_command = obduck_ctl_CommandRequest_select_telemetry_plan_tag;
+            generated.command.select_telemetry_plan.plan_id = message.plan_id;
+            break;
+        case CommandKind::START_LOG:
+            generated.which_command = obduck_ctl_CommandRequest_start_log_tag;
+            generated.command.start_log.plan_id = message.plan_id;
+            if (!string_to_generated(generated.command.start_log.label, message.label)) {
+                return false;
+            }
+            break;
+        case CommandKind::STOP_LOG:
+            generated.which_command = obduck_ctl_CommandRequest_stop_log_tag;
+            break;
+        case CommandKind::ADD_LOG_MARKER:
+            generated.which_command = obduck_ctl_CommandRequest_add_log_marker_tag;
+            generated.command.add_log_marker.kind =
+                static_cast<obduck_ctl_LogMarkerKind>(message.marker_kind);
+            break;
+        case CommandKind::GET_LOG_STATUS:
+            generated.which_command = obduck_ctl_CommandRequest_get_log_status_tag;
+            break;
+        default:
+            return false;
+    }
+    return encode_generated(obduck_ctl_CommandRequest_fields, generated, out, capacity,
+                            length_out);
+}
+
+bool decode_command_request(const uint8_t* data, std::size_t length,
+                            CommandRequest& message_out) {
+    message_out = CommandRequest();
+    obduck_ctl_CommandRequest generated = obduck_ctl_CommandRequest_init_zero;
+    if (!decode_generated(obduck_ctl_CommandRequest_fields, generated, data, length)) {
+        return false;
+    }
+    if (!bytes_from_generated(message_out.sender_id, generated.sender_id) ||
+        !bytes_from_generated(message_out.boot_nonce, generated.boot_nonce)) {
+        return false;
+    }
+    message_out.request_id = generated.request_id;
+    message_out.project_revision = generated.project_revision;
+    switch (generated.which_command) {
+        case obduck_ctl_CommandRequest_get_status_tag:
+            message_out.kind = CommandKind::GET_STATUS;
+            break;
+        case obduck_ctl_CommandRequest_set_streaming_tag:
+            message_out.kind = CommandKind::SET_STREAMING;
+            message_out.enabled = generated.command.set_streaming.enabled;
+            break;
+        case obduck_ctl_CommandRequest_select_telemetry_plan_tag:
+            message_out.kind = CommandKind::SELECT_TELEMETRY_PLAN;
+            message_out.plan_id = generated.command.select_telemetry_plan.plan_id;
+            break;
+        case obduck_ctl_CommandRequest_start_log_tag:
+            message_out.kind = CommandKind::START_LOG;
+            message_out.plan_id = generated.command.start_log.plan_id;
+            if (!string_from_generated(message_out.label, generated.command.start_log.label)) {
+                return false;
+            }
+            break;
+        case obduck_ctl_CommandRequest_stop_log_tag:
+            message_out.kind = CommandKind::STOP_LOG;
+            break;
+        case obduck_ctl_CommandRequest_add_log_marker_tag:
+            message_out.kind = CommandKind::ADD_LOG_MARKER;
+            message_out.marker_kind = static_cast<uint32_t>(generated.command.add_log_marker.kind);
+            break;
+        case obduck_ctl_CommandRequest_get_log_status_tag:
+            message_out.kind = CommandKind::GET_LOG_STATUS;
+            break;
+        default:
+            // Unset, or a newer sender's command that protobuf skipped. Never a no-op.
+            message_out.kind = CommandKind::NONE;
+            break;
+    }
+    return true;
+}
+
+bool encode_execute_command_response(const ExecuteCommandResponse& message, uint8_t* out,
+                                     std::size_t capacity, std::size_t& length_out) {
+    length_out = 0;
+    obduck_usb_ExecuteCommandResponse generated = obduck_usb_ExecuteCommandResponse_init_zero;
+    OBDUCK_RESPONSE_STATUS_TO(generated, message);
+    generated.has_result = message.has_result;
+    if (message.has_result && !result_to_generated(generated.result, message.result)) {
+        return false;
+    }
+    generated.has_report = message.has_report;
+    if (message.has_report && !report_to_generated(generated.report, message.report)) {
+        return false;
+    }
+    return encode_generated(obduck_usb_ExecuteCommandResponse_fields, generated, out, capacity,
+                            length_out);
+}
+
+bool decode_execute_command_response(const uint8_t* data, std::size_t length,
+                                     ExecuteCommandResponse& message_out) {
+    message_out = ExecuteCommandResponse();
+    obduck_usb_ExecuteCommandResponse generated = obduck_usb_ExecuteCommandResponse_init_zero;
+    if (!decode_generated(obduck_usb_ExecuteCommandResponse_fields, generated, data, length)) {
+        return false;
+    }
+    OBDUCK_RESPONSE_STATUS_FROM(message_out, generated);
+    message_out.has_result = generated.has_result;
+    if (generated.has_result && !result_from_generated(message_out.result, generated.result)) {
+        return false;
+    }
+    message_out.has_report = generated.has_report;
+    if (generated.has_report && !report_from_generated(message_out.report, generated.report)) {
+        return false;
+    }
     return true;
 }
 

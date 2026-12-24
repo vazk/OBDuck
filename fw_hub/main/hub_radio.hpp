@@ -30,8 +30,8 @@ void on_configuration(const obduck::product_stack::BootConfiguration& configurat
 // Hub is not provisioned or anything on the way fails; nothing is transmitted then.
 bool start();
 
-// What GetStatus reports: streaming while the publisher runs; a configuration fault when the
-// active dictionary gives nothing to publish.
+// What GetStatus reports: streaming while the publisher runs and no Console has stopped RT;
+// a configuration fault when the active dictionary gives nothing to publish.
 const obduck::usb_protocol::StatusSource& status_source();
 
 // The RT publisher, for what the Console reaches through it (hub_console.hpp). Attach an

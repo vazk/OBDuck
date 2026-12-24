@@ -41,6 +41,7 @@
 #include "obduck/radio_session/radio_session.hpp"
 #include "obduck/wire/rt.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -187,9 +188,31 @@ public:
     // when the source has no plan.
     bool start(const HubIdentity& identity, uint64_t now_ms);
 
+    // Safe from another task.
     bool is_started() const {
-        return started_;
+        return started_.load(std::memory_order_acquire);
     }
+
+    // RT for the current boot only (D-049). start() streams; set_streaming(false) stops RT
+    // frames and set_streaming(true) resumes them. Nothing is persisted, so the next boot
+    // streams again. The beacons continue either way, and the StatusBeacon's streaming flag
+    // says which. Acquisition continues too: the source keeps its cadence and the observer
+    // keeps hearing it, so a Console's view stays live while the radio is quiet.
+    //
+    // Safe from another task: the request is a word the next tick reads, and a tick that
+    // sees it change sends a StatusBeacon at once, within the beacon rate limit.
+    void set_streaming(bool enabled);
+
+    // The desired state, whether or not the publisher has started. Safe from another task.
+    bool streaming_requested() const;
+
+    // Whether RT frames go out: started, and not stopped. Safe from another task.
+    bool streaming() const;
+
+    // The StatusBeacon's state_revision, which increments after every successful state
+    // mutation (docs/14). A change sends a StatusBeacon at once, as a streaming change does.
+    // Safe from another task.
+    void set_state_revision(uint32_t revision);
 
     // One step: the beacons that are due, then one RT frame carrying every group due now,
     // then the observer. `now_us` is the Hub's monotonic time since boot, which is the
@@ -213,7 +236,12 @@ private:
     RtObserver* observer_ = nullptr;
     HubIdentity identity_;
     beacon::BeaconScheduler beacons_;
-    bool started_ = false;
+    std::atomic<bool> started_{false};
+    // Written by any task, read by tick(). What tick() last acted on is beside each.
+    std::atomic<bool> streaming_requested_{true};
+    std::atomic<uint32_t> state_revision_{0};
+    bool streaming_applied_ = true;
+    uint32_t state_revision_applied_ = 0;
     PublisherCounters counters_;
     wire::RtGroup groups_[MAX_GROUPS];
 };

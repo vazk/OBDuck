@@ -2,7 +2,8 @@
 
 Gate G2: the Hub serves `SubscribeTelemetry` and `TelemetryEvent` over its product USB from its
 own RT ([`../../../docs/17-mvp-usb-protocol.md`](../../../docs/17-mvp-usb-protocol.md) § *Live
-telemetry and commands*, D-081).
+telemetry and commands*, D-081). Step 7: `HubCommands` is the Hub's domain behind
+`ExecuteCommand` (D-082), below.
 
 `HubTelemetry` is an `rt_publisher::RtObserver`. The publisher calls it once per tick, on its own
 task, after the frame went to the radio, with the groups acquired at that tick. It keeps each
@@ -27,6 +28,29 @@ the same groups, and is told about every acquisition whether or not the radio to
 
 Not thread-safe and needs no lock: the publisher's task makes every call but `attach()`, which
 runs before the publisher starts.
+
+## `HubCommands` — what each command does
+
+`usb_protocol`'s dispatcher has refused anyone but the directly attached Console, checked the boot
+nonce and the result cache through `boot_identity::CommandTarget`, and checked the project
+revision before it calls `execute()`. What is left is the domain, and every command sets a state
+rather than toggling one, so a retry the cache no longer holds changes nothing (D-064).
+
+| Command | Does |
+|---|---|
+| `SetStreaming` | The desired RT state for the current boot only (D-049). The publisher stops or resumes RT frames; its beacons continue, the `StatusBeacon` says which, and acquisition carries on, so the Console's live view stays live. Reports a change, and so advances the state revision, only when the desired state moved. A Hub whose radio never started takes the desired state and keeps reporting what is true |
+| `SelectTelemetryPlan` | The Hub holds one plan, its dictionary's topic, whose `plan_id` is the dictionary's `topic.id` (docs/17). Selecting it changes nothing; any other is `NOT_FOUND` |
+| `StartLog`, `StopLog`, `AddLogMarker`, `GetLogStatus` | `WRONG_STATE` with `NOT_IMPLEMENTED_IN_THIS_BUILD`: there is no log storage before step 8 |
+
+`GetStatus` never reaches it: the dispatcher answers that itself.
+
+`hub_commands_test` sends a Console's records through the real dispatcher and `CommandTarget` into
+`HubCommands`, which drives the real publisher on `link_loopback`, and checks the air: RT stops and
+resumes while the `StatusBeacon` continues and says so, a late retry of a stop never stops RT
+again, an evicted retry changes nothing, a Gauge changes nothing, and a reboot streams again and
+refuses the command captured before it.
+
+## Tests
 
 `hub_telemetry_test` drives the Hub's real publisher over `link_loopback` with the plan and layout
 read from the committed dictionary: the values the radio carried with the Hub's time and ages,

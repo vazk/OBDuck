@@ -84,6 +84,9 @@ PB_BIND(obduck_usb_AcquisitionAge, obduck_usb_AcquisitionAge, AUTO)
 PB_BIND(obduck_usb_TelemetryEvent, obduck_usb_TelemetryEvent, 2)
 
 
+PB_BIND(obduck_usb_ExecuteCommandResponse, obduck_usb_ExecuteCommandResponse, 2)
+
+
 
 
 

@@ -13,7 +13,7 @@
 
 /* eslint-disable */
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
-import { DeviceRole, StatusCode, StatusReport } from "./control";
+import { CommandResult, DeviceRole, StatusCode, StatusReport } from "./control";
 
 export const protobufPackage = "obduck.usb";
 
@@ -362,6 +362,27 @@ export interface TelemetryEvent {
   dropped_since_last: number;
   /** wraps; gaps are expected and are not an error */
   sequence: number;
+}
+
+/**
+ * The request payload is `obduck.ctl.CommandRequest` itself, whose request_id
+ * equals the header's (docs/17-mvp-usb-protocol.md). It needs no wrapper: a
+ * request carries no preamble.
+ *
+ * The response begins with the preamble like every response, so a refusal made
+ * before the command was read is a valid encoding of this message. Then the
+ * shared CommandResult, the one answer a command gets on either transport, and
+ * for GetStatus the StatusReport, as the radio's GetStatus answers (D-077 rule
+ * 11). A retry answered from the Hub's result cache is this same message,
+ * byte for byte (D-082).
+ */
+export interface ExecuteCommandResponse {
+  status: ResponseStatus | undefined;
+  result:
+    | CommandResult
+    | undefined;
+  /** GetStatus only */
+  report: StatusReport | undefined;
 }
 
 function createBaseResponseStatus(): ResponseStatus {
@@ -2331,6 +2352,74 @@ export const TelemetryEvent: MessageFns<TelemetryEvent> = {
             }
 
             message.sequence = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseExecuteCommandResponse(): ExecuteCommandResponse {
+  return { status: undefined, result: undefined, report: undefined };
+}
+
+export const ExecuteCommandResponse: MessageFns<ExecuteCommandResponse> = {
+  encode(message: ExecuteCommandResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.result !== undefined) {
+      CommandResult.encode(message.result, writer.uint32(18).fork()).join();
+    }
+    if (message.report !== undefined) {
+      StatusReport.encode(message.report, writer.uint32(26).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ExecuteCommandResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseExecuteCommandResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.result = CommandResult.decode(reader, reader.uint32());
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.report = StatusReport.decode(reader, reader.uint32());
             continue;
           }
         }

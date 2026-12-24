@@ -18,6 +18,7 @@
 #include "esp_mac.h"
 #include "esp_random.h"
 
+#include <cstring>
 #include <new>
 
 namespace obduck {
@@ -74,6 +75,9 @@ Storage<usb_transport::ProductSession> session_storage;
 Storage<usb_transport::ProductPump> pump_storage;
 
 DictionaryParser dictionary_check;
+// The device's one command target: this boot's nonce, the one Hello and GetStatus report, and
+// the boot-scoped result cache ExecuteCommand uses (D-045, D-082).
+boot_identity::CommandTarget command_target_instance;
 usb_transport::ProductPump* pump = nullptr;
 usb_protocol::Dispatcher* dispatcher = nullptr;
 
@@ -132,6 +136,14 @@ usb_protocol::DeviceState device_state_from_chip(const Config& config) {
 
 bool start(const Config& config) {
     usb_protocol::DeviceState state = device_state_from_chip(config);
+    boot_identity::BootNonce boot_nonce = {};
+    std::memcpy(boot_nonce.data(), state.boot_nonce.data(),
+                state.boot_nonce.length() < boot_nonce.size() ? state.boot_nonce.length()
+                                                              : boot_nonce.size());
+    if (!command_target_instance.begin_boot(boot_nonce)) {
+        // An all-zero draw: the target reports a fault and accepts no command (D-045).
+        ESP_LOGE(TAG, "no boot identity: every command will be refused");
+    }
     const provisioning::DeviceIdentity identity = identity_from(config);
 
     auto* store_work = static_cast<uint8_t*>(
@@ -190,6 +202,10 @@ bool start(const Config& config) {
     dispatcher_config.digest = digest;
     dispatcher_config.activator = activator;
     dispatcher_config.status_source = config.status_source;
+    if (config.command_executor != nullptr) {
+        dispatcher_config.command_target = &command_target_instance;
+        dispatcher_config.command_executor = config.command_executor;
+    }
     dispatcher = new (dispatcher_storage.get()) usb_protocol::Dispatcher(dispatcher_config);
 
     auto* session = new (session_storage.get()) usb_transport::ProductSession(*dispatcher, *config.output);
@@ -212,6 +228,10 @@ void line_state(bool connected) {
     if (pump != nullptr) {
         pump->line_state(connected);
     }
+}
+
+boot_identity::CommandTarget* command_target() {
+    return pump == nullptr ? nullptr : &command_target_instance;
 }
 
 usb_protocol::TelemetryPublisher* telemetry() {

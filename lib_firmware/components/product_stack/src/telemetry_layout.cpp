@@ -27,6 +27,7 @@ PlanStatus telemetry_layout_from_dictionary(const uint8_t* text, std::size_t len
         return PlanStatus::NOT_CANONICAL;
     }
 
+    layout.topic_id = g_dictionary.topic_id();
     layout.group_count = g_dictionary.group_count();
     for (uint8_t slot = 0; slot < gauge_ui::MAX_SLOTS_PER_TOPIC; slot = slot + 1) {
         const gauge_ui::SignalDescriptor* descriptor = g_dictionary.descriptor_for_slot(slot);

@@ -86,7 +86,8 @@ public:
     usb_protocol::LiveStatus live_status() const override {
         usb_protocol::LiveStatus live;
         const State state = g_state.load();
-        live.streaming = state == State::PUBLISHING;
+        // Publishing and not stopped by the Console's SetStreaming (D-049).
+        live.streaming = state == State::PUBLISHING && g_publisher.streaming();
         live.configuration_fault = state == State::PLAN_REFUSED;
         live.uptime_us = static_cast<uint64_t>(esp_timer_get_time());
         return live;

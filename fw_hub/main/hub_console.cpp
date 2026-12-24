@@ -1,5 +1,8 @@
 #include "hub_console.hpp"
 
+#include "hub_radio.hpp"
+
+#include "obduck/hub_runtime/commands.hpp"
 #include "obduck/hub_runtime/telemetry_view.hpp"
 #include "obduck/product_stack/telemetry_layout.hpp"
 
@@ -33,6 +36,12 @@ public:
 ProductStackOutlet g_outlet;
 hub_runtime::HubTelemetry g_view(g_outlet);
 
+// Built on first use, in app_main, by when hub_radio's publisher exists.
+hub_runtime::HubCommands& commands() {
+    static hub_runtime::HubCommands instance(obduck_hub::radio::publisher());
+    return instance;
+}
+
 }  // namespace
 
 void on_configuration(const product_stack::BootConfiguration& configuration, void* context) {
@@ -50,13 +59,20 @@ void on_configuration(const product_stack::BootConfiguration& configuration, voi
         !g_view.attach(layout, configuration.state->dictionary_sha256)) {
         ESP_LOGE(TAG, "the provisioned dictionary gives no telemetry layout (%s): no live events",
                  product_stack::plan_status_name(status));
+        return;
     }
+    // The one telemetry plan this Hub holds is its dictionary's topic (docs/17).
+    commands().set_plan(layout.topic_id);
 }
 
 void attach(rt_publisher::HubPublisher& publisher) {
     if (g_view.is_attached()) {
         publisher.set_observer(&g_view);
     }
+}
+
+usb_protocol::CommandExecutor& command_executor() {
+    return commands();
 }
 
 }  // namespace console

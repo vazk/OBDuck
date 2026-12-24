@@ -302,6 +302,25 @@ typedef struct _obduck_usb_TelemetryEvent {
     uint32_t sequence; /* wraps; gaps are expected and are not an error */
 } obduck_usb_TelemetryEvent;
 
+/* The request payload is `obduck.ctl.CommandRequest` itself, whose request_id
+ equals the header's (docs/17-mvp-usb-protocol.md). It needs no wrapper: a
+ request carries no preamble.
+
+ The response begins with the preamble like every response, so a refusal made
+ before the command was read is a valid encoding of this message. Then the
+ shared CommandResult, the one answer a command gets on either transport, and
+ for GetStatus the StatusReport, as the radio's GetStatus answers (D-077 rule
+ 11). A retry answered from the Hub's result cache is this same message,
+ byte for byte (D-082). */
+typedef struct _obduck_usb_ExecuteCommandResponse {
+    bool has_status;
+    obduck_usb_ResponseStatus status;
+    bool has_result;
+    obduck_ctl_CommandResult result;
+    bool has_report;
+    obduck_ctl_StatusReport report; /* GetStatus only */
+} obduck_usb_ExecuteCommandResponse;
+
 
 #ifdef __cplusplus
 extern "C" {
@@ -327,6 +346,7 @@ extern "C" {
 
 
 #define obduck_usb_GetStatusResponse_provisioning_state_ENUMTYPE obduck_usb_ProvisioningState
+
 
 
 
@@ -374,6 +394,7 @@ extern "C" {
 #define obduck_usb_TelemetrySignal_init_default  {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_default   {0, 0, 0}
 #define obduck_usb_TelemetryEvent_init_default   {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default}, 0, {obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default}, 0, 0}
+#define obduck_usb_ExecuteCommandResponse_init_default {false, obduck_usb_ResponseStatus_init_default, false, obduck_ctl_CommandResult_init_default, false, obduck_ctl_StatusReport_init_default}
 #define obduck_usb_ResponseStatus_init_zero      {_obduck_ctl_StatusCode_MIN, 0, ""}
 #define obduck_usb_ResponsePreamble_init_zero    {false, obduck_usb_ResponseStatus_init_zero}
 #define obduck_usb_ProtocolRange_init_zero       {0, 0, 0}
@@ -400,6 +421,7 @@ extern "C" {
 #define obduck_usb_TelemetrySignal_init_zero     {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_zero      {0, 0, 0}
 #define obduck_usb_TelemetryEvent_init_zero      {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero}, 0, {obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero}, 0, 0}
+#define obduck_usb_ExecuteCommandResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, false, obduck_ctl_CommandResult_init_zero, false, obduck_ctl_StatusReport_init_zero}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define obduck_usb_ResponseStatus_status_tag     1
@@ -495,6 +517,9 @@ extern "C" {
 #define obduck_usb_TelemetryEvent_ages_tag       4
 #define obduck_usb_TelemetryEvent_dropped_since_last_tag 5
 #define obduck_usb_TelemetryEvent_sequence_tag   6
+#define obduck_usb_ExecuteCommandResponse_status_tag 1
+#define obduck_usb_ExecuteCommandResponse_result_tag 2
+#define obduck_usb_ExecuteCommandResponse_report_tag 3
 
 /* Struct field encoding specification for nanopb */
 #define obduck_usb_ResponseStatus_FIELDLIST(X, a) \
@@ -712,6 +737,16 @@ X(a, STATIC,   SINGULAR, UINT32,   sequence,          6)
 #define obduck_usb_TelemetryEvent_signals_MSGTYPE obduck_usb_TelemetrySignal
 #define obduck_usb_TelemetryEvent_ages_MSGTYPE obduck_usb_AcquisitionAge
 
+#define obduck_usb_ExecuteCommandResponse_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  result,            2) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  report,            3)
+#define obduck_usb_ExecuteCommandResponse_CALLBACK NULL
+#define obduck_usb_ExecuteCommandResponse_DEFAULT NULL
+#define obduck_usb_ExecuteCommandResponse_status_MSGTYPE obduck_usb_ResponseStatus
+#define obduck_usb_ExecuteCommandResponse_result_MSGTYPE obduck_ctl_CommandResult
+#define obduck_usb_ExecuteCommandResponse_report_MSGTYPE obduck_ctl_StatusReport
+
 extern const pb_msgdesc_t obduck_usb_ResponseStatus_msg;
 extern const pb_msgdesc_t obduck_usb_ResponsePreamble_msg;
 extern const pb_msgdesc_t obduck_usb_ProtocolRange_msg;
@@ -738,6 +773,7 @@ extern const pb_msgdesc_t obduck_usb_UnsubscribeTelemetryResponse_msg;
 extern const pb_msgdesc_t obduck_usb_TelemetrySignal_msg;
 extern const pb_msgdesc_t obduck_usb_AcquisitionAge_msg;
 extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
+extern const pb_msgdesc_t obduck_usb_ExecuteCommandResponse_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define obduck_usb_ResponseStatus_fields &obduck_usb_ResponseStatus_msg
@@ -766,6 +802,7 @@ extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
 #define obduck_usb_TelemetrySignal_fields &obduck_usb_TelemetrySignal_msg
 #define obduck_usb_AcquisitionAge_fields &obduck_usb_AcquisitionAge_msg
 #define obduck_usb_TelemetryEvent_fields &obduck_usb_TelemetryEvent_msg
+#define obduck_usb_ExecuteCommandResponse_fields &obduck_usb_ExecuteCommandResponse_msg
 
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_USB_USB_PB_H_MAX_SIZE             obduck_usb_WriteProvisionChunkRequest_size
@@ -777,6 +814,7 @@ extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
 #define obduck_usb_BundleManifest_size           138
 #define obduck_usb_CommitProvisionRequest_size   63
 #define obduck_usb_CommitProvisionResponse_size  118
+#define obduck_usb_ExecuteCommandResponse_size   392
 #define obduck_usb_GetProvisionStatusRequest_size 18
 #define obduck_usb_GetProvisionStatusResponse_size 179
 #define obduck_usb_GetStatusRequest_size         0

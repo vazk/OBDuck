@@ -232,6 +232,12 @@ const OBDUCK_USB_COMMIT_PROVISION_RESPONSE: MessageSpec = {
     4: { name: "already_active", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
+const OBDUCK_USB_EXECUTE_COMMAND_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "result", wire_types: [2], shape: "message", message: "obduck.ctl.CommandResult" },
+    3: { name: "report", wire_types: [2], shape: "message", message: "obduck.ctl.StatusReport" },
+};
+
 const OBDUCK_USB_GET_PROVISION_STATUS_REQUEST: MessageSpec = {
     1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
 };
@@ -378,6 +384,7 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.usb.BundleManifest": OBDUCK_USB_BUNDLE_MANIFEST,
     "obduck.usb.CommitProvisionRequest": OBDUCK_USB_COMMIT_PROVISION_REQUEST,
     "obduck.usb.CommitProvisionResponse": OBDUCK_USB_COMMIT_PROVISION_RESPONSE,
+    "obduck.usb.ExecuteCommandResponse": OBDUCK_USB_EXECUTE_COMMAND_RESPONSE,
     "obduck.usb.GetProvisionStatusRequest": OBDUCK_USB_GET_PROVISION_STATUS_REQUEST,
     "obduck.usb.GetProvisionStatusResponse": OBDUCK_USB_GET_PROVISION_STATUS_RESPONSE,
     "obduck.usb.GetStatusRequest": OBDUCK_USB_GET_STATUS_REQUEST,

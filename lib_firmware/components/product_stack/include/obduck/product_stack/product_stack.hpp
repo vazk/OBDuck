@@ -12,6 +12,7 @@
 // STAGING_UNAVAILABLE. Nothing about a board with a bad partition table should make it
 // silently unreachable.
 
+#include "obduck/boot_identity/boot_identity.hpp"
 #include "obduck/provisioning/bundle.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/telemetry.hpp"
@@ -53,6 +54,10 @@ struct Config {
     // Optional: the live half of GetStatus, such as whether RT is flowing. Must outlive the
     // stack.
     const usb_protocol::StatusSource* status_source = nullptr;
+    // Optional: the Hub's domain behind ExecuteCommand (MVP-PLAN.md step 7). Without one,
+    // ExecuteCommand is answered as not implemented, as a Gauge or Bridge answers it. Must
+    // outlive the stack.
+    usb_protocol::CommandExecutor* command_executor = nullptr;
 };
 
 // Builds the stack and starts its task. Run this before USB starts, so the first byte has
@@ -62,6 +67,12 @@ bool start(const Config& config);
 // From the application's USB callbacks (the TinyUSB task).
 void received(const uint8_t* bytes, std::size_t length);
 void line_state(bool connected);
+
+// This boot's command target: its nonce and the result cache ExecuteCommand uses (D-082).
+// Null before a successful start(). Not thread-safe. The radio's ctl dispatch may share it for
+// GetStatus, which reads only what start() wrote; anything that records a result runs on the
+// product task, or is serialised with it by whoever adds it.
+boot_identity::CommandTarget* command_target();
 
 // Live telemetry, for a device that serves it: the receive-only Bridge (D-069) from the Hub's
 // broadcast, and the Hub from its own RT (D-081). The publisher is single-producer, so one

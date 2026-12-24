@@ -16,8 +16,8 @@
 namespace obduck {
 namespace product_stack {
 
-// Parses `text` and fills `layout`: every declared group in the dictionary's order, and every
-// active slot with its group's index and its own max_age_ms. NOT_CANONICAL for text that does
+// Parses `text` and fills `layout`: the topic, every declared group in the dictionary's order,
+// and every active slot with its group's index and its own max_age_ms. NOT_CANONICAL for text that does
 // not parse; NOTHING_TO_PUBLISH for a dictionary with no active slot.
 PlanStatus telemetry_layout_from_dictionary(const uint8_t* text, std::size_t length,
                                             hub_runtime::TelemetryLayout& layout);

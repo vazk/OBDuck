@@ -124,15 +124,22 @@ every request and keeps no counter (D-064). The response repeats the request's t
 At most one provisioning mutation and one log-read session may be active on a device; ordinary
 queries may be pipelined up to the device-advertised limit, which is one if omitted.
 
-Retries use the same request ID and identical payload. During one USB connection, the device
-keeps a bounded cache of recent results for state-changing requests and MAY answer a retry
-from it; a cache miss executes the request again, which is safe because every state-changing
-operation is idempotent by domain state (D-064). The cache is an optimisation, never the
-mechanism that prevents a double apply. A reused request ID with different payload returns
-`REQUEST_ID_CONFLICT`. Provisioning transaction IDs provide persistence across reconnects.
-`ExecuteCommand` additionally uses the Hub's boot-scoped result cache keyed by
-`(Console sender_id, boot_nonce, request_id)`, of the same best-effort kind; the boot nonce,
-not the cache, is what rejects a command from a previous Hub boot.
+Retries use the same request ID and identical payload. The device keeps a bounded cache of
+recent results for state-changing requests and MAY answer a retry from it; a cache miss
+executes the request again, which is safe because every state-changing operation is
+idempotent by domain state (D-064). The cache is an optimisation, never the mechanism that
+prevents a double apply. A reused request ID with different payload returns
+`REQUEST_ID_CONFLICT` while the cache holds the first. Each request uses exactly one of two
+caches (D-082):
+
+- **`ExecuteCommand`** uses the Hub's boot-scoped result cache, keyed by `(Console sender_id,
+  boot_nonce, request_id)` and consulted only after the boot nonce is checked. It survives a
+  USB reconnect and is cleared at boot. The boot nonce, not the cache, is what rejects a
+  command from a previous Hub boot.
+- **Every other state-changing request**, the provisioning transaction and the telemetry
+  subscription, uses a per-connection cache keyed by request ID, message type and payload,
+  cleared when the connection ends. Provisioning transaction IDs provide persistence across
+  reconnects.
 
 Every response payload begins semantically with:
 
@@ -314,12 +321,38 @@ radio broadcast. It carries the Hub's acquisition times and ages unchanged, repo
 has not heard within the group's maximum age as stale, and refuses `ExecuteCommand` (D-069).
 
 Product-protocol `GetStatus` (`0x0002`) is the harmless bootstrap operation: it requires no
-known boot nonce and returns the current Hub `boot_nonce`. `ExecuteCommand` carries only the
-state-changing shared commands; every one includes the current nonce. Its payload command
-`request_id` MUST equal the enclosing USB header `request_id`, avoiding two independent
-idempotency identities for one operation. The direct Console uses its provisioned manager ID
-as `sender_id`. USB does not weaken application state semantics merely because delivery is
-reliable.
+known boot nonce and returns the current Hub `boot_nonce`.
+
+`ExecuteCommand`'s request payload is the shared `obduck.ctl.CommandRequest` itself, carrying
+one command of the MVP operation set. Its response payload is `ExecuteCommandResponse`: the
+response preamble, the shared `CommandResult`, and for `GetStatus` the `StatusReport`.
+`GetStatus` inside `ExecuteCommand` is the same zero-nonce bootstrap and gives the same report;
+every other command includes the current nonce. The payload command `request_id` MUST equal
+the enclosing USB header `request_id`, avoiding two independent idempotency identities for one
+operation. The direct Console uses its provisioned manager ID as `sender_id`. USB does not
+weaken application state semantics merely because delivery is reliable.
+
+The Hub checks an `ExecuteCommand` in this order. A refusal at any step changes nothing.
+
+1. Authority, before the payload is read. A radio-facing dispatcher refuses it
+   `PERMISSION_DENIED` (`LOCAL_USB_ONLY`), a Gauge is refused `PERMISSION_DENIED`
+   (`GAUGE_MAY_NOT_MUTATE`), and a Console that has not finished `Hello` gets `WRONG_STATE`.
+2. The payload. One that does not decode, or whose `request_id` is not the header's, is
+   `INVALID_ARGUMENT` (`MALFORMED_PAYLOAD`). No command is `UNSUPPORTED`
+   (`UNKNOWN_MESSAGE_TYPE`), never a no-op. A `sender_id` or `boot_nonce` that is not 16 bytes
+   is `INVALID_ARGUMENT` (`INVALID_IDENTIFIER`), never padded.
+3. The boot identity. A Hub with none answers `INTERNAL_ERROR`. A zero nonce on any command but
+   `GetStatus`, or another boot's nonce, is `WRONG_STATE`.
+4. The result cache. A result recorded for the same sender, nonce and request ID is returned as
+   recorded, or `REQUEST_ID_CONFLICT` when the payload differs.
+5. The project revision. A command other than `GetStatus` whose `project_revision` is not the
+   active one is `WRONG_STATE`.
+6. The command runs and its result is recorded. `GetStatus` and `GetLogStatus` change nothing
+   and are not recorded.
+
+The state revision advances only when a command changed state, and a refusal reports 0. In MVP
+the Hub holds one telemetry plan, the one its dictionary defines, and its `plan_id` is the
+dictionary's `topic.id`: selecting it changes nothing, and any other plan is `NOT_FOUND`.
 
 Every `ExecuteCommand` operation is idempotent by domain state (D-064). `SetStreaming` and
 `SelectTelemetryPlan` set a desired state. `StartLog` ensures a logging session exists and

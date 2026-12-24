@@ -10,14 +10,14 @@
 // header, and duplicating them would create two answers to one question.
 //
 // Scope: the message families gate G2 implements - the stable envelope,
-// discovery/status, the provisioning transaction and live telemetry. The frozen
-// registry in `UsbMessageType` lists every type in the document because types
-// are never reinterpreted within a major version and a registry with holes
-// invites reuse. Command payloads (`ExecuteCommand`, step 7) and log payloads
-// (step 8) are deliberately absent: `ExecuteCommand` carries the shared command
-// schema already defined in `control.proto`, and defining either family before
-// its implementation exists is the "cheap to add" reasoning `rollout/README.md`
-// rejects.
+// discovery/status, the provisioning transaction and live telemetry - and step
+// 7's `ExecuteCommand` response. The frozen registry in `UsbMessageType` lists
+// every type in the document because types are never reinterpreted within a
+// major version and a registry with holes invites reuse. `ExecuteCommand`'s
+// request is the shared `obduck.ctl.CommandRequest` from `control.proto`, not a
+// message of this file. Log payloads (step 8) are deliberately absent: defining
+// a family before its implementation exists is the "cheap to add" reasoning
+// `rollout/README.md` rejects.
 //
 // Rules that are not style preferences:
 //
@@ -315,4 +315,24 @@ message TelemetryEvent {
     repeated AcquisitionAge ages = 4;
     uint32 dropped_since_last = 5;
     uint32 sequence = 6;                    // wraps; gaps are expected and are not an error
+}
+
+// ---------------------------------------------------------------------------
+// 0x0050 ExecuteCommand - step 7
+// ---------------------------------------------------------------------------
+
+// The request payload is `obduck.ctl.CommandRequest` itself, whose request_id
+// equals the header's (docs/17-mvp-usb-protocol.md). It needs no wrapper: a
+// request carries no preamble.
+//
+// The response begins with the preamble like every response, so a refusal made
+// before the command was read is a valid encoding of this message. Then the
+// shared CommandResult, the one answer a command gets on either transport, and
+// for GetStatus the StatusReport, as the radio's GetStatus answers (D-077 rule
+// 11). A retry answered from the Hub's result cache is this same message,
+// byte for byte (D-082).
+message ExecuteCommandResponse {
+    ResponseStatus status = 1;
+    obduck.ctl.CommandResult result = 2;
+    obduck.ctl.StatusReport report = 3;     // GetStatus only
 }

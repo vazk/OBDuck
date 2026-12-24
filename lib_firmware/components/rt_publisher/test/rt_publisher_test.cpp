@@ -447,3 +447,127 @@ OBDUCK_TEST(a_publisher_without_a_plan_does_not_start) {
     publisher.tick(1000);
     OBDUCK_CHECK_EQ(network.pending_count(), std::size_t{0});
 }
+
+// --- stopping and restarting RT for the current boot (D-049) --------------------------------
+
+namespace {
+
+// Counts the ticks at which the source acquired something, whether or not the radio carried
+// it.
+class CountingObserver : public rt_publisher::RtObserver {
+public:
+    void on_tick(uint64_t now_us, const wire::RtGroup* acquired, std::size_t count) override {
+        (void)now_us;
+        (void)acquired;
+        if (count > 0) {
+            acquisitions = acquisitions + 1;
+        }
+    }
+    std::size_t acquisitions = 0;
+};
+
+bool says_streaming(const beacon::StatusBeacon& body) {
+    return (body.status_flags & beacon::STATUS_FLAG_STREAMING) != 0;
+}
+
+}  // namespace
+
+OBDUCK_TEST(stopping_rt_silences_the_frames_and_the_status_beacon_says_so_at_once) {
+    Air air;
+    OBDUCK_CHECK(air.publisher.start(identity_for(air.hub.config()), 0));
+    air.run(0, 300, 5);
+    OBDUCK_CHECK(air.publisher.streaming());
+    const std::size_t frames = air.listener.frames.size();
+    const std::size_t beacons = air.listener.status_beacons.size();
+    OBDUCK_CHECK(frames > 0);
+
+    air.publisher.set_streaming(false);
+    OBDUCK_CHECK(!air.publisher.streaming_requested());
+    OBDUCK_CHECK(!air.publisher.streaming());
+    air.run(305, 305, 5);
+    // The change goes out at once, not at the next one-second beacon.
+    OBDUCK_CHECK_EQ(air.listener.status_beacons.size(), beacons + 1);
+    OBDUCK_CHECK(!says_streaming(air.listener.status_beacons.back()));
+
+    air.run(310, 3000, 5);
+    OBDUCK_CHECK_EQ(air.listener.frames.size(), frames);
+    // The beacons carry on, every second, all saying stopped.
+    OBDUCK_CHECK(air.listener.status_beacons.size() >= beacons + 3);
+    OBDUCK_CHECK(air.listener.project_beacons.size() >= 3);
+    for (std::size_t index = beacons; index < air.listener.status_beacons.size(); index = index + 1) {
+        OBDUCK_CHECK(!says_streaming(air.listener.status_beacons[index]));
+        OBDUCK_CHECK_EQ(air.listener.status_beacons[index].can_mode, uint8_t{0});
+    }
+    OBDUCK_CHECK_EQ(air.publisher.counters().send_failures, 0u);
+}
+
+OBDUCK_TEST(restarting_rt_resumes_the_frames_and_the_streaming_flag) {
+    Air air;
+    OBDUCK_CHECK(air.publisher.start(identity_for(air.hub.config()), 0));
+    air.publisher.set_streaming(false);
+    air.run(0, 1000, 5);
+    OBDUCK_CHECK(air.listener.frames.empty());
+    const std::size_t beacons = air.listener.status_beacons.size();
+
+    air.publisher.set_streaming(true);
+    OBDUCK_CHECK(air.publisher.streaming());
+    air.run(1005, 2000, 5);
+    OBDUCK_CHECK(air.listener.frames.size() > 40);
+    OBDUCK_CHECK(air.listener.status_beacons.size() > beacons);
+    OBDUCK_CHECK(says_streaming(air.listener.status_beacons[beacons]));
+    // Each group comes back acquired on its cadence, not as a burst of old acquisitions.
+    for (const Listener::Frame& frame : air.listener.frames) {
+        for (const wire::RtGroup& group : frame.groups) {
+            OBDUCK_CHECK(group.age_ms < 200);
+        }
+    }
+}
+
+OBDUCK_TEST(acquisition_carries_on_while_rt_is_stopped) {
+    // The Console's view of the Hub's values is acquisition, not RT.
+    Air air;
+    CountingObserver observer;
+    air.publisher.set_observer(&observer);
+    OBDUCK_CHECK(air.publisher.start(identity_for(air.hub.config()), 0));
+    air.run(0, 995, 5);
+    const std::size_t streaming = observer.acquisitions;
+    OBDUCK_CHECK(streaming > 0);
+    air.publisher.set_streaming(false);
+    air.run(1000, 1995, 5);
+    OBDUCK_CHECK_EQ(observer.acquisitions - streaming, streaming);
+    OBDUCK_CHECK_EQ(air.listener.frames.size(), streaming);
+}
+
+OBDUCK_TEST(the_state_revision_rides_the_status_beacon_and_a_change_sends_one_at_once) {
+    Air air;
+    OBDUCK_CHECK(air.publisher.start(identity_for(air.hub.config()), 0));
+    air.run(0, 300, 5);
+    const std::size_t beacons = air.listener.status_beacons.size();
+    OBDUCK_CHECK(beacons > 0);
+    OBDUCK_CHECK_EQ(air.listener.status_beacons.back().state_revision, 0u);
+
+    air.publisher.set_state_revision(4);
+    air.run(305, 305, 5);
+    OBDUCK_CHECK_EQ(air.listener.status_beacons.size(), beacons + 1);
+    OBDUCK_CHECK_EQ(air.listener.status_beacons.back().state_revision, 4u);
+    OBDUCK_CHECK(says_streaming(air.listener.status_beacons.back()));
+
+    // Asking for what is already so sends nothing extra.
+    air.publisher.set_state_revision(4);
+    air.publisher.set_streaming(true);
+    air.run(310, 900, 5);
+    OBDUCK_CHECK_EQ(air.listener.status_beacons.size(), beacons + 1);
+}
+
+OBDUCK_TEST(a_stop_asked_for_before_start_holds_and_nothing_streams_after_start) {
+    Air air;
+    OBDUCK_CHECK(air.publisher.streaming_requested());
+    OBDUCK_CHECK(!air.publisher.streaming());
+    air.publisher.set_streaming(false);
+    OBDUCK_CHECK(air.publisher.start(identity_for(air.hub.config()), 0));
+    OBDUCK_CHECK(!air.publisher.streaming());
+    air.run(0, 500, 5);
+    OBDUCK_CHECK(air.listener.frames.empty());
+    OBDUCK_CHECK(!air.listener.status_beacons.empty());
+    OBDUCK_CHECK(!says_streaming(air.listener.status_beacons.front()));
+}

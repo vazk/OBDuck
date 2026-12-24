@@ -8,7 +8,10 @@ place the display component's canonical parser is connected to the provisioning 
 
 For the radio (MVP step 4b), `Config::on_configuration` hands the application the validated
 active bundle once, inside `start()`, before the product task can take a commit that would
-reuse its storage; `Config::status_source` supplies `GetStatus`'s live half; `telemetry()`,
+reuse its storage; `Config::status_source` supplies `GetStatus`'s live half;
+`Config::command_executor` is the Hub's domain behind `ExecuteCommand`, checked through the one
+`boot_identity::CommandTarget` the stack holds for the boot, whose nonce is the one `Hello` and
+`GetStatus` report (`command_target()`, D-082); `telemetry()`,
 `telemetry_subscribed()` and `telemetry_granted_hz()` let the Bridge, and the Hub's view of its
 own RT, publish events.
 

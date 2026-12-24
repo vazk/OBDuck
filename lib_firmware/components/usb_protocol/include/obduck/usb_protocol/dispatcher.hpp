@@ -20,6 +20,7 @@
 // are injected, which keeps this component host-testable and stops a protocol object from
 // growing a flash driver.
 
+#include "obduck/boot_identity/boot_identity.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_protocol/message_types.hpp"
 #include "obduck/usb_protocol/messages.hpp"
@@ -251,6 +252,34 @@ public:
     virtual LiveStatus live_status() const = 0;
 };
 
+// What a command did, as the Hub's domain reports it to the dispatcher (MVP-PLAN.md step 7).
+struct CommandOutcome {
+    StatusCode status = StatusCode::OK;
+    uint32_t detail_code = 0;
+    // For the operator, never a value from the request. A retry answered from the result cache
+    // carries the first MAX_RECORDED_REASON_CHARS characters of it.
+    const char* reason = "";
+    // The domain state moved. Only then does the state revision advance: a command that asks
+    // for the state the Hub is already in changes nothing, the revision included (D-064).
+    bool changed = false;
+};
+
+// How much of a reason a recorded result keeps: what is left of boot_identity's 32-byte
+// result once the fingerprint, status, detail and state revision are in it (D-082).
+constexpr std::size_t MAX_RECORDED_REASON_CHARS = 16;
+
+// The Hub's runtime state behind ExecuteCommand. The dispatcher has refused anyone but the
+// directly attached Console, checked the boot nonce and the result cache through
+// boot_identity::CommandTarget, and checked the project revision before it calls this; it
+// answers GetStatus itself. Called on the product task only.
+class CommandExecutor {
+public:
+    virtual ~CommandExecutor() = default;
+    // `state_revision` is the revision the Hub reports if this command changes something,
+    // for the executor to publish with the change (the StatusBeacon carries it).
+    virtual CommandOutcome execute(const CommandRequest& command, uint32_t state_revision) = 0;
+};
+
 struct DispatcherConfig {
     TransportOrigin origin = TransportOrigin::LOCAL_USB;
     DeviceState device;
@@ -261,12 +290,19 @@ struct DispatcherConfig {
     ConfigurationActivator* activator = nullptr;
     // Optional. Without one, GetStatus reports the boot-time state.
     const StatusSource* status_source = nullptr;
+    // Both, or ExecuteCommand is answered UNSUPPORTED as not implemented (MVP-PLAN.md step 7,
+    // D-082). The target holds this boot's nonce, the same one `device.boot_nonce` reports,
+    // and the boot-scoped result cache; it outlives every connection. A Hub has one, which
+    // the radio's ctl dispatch may share; whoever shares it serialises the calls.
+    boot_identity::CommandTarget* command_target = nullptr;
+    CommandExecutor* command_executor = nullptr;
 };
 
 // Bounded idempotency cache. docs/17-mvp-usb-protocol.md: during one USB connection the
 // device caches the bounded most-recent result for state-changing requests and returns it
 // without applying the operation again; a reused request ID with a different payload returns
-// REQUEST_ID_CONFLICT.
+// REQUEST_ID_CONFLICT. Every state-changing request but ExecuteCommand: that one is answered
+// from the CommandTarget's boot-scoped cache and never takes a slot here (D-082).
 constexpr std::size_t REQUEST_CACHE_ENTRIES = 4;
 constexpr std::size_t MAX_CACHED_RESPONSE_BYTES = 256;
 
@@ -348,6 +384,19 @@ private:
     Reply handle_abort_provision(const ValidationResult& validation);
     Reply handle_subscribe(const ValidationResult& validation);
     Reply handle_unsubscribe(const ValidationResult& validation);
+    Reply handle_execute_command(const ValidationResult& validation);
+
+    // An ExecuteCommandResponse whose preamble and CommandResult say the same thing, with the
+    // StatusReport for GetStatus. A refusal reports state revision 0.
+    Reply command_reply(uint32_t request_id, StatusCode status, uint32_t detail_code,
+                        uint32_t state_revision, const char* reason, std::size_t reason_length,
+                        const StatusReport* report);
+    // What GetStatus reports, over 0x0002 and inside ExecuteCommand alike.
+    void fill_status_report(StatusReport& report) const;
+
+    bool commands_available() const {
+        return command_target_ != nullptr && command_executor_ != nullptr;
+    }
 
     bool cache_lookup(uint32_t request_id, uint16_t message_type, uint64_t fingerprint,
                       bool& conflict_out, Reply& reply_out);
@@ -373,6 +422,8 @@ private:
     Digest* digest_ = nullptr;
     ConfigurationActivator* activator_ = nullptr;
     const StatusSource* status_source_ = nullptr;
+    boot_identity::CommandTarget* command_target_ = nullptr;
+    CommandExecutor* command_executor_ = nullptr;
 
     bool hello_completed_ = false;
     bool telemetry_subscribed_ = false;

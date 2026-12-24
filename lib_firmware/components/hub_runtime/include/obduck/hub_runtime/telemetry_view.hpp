@@ -51,6 +51,9 @@ static_assert(usb_protocol::MAX_ACQUISITION_GROUPS >= MAX_GROUPS,
 // What the view needs from the dictionary, read by product_stack's canonical parser so this
 // component never depends on gauge_ui (see telemetry_layout.hpp there).
 struct TelemetryLayout {
+    // The dictionary's one topic. ExecuteCommand's SelectTelemetryPlan names the Hub's one
+    // plan by it (docs/17); the view itself does not use it.
+    uint8_t topic_id = 0;
     // Declared acquisition groups, in the dictionary's order. An event carries an age for
     // each, including a group with no active member, which is never acquired.
     std::size_t group_count = 0;

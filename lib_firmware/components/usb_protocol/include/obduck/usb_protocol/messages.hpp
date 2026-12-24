@@ -1,10 +1,11 @@
 #pragma once
 
 // The gate-G2 payload messages from schema/usb.proto: the stable envelope's response
-// preamble, discovery/status, the provisioning transaction, and live telemetry.
+// preamble, discovery/status, the provisioning transaction, and live telemetry. And step 7's
+// ExecuteCommand: the shared obduck.ctl.CommandRequest and the ExecuteCommandResponse.
 //
-// Command payloads (step 7) and log payloads (step 8) are deliberately absent. Their type
-// numbers are in the frozen registry and the dispatcher answers UNSUPPORTED for them.
+// Log payloads (step 8) are deliberately absent. Their type numbers are in the frozen registry
+// and the dispatcher answers UNSUPPORTED for them.
 //
 // Every field is fixed size. Decoding a message allocates nothing, and a bounded field whose
 // encoded value exceeds its bound is a decode failure — never a truncation, because a
@@ -253,6 +254,57 @@ struct TelemetryEvent {
     uint32_t sequence = 0;
 };
 
+// --- ExecuteCommand (step 7) ---------------------------------------------------------------
+//
+// The request is obduck.ctl.CommandRequest from schema/control.proto, the shared command
+// schema; the response is obduck.usb.ExecuteCommandResponse. Defined here because the USB
+// endpoint encodes and decodes them; their field numbers come from the schema files.
+
+using LogLabel = pb::BoundedString<32>;
+
+// Which command a CommandRequest carries, numbered as the fields of its `command` oneof.
+enum class CommandKind : uint32_t {
+    // No command, or one this build does not know: protobuf skips a newer sender's command
+    // number, so it reads as none. Refused, never a no-op.
+    NONE = 0,
+    GET_STATUS = 10,
+    SET_STREAMING = 11,
+    SELECT_TELEMETRY_PLAN = 12,
+    START_LOG = 13,
+    STOP_LOG = 14,
+    ADD_LOG_MARKER = 15,
+    GET_LOG_STATUS = 16
+};
+
+struct CommandRequest {
+    DeviceId sender_id;             // 16 bytes, the Console's provisioned manager ID
+    uint32_t request_id = 0;        // equals the header's
+    uint32_t project_revision = 0;
+    BootNonce boot_nonce;           // 16 bytes; zero only for GetStatus
+    CommandKind kind = CommandKind::NONE;
+    bool enabled = false;           // SetStreaming
+    uint32_t plan_id = 0;           // SelectTelemetryPlan, StartLog
+    LogLabel label;                 // StartLog
+    uint32_t marker_kind = 0;       // AddLogMarker: obduck.ctl.LogMarkerKind
+};
+
+// obduck.ctl.CommandResult.
+struct CommandResult {
+    uint32_t request_id = 0;
+    uint32_t status = 0;            // StatusCode
+    uint32_t detail_code = 0;
+    uint32_t state_revision = 0;
+    HumanDetail human_detail;       // diagnostic only; logic never branches on it
+};
+
+struct ExecuteCommandResponse {
+    ResponseStatus status;
+    bool has_result = false;
+    CommandResult result;
+    bool has_report = false;        // GetStatus only
+    StatusReport report;
+};
+
 // Encoded-size budgets. Every one fits inside the 2048-byte payload cap; the largest,
 // TelemetryEvent at 16 signals and 8 groups, measures 292 bytes in the committed vector and
 // at most 521 by nanopb's own reckoning, and is given headroom here rather than sized to
@@ -263,6 +315,9 @@ constexpr std::size_t MAX_GET_STATUS_RESPONSE_ENCODED = 448;
 constexpr std::size_t MAX_PROVISION_REQUEST_ENCODED = MAX_PROVISION_CHUNK_BYTES + 64;
 constexpr std::size_t MAX_PROVISION_RESPONSE_ENCODED = 192;
 constexpr std::size_t MAX_TELEMETRY_EVENT_ENCODED = 1280;
+// nanopb's bounds are 90 and 392 bytes.
+constexpr std::size_t MAX_COMMAND_REQUEST_ENCODED = 128;
+constexpr std::size_t MAX_EXECUTE_COMMAND_RESPONSE_ENCODED = 448;
 
 // --- encode ----------------------------------------------------------------
 //
@@ -328,6 +383,12 @@ bool encode_unsubscribe_telemetry_response(const UnsubscribeTelemetryResponse& m
                                            std::size_t& length_out);
 bool encode_telemetry_event(const TelemetryEvent& message, uint8_t* out, std::size_t capacity,
                             std::size_t& length_out);
+// CommandKind::NONE encodes a request with no command, which a receiver refuses; a value that
+// is not a CommandKind fails.
+bool encode_command_request(const CommandRequest& message, uint8_t* out, std::size_t capacity,
+                            std::size_t& length_out);
+bool encode_execute_command_response(const ExecuteCommandResponse& message, uint8_t* out,
+                                     std::size_t capacity, std::size_t& length_out);
 
 // --- decode ----------------------------------------------------------------
 //
@@ -373,6 +434,12 @@ bool decode_unsubscribe_telemetry_response(const uint8_t* data, std::size_t leng
                                            UnsubscribeTelemetryResponse& message_out);
 bool decode_telemetry_event(const uint8_t* data, std::size_t length,
                             TelemetryEvent& message_out);
+// A command number this build does not know decodes as CommandKind::NONE, as an unset one
+// does; the caller refuses both.
+bool decode_command_request(const uint8_t* data, std::size_t length,
+                            CommandRequest& message_out);
+bool decode_execute_command_response(const uint8_t* data, std::size_t length,
+                                     ExecuteCommandResponse& message_out);
 
 }  // namespace usb_protocol
 }  // namespace obduck

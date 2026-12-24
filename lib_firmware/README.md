@@ -94,7 +94,7 @@ same target on Linux and macOS.
 | [`radio_runner`](components/radio_runner) | The one task that owns the radio, in one order: received frames, RT, then ctl. And the peer install that keeps the session and the link's native table together |
 | [`rt_publisher`](components/rt_publisher) | The Hub's step 4b RT from a simulated source: a dictionary's groups at their rates with their own ages, one group holdable stale, and the two beacons, over `radio_session`. Takes the dictionary as a `TopicPlan`, so the Hub links no display component |
 | [`bridge_rx`](components/bridge_rx) | The receive-only Bridge's view of that RT (D-069): the dictionary bound by the Hub's beacon, per-group freshness through `gauge_ui`'s snapshot, the Hub's clock carried unchanged, and the Console's `TelemetryEvent`. No send path |
-| [`hub_runtime`](components/hub_runtime) | The Hub's own RT as the Console's `TelemetryEvent` (D-081): an observer on the publisher that keeps each slot's newest value and each group's acquisition time, numbers groups as the dictionary does, and publishes at the subscribed rate without ever waiting. Takes the dictionary as a `TelemetryLayout` |
+| [`hub_runtime`](components/hub_runtime) | The Hub's own RT as the Console's `TelemetryEvent` (D-081): an observer on the publisher that keeps each slot's newest value and each group's acquisition time, numbers groups as the dictionary does, and publishes at the subscribed rate without ever waiting. Takes the dictionary as a `TelemetryLayout`. And `HubCommands`, the Hub's domain behind `ExecuteCommand` (D-082) |
 | [`epoch_store`](components/epoch_store) | The persisted transmit epoch over one durable cell: tri-state load, read-back after each store, forward only (D-045) |
 | [`epoch_store_nvs`](components/epoch_store_nvs) | **Device only.** The epoch's cell as one NVS key |
 | [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
@@ -102,7 +102,7 @@ same target on Linux and macOS.
 | [`wire`](components/wire) | `NetHeader` and its version gate, nonce construction, the epoch/counter sequencer, replay windows, frame protect and open |
 | [`beacon`](components/beacon) | D-046 plane `0x03` — both fixed bodies, receive verdicts, peer binding, cadence and rate limit |
 | [`boot_identity`](components/boot_identity) | D-045 `boot_nonce` validation and the duplicate-result cache |
-| [`usb_protocol`](components/usb_protocol) | The D-047 Console USB product protocol: COBS + CRC-16 framing, `UsbHeader`, ordered validation, dispatcher authority |
+| [`usb_protocol`](components/usb_protocol) | The D-047 Console USB product protocol: COBS + CRC-16 framing, `UsbHeader`, ordered validation, dispatcher authority, and `ExecuteCommand` through `boot_identity::CommandTarget` (D-082) |
 | [`usb_transport`](components/usb_transport) | The product protocol as a session over a byte stream: record reassembly, whole-reply transmit, connection edges, and the docs/17 commit-then-restart order. Its FreeRTOS pump is the device-only half |
 | [`provisioning`](components/provisioning) | The bundle's validation, the two-slot configuration store, the flash staging slot with its persistent transaction, and what a device reports about itself at boot |
 | [`provisioning_flash`](components/provisioning_flash) | **Device only.** The provisioning stores' storage interfaces over `esp_partition` |

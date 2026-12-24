@@ -15,6 +15,7 @@ idf_component_register(
     SRCS "src/product_stack.cpp" "src/topic_plan.cpp" "src/telemetry_layout.cpp"
     INCLUDE_DIRS "include"
     REQUIRES usb_transport usb_protocol provisioning provisioning_flash rt_publisher hub_runtime
+             boot_identity
     PRIV_REQUIRES gauge_ui nanopb crypto freertos heap esp_hw_support esp_app_format bootloader_support log
 )
     return()

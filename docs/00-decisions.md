@@ -2268,3 +2268,53 @@ truncated.**
 `17-mvp-usb-protocol.md` § *Live telemetry and commands* states the bound. `schema/usb.options`
 sets `max_count:16`, and both endpoints' generated code, typed bounds and tests follow it. The
 vector corpus's widest event carries 16 signals, and its over-bound case 17.
+
+## D-082 — One command cache: `ExecuteCommand` goes through `CommandTarget` only
+
+Two caches could answer a retried `ExecuteCommand`. `usb_protocol`'s dispatcher keeps, for one
+USB connection, the last four responses to state-changing requests, keyed by request ID,
+message type and a fingerprint of the payload. `boot_identity::CommandTarget` keeps sixteen
+results for one Hub boot, keyed by `(sender_id, boot_nonce, request_id)`, as D-045, D-064 and
+`17-mvp-usb-protocol.md` require. With both in the path, a retry was answered by whichever
+cache still held it. The connection's cache forgets at a cable bump, and the boot's does not.
+And the dispatcher looked its cache up before anything read the boot nonce, which
+`14-wire-format.md` forbids: a command captured before a reboot could be answered from a cache
+instead of refused. Step 7 needs `ExecuteCommand`, so it needs one answer. The owner approved
+this on 2026-12-23.
+
+**`ExecuteCommand` goes through `CommandTarget` only: the boot nonce is checked first, then the
+result cache keyed by `(sender_id, boot_nonce, request_id)`. The dispatcher's per-connection
+cache stays for every other state-changing request, the provisioning family and the telemetry
+subscription, and never sees `ExecuteCommand`.**
+
+- **One answer.** A retry is answered from one place, whether or not the cable moved.
+- **The order is the wire format's.** A stale nonce is refused before any request-ID lookup,
+  and only `CommandTarget` applies that order.
+- **The boot is the scope step 7 asks for.** Its exit wants a retry answered "including after a
+  USB reconnect during the same Hub boot". A per-connection cache cannot give that.
+- **Provisioning keeps its cache.** Its requests carry no sender and no boot nonce. Their
+  persistence across a reconnect is the transaction ID, and the per-connection cache suits
+  them.
+
+What going through `CommandTarget` means in detail:
+
+- **A reused request ID is still `REQUEST_ID_CONFLICT`.** `CommandTarget` keys on no payload, so
+  the recorded result carries a fingerprint of the request, and a different payload under the
+  same key is a conflict, not a replay. Like the cache itself, this holds while the entry is
+  held (D-064). A conflict never overwrites the record it collided with.
+- **A replay is the recorded response, byte for byte.** A recorded result is 32 bytes. It
+  holds the status, the detail code, the state revision and up to 16 characters of
+  `human_detail`, from which the response is rebuilt.
+- **`GetStatus` keeps its bootstrap exception inside `ExecuteCommand`.** It is
+  `CommandTarget`'s zero-nonce class, never recorded, and answered with the `StatusReport` that
+  product-protocol `GetStatus` and the radio give (D-077 rule 11). `ExecuteCommand` carries all
+  seven commands of step 7's operation set. Every one but `GetStatus` names the current nonce,
+  `GetLogStatus` included, which is a query and is not recorded.
+- **The same refusals as the radio.** A zero or stale nonce is `WRONG_STATE` and a target with
+  no boot identity is `INTERNAL_ERROR`, as `ctl_dispatch` answers them. A refusal reports
+  state revision 0.
+
+`17-mvp-usb-protocol.md` § *Request, response, and event rules* and § *Live telemetry and
+commands* are rewritten to say which cache each request uses, what `ExecuteCommand` carries and
+in what order it is checked. `schema/usb.proto` gains `ExecuteCommandResponse`: the response
+preamble, the shared `CommandResult`, and the `StatusReport` for `GetStatus`.
