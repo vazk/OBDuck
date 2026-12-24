@@ -336,7 +336,8 @@ The Hub checks an `ExecuteCommand` in this order. A refusal at any step changes 
 
 1. Authority, before the payload is read. A radio-facing dispatcher refuses it
    `PERMISSION_DENIED` (`LOCAL_USB_ONLY`), a Gauge is refused `PERMISSION_DENIED`
-   (`GAUGE_MAY_NOT_MUTATE`), and a Console that has not finished `Hello` gets `WRONG_STATE`.
+   (`GAUGE_MAY_NOT_MUTATE`), and a Console that has not finished `Hello` gets `WRONG_STATE`
+   (`HELLO_REQUIRED`).
 2. The payload. One that does not decode, or whose `request_id` is not the header's, is
    `INVALID_ARGUMENT` (`MALFORMED_PAYLOAD`). No command is `UNSUPPORTED`
    (`UNKNOWN_MESSAGE_TYPE`), never a no-op. A `sender_id` or `boot_nonce` that is not 16 bytes
@@ -348,7 +349,13 @@ The Hub checks an `ExecuteCommand` in this order. A refusal at any step changes 
 5. The project revision. A command other than `GetStatus` whose `project_revision` is not the
    active one is `WRONG_STATE`.
 6. The command runs and its result is recorded. `GetStatus` and `GetLogStatus` change nothing
-   and are not recorded.
+   and are not recorded. Only a command that ran is recorded: a refusal at steps 1 to 5 is not.
+
+The refusals of steps 3 to 5 carry detail `NONE`. A refusal at step 1 is answered by the
+preamble alone, as every type's dispatcher refusal is. From step 2 on, the preamble and the
+`CommandResult` carry the same status and detail code, and the result adds the header's
+`request_id` and the state revision. A `GetStatus` that succeeds adds the `StatusReport`
+(D-083).
 
 The state revision advances only when a command changed state, and a refusal reports 0. In MVP
 the Hub holds one telemetry plan, the one its dictionary defines, and its `plan_id` is the
@@ -421,7 +428,8 @@ allocation.
 
 ### Step 7 — commands
 
-1. Wire-format vector class 9: command authority and boot identity in both endpoints.
+1. Wire-format vector class 9: command authority and boot identity in both endpoints,
+   [`../schema/testvectors/command_authority_v1.json`](../schema/testvectors/command_authority_v1.json).
 2. Duplicate `ExecuteCommand` with identical payload versus `REQUEST_ID_CONFLICT`, including
    retry across a USB disconnect/reconnect during one Hub boot.
 3. Every runtime/logging mutation refused for an authenticated Gauge identity, including with

@@ -681,6 +681,24 @@ the window and `NACK`.
   answered by a `CommandResult` whose `status` says why.
 - **The sender.** Over the radio, `CommandRequest.sender_id` must equal the device ID of the
   peer the frame authenticated as, or the request is refused `PERMISSION_DENIED`.
+- **Command refusals.** A radio `CommandResult` uses the status and detail registries of
+  [`17-mvp-usb-protocol.md`](17-mvp-usb-protocol.md), so one operation has one answer on both
+  transports. The receiver checks the sender, then the command, then the request ID, then the
+  boot nonce, and reports state revision 0 with every refusal (D-083):
+
+  | Request over the radio | Status | Detail |
+  |---|---|---|
+  | `sender_id` not 16 bytes, or not the authenticated peer's device ID | `PERMISSION_DENIED` | `INVALID_IDENTIFIER` |
+  | No command set | `UNSUPPORTED` | `UNKNOWN_MESSAGE_TYPE` |
+  | `GetLogStatus`, in MVP | `UNSUPPORTED` | `NOT_IMPLEMENTED_IN_THIS_BUILD` |
+  | Any other command but `GetStatus` | `PERMISSION_DENIED` | `LOCAL_USB_ONLY` |
+  | A zero request ID | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+  | A `boot_nonce` not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` |
+  | A target with no boot identity | `INTERNAL_ERROR` | `NONE` |
+  | A nonce neither zero nor the current one | `WRONG_STATE` | `NONE` |
+
+  In MVP no radio peer may mutate Hub state, whatever its role, so local-only is decided before
+  role: a Gauge's mutation is `LOCAL_USB_ONLY` here, and `GAUGE_MAY_NOT_MUTATE` only over USB.
 
 ### One typed object-transfer protocol
 
@@ -894,6 +912,7 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
    mutation rejected; its current-nonce mutation accepted; its stale nonce rejected after
    target reboot; a retry within a boot answered from the result cache; the cache cleared
    across boot identities; and a cache miss that re-executes with no state change (D-064).
+   [`../schema/testvectors/command_authority_v1.json`](../schema/testvectors/command_authority_v1.json).
 10. **Administrator/control envelopes** — an A challenge plus roster mutation, and a Console
    runtime command plus target boot nonce → exact ciphertext/tag and accept/reject results for
    replay, wrong authority, wrong boot, wrong revision, expiry/deadline, and mutation.

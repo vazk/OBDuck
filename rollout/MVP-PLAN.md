@@ -590,7 +590,9 @@ stopping and restarting and a truthful streaming flag; SelectTelemetryPlan; and 
 which answer `WRONG_STATE` until storage exists. A retry returns the recorded result byte for byte,
 also after a reconnect, and a stale nonce is refused before the cache. The radio half, a Gauge's
 GetStatus and its refused mutations, is `ctl_dispatch`, not yet on a board. Not met:
-- wire-format class 9, which does not exist in `schema/testvectors` and must be written;
+- wire-format class 9 in both endpoints. The corpus is written,
+  [`command_authority_v1.json`](../schema/testvectors/command_authority_v1.json), and D-083 settled
+  the two answers it found unstated; neither the firmware nor the Console runs it yet;
 - the Console's command client;
 - fuzzing the command payloads;
 - nine encrypted peers on the Hub.

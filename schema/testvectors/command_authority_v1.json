@@ -1,0 +1,3429 @@
+{
+  "spec": "OBDuck wire-format class 9: command authority and boot identity v1",
+  "source": "docs/14-wire-format.md § Test vectors item 9 and § CTL plane; docs/17-mvp-usb-protocol.md § Live telemetry and commands and § Step 7 — commands; D-045, D-064, D-077 rules 11 and 12, D-082, D-083",
+  "note": "Every expectation is written from the documents, not from an endpoint. payload_hex and response_hex are produced by `protoc --encode` from the step's protoc_text, except where payload_note says how the bytes were built by hand. Reproduce a payload with: protoc --proto_path=schema --encode=obduck.ctl.CommandRequest schema/control.proto < <protoc_text>, and a response with --encode=obduck.usb.ExecuteCommandResponse schema/usb.proto.",
+  "how_to_run": {
+    "scenarios": "Each scenario starts from a fresh target and runs its steps in order. `boot` starts the Hub with the named nonce from `fixture.boot_nonces`; null means the boot's random draw failed. Every boot clears the result cache, ends any USB connection, starts RT (a valid project is active) with logging stopped, and starts at `fixture.boot_state_revision`. `hello` completes Hello on the current USB connection. `reconnect` ends the USB connection and opens a new one in the same boot.",
+    "requests": "A local_usb request is an ExecuteCommand record whose header request ID is `header_request_id` and whose payload is `payload_hex`, from the peer named by `peer`. A radio request is `payload_hex` as the body of a non-critical CtlEnvelope of type 3, COMMAND_REQUEST, from an authenticated pairwise peer whose device ID is fixture.gauge_device_id.",
+    "firmware": "Firmware C/C++ runs every step against its real dispatchers: local_usb steps through the USB product dispatcher and CommandTarget, radio steps through ctl_dispatch. It compares the response's fields, ignoring human_detail, and checks `state_after` against the Hub's streaming flag, logging flag and state revision. `same_response_as` means byte for byte the response recorded at that earlier step.",
+    "console": "Console TypeScript runs the local_usb steps. Where `console_builds` is true, its command encoder must produce exactly payload_hex from `command`, with the header request ID equal to command.request_id. Where it is false and `command` is not null, its encoder must refuse to build that command. It must decode every response_hex into the step's status, detail_code, result and report.",
+    "reports": "`report` lists the StatusReport fields this corpus fixes. A firmware report carries others as well (project and device IDs, dictionary hash, uptime); they are not compared here."
+  },
+  "fixture": {
+    "console_sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "gauge_device_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+    "active_project_revision": 2,
+    "active_plan_id": 1,
+    "boot_nonces": {
+      "boot_1": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+      "boot_2": "9e8d7c6b5a49382716f5e4d3c2b1a0ff"
+    },
+    "boot_state_revision": 4,
+    "result_cache_entries": 16
+  },
+  "scenarios": [
+    {
+      "name": "get_status_is_the_zero_nonce_bootstrap",
+      "description": "GetStatus inside ExecuteCommand needs no known nonce, returns the current one, is never recorded and is exempt from the project-revision check. Another boot's nonce is still refused: the bootstrap grants one wildcard, zero.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "zero_nonce",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1000280772,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1000280772,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1000280772\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c4a5fcdc0318022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1000280772,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1000280772 state_revision: 4 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 4 streaming: true }",
+            "response_hex": "0a00120808c4a5fcdc0320041a18180220042a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e53801"
+          }
+        },
+        {
+          "op": "request",
+          "name": "current_nonce",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2382485410,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2382485410,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2382485410\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a2af87f008180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2382485410,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2382485410 state_revision: 4 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 4 streaming: true }",
+            "response_hex": "0a00120808a2af87f00820041a18180220042a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e53801"
+          }
+        },
+        {
+          "op": "request",
+          "name": "same_request_id_other_payload",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1000280772,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1000280772,
+            "project_revision": 9,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1000280772\nproject_revision: 9\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c4a5fcdc0318092210000000000000000000000000000000005200",
+          "console_builds": true,
+          "note": "Not REQUEST_ID_CONFLICT: GetStatus is never recorded. Revision 9 is not the active one, and GetStatus is the one command step 5 does not check.",
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1000280772,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1000280772 state_revision: 4 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 4 streaming: true }",
+            "response_hex": "0a00120808c4a5fcdc0320041a18180220042a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e53801"
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_boots_nonce",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1550454577,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1550454577,
+            "project_revision": 2,
+            "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1550454577\nproject_revision: 2\nboot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b19ea8e305180222109e8d7c6b5a49382716f5e4d3c2b1a0ff5200",
+          "console_builds": true,
+          "note": "docs/17 step 3: another boot's nonce is WRONG_STATE, on any command.",
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1550454577,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 1550454577 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808b19ea8e3051003"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_console_mutation_needs_the_current_nonce",
+      "description": "An authorized Console's zero-nonce mutation is refused and changes nothing; the same request with the current nonce is accepted and applied once. Status stays available while RT is stopped.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "zero_nonce_refused",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3523953897,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3523953897,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3523953897\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e989ad900d18022210000000000000000000000000000000005a00",
+          "console_builds": false,
+          "note": "The Console never builds a command other than GetStatus with the wildcard (docs/14); these bytes are the runner's.",
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3523953897,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 3523953897 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808e989ad900d1003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "current_nonce_accepted",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3523953897,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3523953897,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3523953897\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e989ad900d180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "Same request ID as the refusal: a refusal is never recorded.",
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3523953897,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 3523953897 state_revision: 5 }",
+            "response_hex": "0a00120808e989ad900d2005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "status_while_stopped",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 528257974,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 528257974,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 528257974\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b6a7f2fb0118022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 528257974,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 5,
+              "streaming": false,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 528257974 state_revision: 5 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 5 }",
+            "response_hex": "0a00120808b6a7f2fb0120051a16180220052a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_stale_nonce_is_refused_after_a_reboot",
+      "description": "A command captured before the Hub rebooted is refused on its stale nonce, before any cache lookup, and changes nothing. The reboot resumes RT on its own with logging stopped, and the same request ID is free in the new boot.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2766297101,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2766297101,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2766297101\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108db089a70a180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2766297101,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2766297101 state_revision: 5 }",
+            "response_hex": "0a001208088db089a70a2005"
+          }
+        },
+        {
+          "op": "boot",
+          "boot": "boot_2",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          },
+          "note": "A reboot also ends the USB connection, so Hello comes again."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "captured_command_replayed",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2766297101,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2766297101,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2766297101\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108db089a70a180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "The exact bytes of stop_streaming. Neither applied nor answered from a cache.",
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2766297101,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 2766297101 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a0208031208088db089a70a1003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "status_after_reboot",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1830404222,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1830404222,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1830404222\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fe80e7e80618022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1830404222,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": {
+              "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1830404222 state_revision: 4 }\nreport { boot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\" project_revision: 2 state_revision: 4 streaming: true }",
+            "response_hex": "0a00120808fe80e7e80620041a18180220042a109e8d7c6b5a49382716f5e4d3c2b1a0ff3801"
+          }
+        },
+        {
+          "op": "request",
+          "name": "same_request_id_new_nonce",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2766297101,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2766297101,
+            "project_revision": 2,
+            "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2766297101\nproject_revision: 2\nboot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108db089a70a180222109e8d7c6b5a49382716f5e4d3c2b1a0ff5a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2766297101,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2766297101 state_revision: 5 }",
+            "response_hex": "0a001208088db089a70a2005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_retry_is_answered_from_the_cache",
+      "description": "A retry within one boot returns the recorded response byte for byte and is not applied again: streaming stays where a later command put it.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 4035140123,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 4035140123,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 4035140123\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90109bb48d840f180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 4035140123,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 4035140123 state_revision: 5 }",
+            "response_hex": "0a001208089bb48d840f2005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "start_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 666166985,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 666166985,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": true
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 666166985\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c9cdd3bd02180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 666166985,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 6
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 666166985 state_revision: 6 }",
+            "response_hex": "0a00120808c9cdd3bd022006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 4035140123,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 4035140123,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 4035140123\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90109bb48d840f180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 4035140123,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            },
+            "same_response_as": "stop_streaming",
+            "response_protoc_text": "status {}\nresult { request_id: 4035140123 state_revision: 5 }",
+            "response_hex": "0a001208089bb48d840f2005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_retry_survives_a_reconnect",
+      "description": "The result cache belongs to the boot, not the USB connection (D-082): a retry after a cable bump is still answered from it.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2478899839,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2478899839,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2478899839\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ff84849e09180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2478899839,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2478899839 state_revision: 5 }",
+            "response_hex": "0a00120808ff84849e092005"
+          }
+        },
+        {
+          "op": "reconnect"
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "start_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1247645203,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1247645203,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": true
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1247645203\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010939cf6d204180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1247645203,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 6
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1247645203 state_revision: 6 }",
+            "response_hex": "0a00120808939cf6d2042006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2478899839,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2478899839,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2478899839\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ff84849e09180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2478899839,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            },
+            "same_response_as": "stop_streaming",
+            "response_protoc_text": "status {}\nresult { request_id: 2478899839 state_revision: 5 }",
+            "response_hex": "0a00120808ff84849e092005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_reused_request_id_with_another_payload_conflicts",
+      "description": "Another payload under a recorded key is REQUEST_ID_CONFLICT, changes nothing, and does not overwrite the record it collided with.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3371264800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3371264800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3371264800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a0d6c5c70c180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3371264800,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 3371264800 state_revision: 5 }",
+            "response_hex": "0a00120808a0d6c5c70c2005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "conflicting_payload",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3371264800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3371264800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": true
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3371264800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a0d6c5c70c180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
+          "console_builds": true,
+          "expect": {
+            "status": 9,
+            "status_name": "REQUEST_ID_CONFLICT",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3371264800,
+              "status": 9,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_REQUEST_ID_CONFLICT }\nresult { request_id: 3371264800 status: STATUS_CODE_REQUEST_ID_CONFLICT }",
+            "response_hex": "0a020809120808a0d6c5c70c1009"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3371264800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3371264800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3371264800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a0d6c5c70c180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3371264800,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "same_response_as": "stop_streaming",
+            "response_protoc_text": "status {}\nresult { request_id: 3371264800 state_revision: 5 }",
+            "response_hex": "0a00120808a0d6c5c70c2005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the_cache_is_cleared_at_boot",
+      "description": "The runner forces the second boot to draw the first boot's nonce, which a real 16-byte random draw never does, so the only thing that can stop the retry being answered from the old record is the clear at boot. The retry executes again.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 244989271,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 244989271,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 244989271\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d7fae874180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 244989271,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 244989271 state_revision: 5 }",
+            "response_hex": "0a00120708d7fae8742005"
+          }
+        },
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          },
+          "note": "Forced: the same nonce as the boot before."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "retry_after_reboot",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 244989271,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 244989271,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 244989271\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d7fae874180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "Executed, not replayed: streaming goes off again. A replay would leave it on.",
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 244989271,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 244989271 state_revision: 5 }",
+            "response_hex": "0a00120708d7fae8742005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_cache_miss_executes_again_and_changes_nothing",
+      "description": "Sixteen recorded results evict the first entry from a sixteen-entry cache (D-082). Its retry executes again, and because every command is idempotent by domain state (D-064) nothing changes. Selecting the active plan is recorded and changes nothing, which makes it the filler.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3072741288,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3072741288,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3072741288\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a89f99b90b180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3072741288,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 3072741288 state_revision: 5 }",
+            "response_hex": "0a00120808a89f99b90b2005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_01",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1373675521,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1373675521,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1373675521\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901081c0828f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1373675521,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1373675521 state_revision: 5 }",
+            "response_hex": "0a0012080881c0828f052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_02",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1390518552,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1390518552,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1390518552\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901098c2869705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1390518552,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1390518552 state_revision: 5 }",
+            "response_hex": "0a0012080898c28697052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_03",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1407361583,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1407361583,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1407361583\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010afc48a9f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1407361583,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1407361583 state_revision: 5 }",
+            "response_hex": "0a00120808afc48a9f052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_04",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1424204614,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1424204614,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1424204614\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c6c68ea705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1424204614,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1424204614 state_revision: 5 }",
+            "response_hex": "0a00120808c6c68ea7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_05",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1441047645,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1441047645,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1441047645\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ddc892af05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1441047645,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1441047645 state_revision: 5 }",
+            "response_hex": "0a00120808ddc892af052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_06",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1457890676,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1457890676,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1457890676\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f4ca96b705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1457890676,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1457890676 state_revision: 5 }",
+            "response_hex": "0a00120808f4ca96b7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_07",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1474733707,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1474733707,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1474733707\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108bcd9abf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1474733707,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1474733707 state_revision: 5 }",
+            "response_hex": "0a001208088bcd9abf052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_08",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1491576738,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1491576738,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1491576738\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a2cf9ec705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1491576738,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1491576738 state_revision: 5 }",
+            "response_hex": "0a00120808a2cf9ec7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_09",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1508419769,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1508419769,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1508419769\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9d1a2cf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1508419769,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1508419769 state_revision: 5 }",
+            "response_hex": "0a00120808b9d1a2cf052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_10",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1525262800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1525262800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1525262800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d0d3a6d705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1525262800,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1525262800 state_revision: 5 }",
+            "response_hex": "0a00120808d0d3a6d7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_11",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1542105831,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1542105831,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1542105831\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e7d5aadf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1542105831,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1542105831 state_revision: 5 }",
+            "response_hex": "0a00120808e7d5aadf052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_12",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1558948862,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1558948862,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1558948862\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fed7aee705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1558948862,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1558948862 state_revision: 5 }",
+            "response_hex": "0a00120808fed7aee7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_13",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1575791893,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1575791893,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1575791893\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901095dab2ef05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1575791893,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1575791893 state_revision: 5 }",
+            "response_hex": "0a0012080895dab2ef052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_14",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1592634924,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1592634924,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1592634924\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010acdcb6f705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1592634924,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1592634924 state_revision: 5 }",
+            "response_hex": "0a00120808acdcb6f7052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_15",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1609477955,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1609477955,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1609477955\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c3debaff05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1609477955,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1609477955 state_revision: 5 }",
+            "response_hex": "0a00120808c3debaff052005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_16",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1626320986,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1626320986,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1626320986\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010dae0be8706180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1626320986,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1626320986 state_revision: 5 }",
+            "response_hex": "0a00120808dae0be87062005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3072741288,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3072741288,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3072741288\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a89f99b90b180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "Whether the cache still held it or not, the answer and the state are the same.",
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3072741288,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 3072741288 state_revision: 5 }",
+            "response_hex": "0a00120808a89f99b90b2005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_stale_project_revision_is_refused_and_not_recorded",
+      "description": "A mutation composed against another project revision is WRONG_STATE. It is a refusal, so it changes nothing, the result cache included: docs/17 records only a command that ran.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "older_revision",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1899021790,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1899021790,
+            "project_revision": 1,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1899021790\nproject_revision: 1\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010de8bc38907180122103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1899021790,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 1899021790 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808de8bc389071003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "newer_revision",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3831208450,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3831208450,
+            "project_revision": 3,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3831208450\nproject_revision: 3\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901082b4eea20e180322103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3831208450,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 3831208450 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a02080312080882b4eea20e1003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "same_request_id_active_revision",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1899021790,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1899021790,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1899021790\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010de8bc38907180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "Not REQUEST_ID_CONFLICT: the refusal was not recorded.",
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1899021790,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1899021790 state_revision: 5 }",
+            "response_hex": "0a00120808de8bc389072005"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the_zero_nonce_is_refused_on_every_command_but_get_status",
+      "description": "No command but GetStatus accepts the wildcard, GetLogStatus included (D-082).",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "set_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 747106637,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 747106637,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 747106637\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010cde29fe40218022210000000000000000000000000000000005a00",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 747106637,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 747106637 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808cde29fe4021003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_telemetry_plan",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2245201514,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2245201514,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2245201514\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ea9cccae08180222100000000000000000000000000000000062020801",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2245201514,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 2245201514 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808ea9cccae081003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "start_log",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 430360563,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 430360563,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "start_log",
+            "args": {
+              "plan_id": 1,
+              "label": "bench"
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 430360563\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nstart_log { plan_id: 1 label: \"bench\" }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f38f9bcd0118022210000000000000000000000000000000006a090801120562656e6368",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 430360563,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 430360563 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808f38f9bcd011003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "stop_log",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3679330437,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3679330437,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "stop_log",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3679330437\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nstop_log {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901085c1b8da0d18022210000000000000000000000000000000007200",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3679330437,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 3679330437 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a02080312080885c1b8da0d1003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "add_log_marker",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1863029186,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1863029186,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "add_log_marker",
+            "args": {
+              "kind": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1863029186\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nadd_log_marker { kind: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c2a3aef80618022210000000000000000000000000000000007a020801",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1863029186,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 1863029186 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808c2a3aef8061003"
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_log_status",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2837806644,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2837806644,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_log_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2837806644\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_log_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b4fc95c90a1802221000000000000000000000000000000000820100",
+          "console_builds": false,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2837806644,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE }\nresult { request_id: 2837806644 status: STATUS_CODE_WRONG_STATE }",
+            "response_hex": "0a020803120808b4fc95c90a1003"
+          }
+        }
+      ]
+    },
+    {
+      "name": "refused_before_the_payload_is_read",
+      "description": "docs/17 step 1: authority and the Hello gate are decided before the payload is read, so the refusal carries the preamble only (D-083), even for GetStatus.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "name": "mutation_before_hello",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1049415865,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1049415865,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1049415865\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9a1b3f403180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 5,
+            "detail_name": "HELLO_REQUIRED",
+            "result": null,
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE detail_code: 5 }",
+            "response_hex": "0a0408031005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status_before_hello",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3228658255,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3228658255,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3228658255\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010cfd4c5830c18022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 5,
+            "detail_name": "HELLO_REQUIRED",
+            "result": null,
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE detail_code: 5 }",
+            "response_hex": "0a0408031005"
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "gauge_get_status_over_usb",
+          "origin": "local_usb",
+          "peer": "gauge",
+          "header_request_id": 1000280772,
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 1000280772,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 1000280772\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010c4a5fcdc0318022210000000000000000000000000000000005200",
+          "console_builds": false,
+          "note": "ExecuteCommand is a Hub mutation type, so a Gauge is refused it whole, before anyone reads that this one only asks for status (D-048).",
+          "expect": {
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 2,
+            "detail_name": "GAUGE_MAY_NOT_MUTATE",
+            "result": null,
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_PERMISSION_DENIED detail_code: 2 }",
+            "response_hex": "0a0408041002"
+          }
+        },
+        {
+          "op": "request",
+          "name": "gauge_mutation_over_usb",
+          "origin": "local_usb",
+          "peer": "gauge",
+          "header_request_id": 2382485410,
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2382485410,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2382485410\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010a2af87f008180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": false,
+          "expect": {
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 2,
+            "detail_name": "GAUGE_MAY_NOT_MUTATE",
+            "result": null,
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_PERMISSION_DENIED detail_code: 2 }",
+            "response_hex": "0a0408041002"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_malformed_payload_changes_nothing",
+      "description": "docs/17 step 2. Each payload has exactly one fault. From step 2 on the preamble and the CommandResult carry the same status and detail, and the result names the header's request ID (D-083).",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "truncated",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1550454577,
+          "command": null,
+          "payload_hex": "0a10a1b2c3d4e5f60718",
+          "payload_note": "The first ten bytes of a valid SetStreaming: sender_id claims sixteen bytes and carries eight.",
+          "console_builds": false,
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 1550454577,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }\nresult { request_id: 1550454577 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }",
+            "response_hex": "0a0408011006120a08b19ea8e30510011806"
+          }
+        },
+        {
+          "op": "request",
+          "name": "sender_id_over_bound",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3523953897,
+          "command": null,
+          "payload_hex": "0a11a1b2c3d4e5f60718293a4b5c6d7e8f900110e989ad900d180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "payload_note": "A 17-byte sender_id against a 16-byte bound does not decode: rejected, never truncated.",
+          "console_builds": false,
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 3523953897,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }\nresult { request_id: 3523953897 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }",
+            "response_hex": "0a0408011006120a08e989ad900d10011806"
+          }
+        },
+        {
+          "op": "request",
+          "name": "request_id_with_the_wrong_wire_type",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 528257974,
+          "command": null,
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901204b6937c1f180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "payload_note": "Field 2, request_id, sent length-delimited instead of as a varint. A known field with the wrong wire type is refused, not skipped (D-053).",
+          "console_builds": false,
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 528257974,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }\nresult { request_id: 528257974 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }",
+            "response_hex": "0a0408011006120a08b6a7f2fb0110011806"
+          }
+        },
+        {
+          "op": "request",
+          "name": "request_id_not_the_headers",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1830404222,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2766297101,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2766297101\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108db089a70a180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": false,
+          "note": "One operation, one idempotency identity. The result names the header's ID.",
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 1830404222,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }\nresult { request_id: 1830404222 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 6 }",
+            "response_hex": "0a0408011006120a08fe80e7e80610011806"
+          }
+        },
+        {
+          "op": "request",
+          "name": "no_command",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 4035140123,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 4035140123,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": null,
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 4035140123\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90109bb48d840f180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+          "console_builds": false,
+          "note": "An unset command is refused, never a no-op.",
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 22,
+            "detail_name": "UNKNOWN_MESSAGE_TYPE",
+            "result": {
+              "request_id": 4035140123,
+              "status": 2,
+              "detail_code": 22,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 22 }\nresult { request_id: 4035140123 status: STATUS_CODE_UNSUPPORTED detail_code: 22 }",
+            "response_hex": "0a0408021016120a089bb48d840f10021816"
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_newer_senders_command",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 666166985,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 666166985,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": null,
+            "args": {}
+          },
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c9cdd3bd02180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e58a0100",
+          "payload_note": "The four header fields, then field 17 as an empty message: a command this schema does not have. It decodes with no command set.",
+          "console_builds": false,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 22,
+            "detail_name": "UNKNOWN_MESSAGE_TYPE",
+            "result": {
+              "request_id": 666166985,
+              "status": 2,
+              "detail_code": 22,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 22 }\nresult { request_id: 666166985 status: STATUS_CODE_UNSUPPORTED detail_code: 22 }",
+            "response_hex": "0a0408021016120a08c9cdd3bd0210021816"
+          }
+        },
+        {
+          "op": "request",
+          "name": "sender_id_short",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2478899839,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f",
+            "request_id": 2478899839,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\"\nrequest_id: 2478899839\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a0fa1b2c3d4e5f60718293a4b5c6d7e8f10ff84849e09180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": false,
+          "note": "Fifteen bytes are never padded to sixteen.",
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 2478899839,
+              "status": 1,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }\nresult { request_id: 2478899839 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }",
+            "response_hex": "0a0408011015120a08ff84849e0910011815"
+          }
+        },
+        {
+          "op": "request",
+          "name": "boot_nonce_short",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1247645203,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1247645203,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1247645203\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010939cf6d2041802220f3c1f8e2a9b4d7065c2e1f0a9b8c7d65a00",
+          "console_builds": false,
+          "note": "Padded, a short nonce would be a different nonce, or with zeros the wildcard.",
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 1247645203,
+              "status": 1,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }\nresult { request_id: 1247645203 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }",
+            "response_hex": "0a0408011015120a08939cf6d20410011815"
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status_without_a_nonce",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3371264800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3371264800,
+            "project_revision": 2,
+            "boot_nonce": "",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3371264800\nproject_revision: 2\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a0d6c5c70c18025200",
+          "console_builds": false,
+          "note": "The wildcard is sixteen zero bytes. An absent nonce is not it.",
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 3371264800,
+              "status": 1,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }\nresult { request_id: 3371264800 status: STATUS_CODE_INVALID_ARGUMENT detail_code: 21 }",
+            "response_hex": "0a0408011015120a08a0d6c5c70c10011815"
+          }
+        },
+        {
+          "op": "request",
+          "name": "status_unchanged",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 244989271,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 244989271,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 244989271\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d7fae87418022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 244989271,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 244989271 state_revision: 4 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 4 streaming: true }",
+            "response_hex": "0a00120708d7fae87420041a18180220042a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e53801"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_hub_without_a_boot_identity_accepts_no_command",
+      "description": "If secure random generation failed, the Hub has no boot nonce. It answers INTERNAL_ERROR to every command, GetStatus included, because the value GetStatus exists to return does not exist.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": null,
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          },
+          "note": "The boot's random draw fails; the runner makes it so."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "get_status",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3072741288,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3072741288,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3072741288\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a89f99b90b18022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 11,
+            "status_name": "INTERNAL_ERROR",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 3072741288,
+              "status": 11,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\nresult { request_id: 3072741288 status: STATUS_CODE_INTERNAL_ERROR }",
+            "response_hex": "0a02080b120808a89f99b90b100b"
+          }
+        },
+        {
+          "op": "request",
+          "name": "mutation",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1899021790,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1899021790,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1899021790\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010de8bc38907180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "note": "boot_1's nonce: whatever the Console last knew.",
+          "expect": {
+            "status": 11,
+            "status_name": "INTERNAL_ERROR",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1899021790,
+              "status": 11,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\nresult { request_id: 1899021790 status: STATUS_CODE_INTERNAL_ERROR }",
+            "response_hex": "0a02080b120808de8bc38907100b"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_gauge_may_not_mutate_over_the_radio",
+      "description": "An authenticated Gauge may read pairwise status. Every runtime and logging mutation it sends is refused, even with the current nonce, the active revision and a fresh request ID, and nothing changes. The radio refuses a mutation LOCAL_USB_ONLY: local-only is decided before role (D-083).",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 3831208450,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 3831208450\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001082b4eea20e18022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "set_streaming",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 747106637,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 747106637\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010cde29fe402180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 747106637,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_telemetry_plan",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2245201514,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2245201514\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010ea9cccae08180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 2245201514,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "start_log",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 430360563,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "start_log",
+            "args": {
+              "plan_id": 1,
+              "label": "bench"
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 430360563\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nstart_log { plan_id: 1 label: \"bench\" }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010f38f9bcd01180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e56a090801120562656e6368",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 430360563,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "stop_log",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 3679330437,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "stop_log",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 3679330437\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nstop_log {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001085c1b8da0d180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e57200",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 3679330437,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "add_log_marker",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 1863029186,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "add_log_marker",
+            "args": {
+              "kind": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 1863029186\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nadd_log_marker { kind: 1 }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010c2a3aef806180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e57a020801",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 1863029186,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "status_unchanged",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2837806644,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2837806644\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010b4fc95c90a180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_radio_sender_id_names_only_the_authenticated_peer",
+      "description": "D-077 rule 12: over the radio, sender_id must be the device ID the frame authenticated as. A Gauge cannot name the Console, and fifteen bytes of its own ID, which zero-filled would equal it, are not its ID.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "name": "gauge_names_the_console",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1049415865,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1049415865\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9a1b3f40318022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 1049415865,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "gauge_names_the_console_to_mutate",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3228658255,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3228658255\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010cfd4c5830c180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 3228658255,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "fifteen_bytes_of_its_own_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a3",
+            "request_id": 1000280772,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\"\nrequest_id: 1000280772\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a0f6b7c8d9e0f1a2b3c4d5e6f708192a310c4a5fcdc0318022210000000000000000000000000000000005200",
+          "note": "The Gauge's ID ends in 0x00 so that a zero-filled 15-byte copy would match.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 1000280772,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "radio_get_status_checks",
+      "description": "GetStatus over the radio keeps the same nonce rules as over USB, and refuses a zero request ID and a missing nonce. GetLogStatus is not served over the radio in MVP (D-083).",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "name": "current_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2382485410,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2382485410\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010a2af87f008180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_boots_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 1550454577,
+            "project_revision": 2,
+            "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 1550454577\nproject_revision: 2\nboot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010b19ea8e305180222109e8d7c6b5a49382716f5e4d3c2b1a0ff5200",
+          "expect": {
+            "reply": "command_result",
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1550454577,
+              "status": 3,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30018022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "no_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 3523953897,
+            "project_revision": 2,
+            "boot_nonce": "",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 3523953897\nproject_revision: 2\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010e989ad900d18025200",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 3523953897,
+              "status": 1,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_log_status",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 528257974,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_log_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 528257974\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_log_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010b6a7f2fb01180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5820100",
+          "expect": {
+            "reply": "command_result",
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 528257974,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

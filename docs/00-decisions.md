@@ -2318,3 +2318,55 @@ What going through `CommandTarget` means in detail:
 commands* are rewritten to say which cache each request uses, what `ExecuteCommand` carries and
 in what order it is checked. `schema/usb.proto` gains `ExecuteCommandResponse`: the response
 preamble, the shared `CommandResult`, and the `StatusReport` for `GetStatus`.
+
+## D-083 — What a command's answer carries, on USB and over the radio
+
+Writing wire-format class 9 from the documents found two things the code decides and the documents
+do not. `17-mvp-usb-protocol.md` says an `ExecuteCommandResponse` holds the response preamble, a
+`CommandResult` and, for `GetStatus`, a `StatusReport`, but not which of them a refusal fills, and
+the Console's decoder needs to know. `14-wire-format.md` gives the status code of a radio refusal
+in two cases and no detail code at all, while `ctl_dispatch` already answers with the USB
+protocol's registries. The handover listed the second as built without a decision. The owner chose
+both as built on 2026-12-23.
+
+**An `ExecuteCommand` refused at docs/17's step 1, on authority or the Hello gate, is answered by
+the preamble alone, as every type's dispatcher refusal is. From step 2 on, the preamble and the
+`CommandResult` carry the same status and detail code, and the result adds the header's request ID
+and the state revision, 0 for a refusal. The refusals of steps 3 to 5 (no boot identity, a zero or
+stale nonce, a conflicting request ID, another project revision) carry detail `NONE`. A
+`GetStatus` that succeeds adds the `StatusReport`.**
+
+**A radio `CommandResult` uses docs/17's status and detail registries. `ctl_dispatch` checks, in
+this order: the sender, then the command, then the request ID, then the boot nonce.**
+
+| Request over the radio | Status | Detail |
+|---|---|---|
+| `sender_id` not 16 bytes, or not the authenticated peer's device ID | `PERMISSION_DENIED` | `INVALID_IDENTIFIER` |
+| No command set | `UNSUPPORTED` | `UNKNOWN_MESSAGE_TYPE` |
+| `GetLogStatus`, in MVP | `UNSUPPORTED` | `NOT_IMPLEMENTED_IN_THIS_BUILD` |
+| Any other command but `GetStatus` | `PERMISSION_DENIED` | `LOCAL_USB_ONLY` |
+| A zero request ID | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+| A `boot_nonce` not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` |
+| A target with no boot identity | `INTERNAL_ERROR` | `NONE` |
+| A nonce neither zero nor the current one | `WRONG_STATE` | `NONE` |
+
+- **One answer per operation.** The Console reads the preamble for every type. A refusal made
+  before the payload is read has no request ID of its own to report, and the generic refusal
+  already says everything. Once the payload is read, the `CommandResult` is the same answer the
+  radio gives, so it carries the same codes.
+- **Local-only before role.** A Gauge's radio mutation is refused `LOCAL_USB_ONLY`, not
+  `GAUGE_MAY_NOT_MUTATE`. `usb_authority_v1.json` already orders the two checks this way for
+  `SetCanMode` on the radio, and in MVP no radio peer may mutate whatever its role. Over USB, a
+  Gauge peer is still refused `GAUGE_MAY_NOT_MUTATE`, because there the transport is the local one.
+- **Permission before the request ID and the nonce.** A mutation from a radio peer is refused
+  for what it is before anything it carries is weighed, so a malformed nonce cannot change why a
+  mutation was refused.
+
+One sentence of docs/17 is also made explicit rather than changed. "A refusal at any step changes
+nothing" and "6. The command runs and its result is recorded" already meant that only a command
+that ran is recorded. The Hub recorded a refusal on the project revision, at step 5, so a retry
+with the corrected revision under the same request ID drew `REQUEST_ID_CONFLICT`. Class 9 pins
+the documented behaviour and the Hub is corrected to it.
+
+`17-mvp-usb-protocol.md` § *Live telemetry and commands* and `14-wire-format.md` § *CTL plane* are
+rewritten to say so. `schema/testvectors/command_authority_v1.json`, class 9, pins both.

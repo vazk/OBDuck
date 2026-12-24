@@ -164,8 +164,12 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   - `SelectTelemetryPlan`;
   - the log commands, answered `WRONG_STATE` until WP9 provides storage.
   - Today every one is refused `NOT_IMPLEMENTED_IN_THIS_BUILD`.
-- [ ] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority. **The corpus
-  does not exist** in `schema/testvectors`; write it independently from docs/14 and docs/17 first.
+- [ ] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority.
+  - [x] The corpus, `schema/testvectors/command_authority_v1.json`, written from docs/14 and
+    docs/17 before reading the code, with a Python check that replays it through its own model.
+    It found two answers no document stated, settled as D-083.
+  - [ ] The C++ runner, against the USB dispatcher, `CommandTarget` and `ctl_dispatch`.
+  - [ ] The TypeScript runner, against the Console's command client.
 - [ ] Gauge status reconciliation over the radio with WP1's GetStatus. A Gauge's mutations are
   refused `PERMISSION_DENIED` with no state change.
 - [ ] At least nine encrypted peers configured and tested on the Hub.

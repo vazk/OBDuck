@@ -49,6 +49,7 @@ Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is
 | WP2's report-tool fixes: stale records, cut keys, split lines | Done (agent) | `76b098a` |
 | WP12: `flash_board.py`'s false failure after a verified flash; the simulated source's ranges by unit | Done (agent) | `5c990ac`, `3e6b3cd` |
 | Hub USB: live telemetry over USB (D-081), `ExecuteCommand` through `CommandTarget` with RT stop and restart (D-082) | Done (agent) | `4edfdff`, `347d52b` |
+| Wire-format class 9, `command_authority_v1.json`: 16 scenarios and 80 requests written from the documents, with a Python check that replays them through its own model (D-083) | Corpus done; the C++ and TypeScript runners are not | this commit |
 
 **Decisions recorded this session:**
 
@@ -65,8 +66,11 @@ Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is
 - **D-081:** `TelemetryEvent.signals` is bounded by one topic, 16.
 - **D-082:** one command cache. `ExecuteCommand` goes through `boot_identity::CommandTarget`
   only. docs/17 now states the check order and the codes.
+- **D-083:** what a command's answer carries. Over USB, a step-1 refusal is the preamble alone,
+  and from step 2 on the preamble and the `CommandResult` agree. The radio's `CommandResult`
+  uses docs/17's registries, and docs/14 now has the table. Found while writing class 9.
 
-**The next decision is D-083.**
+**The next decision is D-084.**
 
 ## Nothing is in flight
 
@@ -184,8 +188,10 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    the layout install, but `MVP-PLAN.md` does not schedule it.
 
    Step 7's Hub USB half is built (D-082). What it still needs:
-   - **wire-format class 9**, the `ExecuteCommand` corpus, which does not exist yet; write it
-     independently from docs/14 and docs/17, then run it in C++ and TypeScript;
+   - **wire-format class 9**: the corpus is written
+     (`schema/testvectors/command_authority_v1.json`, D-083), but no endpoint runs it yet. The
+     C++ runner should first fail on `a_stale_project_revision_is_refused_and_not_recorded`,
+     because the Hub records a step-5 refusal and docs/17 records only a command that ran;
    - the Console's command client: a `CommandRequest` encoder, an `ExecuteCommandResponse`
      decoder with the wire guard, and `authority.ts`, which still treats `ExecuteCommand` as
      unimplemented;
@@ -224,14 +230,15 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 
 The choices built without a `D-nnn`:
 
-- `ctl_dispatch` answers a radio `CommandRequest` with the codes docs/17 now states for USB
-  (D-082): a stale nonce `WRONG_STATE`, a zero request ID `INVALID_ARGUMENT`, an unset command
-  `UNSUPPORTED`. docs/14 does not yet say that the radio uses docs/17's codes.
 - The Hub refuses `StopLog` with `WRONG_STATE`, like the other log commands.
 - `SetStreaming{true}` on a Hub whose radio never started answers OK, while GetStatus reports
   streaming off.
 - There are no new detail codes, so by detail a stale nonce and a revision mismatch look alike.
-  Both mean: read GetStatus again.
+  Both mean: read GetStatus again. D-083 states `NONE` for both; a distinct code would be a new
+  decision.
+- `AddLogMarkerCommand` carries no marker identity, and `StartLog` returns no session identity,
+  though D-064 says step 7 defines both. Harmless while every log command answers `WRONG_STATE`;
+  WP9 needs them, as appended fields.
 - The Bridge binds `dict_id` from the Hub's ProjectBeacon, because it never joins.
 - 500 ms without RT makes every group stale.
 - `Hello.hardware_revision` carries the hardware string, capped at 24 characters.

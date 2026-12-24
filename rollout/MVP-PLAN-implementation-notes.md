@@ -2845,6 +2845,49 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Wire-format class 9 written from the documents, and D-083 — 2026-12-23
+
+`schema/testvectors/command_authority_v1.json` is class 9: command authority and boot identity,
+with docs/17's step-7 retry and authority corpus. It has 16 scenarios and 115 steps, of which 80
+are requests: 65 over USB and 15 over the radio. Every expectation was written from docs/14
+item 9, docs/17, D-045, D-064, D-077 and D-082 before the code was read. Payloads and responses
+come from `protoc --encode`. Four malformed payloads were built by hand, and each carries a note
+saying how. The scenarios cover:
+- the zero-nonce bootstrap, including that GetStatus is never recorded;
+- a Gauge's mutations, refused even with the current nonce;
+- a Console's zero-nonce and stale-nonce mutations;
+- a retry answered from the cache, including across a reconnect;
+- `REQUEST_ID_CONFLICT`, and that it never overwrites the record it collided with;
+- the clear at boot, made observable by forcing the second boot to draw the first one's nonce;
+- a cache miss after sixteen fillers, which changes nothing;
+- the project revision;
+- one-fault malformed payloads;
+- a Hub with no boot identity;
+- D-077 rule 12 on the radio.
+
+`tools/tests/test_command_vector.py` re-encodes every case with protoc. It also replays every
+scenario through a small model of the Hub written from the same text. It failed on each of four
+injected edits:
+- a step-5 refusal claimed recorded;
+- a stale nonce accepted after a reboot;
+- one payload byte flipped;
+- a radio refusal's detail changed.
+
+**Reading the code afterwards found three things.**
+- **Two answers no document stated.** Which fields a refused `ExecuteCommand` fills, and the
+  detail codes of a radio `CommandResult`. The owner chose both as built, recorded as D-083.
+  docs/17's check order now states the codes of steps 1 and 3 to 5 and the response shape, and
+  docs/14 § CTL plane has the radio's table.
+- **One divergence.** The Hub records a refusal on the project revision. docs/17 records only a
+  command that ran, so a corrected retry under the same request ID drew `REQUEST_ID_CONFLICT`.
+  The scenario `a_stale_project_revision_is_refused_and_not_recorded` pins the documented
+  behaviour. The C++ runner is expected to fail on it until the Hub is corrected.
+- **One gap left for WP9.** D-064 says step 7 defines `AddLogMarker`'s marker identity and the
+  session identity `StartLog` returns, but `control.proto` has neither. Nothing depends on them
+  while every log command answers `WRONG_STATE`.
+
+Not yet: either endpoint's runner. Until both pass, class 9 is not closed.
+
 ## The Hub's USB half: live telemetry (D-081) and ExecuteCommand (D-082) — 2026-12-23
 
 Built by an agent in its own worktree, in parallel with WP1, and merged after it.
