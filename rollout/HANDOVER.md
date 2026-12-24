@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-24. `main` is at the final-review fix round's last commit or later, and nothing is in flight.
+Date of this record: 2026-12-24. `main` is at `212b036` or later, and nothing is in flight.
 
 ## Start here
 
@@ -118,7 +118,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 |---|---|
 | Host C++ tests | 56 programs, and the same 56 under ASan and UBSan (`make host-sanitize`) |
 | Schema and tool tests | 312. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 904 |
+| Console tests | 913 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.

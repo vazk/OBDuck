@@ -2845,6 +2845,35 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The fix-round review, D-087 and the cleanup round — 2026-12-24
+
+An extra-high review of `ec0f1db..4b435e3` found two of the three highs fixed and one partly fixed,
+every listed medium fixed, 27 of 28 injected mutations caught, and no new high-severity bug. A
+from-scratch `make ci` matched every count. Its residual findings, and the owner's two choices
+(D-087), were cleared by one medium-effort agent (`9ae57c7` to `212b036`):
+- **`FAULTED`.** Hello and GetStatus report `PROVISIONING_STATE_FAULTED` for a configuration that
+  failed validation at boot, keeping its identities. A pending transaction takes precedence, so it
+  can be resumed. The fault means the boot-time one only. A faulted Hub refuses every
+  state-changing command `WRONG_STATE`, while GetStatus and GetLogStatus still answer.
+  `usb_messages_v1.json` gains `hello_response_faulted`. The Console shows "Configuration fault:
+  provision again". A unit that kept no IDs is matched like a factory unit.
+- **The leftover sdkconfig.** Each build's `build/<app>/sdkconfig` is deleted before it
+  configures, for the products, the compile check and both bench roles, and the product READMEs
+  do the same.
+- **The live view.**
+  - The silence limit is `max(500, 2500 / granted_hz)` ms.
+  - Each event is stamped when offered, and its hold time is added to every age at flush.
+  - A group with a null age or a null maximum age shows no data.
+  - Stopping during `check_device` sends no subscribe; that test was the review's one survivor.
+- **Recovery wording.** Every "factory-reset gesture" text now says to erase the provisioning
+  partitions, never all of flash.
+
+The repository was renamed to `OBDuck` before this round. Every CMake build directory recorded the
+old path and was deleted, so the batch's `make ci` built everything from scratch. It passed: 56
+host programs, plain and under sanitizers; 312 schema tests; 913 Console tests; six firmware
+builds with the Hub's 9 encrypted peers and the Gauge's Wi-Fi in PSRAM in the generated headers;
+the key search; only D-084's intended warning.
+
 ## The final review and its fix round, D-086 — 2026-12-24
 
 An extra-high-effort review of `02b8132..ec0f1db`, with five read-only sub-reviewers and about
