@@ -25,19 +25,67 @@ windows, or the RT broadcast codec in MVP.
 
 ## What exists now
 
-The package builds and starts as an Electron desktop application. In addition to the W0 host
-adapters, it includes Display Studio: exact round and portrait AMOLED canvases, gauge/style/view
-editing, simulated states, local draft persistence, and editable JSON import/export. Installing a
-compiled display bundle on physical hardware remains a later phase; Save draft is local only.
+The package builds and starts as an Electron desktop application. The window shows Display
+Studio — exact round and portrait AMOLED canvases, gauge/style/view editing, simulated states,
+local draft persistence, and editable JSON import/export — and the W0 adapter checks: attached
+USB devices and the secret store's health. Installing a compiled display bundle on physical
+hardware remains a later phase; Save draft is local only.
+
+Behind the window, the main process serves a typed IPC contract for projects, device discovery,
+provisioning and the live view. The contract, its handlers and the provisioning they run are
+built and unit-tested; at this commit the window does not call the project, provisioning or
+live-view methods yet. The same project and provisioning code runs headless in the bench tool,
+`provision_cli`.
 
 | Path | What it is |
 |---|---|
-| `src/main/` | Electron main process, window creation, and the IPC surface |
-| `src/renderer/` | The window. Renders what the adapters report; nothing more |
-| `src/serial/` | Serial discovery adapter — enumerate and group attached devices |
-| `src/secret_store/` | OS protected-secret store adapter and the `SecretValue` redaction wrapper |
+| `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `preload.ts` exposes the bridge |
+| `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
+| `src/renderer/` | The window: Display Studio and the W0 adapter checks. It has no serial access and receives no key |
+| `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, independent of the window |
+| `src/provisioning/` | The project model (`project_store.ts`), the D-068 bundle builder, the provisioning transaction (`provision_session.ts`, `provision_flow.ts`), the serial `DeviceLink`, the telemetry printer, and the bench tool `provision_cli.ts` |
+| `src/protocol/` | The Console end of the MVP USB product protocol (gate G2), and step 7's `ExecuteCommand` client; see its README |
+| `src/serial/` | Serial discovery: enumerate and group attached devices, and the SLCAN probe that tells a Hub's two interfaces apart |
+| `src/secret_store/` | The OS protected-secret store, the `SecretValue` redaction wrapper, and the two project-secret adapters |
 | `src/verify/` | `verify:host` — the checks that only a real Electron run can make |
-| `src/protocol/` | **Reserved and empty.** Gate G2 work; see its README |
+
+### The project model and its keys
+
+A project is one directory outside every git work tree, holding one public file,
+`project.json`: identifiers, the project revision, the channel, the Console's 16-byte ID
+(D-084 (4), the `sender_id` of its commands), and one record per device, with each Gauge's
+logical address (D-084 (1)) and the revision at which its bundle last changed. Keys appear in it
+only as opaque references. A step-5 bench project (format 1) is read and upgraded on its first
+save, keeping the original as `project.v1.json`.
+
+The values behind those references go through a `ProjectSecrets` adapter, and the project file
+records which one:
+
+| Adapter | Who uses it | Where the keys are |
+|---|---|---|
+| `OsProtectedProjectSecrets` (`os-protected`) | The Electron Console | `SecretStore`, whose ciphertext is made by the OS-protected key (`safeStorage`) |
+| `HeadlessFileSecrets` (`headless-file`) | `provision_cli` under plain Node, and tests | `project.secrets.json`, a 0600 file of base64 keys beside `project.json`. Not OS protection, and named so it cannot pass for it |
+
+A project opened in a process without its adapter fails with that reason. The Console opens a
+`headless-file` project only through `project_migrate`, which moves its keys into the OS store
+and removes the 0600 file; `provision_cli` refuses a project the Console has migrated. In memory
+every key is a `SecretValue`, so a stray log of one prints a redaction.
+
+### The IPC contract
+
+The renderer names a device by the opaque `device_handle` the last discovery returned; only
+the main process knows which port that is. The methods are `choose_directory`, the project
+methods (`project_create`, `project_open`, `project_migrate`, `project_close`, `project_get`,
+`project_add_gauge`, `project_add_bridge`, `project_replace_gauge`, `project_remove_device`),
+`devices_discover`, `device_provision`, `live_start` and `live_stop`. Provisioning reports
+progress lines as `provision_progress` events; the live view reports `live_state` and at most
+one `live_telemetry` event per flush interval, the latest, counting the ones it replaced, so
+backpressure stays visible. Two W0 channels, `list-usb-devices` and `secret-store-status`,
+remain beside the contract for the window's adapter checks.
+
+Provisioning over IPC runs the same `prepare_provision`/`run_provision` and `ProvisionSession`
+as the bench tool, so resume, the operator-confirmed replace of another pending transaction,
+confirm-by-Hello and D-085's spent transaction ID are one implementation.
 
 ## Commands
 
@@ -71,10 +119,17 @@ After the first install, `npm start` is normally enough. Run `npm ci` again when
 
 ## Testing, in two tiers
 
-`npm test` covers everything that does not need Electron: port normalization and grouping,
-secret-store persistence and refusal behaviour, and redaction. The encryption backend is
-injected, so the store's logic is tested against a fake and the real `safeStorage` never
-enters a unit test.
+`npm test` covers everything that does not need Electron: port normalization, grouping and the
+SLCAN probe; secret-store persistence, durability, refusal behaviour and redaction; the project
+model, the bundle builder and the provisioning session, including an end-to-end run of the real
+`provision_cli` process against `provision_device_sim`, the firmware's product session behind a
+pseudo-terminal; the protocol module (see its README); Display Studio; and the main
+process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
+port: it checks that the preload lists exactly the contract's methods, that a malformed request
+is `INVALID_REQUEST`, the project, discovery, provisioning and live-view flows, and that no
+answer to the renderer carries one of the project's keys. The encryption backend is injected,
+so the store's logic is tested against a fake and the real `safeStorage` never enters a unit
+test.
 
 `npm run verify:host` covers what only a real run can prove, and is the evidence behind the
 recorded decisions below: serial enumeration on the actual machine, `safeStorage` round-trip

@@ -118,8 +118,11 @@ npm test
 
 ## Not built here
 
-A user interface for commands, and the Console's own provisioned `sender_id`, which
-`UsbClient` takes as an option until something holds one; log transfer (step 8); the
-provisioning wizard and the live view (step 6); and the ESP-NOW RT decoder (never — that is
-firmware). `rollout/README.md`'s scope
-rule: "useful later" is not a reason.
+`UsbClient` takes its `sender_id` as an option, and `begin_execute_command()` refuses while it
+is null. `ProvisionSession` passes the open project's Console ID (D-084 (4), `console_id_hex` in
+`project.json`) as that option, in the Console's main process and in `provision_cli`; without an
+open project, as for `provision_cli status`, it stays null. Nothing outside the tests calls
+`begin_execute_command()` yet: there is no command user interface. Also not here: log transfer
+(step 8), and the ESP-NOW RT decoder (never — that is firmware). The provisioning session and
+the live view are in `../provisioning/` and `../main/`. `rollout/README.md`'s scope rule:
+"useful later" is not a reason.
