@@ -2,8 +2,9 @@
 
 Test equipment for [`../../rollout/PROTOCOL-BENCH.md`](../../rollout/PROTOCOL-BENCH.md) and
 MVP-PLAN.md step 4. It runs the product's radio stack — `radio_session` over `link_espnow`,
-with the transmit epoch persisted in NVS — on two boards, and reports what happens as lines
-on each board's USB port. A host tool turns those lines into the acceptance gates.
+with the transmit epoch persisted in NVS, the ctl transport and dispatcher above it, and the
+radio runner owning all of it — on two boards, and reports what happens as lines on each
+board's USB port. A host tool turns those lines into the acceptance gates.
 
 It is not a product. It keys itself with the committed test vectors' **public** keys
 (`radio_beacon_v1.json`'s broadcast key, `pair_root_kdf_v1.json`'s pair root and IDs). Its code
@@ -14,7 +15,7 @@ lives here, outside `lib_firmware/components`, which is the only directory `fw_h
 | | |
 |---|---|
 | `firmware/` | One ESP-IDF application with a build-time role: `sdkconfig.role_a` or `sdkconfig.role_b` |
-| `components/bench_core/` | Everything the firmware decides, host-tested: what role A sends, role B's checks, the fault link, the records, the microbenchmarks, the console commands, and the vector runner |
+| `components/bench_core/` | Everything the firmware decides, host-tested: what role A sends, role B's checks, the fault link, the records, the microbenchmarks, the console commands, the vector runner, and the ctl roles: the driver behind the `ctl` commands, the receive-side loss, role A's GetStatus answer, and the pairwise peer and its native keys |
 | `gen_vectors.py` | Turns `schema/testvectors/*.json` into C++ tables at build time, so both boards run the corpus the host runs. Nothing generated is committed |
 | `bench.py` | Captures a board's records, sends it commands, and reports the gates |
 
@@ -22,11 +23,30 @@ lives here, outside `lib_firmware/components`, which is the only directory `fw_h
 
 | Board | MAC | Role | Does |
 |---|---|---|---|
-| 1, the Hub's Nano S3-N16R8 | `44:bd:8d:7c:2e:04` | A | Publishes RT at the commanded rate and shape, a `ProjectBeacon` and a `StatusBeacon` every second whether or not RT is on, and injects faults |
-| 2, the Waveshare 1.43 Gauge board for now | `28:84:85:b0:8a:e4` | B | Receives, checks every value and age against what A computed, tracks freshness per acquisition group, and streams one record per frame |
+| 1, the Hub's Nano S3-N16R8 | `44:bd:8d:7c:2e:04` | A | Publishes RT at the commanded rate and shape, a `ProjectBeacon` and a `StatusBeacon` every second whether or not RT is on, and injects faults. Answers ctl as the Hub: GetStatus from its bench state, Echo, and every mutation refused `PERMISSION_DENIED` |
+| 2, the Waveshare 1.43 Gauge board for now | `28:84:85:b0:8a:e4` | B | Receives, checks every value and age against what A computed, tracks freshness per acquisition group, and streams one record per frame. Answers ctl Echo only, and broadcasts a hello every second |
 
 Logical addresses are `0x01` (A) and `0x10` (B), channel 6. Either role runs on either board;
 the second Nano takes board 2's place later with no change.
+
+**Each board learns the other's MAC from the air**, so no MAC is written into the image. B
+takes A's from the source of A's `ProjectBeacon`. A has nothing of B's to read otherwise — B
+sent nothing before ctl, and a ctl frame cannot reach A before A holds B as a peer — so B
+broadcasts a hello, an empty RT frame on topic `0xF1`, once a second, and A takes B's MAC from
+its source. Both are authenticated under the broadcast key first, and the MAC is the link-level
+source, never a body field (D-046). The first MAC installs the pairwise peer, keyed from
+`pair_root_kdf_v1.json`'s public pair root, in the session and as a native ESP-NOW peer with its
+LMK, together or not at all (`radio_runner::install_peer`); a different MAC later replaces it.
+Each install prints a `peer` record.
+
+**One task owns each board's radio.** The runner task takes received frames from the link's
+lanes (D-080), sends RT when due, and polls the ctl transport, in that order on every cycle;
+it wakes on each received frame, on A's RT timer, every 5 ms for the transport's timers, and at
+once again after a cycle that took its full eight frames.
+The command task hands it every command that touches the radio through a queue. Role B's
+runner hands ctl frames to the transport through B's own receiver, which first shows each of
+A's frames to the validator: A's ctl frames spend counters from the sequence the validator
+tracks, and unseen they would count as lost.
 
 **The boards' provisioned configurations are left alone.** The bench's partition table is the
 part `fw_hub`'s and `fw_gauge`'s tables share — `nvs`, `phy_init` and a 1 MB factory app at
@@ -155,6 +175,34 @@ board's capture terminal.
    B dwells 7 s on each channel and prints one `sweep` record per channel with probes received
    against probes sent while it listened, and the RSSI. Both return to channel 6. RT stops on
    A during its sweep, and a scan leaves the home channel for about 1.6 s.
+10. **Pairwise ctl** (`PROTOCOL-BENCH.md` § *Bidirectional pairwise CTL*). Each board prints a
+    `peer` record once it holds the other: B within a second of A's first beacon, A within a
+    second of B's first hello. With A streaming at 60 Hz and `fault none`:
+    - on B, `ctl status 600 20`: GetStatus, the zero boot nonce first and the reported one
+      after;
+    - on B and then on A, `ctl echo <n> 3` for each of 0, 64, 200, 211, 212, 600 and 1024;
+    - on B, `ctl mutate`: GetStatus, a well-formed `SetStreaming` asking for the opposite of
+      what A reported, GetStatus again;
+    - on both, `ctl drop 100000`; then on B `ctl status 200 20` and `ctl echo 1024 10`, and on
+      A `ctl echo 600 10`; then `ctl drop 0` on both;
+    - on B, each pair followed by `ctl status 20 10`: `ctl lmk bad`, `ctl lmk good`; `ctl
+      unpeer`, `ctl lmk good`, which re-adds the native peer; `ctl pmk bad`, `ctl pmk good`.
+
+    Each stream prints a `ctl_open` and a `ctl_end` on the board that opened it. A `ctl_cmd`
+    record answers each `ctl` command: `STARTED`, `BUSY` or `NO_PEER` for a run, `OK` or
+    `REFUSED` for the rest, with the keys and loss now in force. A run opens one stream at a
+    time, so its rate is a ceiling. Leave both captures running for 3 s after the last stream.
+    Keep `fault none` throughout: A's transmit faults hit its ctl answers too. `ctl status` and
+    `ctl mutate` on A ask B, which is not a command target and closes them `UNSUPPORTED`; the
+    clean-link GetStatus gate counts those as failures, so they belong in a capture of their
+    own.
+
+    `keys=` is the printing board's own state. After `ctl unpeer` on B, ESP-NOW refuses B's
+    sends at the link (`ctl_send_fail` and `tx_refused` count them), so nothing of B's reaches
+    the air. The case where only the receiver lacks the peer, `ctl unpeer` on A with B asking,
+    reaches A's radio and stops there, but B's records then say `keys=good`, which the clean-link
+    GetStatus gate counts as failures: run it in a capture of its own, and read A's `ctl_rx`
+    staying flat.
 
 Then report:
 
@@ -214,7 +262,11 @@ after its last whole pair with `truncated=1`; it is never cut silently.
 | `bcn` | B | `t e c kind`, then `verdict` (project) or `flags` (status), `exact rssi` |
 | `rej` | B | `t reason hdr`, and `plane e c` once the header parsed, `sz` |
 | `stale`, `fresh` | B | `t group`, and for stale `cause=expired\|unknown silence_ms late_ms` |
-| `stat` | both | every second: counters, refusals by reason, sequence, beacons, RSSI, heap, free stack per task |
+| `stat` | both | every second: counters, refusals by reason, sequence, beacons, RSSI, heap, free stack per task; the ctl transport's `ctl_sent ctl_send_fail ctl_budget_wait ctl_rtx ctl_rx ctl_malformed`, the driver's `ctl_opened ctl_ended ctl_abandoned`, `ctl_lost ctl_drop keys peer`; the link's `tx_ok tx_fail tx_refused tx_nomem rx_unclassified`; each receive lane's `q_rt_drop q_rt_refuse q_ctl_drop q_ctl_refuse q_bcn_drop q_bcn_refuse`; the runner's `run_cycles run_cut` |
+| `ctl_open` | both | `t peer sid kind bytes drop keys`: a ctl stream this board opened |
+| `ctl_end` | both | the same, then `close us rtx app check`: how it ended |
+| `ctl_cmd` | both | `t role what result keys drop peer`: what a `ctl` command did |
+| `peer` | both | `t role addr mac result replaced keys`: the other board's MAC heard and the pairwise peer installed |
 | `mode` | A | `rate shape stream fault every foreign` after each change |
 | `mb`, `mbheap` | both | the microbenchmark |
 | `heap`, `alloc` | both | the allocation probe |
@@ -224,19 +276,26 @@ after its last whole pair with `truncated=1`; it is never cut silently.
 | `mark` | both | `t role token`: the echo of the capture's marker |
 
 `components/bench_core/test/bench_core_test.cpp` pins the per-frame formats, and
-`tools/tests/test_protocol_bench.py` parses them.
+`tools/tests/test_protocol_bench.py` parses them. The ctl records are pinned from both ends:
+`bench_ctl_test` runs both roles' driver, transport and dispatcher over `link_loopback` and
+fails unless they print exactly `components/bench_core/test/ctl_records_a.txt` and `_b.txt`,
+and `test_protocol_bench.py` feeds those files to `bench.py`, whose six ctl gates must pass.
 
-## What is decided and not yet built
+## What the host proves, and what waits for the boards
 
-The three things the bench needed are now decided: the ctl transport's flags, records, close
-codes, single-fragment mapping and bounds (D-074), `EchoRequest` and `EchoResponse` (D-075), and
-the ESP-NOW PMK that native LMK peers use (D-076), all in `docs/14-wire-format.md`. `link_espnow`
-sets that PMK at every start. The transport itself is not built, so these `PROTOCOL-BENCH.md`
-items still wait for it: bidirectional pairwise CTL (`GetStatus` with the zero nonce, echo at
-several sizes, status both ways, refused mutations with `PERMISSION_DENIED`, wrong key, unknown
-sender, stale revision, replayed request, unsupported critical message, timeout, retry
-exhaustion and explicit failure), CTL latency under 60 Hz RT, LMK peers and the PMK cases, and
-the pairwise `GetStatus` proof that commits a beacon's candidate MAC. The session already
-protects, authenticates and replay-checks a single ctl frame under the directional pair keys
-(host-tested in `radio_session_test`); the transport goes above `Receiver::on_ctl()` and
-`RadioSession::send_ctl_frame()`.
+`bench_ctl_test` runs both roles' driver, runner, transport and dispatcher over two sessions on
+`link_loopback`, below a model of ESP-NOW's native peer table in which a unicast frame leaves
+only toward a native peer and arrives only when both ends hold the same LMK. It proves what the
+`ctl` commands send, what each record says, that every stream ends once under loss, how each
+board learns the other's MAC and installs the peer, and what the key commands change.
+
+Only the boards can show the rest: the runner task's wakeups and the link without its own
+delivery task; what ESP-NOW really does with a wrong LMK, no native peer, and a PMK that differs
+(D-079 records that one, and does not judge it); whether a window of four suits the driver
+(`tx_nomem`, `tx_fail`); ctl latency beside 60 Hz RT; the runner's stack high-water mark; and the
+free heap at boot, now that both images hold about 74 % of internal RAM statically.
+
+`PROTOCOL-BENCH.md` also lists an unknown sender, a stale project revision, a replayed request
+and an unsupported critical message. The transport's and dispatcher's host tests cover each, but
+no bench command puts one on the air. "Status both ways" stops at role B, which is not a command
+target and closes GetStatus `UNSUPPORTED`.

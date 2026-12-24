@@ -1,16 +1,28 @@
 // The protocol bench firmware (rollout/PROTOCOL-BENCH.md, MVP-PLAN.md step 4).
 //
 // TEST EQUIPMENT, NOT A PRODUCT. It runs the product's radio stack - radio_session over
-// link_espnow, with the epoch persisted in NVS - on two boards, and reports what happens as
-// lines on the USB-Serial-JTAG port. Every decision it makes about what to send and what a
-// received frame should contain is bench_core's, which is host-tested; this file is the part
-// that needs a board: the radio, NVS, the tasks, the USB console, the cycle counter and the
-// heap.
+// link_espnow, with the epoch persisted in NVS, the ctl transport above it and the radio
+// runner owning both - on two boards, and reports what happens as lines on the
+// USB-Serial-JTAG port. Every decision it makes about what to send and what a received frame
+// should contain is bench_core's, which is host-tested; this file is the part that needs a
+// board: the radio, NVS, the tasks, the USB console, the cycle counter and the heap.
 //
 // Role A, board 1: publishes RT at the commanded rate and shape, a ProjectBeacon and a
-// StatusBeacon every second whether or not RT is streaming, and injects faults on command.
+// StatusBeacon every second whether or not RT is streaming, and injects faults on command. It
+// answers ctl as the Hub: GetStatus from its bench state, Echo, and every mutation refused.
 // Role B, board 2: receives, validates every frame against what role A computed, tracks
-// freshness per acquisition group, and streams one record per frame.
+// freshness per acquisition group, and streams one record per frame. It answers ctl Echo only,
+// and broadcasts a hello every second so role A learns its MAC.
+// Either role asks the other over ctl on the `ctl` commands (bench_core's CtlDriver).
+//
+// ONE TASK OWNS THE RADIO (rollout/execution/01-ctl-transport.md section 1.4). On each board
+// the runner task alone touches the session, the transport and the peer table. It wakes when
+// the link files a received frame (EspNowLink::set_receive_notify), when role A's RT timer
+// fires, and every RUNNER_TICK_MS for the transport's timers; then it applies queued commands
+// and runs one cycle: the driver opens what is due, RadioRunner::run_once() takes received
+// frames, sends RT when due, and polls the transport. The command task reaches it through a
+// queue, and what the runner prints goes through a ring to the output task, so it never waits
+// on the USB port.
 //
 // It never touches the prov_* partitions (partitions.csv says how that is guaranteed), uses
 // its own NVS namespace, and keys itself with the committed vectors' public test material.
@@ -18,15 +30,22 @@
 #include "obduck/beacon/beacon.hpp"
 #include "obduck/bench/bench.hpp"
 #include "obduck/bench/command.hpp"
+#include "obduck/bench/ctl_driver.hpp"
+#include "obduck/bench/ctl_roles.hpp"
 #include "obduck/bench/fault_link.hpp"
 #include "obduck/bench/microbench.hpp"
 #include "obduck/bench/records.hpp"
 #include "obduck/bench/ring.hpp"
 #include "obduck/bench/validator.hpp"
 #include "obduck/bench/vector_corpus.hpp"
+#include "obduck/boot_identity/boot_identity.hpp"
+#include "obduck/ctl_dispatch/client.hpp"
+#include "obduck/ctl_dispatch/dispatcher.hpp"
+#include "obduck/ctl_transport/ctl_transport.hpp"
 #include "obduck/epoch_store/epoch_store.hpp"
 #include "obduck/epoch_store_nvs/nvs_epoch_cell.hpp"
 #include "obduck/link_espnow/link_espnow.hpp"
+#include "obduck/radio_runner/radio_runner.hpp"
 #include "obduck/radio_session/radio_session.hpp"
 #include "obduck/wire/nonce.hpp"
 
@@ -40,6 +59,7 @@
 #include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
@@ -51,6 +71,7 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 
@@ -73,16 +94,34 @@ constexpr const char* NVS_RESET_KEY = "reset_next";
 
 constexpr uint32_t CPU_MHZ = CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
 
-// The bench's tasks. The radio and its delivery task are on core 0 with Wi-Fi; the bench's
-// own work is on core 1 so a cycle count is never taken on one core and read on the other.
+// The bench's tasks. The radio is on core 0 with Wi-Fi; the bench's own work is on core 1 so a
+// cycle count is never taken on one core and read on the other.
 constexpr BaseType_t BENCH_CORE = 1;
-constexpr UBaseType_t PUBLISHER_PRIORITY = 12;
+constexpr UBaseType_t RUNNER_PRIORITY = 12;
 constexpr UBaseType_t TICK_PRIORITY = 11;
 constexpr UBaseType_t COMMAND_PRIORITY = 3;
 constexpr UBaseType_t OUTPUT_PRIORITY = 2;
 
 constexpr uint32_t STAT_PERIOD_US = 1000000;
 constexpr uint32_t TICK_PERIOD_MS = 5;
+
+// The runner wakes at least this often when nothing else wakes it, for the transport's timers:
+// the first retransmission is 60 ms out and the budget refills every 16.7 ms without RT. With
+// CONFIG_FREERTOS_HZ at 1000 this is five ticks.
+constexpr uint32_t RUNNER_TICK_MS = 5;
+
+// Streams at once, both directions together: two each way with the one peer, the transport's
+// bound (docs/14 section "Bounds"). About 2.2 KB each.
+constexpr std::size_t CTL_SLOTS = 2 * ctl_transport::STREAMS_PER_PEER_PER_DIRECTION;
+
+// What `ctl pmk bad` sets: not ESPNOW_PMK, and recognisably the bench's. D-079 asks what a
+// mismatch does; the board run records it.
+constexpr std::array<uint8_t, 16> BENCH_BAD_PMK = {
+    {'O', 'B', 'D', 'u', 'c', 'k', '-', 'P', 'M', 'K', '-', 'b', 'a', 'd', 0x00, 0x00}};
+
+// `ctl drop` draws from a seed fixed per role, so a lossy run's pattern of loss repeats for the
+// same sequence of received frames.
+constexpr uint64_t LOSS_SEED = ROLE_A ? 0xA0A0A0A0u : 0xB0B0B0B0u;
 
 // Role B dwells this long on each channel during a sweep; role A sweeps for longer, so the
 // whole of B's sweep falls inside A's. Start A's first.
@@ -103,6 +142,10 @@ uint32_t ns(uint32_t cycles) {
     return bench::cycles_to_ns(cycles, CPU_MHZ);
 }
 
+const char* role_name() {
+    return ROLE_A ? "A" : "B";
+}
+
 // ---------------------------------------------------------------------------------------
 // Output. One writer, whole lines.
 // ---------------------------------------------------------------------------------------
@@ -110,6 +153,15 @@ uint32_t ns(uint32_t cycles) {
 bench::SpscRing<bench::Record, 256> g_records;
 SemaphoreHandle_t g_print_lock = nullptr;
 StaticSemaphore_t g_print_lock_storage;
+
+// Whole lines the runner task composed: mode, sweep, peer and ctl_cmd records. The runner
+// never prints, because a host that stops reading the port stalls a write for up to 50 ms.
+struct Notice {
+    char text[bench::RECORD_LINE_BYTES] = {};
+    std::size_t length = 0;
+};
+
+bench::SpscRing<Notice, 8> g_notices;
 
 void print_line(const char* line, std::size_t length) {
     // One fwrite per line, under the stdio lock, so no log line lands inside a record.
@@ -125,6 +177,18 @@ void print_builder(bench::LineBuilder& builder, char* line) {
     print_line(line, length);
 }
 
+// The runner task's lines. A full ring loses one and counts it; stat prints the count as
+// notice_drop.
+void push_notice(Notice& notice, bench::LineBuilder& builder) {
+    notice.length = builder.finish();
+    g_notices.push(notice);
+}
+
+// Role B's validator pushes from the runner and the tick task, each holding this lock, which
+// therefore serializes every producer of g_records on that board: the ring takes one at a time.
+SemaphoreHandle_t g_validator_lock = nullptr;
+StaticSemaphore_t g_validator_lock_storage;
+
 struct RingSink : public bench::RecordSink {
     void emit(const bench::Record& record) override {
         g_records.push(record);
@@ -132,6 +196,18 @@ struct RingSink : public bench::RecordSink {
 };
 
 RingSink g_sink;
+
+// The ctl driver's records come from the runner task while role B's tick task may be pushing a
+// stale record, so they take the lock that makes the ring's producers one at a time.
+struct LockedRingSink : public bench::RecordSink {
+    void emit(const bench::Record& record) override {
+        xSemaphoreTake(g_validator_lock, portMAX_DELAY);
+        g_records.push(record);
+        xSemaphoreGive(g_validator_lock);
+    }
+};
+
+LockedRingSink g_ctl_sink;
 
 // ---------------------------------------------------------------------------------------
 // The radio stack: the product's components, assembled as a product would.
@@ -143,6 +219,79 @@ epoch_store_nvs::NvsEpochCell g_cell;
 epoch_store::CellEpochStore g_store(g_cell);
 wire::NonceSequencer g_sequencer;
 radio_session::RadioSession g_session(g_faulty, g_sequencer);
+
+// Received frames as the link filed them into D-080's lanes; the runner takes them.
+class EspNowSource final : public radio_runner::FrameSource {
+public:
+    bool take(link::Received& out) override {
+        return g_radio.take(out);
+    }
+};
+
+EspNowSource g_espnow_source;
+// `ctl drop`: received ctl frames lost before the session sees them.
+bench::CtlLossSource g_lossy(g_espnow_source, LOSS_SEED);
+// Installs itself as the session's receiver: every upcall passes through it.
+radio_runner::RadioRunner g_runner(g_session, g_lossy);
+
+ctl_transport::StreamSlot g_slots[CTL_SLOTS];
+ctl_transport::CtlTransport g_ctl(g_session, g_slots, CTL_SLOTS);
+
+// Role A answers as the Hub; its CommandTarget's boot nonce is the one its StatusBeacon
+// carries, IDENTITY_STATUS_BOOT_NONCE, so a beacon and a GetStatus name the same boot.
+// Role B answers Echo and closes anything else UNSUPPORTED. One dispatcher per image, chosen
+// at build time like the role: each holds about 3.3 KB of decoded messages.
+boot_identity::CommandTarget g_target;
+bench::BenchStatus g_status;
+#if CONFIG_OBDUCK_BENCH_ROLE_A
+ctl_dispatch::CtlDispatcher g_dispatch(g_target, g_status);
+#else
+ctl_dispatch::CtlDispatcher g_dispatch;
+#endif
+
+ctl_dispatch::CtlClient g_client;
+bench::CtlDriver g_driver(g_ctl, g_client, g_ctl_sink);
+
+// The native ESP-NOW peer table and PMK under the pairwise peer.
+class EspNowPeers final : public bench::NativeRadio {
+public:
+    bool add_native_peer(const link::Address& mac, const uint8_t* lmk) override {
+        // NativePeers replaces a peer already at this MAC; ESP-NOW refuses a second add.
+        g_radio.remove_peer(mac);
+        return g_radio.add_peer(mac, lmk) == ESP_OK;
+    }
+
+    void remove_native_peer(const link::Address& mac) override {
+        g_radio.remove_peer(mac);
+    }
+
+    bool set_standard_pmk(bool standard) override {
+        return g_radio.set_pmk(standard ? link_espnow::ESPNOW_PMK : BENCH_BAD_PMK) == ESP_OK;
+    }
+};
+
+EspNowPeers g_native;
+
+template <std::size_t N>
+std::array<uint8_t, N> to_array(const uint8_t (&bytes)[N]) {
+    std::array<uint8_t, N> out = {};
+    std::memcpy(out.data(), bytes, N);
+    return out;
+}
+
+constexpr uint8_t PEER_ADDRESS = ROLE_A ? bench::ADDRESS_B : bench::ADDRESS_A;
+
+// The other board, keyed from the corpus' public pair root. Its MAC is learned: role B's hello
+// for role A, role A's ProjectBeacon for role B (MacLearner).
+bench::PeerKeys g_peer(g_session, g_native, PEER_ADDRESS,
+                       ROLE_A ? to_array(corpus::IDENTITY_PEER_DEVICE_ID)
+                              : to_array(corpus::IDENTITY_HUB_DEVICE_ID),
+                       to_array(corpus::IDENTITY_PAIR_ROOT));
+bench::MacLearner g_learner(PEER_ADDRESS);
+
+// The runner's clock for this cycle, for role B's receiver, which hands ctl frames to the
+// transport itself.
+uint64_t g_cycle_now_us = 0;
 
 // Role A's stand-in for another project: same logical source as the Hub, another key, its
 // own sequence at a much higher epoch. It must never install a receive handler over the real
@@ -185,13 +334,6 @@ RamEpochStore g_foreign_store;
 wire::NonceSequencer g_foreign_sequencer;
 radio_session::RadioSession g_foreign(g_foreign_link, g_foreign_sequencer);
 
-template <std::size_t N>
-std::array<uint8_t, N> to_array(const uint8_t (&bytes)[N]) {
-    std::array<uint8_t, N> out = {};
-    std::memcpy(out.data(), bytes, N);
-    return out;
-}
-
 radio_session::SessionConfig session_config() {
     radio_session::SessionConfig config;
     config.own_address = ROLE_A ? bench::ADDRESS_A : bench::ADDRESS_B;
@@ -200,6 +342,22 @@ radio_session::SessionConfig session_config() {
                                   : to_array(corpus::IDENTITY_PEER_DEVICE_ID);
     config.broadcast_key = to_array(corpus::IDENTITY_BROADCAST_KEY);
     return config;
+}
+
+bench::CtlDriverConfig driver_config() {
+    bench::CtlDriverConfig config;
+    config.own_device_id = session_config().own_device_id;
+    config.peer_address = PEER_ADDRESS;
+    config.expected_project_id = to_array(corpus::IDENTITY_PROJECT_ID);
+    config.expected_hub_device_id = to_array(corpus::IDENTITY_HUB_DEVICE_ID);
+    config.expected_boot_nonce = to_array(corpus::IDENTITY_STATUS_BOOT_NONCE);
+    // A random start, so a restarted board does not reuse the request IDs of its last boot.
+    config.first_request_id = esp_random();
+    return config;
+}
+
+uint32_t transport_random(void*) {
+    return esp_random();
 }
 
 beacon::ProjectExpectation project_expectation() {
@@ -235,7 +393,7 @@ QueueHandle_t g_commands = nullptr;
 StaticQueue_t g_commands_storage;
 uint8_t g_commands_buffer[8 * sizeof(bench::Command)];
 
-TaskHandle_t g_publisher_task = nullptr;
+TaskHandle_t g_runner_task = nullptr;
 TaskHandle_t g_tick_task = nullptr;
 TaskHandle_t g_command_task = nullptr;
 TaskHandle_t g_output_task = nullptr;
@@ -273,9 +431,12 @@ PublisherState g_publisher;
 esp_timer_handle_t g_rt_timer = nullptr;
 beacon::BeaconScheduler g_beacons;
 uint8_t g_body[wire::MAX_PLAINTEXT_BYTES];
+// Set by the RT timer, taken by the runner: one RT frame is due.
+std::atomic<bool> g_rt_due{false};
 
 void rt_timer_fired(void*) {
-    xTaskNotifyGive(g_publisher_task);
+    g_rt_due.store(true);
+    xTaskNotifyGive(g_runner_task);
 }
 
 void restart_rt_timer() {
@@ -307,6 +468,13 @@ beacon::StatusBeacon current_status_beacon() {
     return status;
 }
 
+// GetStatus reports what the StatusBeacon does: the streaming flag and a state_revision that
+// only a `stream on|off` moves.
+void update_status_provider() {
+    g_status.set_streaming(g_publisher.streaming);
+    g_status.set_state_revision(current_status_beacon().state_revision);
+}
+
 void send_beacons_due(uint64_t now_ms) {
     if (g_beacons.due_project_beacon(now_ms)) {
         const radio_session::SendStatus status = g_session.send_project_beacon(reference_project_beacon());
@@ -318,9 +486,9 @@ void send_beacons_due(uint64_t now_ms) {
     }
 }
 
-void print_mode() {
-    char line[bench::RECORD_LINE_BYTES];
-    bench::LineBuilder builder(line, sizeof(line), "mode");
+void notice_mode() {
+    Notice notice;
+    bench::LineBuilder builder(notice.text, sizeof(notice.text), "mode");
     builder.add("t", esp_timer_get_time())
         .add_unsigned("rate", g_publisher.rate_hz)
         .add_text("shape", bench::shape_name(g_publisher.shape))
@@ -328,9 +496,11 @@ void print_mode() {
         .add_text("fault", bench::fault_mode_name(g_faulty.mode()))
         .add_unsigned("every", g_faulty.every())
         .add_unsigned("foreign", g_publisher.foreign ? 1 : 0);
-    print_builder(builder, line);
+    push_notice(notice, builder);
 }
 
+// Runs on the runner task, which owns the session; nothing else is received or sent while it
+// hops, and the ctl transport's open streams end by their deadlines when it returns.
 void run_sweep_a() {
     // RT and beacons pause: they would otherwise go out on whichever channel is current.
     esp_timer_stop(g_rt_timer);
@@ -356,15 +526,15 @@ void run_sweep_a() {
     }
     g_radio.set_channel(corpus::IDENTITY_CHANNEL);
 
-    char line[bench::RECORD_LINE_BYTES];
-    bench::LineBuilder builder(line, sizeof(line), "sweep");
+    Notice notice;
+    bench::LineBuilder builder(notice.text, sizeof(notice.text), "sweep");
     builder.add("t", esp_timer_get_time()).add_text("role", "A").add_unsigned("ms", SWEEP_A_TOTAL_MS);
     uint32_t total = 0;
     for (uint8_t channel = SWEEP_FIRST_CHANNEL; channel <= SWEEP_LAST_CHANNEL; channel = channel + 1) {
         total = total + sequences[channel];
     }
     builder.add_unsigned("probes", total).add_unsigned("channel", corpus::IDENTITY_CHANNEL);
-    print_builder(builder, line);
+    push_notice(notice, builder);
 
     g_beacons.on_project_active(static_cast<uint64_t>(esp_timer_get_time() / 1000));
     restart_rt_timer();
@@ -385,6 +555,7 @@ void apply_command_a(const bench::Command& command) {
             if (g_publisher.streaming != command.enabled) {
                 g_publisher.streaming = command.enabled;
                 g_publisher.state_revision = g_publisher.state_revision + 1;
+                update_status_provider();
                 // A visible state change: one immediate StatusBeacon, rate-limited.
                 g_beacons.on_state_change(now_ms);
             }
@@ -415,125 +586,127 @@ void apply_command_a(const bench::Command& command) {
         default:
             break;
     }
-    print_mode();
+    notice_mode();
 }
 
-void publisher_task(void*) {
-    // Before the timer that notifies this task can fire.
-    g_publisher_task = xTaskGetCurrentTaskHandle();
-    g_beacons.on_project_active(static_cast<uint64_t>(esp_timer_get_time() / 1000));
-    g_beacons.on_boot_identity_ready(static_cast<uint64_t>(esp_timer_get_time() / 1000));
-    restart_rt_timer();
-    print_mode();
-
-    while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-
-        bench::Command command;
-        while (xQueueReceive(g_commands, &command, 0) == pdTRUE) {
-            apply_command_a(command);
-        }
-
-        const int64_t now_us = esp_timer_get_time();
-        g_publisher.ticks = g_publisher.ticks + 1;
-
-        if (g_publisher.streaming) {
-            bench::BuiltFrame frame;
-            bench::build_frame(g_publisher.shape, static_cast<uint64_t>(now_us), g_publisher.frame_index, frame);
-            g_publisher.frame_index = g_publisher.frame_index + 1;
-            radio_session::SendStatus status;
-            if (frame.trailing_bytes == 0) {
-                status = g_session.send_rt(frame.header, frame.groups, frame.group_count);
-            } else {
-                std::size_t length = 0;
-                bench::encode_frame(frame, g_body, sizeof(g_body), length);
-                status = g_session.send_rt_body(g_body, length);
+// Role A's RT duty, for the runner: one RT frame per timer tick while streaming, the foreign
+// fault's frames on its ticks, and the beacons whenever they are due.
+class PublisherA final : public radio_runner::Publisher {
+public:
+    bool publish_due(uint64_t now_us) override {
+        bool rt_left = false;
+        if (g_rt_due.exchange(false)) {
+            g_publisher.ticks = g_publisher.ticks + 1;
+            if (g_publisher.streaming) {
+                bench::BuiltFrame frame;
+                bench::build_frame(g_publisher.shape, now_us, g_publisher.frame_index, frame);
+                g_publisher.frame_index = g_publisher.frame_index + 1;
+                radio_session::SendStatus status;
+                if (frame.trailing_bytes == 0) {
+                    status = g_session.send_rt(frame.header, frame.groups, frame.group_count);
+                } else {
+                    std::size_t length = 0;
+                    bench::encode_frame(frame, g_body, sizeof(g_body), length);
+                    status = g_session.send_rt_body(g_body, length);
+                }
+                push_tx_record(static_cast<uint8_t>(wire::Plane::RT), status);
+                rt_left = (status == radio_session::SendStatus::OK);
             }
-            push_tx_record(static_cast<uint8_t>(wire::Plane::RT), status);
-        }
 
-        if (g_publisher.foreign && g_publisher.ticks % g_publisher.foreign_every == 0) {
-            bench::BuiltFrame frame;
-            bench::build_frame(bench::Shape::SIXTEEN, static_cast<uint64_t>(now_us), 0, frame);
-            g_foreign.send_rt(frame.header, frame.groups, frame.group_count);
-            g_publisher.foreign_sent = g_publisher.foreign_sent + 1;
-            if (g_publisher.foreign_sent % 10 == 0) {
-                beacon::ProjectBeacon foreign_beacon = reference_project_beacon();
-                foreign_beacon.project_id[0] = static_cast<uint8_t>(foreign_beacon.project_id[0] ^ 0xff);
-                g_foreign.send_project_beacon(foreign_beacon);
+            if (g_publisher.foreign && g_publisher.ticks % g_publisher.foreign_every == 0) {
+                bench::BuiltFrame frame;
+                bench::build_frame(bench::Shape::SIXTEEN, now_us, 0, frame);
+                g_foreign.send_rt(frame.header, frame.groups, frame.group_count);
+                g_publisher.foreign_sent = g_publisher.foreign_sent + 1;
+                if (g_publisher.foreign_sent % 10 == 0) {
+                    beacon::ProjectBeacon foreign_beacon = reference_project_beacon();
+                    foreign_beacon.project_id[0] = static_cast<uint8_t>(foreign_beacon.project_id[0] ^ 0xff);
+                    g_foreign.send_project_beacon(foreign_beacon);
+                }
             }
         }
-
-        send_beacons_due(static_cast<uint64_t>(now_us / 1000));
+        send_beacons_due(now_us / 1000);
+        return rt_left;
     }
-}
+};
 
-void print_stat_a() {
-    char line[512];
-    bench::LineBuilder builder(line, sizeof(line), "stat");
-    const radio_session::Counters& counters = g_session.counters();
-    const link_espnow::Stats radio = g_radio.stats();
-    const bench::FaultCounters& faults = g_faulty.counters();
-    builder.add("t", esp_timer_get_time())
-        .add_text("role", "A")
-        .add_unsigned("epoch", g_sequencer.epoch())
-        .add_unsigned("counter", g_sequencer.next_counter())
-        .add_unsigned("sent_rt", counters.sent_rt)
-        .add_unsigned("sent_bcn", counters.sent_beacons)
-        .add_unsigned("send_fail", counters.send_failures)
-        .add_unsigned("tx_ok", radio.tx_done_ok)
-        .add_unsigned("tx_fail", radio.tx_done_fail)
-        .add_unsigned("tx_refused", radio.tx_refused)
-        .add_unsigned("tx_nomem", radio.tx_no_mem)
-        .add_unsigned("f_drop", faults.dropped)
-        .add_unsigned("f_corrupt", faults.corrupted)
-        .add_unsigned("f_dup", faults.duplicated)
-        .add_unsigned("f_replay", faults.replayed_recent)
-        .add_unsigned("f_replay_old", faults.replayed_old)
-        .add_unsigned("f_stale", faults.stale_sent)
-        .add_unsigned("f_foreign", g_publisher.foreign_sent)
-        .add_unsigned("ring_drop", g_records.dropped());
-    add_heap(builder);
-    builder.add_unsigned("stack_pub", stack_free(g_publisher_task))
-        .add_unsigned("stack_cmd", stack_free(g_command_task))
-        .add_unsigned("stack_out", stack_free(g_output_task))
-        .add_unsigned("stack_rx", g_radio.rx_task_stack_high_water_bytes());
-    print_builder(builder, line);
-}
+PublisherA g_publisher_a;
+
+// Role A receives only to learn role B's MAC from its hello.
+class ReceiverA final : public radio_session::Receiver {
+public:
+    void on_rt(const radio_session::RxMeta& meta, const wire::RtReader& body) override {
+        g_learner.on_rt(meta, body);
+    }
+};
+
+ReceiverA g_receiver_a;
 
 // ---------------------------------------------------------------------------------------
 // Role B
 // ---------------------------------------------------------------------------------------
 
-SemaphoreHandle_t g_validator_lock = nullptr;
-StaticSemaphore_t g_validator_lock_storage;
 bench::Validator g_validator(g_sink, project_expectation());
 
+// Arrival time and RSSI come from the runner, which took the frame from its lane: with no
+// delivery task of its own the link never sets current_rx_time_us() or current_rx_rssi().
 class BenchReceiver : public radio_session::Receiver {
 public:
     void on_rt(const radio_session::RxMeta& meta, const wire::RtReader& body) override {
         xSemaphoreTake(g_validator_lock, portMAX_DELAY);
-        g_validator.on_rt(g_radio.current_rx_time_us(), g_radio.current_rx_rssi(), meta, body);
+        g_validator.on_rt(g_runner.current_arrival_us(), g_runner.current_rssi(), meta, body);
         xSemaphoreGive(g_validator_lock);
     }
     void on_project_beacon(const radio_session::RxMeta& meta, const beacon::ProjectBeacon& body) override {
         xSemaphoreTake(g_validator_lock, portMAX_DELAY);
-        g_validator.on_project_beacon(g_radio.current_rx_time_us(), g_radio.current_rx_rssi(), meta, body);
+        g_validator.on_project_beacon(g_runner.current_arrival_us(), g_runner.current_rssi(), meta, body);
         xSemaphoreGive(g_validator_lock);
+        g_learner.on_project_beacon(meta);
     }
     void on_status_beacon(const radio_session::RxMeta& meta, const beacon::StatusBeacon& body) override {
         xSemaphoreTake(g_validator_lock, portMAX_DELAY);
-        g_validator.on_status_beacon(g_radio.current_rx_time_us(), g_radio.current_rx_rssi(), meta, body);
+        g_validator.on_status_beacon(g_runner.current_arrival_us(), g_runner.current_rssi(), meta, body);
         xSemaphoreGive(g_validator_lock);
     }
     void on_reject(const radio_session::RejectInfo& info) override {
         xSemaphoreTake(g_validator_lock, portMAX_DELAY);
-        g_validator.on_reject(g_radio.current_rx_time_us(), info);
+        g_validator.on_reject(g_runner.current_arrival_us(), info);
         xSemaphoreGive(g_validator_lock);
+    }
+    // Role B's runner has no transport of its own, so its ctl frames come here. Role A's spend
+    // counters from the sequence the validator tracks; handed straight to the transport they
+    // would each count as a lost frame. The transport then gets the frame, on the runner's
+    // clock, exactly as RadioRunner would hand it.
+    void on_ctl(const radio_session::RxMeta& meta, const radio_session::Peer& peer, const uint8_t* body,
+                std::size_t length) override {
+        xSemaphoreTake(g_validator_lock, portMAX_DELAY);
+        g_validator.on_ctl(meta);
+        xSemaphoreGive(g_validator_lock);
+        g_ctl.on_frame(meta, peer, body, length, g_cycle_now_us);
     }
 };
 
 BenchReceiver g_receiver;
+
+// Role B's only transmission besides ctl: the hello role A learns its MAC from. Not the RT
+// stream, so the transport's budget keeps refilling on its own clock.
+class HelloPublisher final : public radio_runner::Publisher {
+public:
+    bool publish_due(uint64_t now_us) override {
+        if (now_us >= next_hello_us_) {
+            next_hello_us_ = now_us + bench::HELLO_PERIOD_US;
+            bench::BuiltFrame hello;
+            bench::build_hello(now_us, hello);
+            g_session.send_rt(hello.header, hello.groups, hello.group_count);
+        }
+        return false;
+    }
+
+private:
+    uint64_t next_hello_us_ = 0;
+};
+
+HelloPublisher g_hello;
 
 void tick_task(void*) {
     TickType_t wake = xTaskGetTickCount();
@@ -545,6 +718,7 @@ void tick_task(void*) {
     }
 }
 
+// Runs on the command task: it moves the channel and waits, and the runner keeps receiving.
 void run_sweep_b() {
     for (uint8_t channel = SWEEP_FIRST_CHANNEL; channel <= SWEEP_LAST_CHANNEL; channel = channel + 1) {
         g_radio.set_channel(channel);
@@ -578,6 +752,228 @@ void run_sweep_b() {
     g_radio.set_channel(corpus::IDENTITY_CHANNEL);
 }
 
+// ---------------------------------------------------------------------------------------
+// Both roles: the runner task, the ctl commands and the peer
+// ---------------------------------------------------------------------------------------
+
+bool is_ctl_command(bench::CommandKind kind) {
+    switch (kind) {
+        case bench::CommandKind::CTL_STATUS:
+        case bench::CommandKind::CTL_ECHO:
+        case bench::CommandKind::CTL_MUTATE:
+        case bench::CommandKind::CTL_LMK:
+        case bench::CommandKind::CTL_PMK:
+        case bench::CommandKind::CTL_UNPEER:
+        case bench::CommandKind::CTL_DROP:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// What a ctl command did: `ctl_cmd t role what result keys drop peer`.
+void notice_ctl_command(const char* what, const char* result) {
+    Notice notice;
+    bench::LineBuilder builder(notice.text, sizeof(notice.text), "ctl_cmd");
+    builder.add("t", esp_timer_get_time())
+        .add_text("role", role_name())
+        .add_text("what", what)
+        .add_text("result", result)
+        .add_text("keys", bench::keys_label_name(g_peer.label()))
+        .add_unsigned("drop", g_lossy.drop_ppm())
+        .add_unsigned("peer", g_peer.installed() ? 1 : 0);
+    push_notice(notice, builder);
+}
+
+void start_run(const char* what, const bench::Command& command, uint64_t now_us) {
+    // Without the other board's MAC there is no pairwise peer, and every request would be
+    // refused before it opened: say so rather than start a run that prints nothing.
+    if (!g_peer.installed()) {
+        notice_ctl_command(what, "NO_PEER");
+        return;
+    }
+    bench::StartStatus status = bench::StartStatus::INVALID_ARGUMENT;
+    if (command.kind == bench::CommandKind::CTL_STATUS) {
+        status = g_driver.start_status(command.number, command.second, now_us);
+    } else if (command.kind == bench::CommandKind::CTL_ECHO) {
+        status = g_driver.start_echo(command.number, command.second, now_us);
+    } else {
+        status = g_driver.start_mutate(now_us);
+    }
+    notice_ctl_command(what, bench::start_status_name(status));
+}
+
+void apply_ctl_command(const bench::Command& command, uint64_t now_us) {
+    switch (command.kind) {
+        case bench::CommandKind::CTL_STATUS:
+            start_run("status", command, now_us);
+            break;
+        case bench::CommandKind::CTL_ECHO:
+            start_run("echo", command, now_us);
+            break;
+        case bench::CommandKind::CTL_MUTATE:
+            start_run("mutate", command, now_us);
+            break;
+        case bench::CommandKind::CTL_DROP:
+            g_lossy.set_drop_ppm(command.number);
+            g_driver.set_drop_ppm(g_lossy.drop_ppm());
+            notice_ctl_command("drop", "OK");
+            break;
+        case bench::CommandKind::CTL_LMK:
+            notice_ctl_command("lmk", g_peer.set_lmk(command.enabled) ? "OK" : "REFUSED");
+            break;
+        case bench::CommandKind::CTL_PMK:
+            notice_ctl_command("pmk", g_peer.set_pmk(command.enabled) ? "OK" : "REFUSED");
+            break;
+        case bench::CommandKind::CTL_UNPEER:
+            notice_ctl_command("unpeer", g_peer.unpeer() ? "OK" : "REFUSED");
+            break;
+        default:
+            break;
+    }
+}
+
+// The MAC a hello or beacon gave. The first installs the pairwise peer, a new one replaces it,
+// and only those print a `peer` record; hearing the same MAC again does nothing.
+void learn_peer(const link::Address& mac) {
+    const bool was_installed = g_peer.installed();
+    if (was_installed && g_peer.mac() == mac) {
+        return;
+    }
+    const radio_runner::InstallStatus status = g_peer.learn(mac);
+    Notice notice;
+    bench::LineBuilder builder(notice.text, sizeof(notice.text), "peer");
+    builder.add("t", esp_timer_get_time())
+        .add_text("role", role_name())
+        .add_unsigned("addr", PEER_ADDRESS)
+        .add_hex("mac", mac.data(), mac.size())
+        .add_text("result", radio_runner::install_status_name(status))
+        .add_unsigned("replaced", was_installed ? 1 : 0)
+        .add_text("keys", bench::keys_label_name(g_peer.label()));
+    push_notice(notice, builder);
+}
+
+void runner_task(void*) {
+    // Before anything can notify it: the RT timer and the link's receive filing.
+    g_runner_task = xTaskGetCurrentTaskHandle();
+    g_radio.set_receive_notify(g_runner_task);
+    if (ROLE_A) {
+        g_beacons.on_project_active(static_cast<uint64_t>(esp_timer_get_time() / 1000));
+        g_beacons.on_boot_identity_ready(static_cast<uint64_t>(esp_timer_get_time() / 1000));
+        restart_rt_timer();
+        notice_mode();
+    }
+
+    while (true) {
+        // A received frame, the RT timer, or the tick.
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(RUNNER_TICK_MS));
+
+        bench::Command command;
+        while (xQueueReceive(g_commands, &command, 0) == pdTRUE) {
+            if (is_ctl_command(command.kind)) {
+                apply_ctl_command(command, static_cast<uint64_t>(esp_timer_get_time()));
+            } else if (ROLE_A) {
+                apply_command_a(command);
+            }
+        }
+
+        const uint64_t now_us = static_cast<uint64_t>(esp_timer_get_time());
+        g_cycle_now_us = now_us;
+        if (ROLE_A) {
+            g_status.set_uptime_us(now_us);
+        }
+        // The labels a stream's records carry are those in force as it opens.
+        g_driver.set_keys(g_peer.label());
+        g_driver.poll(now_us);
+        // Received frames, then RT when due, then the transport (role A's runner polls it;
+        // role B has no RT, and polls it here, after the frames, in the same place).
+        const uint32_t cut_short = g_runner.counters().cycles_cut_short;
+        g_runner.run_once(now_us);
+        if (!ROLE_A) {
+            g_ctl.poll(now_us);
+        }
+        // A cycle takes at most eight frames, so RT is never late behind a flood; when it took
+        // eight, the next cycle runs now rather than at the tick.
+        if (g_runner.counters().cycles_cut_short != cut_short) {
+            xTaskNotifyGive(g_runner_task);
+        }
+
+        link::Address heard = {};
+        if (g_learner.take(heard)) {
+            learn_peer(heard);
+        }
+    }
+}
+
+// What the ctl transport, the link and the lanes report while ctl runs beside RT
+// (rollout/execution/01-ctl-transport.md section 1.6, radio health). Both roles.
+void add_ctl_health(bench::LineBuilder& line) {
+    const ctl_transport::TransportCounters& ctl = g_ctl.counters();
+    const bench::CtlDriverCounters& driver = g_driver.counters();
+    const radio_runner::RunnerCounters& runner = g_runner.counters();
+    const link_espnow::Stats radio = g_radio.stats();
+    const link::LaneQueueStats lanes = g_radio.lane_stats();
+    const link::LaneStats& rt = lanes.lanes[radio_session::LANE_RT];
+    const link::LaneStats& ctl_lane = lanes.lanes[radio_session::LANE_CTL];
+    const link::LaneStats& beacons = lanes.lanes[radio_session::LANE_BEACON];
+    line.add_unsigned("ctl_sent", ctl.frames_sent)
+        .add_unsigned("ctl_send_fail", ctl.send_failures)
+        .add_unsigned("ctl_budget_wait", ctl.budget_waits)
+        .add_unsigned("ctl_rtx", ctl.retransmissions)
+        .add_unsigned("ctl_rx", ctl.frames_received)
+        .add_unsigned("ctl_malformed", ctl.frames_malformed)
+        .add_unsigned("ctl_opened", driver.opened)
+        .add_unsigned("ctl_ended", driver.ended)
+        .add_unsigned("ctl_abandoned", driver.runs_abandoned)
+        .add_unsigned("ctl_lost", g_lossy.dropped())
+        .add_unsigned("ctl_drop", g_lossy.drop_ppm())
+        .add_text("keys", bench::keys_label_name(g_peer.label()))
+        .add_unsigned("peer", g_peer.installed() ? 1 : 0)
+        .add_unsigned("tx_ok", radio.tx_done_ok)
+        .add_unsigned("tx_fail", radio.tx_done_fail)
+        .add_unsigned("tx_refused", radio.tx_refused)
+        .add_unsigned("tx_nomem", radio.tx_no_mem)
+        .add_unsigned("rx_unclassified", radio.rx_unclassified)
+        .add_unsigned("q_rt_drop", rt.dropped_oldest)
+        .add_unsigned("q_rt_refuse", rt.refused)
+        .add_unsigned("q_ctl_drop", ctl_lane.dropped_oldest)
+        .add_unsigned("q_ctl_refuse", ctl_lane.refused)
+        .add_unsigned("q_bcn_drop", beacons.dropped_oldest)
+        .add_unsigned("q_bcn_refuse", beacons.refused)
+        .add_unsigned("run_cycles", runner.cycles)
+        .add_unsigned("run_cut", runner.cycles_cut_short)
+        .add_unsigned("notice_drop", g_notices.dropped());
+}
+
+void print_stat_a() {
+    char line[1024];
+    bench::LineBuilder builder(line, sizeof(line), "stat");
+    const radio_session::Counters& counters = g_session.counters();
+    const bench::FaultCounters& faults = g_faulty.counters();
+    builder.add("t", esp_timer_get_time())
+        .add_text("role", "A")
+        .add_unsigned("epoch", g_sequencer.epoch())
+        .add_unsigned("counter", g_sequencer.next_counter())
+        .add_unsigned("sent_rt", counters.sent_rt)
+        .add_unsigned("sent_bcn", counters.sent_beacons)
+        .add_unsigned("sent_ctl", counters.sent_ctl)
+        .add_unsigned("send_fail", counters.send_failures)
+        .add_unsigned("f_drop", faults.dropped)
+        .add_unsigned("f_corrupt", faults.corrupted)
+        .add_unsigned("f_dup", faults.duplicated)
+        .add_unsigned("f_replay", faults.replayed_recent)
+        .add_unsigned("f_replay_old", faults.replayed_old)
+        .add_unsigned("f_stale", faults.stale_sent)
+        .add_unsigned("f_foreign", g_publisher.foreign_sent)
+        .add_unsigned("ring_drop", g_records.dropped());
+    add_ctl_health(builder);
+    add_heap(builder);
+    builder.add_unsigned("stack_run", stack_free(g_runner_task))
+        .add_unsigned("stack_cmd", stack_free(g_command_task))
+        .add_unsigned("stack_out", stack_free(g_output_task));
+    print_builder(builder, line);
+}
+
 void print_stat_b() {
     xSemaphoreTake(g_validator_lock, portMAX_DELAY);
     const bench::ValidatorTotals totals = g_validator.totals();
@@ -586,7 +982,7 @@ void print_stat_b() {
     const radio_session::Counters& counters = g_session.counters();
     const link_espnow::Stats radio = g_radio.stats();
 
-    char line[1024];
+    char line[1536];
     bench::LineBuilder builder(line, sizeof(line), "stat");
     builder.add("t", esp_timer_get_time())
         .add_text("role", "B")
@@ -595,6 +991,7 @@ void print_stat_b() {
         .add_unsigned("acc_rt", counters.accepted_rt)
         .add_unsigned("acc_pb", counters.accepted_project_beacons)
         .add_unsigned("acc_sb", counters.accepted_status_beacons)
+        .add_unsigned("acc_ctl", counters.accepted_ctl)
         .add_unsigned("ignored_kind", counters.ignored_beacon_kinds);
     bench::add_reject_counts(builder, counters);
     builder.add_unsigned("gaps", totals.sequence_gaps)
@@ -627,17 +1024,14 @@ void print_stat_b() {
             .add_fixed("rssi_avg", radio.rssi_sum, radio.rssi_count, 1);
     }
     builder.add("noise", radio.noise_floor_last).add_unsigned("ring_drop", g_records.dropped());
+    add_ctl_health(builder);
     add_heap(builder);
-    builder.add_unsigned("stack_rx", g_radio.rx_task_stack_high_water_bytes())
+    builder.add_unsigned("stack_run", stack_free(g_runner_task))
         .add_unsigned("stack_tick", stack_free(g_tick_task))
         .add_unsigned("stack_cmd", stack_free(g_command_task))
         .add_unsigned("stack_out", stack_free(g_output_task));
     print_builder(builder, line);
 }
-
-// ---------------------------------------------------------------------------------------
-// Both roles
-// ---------------------------------------------------------------------------------------
 
 void print_corpus(const corpus::CorpusReport& report) {
     char line[bench::RECORD_LINE_BYTES];
@@ -673,7 +1067,7 @@ void run_microbenchmarks(uint32_t iterations) {
         const bench::MicrobenchResult result =
             bench::run_microbench(static_cast<bench::BenchCase>(index), iterations, &cycle_clock);
         bench::LineBuilder builder(line, sizeof(line), "mb");
-        builder.add_text("role", ROLE_A ? "A" : "B")
+        builder.add_text("role", role_name())
             .add_text("case", bench::bench_case_name(result.bench_case))
             .add_unsigned("body", result.body_bytes)
             .add_unsigned("frame", result.frame_bytes)
@@ -690,7 +1084,7 @@ void run_microbenchmarks(uint32_t iterations) {
     multi_heap_info_t after = {};
     heap_caps_get_info(&after, MALLOC_CAP_DEFAULT);
     bench::LineBuilder builder(line, sizeof(line), "mbheap");
-    builder.add_text("role", ROLE_A ? "A" : "B")
+    builder.add_text("role", role_name())
         .add_unsigned("blocks_before", before.allocated_blocks)
         .add_unsigned("blocks_after", after.allocated_blocks)
         .add_unsigned("stack_cmd", stack_free(g_command_task))
@@ -715,7 +1109,7 @@ void run_heap_probe(uint32_t seconds) {
 
     bench::LineBuilder builder(line, sizeof(line), "heap");
     builder.add("t", esp_timer_get_time())
-        .add_text("role", ROLE_A ? "A" : "B")
+        .add_text("role", role_name())
         .add_unsigned("window_s", seconds)
         .add_unsigned("allocs", count)
         .add_unsigned("capacity", sizeof(g_heap_records) / sizeof(g_heap_records[0]));
@@ -773,7 +1167,7 @@ void run_scan() {
             }
         }
         bench::LineBuilder builder(line, sizeof(line), "scan");
-        builder.add_text("role", ROLE_A ? "A" : "B").add_unsigned("ch", channel).add_unsigned("aps", aps);
+        builder.add_text("role", role_name()).add_unsigned("ch", channel).add_unsigned("aps", aps);
         if (aps > 0) {
             builder.add("rssi_max", strongest);
         }
@@ -813,6 +1207,8 @@ void print_help() {
         "OBB1 help fault none|drop|corrupt|duplicate|replay|stale|foreign [every]\n",
         "OBB1 help bench [n] | heap [s] | vectors | scan | sweep | reset-after-persist | reboot | status\n",
         "OBB1 help mark <token>: echo it in a mark record; bench.py's capture keeps nothing before it\n",
+        "OBB1 help ctl status <count> <hz> | ctl echo <bytes> <count> | ctl mutate\n",
+        "OBB1 help ctl lmk good|bad | ctl pmk good|bad | ctl unpeer | ctl drop <ppm>\n",
     };
     for (const char* text : LINES) {
         print_line(text, std::strlen(text));
@@ -884,7 +1280,7 @@ void command_task(void*) {
                 // The capture's marker: bench.py keeps nothing it read before this record, so
                 // nothing the port held from before the capture opened is counted.
                 bench::LineBuilder mark(line, sizeof(line), "mark");
-                mark.add("t", esp_timer_get_time()).add_text("role", ROLE_A ? "A" : "B").add_text("token", command.token);
+                mark.add("t", esp_timer_get_time()).add_text("role", role_name()).add_text("token", command.token);
                 print_builder(mark, line);
                 break;
             }
@@ -896,9 +1292,11 @@ void command_task(void*) {
                 }
                 break;
             default:
-                // Publisher state belongs to the publisher task.
-                if (ROLE_A) {
-                    xQueueSend(g_commands, &command, 0);
+                // Publisher state, the session, the transport and the peer belong to the runner.
+                if ((ROLE_A || is_ctl_command(command.kind)) && xQueueSend(g_commands, &command, 0) != pdTRUE) {
+                    bench::LineBuilder full(line, sizeof(line), "cmd");
+                    full.add("t", esp_timer_get_time()).add_text("result", "QUEUE_FULL");
+                    print_builder(full, line);
                 }
                 break;
         }
@@ -915,6 +1313,13 @@ void output_task(void*) {
             const std::size_t length = bench::format_record(record, line, sizeof(line));
             if (length > 0) {
                 print_line(line, length);
+            }
+            wrote = true;
+        }
+        Notice notice;
+        while (g_notices.pop(notice)) {
+            if (notice.length > 0) {
+                print_line(notice.text, notice.length);
             }
             wrote = true;
         }
@@ -962,7 +1367,7 @@ void print_boot(const char* epoch_state, esp_err_t radio_status) {
     bench::LineBuilder builder(line, sizeof(line), "boot");
     const esp_app_desc_t* app = esp_app_get_description();
     builder.add("t", esp_timer_get_time())
-        .add_text("role", ROLE_A ? "A" : "B")
+        .add_text("role", role_name())
         .add_hex("mac", g_radio.local_address().data(), 6)
         .add_text("idf", app->idf_ver)
         .add_text("app", app->version)
@@ -979,8 +1384,8 @@ void print_boot(const char* epoch_state, esp_err_t radio_status) {
     print_builder(builder, line);
 }
 
-StaticTask_t g_publisher_tcb;
-StackType_t g_publisher_stack[6144 / sizeof(StackType_t)];
+StaticTask_t g_runner_tcb;
+StackType_t g_runner_stack[8192 / sizeof(StackType_t)];
 StaticTask_t g_tick_tcb;
 StackType_t g_tick_stack[4096 / sizeof(StackType_t)];
 StaticTask_t g_command_tcb;
@@ -1029,7 +1434,7 @@ extern "C" void app_main(void) {
     if (sequencer_status == wire::SequencerStatus::OK && take_reset_after_persist()) {
         char line[bench::RECORD_LINE_BYTES];
         bench::LineBuilder builder(line, sizeof(line), "persist_reset");
-        builder.add_text("role", ROLE_A ? "A" : "B").add_unsigned("epoch_persisted", g_sequencer.epoch());
+        builder.add_text("role", role_name()).add_unsigned("epoch_persisted", g_sequencer.epoch());
         print_builder(builder, line);
         vTaskDelay(pdMS_TO_TICKS(50));
         esp_restart();
@@ -1041,29 +1446,43 @@ extern "C" void app_main(void) {
 
     link_espnow::Config radio_config;
     radio_config.channel = corpus::IDENTITY_CHANNEL;
-    radio_config.rx_task_core = 0;
-    // D-080: received frames queue by plane, RT and beacons latest wins, ctl first in first out.
+    // D-080: received frames queue by plane, RT and beacons latest wins, ctl first in first out,
+    // and the runner task takes them: the link starts no delivery task of its own.
     radio_config.lanes = radio_session::RECEIVE_LANES;
     radio_config.lane_count = radio_session::RECEIVE_LANE_COUNT;
     radio_config.classifier = &radio_session::lane_for;
+    radio_config.own_delivery_task = false;
     const esp_err_t radio_status = g_radio.start(radio_config);
 
     g_session.set_cycle_clock(&cycle_clock);
     g_session.configure(session_config());
+    g_ctl.set_random(&transport_random, nullptr);
+    g_driver.configure(driver_config());
     if (ROLE_A) {
         g_foreign_sequencer.begin_boot(g_foreign_store);
         radio_session::SessionConfig foreign = session_config();
         foreign.broadcast_key = to_array(corpus::IDENTITY_FOREIGN_KEY);
         foreign.project_id[0] = static_cast<uint8_t>(foreign.project_id[0] ^ 0xff);
         g_foreign.configure(foreign);
+
+        g_target.begin_boot(to_array(corpus::IDENTITY_STATUS_BOOT_NONCE));
+        update_status_provider();
+        g_ctl.set_responder(&g_dispatch);
+        g_runner.set_transport(&g_ctl);
+        g_runner.set_publisher(&g_publisher_a);
+        g_runner.set_receiver(&g_receiver_a);
     } else {
         g_validator.set_project_reference(corpus::BEACON_CASES[0].body.data, corpus::BEACON_CASES[0].body.length);
         g_validator.set_status_reference(reference_status_beacon());
         g_validator.set_cycles_per_us(CPU_MHZ);
         g_validator.set_cycle_clock(&cycle_clock);
-        g_session.set_receiver(&g_receiver);
         // Test equipment only: tells another project's frames apart from noise.
         g_session.set_diagnostic_foreign_key(to_array(corpus::IDENTITY_FOREIGN_KEY));
+        g_ctl.set_responder(&g_dispatch);
+        // No transport on the runner: BenchReceiver hands ctl frames on, so the validator sees
+        // role A's counters, and the runner task polls the transport after each cycle.
+        g_runner.set_publisher(&g_hello);
+        g_runner.set_receiver(&g_receiver);
     }
 
     print_boot(epoch_state, radio_status);
@@ -1077,14 +1496,19 @@ extern "C" void app_main(void) {
                                                   nullptr, OUTPUT_PRIORITY, g_output_stack, &g_output_tcb, BENCH_CORE);
     g_command_task = xTaskCreateStaticPinnedToCore(&command_task, "bench_cmd", sizeof(g_command_stack) / sizeof(StackType_t),
                                                    nullptr, COMMAND_PRIORITY, g_command_stack, &g_command_tcb, BENCH_CORE);
-    if (ROLE_A && radio_status == ESP_OK && sequencer_status == wire::SequencerStatus::OK) {
-        esp_timer_create_args_t timer = {};
-        timer.callback = &rt_timer_fired;
-        timer.name = "bench_rt";
-        esp_timer_create(&timer, &g_rt_timer);
-        g_publisher_task = xTaskCreateStaticPinnedToCore(&publisher_task, "bench_pub",
-                                                         sizeof(g_publisher_stack) / sizeof(StackType_t), nullptr,
-                                                         PUBLISHER_PRIORITY, g_publisher_stack, &g_publisher_tcb, BENCH_CORE);
+    // Role A publishes only with a persisted epoch. Role B receives and validates whatever
+    // happened to its own epoch; without one, its hello and ctl sends are refused by the
+    // session, which counts them.
+    const bool can_run = radio_status == ESP_OK && (!ROLE_A || sequencer_status == wire::SequencerStatus::OK);
+    if (can_run) {
+        if (ROLE_A) {
+            esp_timer_create_args_t timer = {};
+            timer.callback = &rt_timer_fired;
+            timer.name = "bench_rt";
+            esp_timer_create(&timer, &g_rt_timer);
+        }
+        g_runner_task = xTaskCreateStaticPinnedToCore(&runner_task, "bench_run", sizeof(g_runner_stack) / sizeof(StackType_t),
+                                                      nullptr, RUNNER_PRIORITY, g_runner_stack, &g_runner_tcb, BENCH_CORE);
     }
     if (!ROLE_A) {
         g_tick_task = xTaskCreateStaticPinnedToCore(&tick_task, "bench_tick", sizeof(g_tick_stack) / sizeof(StackType_t),

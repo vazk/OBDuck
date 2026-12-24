@@ -223,6 +223,34 @@ OBDUCK_TEST(the_counter_is_one_sequence_and_its_gaps_reorders_and_epoch_changes_
     OBDUCK_CHECK_EQ(totals.epoch_changes, static_cast<uint32_t>(1));
 }
 
+OBDUCK_TEST(role_as_ctl_frames_take_their_place_in_the_sequence_and_are_not_counted_lost) {
+    // Role A's ctl answers to role B spend counters from the same sequence as its RT. Told of
+    // them, the validator sees no gap; a ctl frame from another sender changes nothing.
+    Rig rig;
+    rig.deliver(Shape::ONE, 1000, 0, 1000, 0);
+    obduck::radio_session::RxMeta ctl = rig.meta(1);
+    ctl.header.plane = static_cast<uint8_t>(obduck::wire::Plane::CTL);
+    ctl.header.dst = obduck::bench::ADDRESS_B;
+    rig.validator.on_ctl(ctl);
+    ctl.header.counter = 2;
+    rig.validator.on_ctl(ctl);
+    obduck::radio_session::RxMeta stranger = ctl;
+    stranger.header.src = 0x20;
+    stranger.header.counter = 40;
+    rig.validator.on_ctl(stranger);
+    rig.deliver(Shape::ONE, 4000, 1, 4000, 3);
+    // A ctl frame lost on the way is a gap like any other.
+    rig.deliver(Shape::ONE, 5000, 2, 5000, 5);
+
+    const auto& totals = rig.validator.totals();
+    OBDUCK_CHECK_EQ(totals.sequence_gaps, static_cast<uint32_t>(1));
+    OBDUCK_CHECK_EQ(totals.missing_frames, static_cast<uint32_t>(1));
+    OBDUCK_CHECK_EQ(totals.reordered, static_cast<uint32_t>(0));
+    // Nothing about a ctl frame is a per-frame record of its own.
+    OBDUCK_CHECK_EQ(rig.sink.count(RecordKind::RX), static_cast<std::size_t>(3));
+    OBDUCK_CHECK_EQ(rig.sink.records.size(), static_cast<std::size_t>(3));
+}
+
 OBDUCK_TEST(inter_arrival_maximum_and_long_gaps_are_tracked) {
     Rig rig;
     rig.deliver(Shape::ONE, 0, 0, 1000000, 0);

@@ -130,6 +130,12 @@ public:
     esp_err_t add_peer(const link::Address& mac, const uint8_t* lmk);
     esp_err_t remove_peer(const link::Address& mac);
 
+    // TEST EQUIPMENT ONLY. Replaces the primary master key start() set. The protocol bench
+    // sets another value to record what a mismatched PMK does (D-079). Whether a peer added
+    // before the change follows it is ESP-NOW's business, so a caller re-adds its peers after
+    // calling this. Product firmware keeps ESPNOW_PMK from start().
+    esp_err_t set_pmk(const std::array<uint8_t, 16>& pmk);
+
     // Moves the radio, and every peer with it, to another channel. For the channel
     // pre-screen; product firmware stays on its bundle's channel.
     esp_err_t set_channel(uint8_t channel);

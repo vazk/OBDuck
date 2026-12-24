@@ -6,6 +6,10 @@ idf_component_register(
     REQUIRES
         bench_core
         radio_session
+        radio_runner
+        ctl_transport
+        ctl_dispatch
+        boot_identity
         link_espnow
         epoch_store
         epoch_store_nvs

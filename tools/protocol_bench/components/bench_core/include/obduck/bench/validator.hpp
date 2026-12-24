@@ -127,6 +127,11 @@ public:
                           const beacon::StatusBeacon& body);
     void on_reject(int64_t rx_us, const radio_session::RejectInfo& info);
 
+    // An authenticated ctl frame, which the ctl transport consumes. Role A's spend counters
+    // from the one sequence its RT and beacons use, so the sequence must see them, or each
+    // would count as a frame lost. Nothing else about it is checked here.
+    void on_ctl(const radio_session::RxMeta& meta);
+
     // Freshness: a telemetry group whose age has passed its max_age_ms with no update is
     // reported stale once. Call often; the report says how late each detection was.
     void tick(int64_t now_us);

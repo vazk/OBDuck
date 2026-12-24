@@ -425,5 +425,10 @@ void Validator::on_reject(int64_t rx_us, const radio_session::RejectInfo& info) 
     sink_.emit(record);
 }
 
+void Validator::on_ctl(const radio_session::RxMeta& meta) {
+    // track_sequence() looks only at role A's frames.
+    track_sequence(meta.header);
+}
+
 }  // namespace bench
 }  // namespace obduck

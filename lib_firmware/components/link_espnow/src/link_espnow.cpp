@@ -180,6 +180,13 @@ esp_err_t EspNowLink::remove_peer(const link::Address& mac) {
     return esp_now_del_peer(mac.data());
 }
 
+esp_err_t EspNowLink::set_pmk(const std::array<uint8_t, 16>& pmk) {
+    if (!started_) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return esp_now_set_pmk(pmk.data());
+}
+
 esp_err_t EspNowLink::set_channel(uint8_t channel) {
     if (!started_) {
         return ESP_ERR_INVALID_STATE;
