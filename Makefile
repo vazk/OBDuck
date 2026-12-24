@@ -9,6 +9,7 @@
 # What actually runs where:
 #
 #   host-test        real, needs only CMake and a C++17 compiler
+#   host-sanitize    real, the same host tests under ASan and UBSan; needs a compiler with both
 #   schema-validate  real, skips loudly if the generator is missing
 #   slot-check       real, fails loudly if a dictionary exists with no checker
 #   console-build    real, skips loudly until app_console/package.json exists
@@ -21,12 +22,13 @@ SHELL := /bin/bash
 
 CI_DIR := tools/ci
 
-.PHONY: help versions host-test host-clean firmware-build console-build console-test console-lint schema-validate schema-nanopb schema-test slot-check ci clean
+.PHONY: help versions host-test host-sanitize host-clean firmware-build console-build console-test console-lint schema-validate schema-nanopb schema-test slot-check ci clean
 
 help:
 	@printf 'OBDuck commands (CI runs these same targets).\n\n'
 	@printf '  make host-test         build and run the lib_firmware host unit tests\n'
-	@printf '  make host-clean        remove the host build directory only\n'
+	@printf '  make host-sanitize     build and run the same host tests under ASan and UBSan\n'
+	@printf '  make host-clean        remove the host build directories only\n'
 	@printf '  make firmware-build    configure and build fw_hub, fw_gauge, fw_bridge, the shared-component compile check and the protocol bench with ESP-IDF\n'
 	@printf '  make console-build     install dependencies and build app_console\n'
 	@printf '  make console-test      run the app_console unit tests\n'
@@ -46,8 +48,13 @@ versions:
 host-test:
 	@bash $(CI_DIR)/host_tests.sh
 
+# The same CTest programs as host-test, built with -fsanitize=address,undefined in
+# build/host-sanitize. Undefined behaviour aborts the program, so it fails the test.
+host-sanitize:
+	@bash $(CI_DIR)/host_sanitize.sh
+
 host-clean:
-	@rm -rf build/host
+	@rm -rf build/host build/host-sanitize
 
 firmware-build:
 	@bash $(CI_DIR)/build_firmware.sh
@@ -77,7 +84,7 @@ schema-nanopb:
 schema-test:
 	@python3 tools/run_tests.py
 
-ci: host-test schema-test schema-validate console-build console-lint console-test firmware-build
+ci: host-test host-sanitize schema-test schema-validate console-build console-lint console-test firmware-build
 
 clean:
 	@rm -rf build

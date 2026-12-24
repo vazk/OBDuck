@@ -5,6 +5,19 @@
 
 set(OBDUCK_HOST_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
+# OBDUCK_HOST_SANITIZE=ON builds every host target, C and C++, with AddressSanitizer and
+# UndefinedBehaviorSanitizer. `make host-sanitize` sets it (tools/ci/host_sanitize.sh).
+# -fno-sanitize-recover=undefined makes the first UB report abort the test program, so a
+# finding fails CTest instead of scrolling past in its output. This file is included before
+# any add_subdirectory(), so the directory-scoped options below reach every component.
+option(OBDUCK_HOST_SANITIZE "Build the host tests with ASan and UBSan" OFF)
+
+if(OBDUCK_HOST_SANITIZE)
+    set(OBDUCK_SANITIZE_FLAGS -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
+    add_compile_options(${OBDUCK_SANITIZE_FLAGS})
+    add_link_options(${OBDUCK_SANITIZE_FLAGS})
+endif()
+
 # obduck_host_library(<target> <source> [<source> ...])
 #
 # Declares a component's host static library. `include/` is exported, `src/` is not, which
