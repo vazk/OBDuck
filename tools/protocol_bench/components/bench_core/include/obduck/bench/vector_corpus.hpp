@@ -175,6 +175,23 @@ extern const std::size_t BEACON_DECODE_FAILURES_COUNT;
 extern const BeaconVerdictCase BEACON_VERDICT_CASES[];
 extern const std::size_t BEACON_VERDICT_CASES_COUNT;
 
+// Class 13: one ctl fragment, and the bytes an encoder writes for what it parses to.
+struct CtlFrameCase {
+    const char* name;
+    Bytes raw;
+    Bytes canonical;
+};
+
+struct CtlRefusalCase {
+    const char* name;
+    Bytes raw;
+};
+
+extern const CtlFrameCase CTL_FRAME_CASES[];
+extern const std::size_t CTL_FRAME_CASES_COUNT;
+extern const CtlRefusalCase CTL_REFUSAL_CASES[];
+extern const std::size_t CTL_REFUSAL_CASES_COUNT;
+
 extern const uint8_t IDENTITY_BROADCAST_KEY[32];
 extern const uint8_t IDENTITY_FOREIGN_KEY[32];
 extern const uint8_t IDENTITY_PROJECT_ID[16];
@@ -186,8 +203,8 @@ extern const uint32_t IDENTITY_PROJECT_REVISION;
 extern const uint8_t IDENTITY_CHANNEL;
 extern const uint8_t IDENTITY_STATUS_BOOT_NONCE[16];
 
-// One result per wire-format vector class, 1 to 8.
-constexpr std::size_t CORPUS_CLASS_COUNT = 8;
+// One result per wire-format vector class: 1 to 8, then 13, the ctl fragment framing.
+constexpr std::size_t CORPUS_CLASS_COUNT = 9;
 
 struct ClassResult {
     uint8_t wire_class = 0;

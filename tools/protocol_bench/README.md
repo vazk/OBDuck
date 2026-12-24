@@ -180,8 +180,13 @@ board.
 | Authenticate + decode ≤ 1 ms on the receiver | B's `rx` records, `open + dec` per frame, else B's microbenchmark | p50, p95, p99, max |
 | Zero allocation in steady state | `heap` windows, and allocated blocks across `stat` records after warm-up | PASS / FAIL |
 | 60 Hz p99 inter-arrival ≤ 100 ms, no unexplained gap ≥ 500 ms, over one hour | B's `rx` records | NOT MEASURED until a 60 Hz run lasts an hour |
-| Pairwise CTL within 500 ms under 60 Hz RT | — | NOT MEASURED: waits for the ctl transport (D-074), which is not built yet |
-| Vector classes 1 to 8, each board | `vec` records, and every `mb` round trip | PASS / FAIL |
+| ctl GetStatus on a clean link: every one complete, matched, within 500 ms | `ctl_end` of `kind=status`, `drop=0`, `keys=good`: `close=COMPLETE`, `app=OK`, `check=1`, `us` at most 500 000; p50, p95, p99 and max | PASS / FAIL. An explicit failure is not a pass on a clean link |
+| ctl Echo byte-identical at every size, both ways | `ctl_end` of `kind=echo` from each role at 0, 64, 200, 211, 212, 600 and 1024 bytes, each `check=1` | PASS / FAIL |
+| ctl mutation from a radio peer refused, nothing changed | `ctl_end` of `kind=mutate`: `app=PERMISSION_DENIED`, `check=1` (streaming and `state_revision` unchanged) | PASS / FAIL |
+| ctl every opened stream ends exactly once | Each `ctl_open` against its `ctl_end` by peer and stream; a capture that stops within 3 s of an open cannot judge it | PASS / FAIL |
+| ctl under receive loss: every stream ends explicitly, in bound | `ctl_end` with `drop` above 0: a close code, `us` at most 3 s; how many completed is the value | PASS / FAIL |
+| ctl keys: a wrong LMK or no encrypted peer delivers nothing | `keys=lmk_bad` and `keys=unpeer` never `COMPLETE`. `keys=pmk_bad` is reported, not judged (D-079) | PASS / FAIL |
+| Vector classes 1 to 8 and 13, each board | `vec` records, and every `mb` round trip | PASS / FAIL |
 | Hostile inputs fail closed | refusals by reason, no unplanned restart, no value or age corrupted | NOT MEASURED until bad tag, replay, stale epoch and foreign project have all been injected |
 
 A gap of 500 ms or more is explained only by a `StatusBeacon` saying streaming had stopped, by

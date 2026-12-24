@@ -557,6 +557,53 @@ OBDUCK_TEST(a_capture_marker_carries_its_token) {
     OBDUCK_CHECK(obduck::bench::parse_command("mark 0123456789abcdef0", command) == ParseResult::BAD_ARGUMENT);
 }
 
+OBDUCK_TEST(every_ctl_command_parses) {
+    Command command;
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl status 600 10", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_STATUS);
+    OBDUCK_CHECK_EQ(command.number, static_cast<uint32_t>(600));
+    OBDUCK_CHECK_EQ(command.second, static_cast<uint32_t>(10));
+
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl echo 1024 20", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_ECHO);
+    OBDUCK_CHECK_EQ(command.number, static_cast<uint32_t>(1024));
+    OBDUCK_CHECK_EQ(command.second, static_cast<uint32_t>(20));
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl echo 0 1", command) == ParseResult::OK);
+    OBDUCK_CHECK_EQ(command.number, static_cast<uint32_t>(0));
+
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl mutate", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_MUTATE);
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl unpeer", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_UNPEER);
+
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl lmk bad", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_LMK);
+    OBDUCK_CHECK(!command.enabled);
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl pmk good", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_PMK);
+    OBDUCK_CHECK(command.enabled);
+
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl drop 100000", command) == ParseResult::OK);
+    OBDUCK_CHECK(command.kind == CommandKind::CTL_DROP);
+    OBDUCK_CHECK_EQ(command.number, static_cast<uint32_t>(100000));
+}
+
+OBDUCK_TEST(malformed_ctl_commands_are_refused_not_guessed_at) {
+    Command command;
+    const char* refused[] = {"ctl", "ctl status", "ctl status 0 10", "ctl status 10 0",
+                             "ctl status 10 21", "ctl status 10001 1", "ctl echo 1025 1",
+                             "ctl echo 10 0", "ctl echo 10", "ctl mutate now", "ctl lmk",
+                             "ctl lmk maybe", "ctl pmk good bad", "ctl drop", "ctl drop 1000001",
+                             "ctl unpeer all"};
+    for (const char* line : refused) {
+        if (obduck::bench::parse_command(line, command) != ParseResult::BAD_ARGUMENT) {
+            std::fprintf(stderr, "  accepted: %s\n", line);
+        }
+        OBDUCK_CHECK(obduck::bench::parse_command(line, command) == ParseResult::BAD_ARGUMENT);
+    }
+    OBDUCK_CHECK(obduck::bench::parse_command("ctl launch", command) == ParseResult::UNKNOWN_COMMAND);
+}
+
 OBDUCK_TEST(malformed_commands_are_refused_not_guessed_at) {
     Command command;
     OBDUCK_CHECK(obduck::bench::parse_command("", command) == ParseResult::EMPTY);

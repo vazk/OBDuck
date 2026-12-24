@@ -58,10 +58,13 @@ def mark_line(t=45_000_000, role="B", token="5eedf00d5eedf00d"):
     return f"OBB1 mark t={t} role={role} token={token}"
 
 
-def vec_lines(fail_class=None):
-    labels = ["nonce", "aead", "rt_body", "rt_float", "rt_time", "replay", "pair_root_kdf", "beacon"]
+def vec_lines(fail_class=None, without=()):
+    classes = [(1, "nonce"), (2, "aead"), (3, "rt_body"), (4, "rt_float"), (5, "rt_time"),
+               (6, "replay"), (7, "pair_root_kdf"), (8, "beacon"), (13, "ctl_fragment")]
     lines = []
-    for number, label in enumerate(labels, start=1):
+    for number, label in classes:
+        if number in without:
+            continue
         failed = 1 if number == fail_class else 0
         lines.append(f"OBB1 vec class={number} label={label} pass=5 fail={failed} first=-")
     return lines
@@ -271,19 +274,31 @@ class SizeAndVectorGateTests(unittest.TestCase):
         lines = [boot_line("B")] + vec_lines() + [
             self.MB.format(case="eight_sparse", body=45, frame=73).replace("bad=0", "bad=3")]
         result = bench.evaluate(log_from(lines))
-        self.assertEqual(gate(result, "Vector classes 1 to 8 on board B")["verdict"], "FAIL")
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board B")["verdict"], "FAIL")
 
     def test_each_board_must_pass_classes_three_to_five(self):
         rx = log_from([boot_line("B")] + vec_lines())
         tx = log_from([boot_line("A")] + vec_lines(fail_class=4))
         result = bench.evaluate(rx, tx)
-        self.assertEqual(gate(result, "Vector classes 1 to 8 on board B")["verdict"], "PASS")
-        self.assertEqual(gate(result, "Vector classes 1 to 8 on board A")["verdict"], "FAIL")
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board B")["verdict"], "PASS")
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board A")["verdict"], "FAIL")
 
     def test_a_board_with_no_vector_records_is_not_measured(self):
         result = bench.evaluate(log_from([boot_line("B")]))
-        self.assertEqual(gate(result, "Vector classes 1 to 8 on board B")["verdict"], "NOT MEASURED")
-        self.assertEqual(gate(result, "Vector classes 1 to 8 on board A")["verdict"], "NOT MEASURED")
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board B")["verdict"], "NOT MEASURED")
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board A")["verdict"], "NOT MEASURED")
+
+
+class CtlVectorClassTests(unittest.TestCase):
+    def test_a_board_that_does_not_report_class_13_is_not_measured(self):
+        result = bench.evaluate(log_from([boot_line("B")] + vec_lines(without=(13,))))
+        entry = gate(result, "Vector classes 1 to 8 and 13 on board B")
+        self.assertEqual(entry["verdict"], "NOT MEASURED")
+        self.assertIn("13", entry["detail"])
+
+    def test_a_failure_in_class_13_fails_the_board(self):
+        result = bench.evaluate(log_from([boot_line("B")] + vec_lines(fail_class=13)))
+        self.assertEqual(gate(result, "Vector classes 1 to 8 and 13 on board B")["verdict"], "FAIL")
 
 
 class AllocationAndFailClosedGateTests(unittest.TestCase):
@@ -337,11 +352,119 @@ class AllocationAndFailClosedGateTests(unittest.TestCase):
         self.assertIn("restart", entry["detail"])
 
 
-class ReportTests(unittest.TestCase):
-    def test_the_ctl_gate_waits_for_the_transport_decision(self):
-        entry = gate(bench.evaluate(log_from([boot_line("B")])),
-                     "Pairwise CTL query within 500 ms under 60 Hz RT")
+CTL_STATUS = "ctl GetStatus on a clean link: every one complete, matched, within 500 ms"
+CTL_ECHO = "ctl Echo byte-identical at every size, both ways"
+CTL_MUTATE = "ctl mutation from a radio peer refused, nothing changed"
+CTL_ENDS = "ctl every opened stream ends exactly once"
+CTL_LOSS = "ctl under receive loss: every stream ends explicitly, in bound"
+CTL_KEYS = "ctl keys: a wrong LMK or no encrypted peer delivers nothing"
+ECHO_SIZES = (0, 64, 200, 211, 212, 600, 1024)
+
+
+def ctl_pair(t, sid, kind, close="COMPLETE", us=30_000, app="OK", check="1", size=0, drop=0,
+             keys="good", rtx=0, peer=1):
+    """One stream: its open record and its end record, as the initiating board prints them."""
+    common = f"peer={peer} sid={sid} kind={kind} bytes={size} drop={drop} keys={keys}"
+    return [f"OBB1 ctl_open t={t} {common}",
+            f"OBB1 ctl_end t={t + us} {common} close={close} us={us} rtx={rtx} app={app} check={check}"]
+
+
+def ctl_log(role, streams, tail_us=5_000_000):
+    """A capture of `role` holding these streams, and a stat record `tail_us` after the last."""
+    lines = [boot_line(role)]
+    last = 1000
+    for stream in streams:
+        lines.extend(stream)
+        last = max(last, int(stream[-1].split("t=")[1].split()[0]))
+    lines.append(stat_line(last + tail_us))
+    return log_from(lines)
+
+
+def status_streams(count, **overrides):
+    return [ctl_pair(10_000 + 100_000 * index, 0x8000 + index, "status", **overrides)
+            for index in range(count)]
+
+
+def echo_streams(start_sid, sizes):
+    return [ctl_pair(20_000_000 + 200_000 * index, start_sid + index, "echo", app="-", size=size)
+            for index, size in enumerate(sizes)]
+
+
+class CtlGateTests(unittest.TestCase):
+    def test_with_no_ctl_records_every_ctl_gate_is_not_measured(self):
+        result = bench.evaluate(log_from([boot_line("B")]))
+        for name in (CTL_STATUS, CTL_ECHO, CTL_MUTATE, CTL_ENDS, CTL_LOSS, CTL_KEYS):
+            self.assertEqual(gate(result, name)["verdict"], "NOT MEASURED", name)
+
+    def test_getstatus_passes_only_when_every_one_completes_matched_within_500_ms(self):
+        entry = gate(bench.evaluate(ctl_log("B", status_streams(100))), CTL_STATUS)
+        self.assertEqual(entry["verdict"], "PASS")
+        self.assertIn("p99", entry["value"])
+        late = status_streams(99) + [ctl_pair(50_000_000, 0x9999, "status", us=600_000)]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", late)), CTL_STATUS)["verdict"], "FAIL")
+        unmatched = status_streams(99) + [ctl_pair(50_000_000, 0x9999, "status", check="0")]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", unmatched)), CTL_STATUS)["verdict"], "FAIL")
+
+    def test_a_link_where_every_getstatus_times_out_explicitly_fails(self):
+        # Ending explicitly is the floor, not the gate: on a clean link the answer must arrive.
+        timeouts = status_streams(50, close="TIMEOUT", app="-", check="-", us=500_000)
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", timeouts)), CTL_STATUS)["verdict"], "FAIL")
+
+    def test_echo_needs_every_size_both_ways_and_identical_bytes(self):
+        role_b = ctl_log("B", echo_streams(0x8100, ECHO_SIZES))
+        role_a = ctl_log("A", echo_streams(0x0100, ECHO_SIZES))
+        self.assertEqual(gate(bench.evaluate(role_b, role_a), CTL_ECHO)["verdict"], "PASS")
+        missing = ctl_log("A", echo_streams(0x0100, [size for size in ECHO_SIZES if size != 200]))
+        entry = gate(bench.evaluate(role_b, missing), CTL_ECHO)
         self.assertEqual(entry["verdict"], "NOT MEASURED")
+        self.assertIn("200", entry["detail"])
+        changed = echo_streams(0x8100, ECHO_SIZES)
+        changed[3] = ctl_pair(30_000_000, 0x8199, "echo", app="-", size=211, check="0")
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", changed), role_a), CTL_ECHO)["verdict"], "FAIL")
+
+    def test_a_mutation_passes_only_refused_exactly_with_nothing_changed(self):
+        refused = [ctl_pair(10_000, 0x8001, "mutate", app="PERMISSION_DENIED")]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", refused)), CTL_MUTATE)["verdict"], "PASS")
+        applied = [ctl_pair(10_000, 0x8001, "mutate", app="OK")]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", applied)), CTL_MUTATE)["verdict"], "FAIL")
+        changed = [ctl_pair(10_000, 0x8001, "mutate", app="PERMISSION_DENIED", check="0")]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", changed)), CTL_MUTATE)["verdict"], "FAIL")
+
+    def test_every_opened_stream_must_end_exactly_once(self):
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", status_streams(10))), CTL_ENDS)["verdict"],
+                         "PASS")
+        orphan = status_streams(10) + [["OBB1 ctl_open t=60000000 peer=1 sid=40000 kind=status "
+                                        "bytes=0 drop=0 keys=good"]]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", orphan)), CTL_ENDS)["verdict"], "FAIL")
+        # A capture that stops before the longest deadline cannot judge the last open.
+        too_soon = ctl_log("B", orphan, tail_us=1_000_000)
+        self.assertEqual(gate(bench.evaluate(too_soon), CTL_ENDS)["verdict"], "NOT MEASURED")
+        twice = status_streams(10)
+        twice[0] = twice[0] + [twice[0][1]]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", twice)), CTL_ENDS)["verdict"], "FAIL")
+
+    def test_under_loss_every_stream_ends_explicitly_within_its_bound(self):
+        lossy = status_streams(20, drop=100000) + status_streams(5, drop=100000, close="TIMEOUT",
+                                                                  app="-", check="-", us=500_000)
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", lossy)), CTL_LOSS)["verdict"], "PASS")
+        slow = lossy + [ctl_pair(90_000_000, 0x9000, "status", drop=100000, us=3_500_000)]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", slow)), CTL_LOSS)["verdict"], "FAIL")
+
+    def test_keys_a_wrong_lmk_or_no_peer_delivers_nothing_and_the_pmk_is_only_recorded(self):
+        cases = (status_streams(3)
+                 + [ctl_pair(70_000_000 + i, 0xA000 + i, "status", keys="lmk_bad", close="TIMEOUT",
+                             app="-", check="-", us=500_000) for i in range(3)]
+                 + [ctl_pair(80_000_000 + i, 0xB000 + i, "status", keys="unpeer", close="TIMEOUT",
+                             app="-", check="-", us=500_000) for i in range(3)]
+                 + [ctl_pair(90_000_000 + i, 0xC000 + i, "status", keys="pmk_bad") for i in range(3)])
+        entry = gate(bench.evaluate(ctl_log("B", cases)), CTL_KEYS)
+        self.assertEqual(entry["verdict"], "PASS")
+        self.assertIn("pmk_bad", entry["detail"])
+        leaked = cases + [ctl_pair(95_000_000, 0xA999, "status", keys="lmk_bad")]
+        self.assertEqual(gate(bench.evaluate(ctl_log("B", leaked)), CTL_KEYS)["verdict"], "FAIL")
+
+
+class ReportTests(unittest.TestCase):
 
     def test_the_rendered_report_names_every_gate_and_its_verdict(self):
         result = bench.evaluate(log_from(streaming_run(5)))

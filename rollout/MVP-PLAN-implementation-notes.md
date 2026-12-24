@@ -2845,6 +2845,26 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The bench's ctl gates, before its ctl roles — 2026-12-23
+
+The host side of §1.6 is built before the firmware roles, which need §1.5's dispatcher.
+
+- **Commands.** `bench_core` parses `ctl status`, `echo`, `mutate`, `lmk`, `pmk`, `unpeer` and
+  `drop`.
+- **Records.** The board that opens a stream will print `ctl_open` and `ctl_end`. They carry
+  peer, stream ID, kind, size, the receive loss in force and the key case. `ctl_end` adds the
+  close code, the latency, the retransmissions, the application status, and a content check.
+- **Six gates.** GetStatus on a clean link must complete, matched and within 500 ms; an explicit
+  failure is not a pass there, the review's point. Echo must be identical at every size from
+  both roles. A mutation must be refused exactly, with nothing changed. Every opened stream must
+  end exactly once. Under loss, every stream must end explicitly in bound. A wrong LMK or no
+  encrypted peer must deliver nothing, while a different PMK is only reported (D-079).
+- **Class 13** runs in the boards' vector corpus, through `ctl_transport`'s codec, and the vectors
+  gate requires it.
+
+The eight gate tests and the class 13 corpus test failed before the code; the parser's refusal
+test failed on an injected defect.
+
 ## The radio runner, D-080's lanes, and peers installed in one step — 2026-12-23
 
 - **Lanes without plane knowledge.** D-080 files received frames by plane in the ESP-NOW receive

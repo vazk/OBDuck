@@ -32,7 +32,9 @@ session ended.
   machine are committed** (`execution/01-ctl-transport.md` §1.2 and §1.3), host-tested with 44
   cases that include every loss and phase case the review listed. **§1.4 is committed**: D-080's
   receive lanes in `link` and `link_espnow`, the radio runner (received frames, RT, then ctl),
-  and transactional peer installation. No firmware uses the runner yet. Neither the envelope dispatch nor the bench's pairwise cases exist.
+  and transactional peer installation. No firmware uses the runner yet. §1.6's host side is
+  committed: the bench's `ctl` commands, six ctl gates in `bench.py`, and class 13 in the boards'
+  vector run; its firmware roles wait for §1.5's dispatcher, which an agent is building. Neither the envelope dispatch nor the bench's pairwise cases exist.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
   500 ms.

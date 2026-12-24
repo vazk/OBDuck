@@ -35,6 +35,7 @@ SOURCES = (
     "radio_replay_v1.json",
     "pair_root_kdf_v1.json",
     "radio_beacon_v1.json",
+    "radio_ctl_fragment_v1.json",
 )
 
 OPEN_STATUS = {
@@ -132,6 +133,24 @@ def load(directory, name):
     path = os.path.join(directory, name)
     with open(path, "r", encoding="utf-8") as handle:
         return json.load(handle)
+
+
+def canonical_ctl(raw, expected):
+    """What an encoder writes for a parsed ctl fragment: reserved flag bits zero and nothing
+    after a record. The vector's own bytes differ only where it tests that a receiver ignores
+    reserved bits or trailing record bytes."""
+    data = bytearray(raw)
+    data[10] = data[10] & 0x3F
+    kind = expected["kind"]
+    if kind == "ACK":
+        length = 11 + 8
+    elif kind == "NACK":
+        length = 11 + 1 + 4 * len(expected["nack"])
+    elif kind == "CLOSE":
+        length = 11 + 4
+    else:
+        length = len(raw)
+    return bytes(data[:length])
 
 
 def header_bytes(fields):
@@ -357,6 +376,21 @@ def generate(directory):
             f"beacon::ProjectBeaconVerdict::{case['expected']}}}"
         )
     emit.table("BeaconVerdictCase", "BEACON_VERDICT_CASES", rows)
+
+    # Class 13: ctl fragment framing (D-074, D-077 to D-079). The board parses each frame,
+    # re-encodes it and compares the canonical bytes; every refusal must be refused.
+    ctl = files["radio_ctl_fragment_v1.json"]
+    if int(ctl["wire_format_class"]) != 13:
+        raise VectorError("radio_ctl_fragment_v1.json is not wire-format class 13")
+    rows = [
+        f"{{{c_string(case['name'])}, {emit.blob(unhex(case['hex']))}, "
+        f"{emit.blob(canonical_ctl(unhex(case['hex']), case['expected']))}}}"
+        for case in ctl["frames"]
+    ]
+    emit.table("CtlFrameCase", "CTL_FRAME_CASES", rows)
+    rows = [f"{{{c_string(case['name'])}, {emit.blob(unhex(case['hex']))}}}"
+            for case in ctl["refusals"]]
+    emit.table("CtlRefusalCase", "CTL_REFUSAL_CASES", rows)
 
     # The bench's identity, from the same files. Cross-checked here so a vector edit that
     # made them disagree fails the build rather than the radio.

@@ -68,6 +68,19 @@ OBDUCK_TEST(the_tables_hold_every_case_the_vector_files_hold) {
                     static_cast<uint32_t>(time.at("cases").size() + time.at("rejected").size()));
 }
 
+OBDUCK_TEST(class_13_runs_every_ctl_frame_and_refusal_the_vector_file_holds) {
+    const JsonValue ctl = load_vector("radio_ctl_fragment_v1.json");
+    OBDUCK_CHECK_EQ(corpus::CTL_FRAME_CASES_COUNT, ctl.at("frames").size());
+    OBDUCK_CHECK_EQ(corpus::CTL_REFUSAL_CASES_COUNT, ctl.at("refusals").size());
+
+    const corpus::CorpusReport report = corpus::run_corpus();
+    const corpus::ClassResult& result = report.classes[corpus::CORPUS_CLASS_COUNT - 1];
+    OBDUCK_CHECK_EQ(static_cast<int>(result.wire_class), 13);
+    OBDUCK_CHECK_EQ(result.failed, static_cast<uint32_t>(0));
+    OBDUCK_CHECK_EQ(result.passed,
+                    static_cast<uint32_t>(ctl.at("frames").size() + ctl.at("refusals").size()));
+}
+
 OBDUCK_TEST(the_bench_identity_is_the_vectors_public_test_material) {
     const JsonValue beacon = load_vector("radio_beacon_v1.json");
     const JsonValue kdf = load_vector("pair_root_kdf_v1.json");

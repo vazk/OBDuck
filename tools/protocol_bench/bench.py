@@ -140,6 +140,10 @@ class BenchLog:
         self.scan = []
         self.persist_resets = []
         self.project_beacons = []
+        # ctl_open and ctl_end records, in the order the board printed them.
+        self.ctl_events = []
+        self.ctl_end = []
+        self.last_t = None
 
     def segment(self):
         if not self.segments:
@@ -159,6 +163,9 @@ class BenchLog:
             self.segments.append(Segment(None))
             return
         self.record_count = self.record_count + 1
+        t = as_int(fields, "t")
+        if t is not None:
+            self.last_t = t
         if fields.get("truncated") == "1":
             self.truncated.append(kind)
         if kind == "boot":
@@ -191,6 +198,10 @@ class BenchLog:
             self.scan.append(fields)
         elif kind == "persist_reset":
             self.persist_resets.append(fields)
+        elif kind in ("ctl_open", "ctl_end"):
+            self.ctl_events.append((kind, fields))
+            if kind == "ctl_end":
+                self.ctl_end.append(fields)
 
     def role(self):
         for record in self.boots + self.marks:
@@ -489,7 +500,7 @@ def gate_allocation(*logs):
 
 
 def gate_vectors(log, role):
-    name = f"Vector classes 1 to 8 on board {role}"
+    name = f"Vector classes 1 to 8 and 13 on board {role}"
     if log is None or not log.vectors:
         return gate(name, NOT_MEASURED, detail=f"no vec records from role {role}")
     classes = {}
@@ -499,7 +510,7 @@ def gate_vectors(log, role):
     failed = [f"class {number} ({record.get('label')}) failed {record.get('fail')}, first "
               f"{record.get('first')}" for number, record in sorted(classes.items())
               if as_int(record, "fail", 1) != 0]
-    missing = [str(number) for number in range(1, 9) if str(number) not in classes]
+    missing = [str(number) for number in list(range(1, 9)) + [13] if str(number) not in classes]
     mismatched = [case.get("case") for case in log.microbench if as_int(case, "bad", 0) != 0]
     if mismatched:
         failed.append(f"microbenchmark round trips mismatched in {', '.join(mismatched)}")
@@ -508,7 +519,8 @@ def gate_vectors(log, role):
     if missing:
         return gate(name, NOT_MEASURED, detail=f"classes {', '.join(missing)} not reported")
     passed = sum(as_int(record, "pass", 0) for record in classes.values())
-    return gate(name, PASS, f"{passed} cases", "classes 3 to 5 are the RT layout's")
+    return gate(name, PASS, f"{passed} cases",
+                "classes 3 to 5 are the RT layout's; class 13 is the ctl fragment framing")
 
 
 def gate_fail_closed(rx_log):
@@ -539,9 +551,157 @@ def gate_fail_closed(rx_log):
     return gate(name, PASS, "refused, no restart, no value corrupted", detail)
 
 
-def gate_ctl():
-    return gate("Pairwise CTL query within 500 ms under 60 Hz RT", NOT_MEASURED,
-                detail="waits for the ctl transport (D-074) and echo (D-075), which are not built yet")
+# The ctl gates, rollout/execution/01-ctl-transport.md section 1.6. The board that opens a
+# stream prints `ctl_open` and, when the stream closes, `ctl_end`; both carry peer, sid, kind,
+# bytes, drop (the receive loss in force, parts per million) and keys (good, lmk_bad, pmk_bad or
+# unpeer). `ctl_end` adds close (the close code), us (latency), rtx, app (the application
+# status, or -) and check: 1 when the content is right (a StatusReport naming the right Hub and
+# its current boot nonce, an echo byte for byte, a mutation that changed nothing), 0 when not,
+# - when there was no content to check.
+CTL_QUERY_BOUND_US = 500_000
+# The longest bound of any bench stream: 2 s + 100 ms for each of five fragments, and a margin.
+CTL_LONGEST_BOUND_US = 3_000_000
+ECHO_SIZES = (0, 64, 200, 211, 212, 600, 1024)
+
+
+def ctl_streams(*logs):
+    """Every ended stream, with the role of the board that opened it."""
+    return [dict(record, role=log.role()) for log in logs if log is not None for record in log.ctl_end]
+
+
+def on_a_clean_link(record):
+    return record.get("drop") == "0" and record.get("keys") == "good"
+
+
+def first_problem(record):
+    return " ".join(f"{key}={record.get(key)}" for key in ("role", "sid", "close", "app", "check", "us"))
+
+
+def gate_ctl_status(ends):
+    name = "ctl GetStatus on a clean link: every one complete, matched, within 500 ms"
+    streams = [r for r in ends if r.get("kind") == "status" and on_a_clean_link(r)]
+    if not streams:
+        return gate(name, NOT_MEASURED, detail="no GetStatus on a clean link was captured")
+    value = describe(summarize([as_int(r, "us", 0) for r in streams]), 1000.0, " ms")
+    # Ending explicitly is the floor, not this gate: on a clean link every answer must arrive.
+    bad = [r for r in streams if r.get("close") != "COMPLETE" or r.get("app") != "OK"
+           or r.get("check") != "1" or as_int(r, "us", CTL_QUERY_BOUND_US + 1) > CTL_QUERY_BOUND_US]
+    if bad:
+        return gate(name, FAIL, value, f"{len(bad)} of {len(streams)} were not complete, matched and "
+                                       f"within 500 ms; first: {first_problem(bad[0])}")
+    return gate(name, PASS, value, f"{len(streams)} requests")
+
+
+def gate_ctl_echo(ends):
+    name = "ctl Echo byte-identical at every size, both ways"
+    streams = [r for r in ends if r.get("kind") == "echo" and on_a_clean_link(r)]
+    if not streams:
+        return gate(name, NOT_MEASURED, detail="no Echo on a clean link was captured")
+    bad = [r for r in streams if r.get("close") != "COMPLETE" or r.get("check") != "1"]
+    if bad:
+        return gate(name, FAIL, f"{len(streams)} echoes",
+                    f"{len(bad)} did not come back byte for byte; first: {first_problem(bad[0])}")
+    missing = []
+    for role in ("A", "B"):
+        sizes = {as_int(r, "bytes") for r in streams if r.get("role") == role}
+        lacking = [str(size) for size in ECHO_SIZES if size not in sizes]
+        if lacking:
+            missing.append(f"from role {role}: {', '.join(lacking)} bytes")
+    if missing:
+        return gate(name, NOT_MEASURED, f"{len(streams)} echoes", "not captured " + "; ".join(missing))
+    return gate(name, PASS, f"{len(streams)} echoes")
+
+
+def gate_ctl_mutate(ends):
+    name = "ctl mutation from a radio peer refused, nothing changed"
+    streams = [r for r in ends if r.get("kind") == "mutate" and on_a_clean_link(r)]
+    if not streams:
+        return gate(name, NOT_MEASURED, detail="no mutation attempt was captured")
+    bad = [r for r in streams if r.get("close") != "COMPLETE" or r.get("app") != "PERMISSION_DENIED"
+           or r.get("check") != "1"]
+    if bad:
+        return gate(name, FAIL, f"{len(streams)} attempts",
+                    f"{len(bad)} not refused exactly or changed state; first: {first_problem(bad[0])}")
+    return gate(name, PASS, f"{len(streams)} attempts")
+
+
+def gate_ctl_ends(*logs):
+    name = "ctl every opened stream ends exactly once"
+    opened = 0
+    problems = []
+    unjudged = 0
+    for log in logs:
+        if log is None:
+            continue
+        pending = {}
+        for kind, record in log.ctl_events:
+            key = (record.get("peer"), record.get("sid"))
+            if kind == "ctl_open":
+                opened = opened + 1
+                if key in pending:
+                    problems.append(f"role {log.role()} opened stream {key[1]} twice")
+                pending[key] = as_int(record, "t", 0)
+            elif key in pending:
+                del pending[key]
+            else:
+                problems.append(f"role {log.role()} ended stream {key[1]}, which was not open")
+        for key, t in pending.items():
+            if log.last_t is not None and log.last_t - t >= CTL_LONGEST_BOUND_US:
+                problems.append(f"role {log.role()} never ended stream {key[1]}")
+            else:
+                unjudged = unjudged + 1
+    if opened == 0:
+        return gate(name, NOT_MEASURED, detail="no ctl stream was opened")
+    if problems:
+        return gate(name, FAIL, f"{opened} streams", "; ".join(problems[:3]))
+    if unjudged:
+        return gate(name, NOT_MEASURED, f"{opened} streams",
+                    f"the capture ended within {CTL_LONGEST_BOUND_US // 1_000_000} s of {unjudged} "
+                    "open streams, so whether they end cannot be judged")
+    return gate(name, PASS, f"{opened} streams")
+
+
+def gate_ctl_loss(ends):
+    name = "ctl under receive loss: every stream ends explicitly, in bound"
+    streams = [r for r in ends if as_int(r, "drop", 0) > 0]
+    if not streams:
+        return gate(name, NOT_MEASURED, detail="no stream ran under `ctl drop`")
+    complete = sum(1 for r in streams if r.get("close") == "COMPLETE")
+    bad = [r for r in streams if not r.get("close")
+           or as_int(r, "us", CTL_LONGEST_BOUND_US + 1) > CTL_LONGEST_BOUND_US]
+    value = f"{complete} of {len(streams)} complete"
+    if bad:
+        return gate(name, FAIL, value, f"{len(bad)} ran past {CTL_LONGEST_BOUND_US // 1000} ms or "
+                                       f"ended without a close code; first: {first_problem(bad[0])}")
+    return gate(name, PASS, value)
+
+
+def gate_ctl_keys(ends):
+    name = "ctl keys: a wrong LMK or no encrypted peer delivers nothing"
+    wrong_lmk = [r for r in ends if r.get("keys") == "lmk_bad"]
+    no_peer = [r for r in ends if r.get("keys") == "unpeer"]
+    wrong_pmk = [r for r in ends if r.get("keys") == "pmk_bad"]
+    # D-079: what a PMK that differs does is recorded, not judged.
+    if wrong_pmk:
+        pmk_note = (f"pmk_bad: {sum(1 for r in wrong_pmk if r.get('close') == 'COMPLETE')} of "
+                    f"{len(wrong_pmk)} complete (recorded, not judged: D-079)")
+    else:
+        pmk_note = "pmk_bad: not captured"
+    leaked = [r for r in wrong_lmk + no_peer if r.get("close") == "COMPLETE"]
+    if leaked:
+        return gate(name, FAIL, detail=f"{len(leaked)} delivered; first: {first_problem(leaked[0])}; "
+                                       f"{pmk_note}")
+    missing = [label for label, streams in (("lmk_bad", wrong_lmk), ("unpeer", no_peer)) if not streams]
+    if missing:
+        return gate(name, NOT_MEASURED, detail=f"not captured: {', '.join(missing)}; {pmk_note}")
+    return gate(name, PASS, detail=f"lmk_bad {len(wrong_lmk)} and unpeer {len(no_peer)} delivered "
+                                   f"nothing; {pmk_note}")
+
+
+def gates_ctl(rx_log, tx_log):
+    ends = ctl_streams(rx_log, tx_log)
+    return [gate_ctl_status(ends), gate_ctl_echo(ends), gate_ctl_mutate(ends),
+            gate_ctl_ends(rx_log, tx_log), gate_ctl_loss(ends), gate_ctl_keys(ends)]
 
 
 def sections(rx_log, tx_log):
@@ -625,7 +785,7 @@ def evaluate(rx_log, tx_log=None):
         gate_receiver_latency(rx_log, cases),
         gate_allocation(rx_log, tx_log),
         gate_inter_arrival(rx_log),
-        gate_ctl(),
+        *gates_ctl(rx_log, tx_log),
         gate_vectors(rx_log, "B"),
         gate_vectors(tx_log, "A"),
         gate_fail_closed(rx_log),

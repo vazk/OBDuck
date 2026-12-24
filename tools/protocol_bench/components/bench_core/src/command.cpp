@@ -96,6 +96,76 @@ const char* parse_result_name(ParseResult result) {
     return "UNKNOWN";
 }
 
+namespace {
+
+// `ctl <what> ...`: the pairwise commands of rollout/execution/01-ctl-transport.md section 1.6.
+ParseResult parse_ctl(char words[][MAX_WORD], std::size_t count, Command& command_out) {
+    if (count < 2) {
+        return ParseResult::BAD_ARGUMENT;
+    }
+    const char* what = words[1];
+    if (std::strcmp(what, "status") == 0) {
+        uint32_t requests = 0;
+        uint32_t hz = 0;
+        if (count != 4 || !parse_number(words[2], requests) || requests == 0 ||
+            requests > MAX_CTL_REQUESTS || !parse_number(words[3], hz) || hz == 0 ||
+            hz > MAX_CTL_STATUS_HZ) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        command_out.kind = CommandKind::CTL_STATUS;
+        command_out.number = requests;
+        command_out.second = hz;
+        return ParseResult::OK;
+    }
+    if (std::strcmp(what, "echo") == 0) {
+        uint32_t bytes = 0;
+        uint32_t requests = 0;
+        if (count != 4 || !parse_number(words[2], bytes) || bytes > MAX_ECHO_PAYLOAD_BYTES ||
+            !parse_number(words[3], requests) || requests == 0 || requests > MAX_CTL_REQUESTS) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        command_out.kind = CommandKind::CTL_ECHO;
+        command_out.number = bytes;
+        command_out.second = requests;
+        return ParseResult::OK;
+    }
+    if (std::strcmp(what, "mutate") == 0 || std::strcmp(what, "unpeer") == 0) {
+        if (count != 2) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        command_out.kind = std::strcmp(what, "mutate") == 0 ? CommandKind::CTL_MUTATE
+                                                            : CommandKind::CTL_UNPEER;
+        return ParseResult::OK;
+    }
+    if (std::strcmp(what, "lmk") == 0 || std::strcmp(what, "pmk") == 0) {
+        if (count != 3) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        if (std::strcmp(words[2], "good") == 0) {
+            command_out.enabled = true;
+        } else if (std::strcmp(words[2], "bad") == 0) {
+            command_out.enabled = false;
+        } else {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        command_out.kind = std::strcmp(what, "lmk") == 0 ? CommandKind::CTL_LMK
+                                                         : CommandKind::CTL_PMK;
+        return ParseResult::OK;
+    }
+    if (std::strcmp(what, "drop") == 0) {
+        uint32_t ppm = 0;
+        if (count != 3 || !parse_number(words[2], ppm) || ppm > MAX_CTL_DROP_PPM) {
+            return ParseResult::BAD_ARGUMENT;
+        }
+        command_out.kind = CommandKind::CTL_DROP;
+        command_out.number = ppm;
+        return ParseResult::OK;
+    }
+    return ParseResult::UNKNOWN_COMMAND;
+}
+
+}  // namespace
+
 ParseResult parse_command(const char* line, Command& command_out) {
     command_out = Command();
     if (line == nullptr) {
@@ -220,6 +290,10 @@ ParseResult parse_command(const char* line, Command& command_out) {
         std::memcpy(command_out.token, first, std::strlen(first) + 1);
         command_out.kind = CommandKind::MARK;
         return ParseResult::OK;
+    }
+
+    if (std::strcmp(verb, "ctl") == 0) {
+        return parse_ctl(words, count, command_out);
     }
 
     return ParseResult::UNKNOWN_COMMAND;

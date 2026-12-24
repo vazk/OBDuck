@@ -5,6 +5,7 @@
 
 #include "obduck/beacon/beacon.hpp"
 #include "obduck/crypto/crypto.hpp"
+#include "obduck/ctl_transport/fragment.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
 #include "obduck/wire/frame.hpp"
 #include "obduck/wire/net_header.hpp"
@@ -330,6 +331,54 @@ void run_beacons(ClassResult& result) {
 
 }  // namespace
 
+namespace {
+
+// Class 13 through ctl_transport's codec: each frame parses and re-encodes to its canonical
+// bytes, and each refusal is refused.
+std::size_t reencode(const ctl_transport::Fragment& fragment, uint8_t* out, std::size_t capacity) {
+    switch (fragment.kind) {
+        case ctl_transport::FrameKind::OPEN_DATA:
+        case ctl_transport::FrameKind::DATA:
+            return ctl_transport::encode_data(
+                out, capacity, fragment.stream_id, fragment.frag_index, fragment.frag_total,
+                fragment.kind == ctl_transport::FrameKind::OPEN_DATA, fragment.critical,
+                fragment.data, fragment.data_length);
+        case ctl_transport::FrameKind::DATA_CLOSE:
+            return ctl_transport::encode_data_close(out, capacity, fragment.stream_id,
+                                                    fragment.frag_index, fragment.frag_total,
+                                                    fragment.close, fragment.data,
+                                                    fragment.data_length);
+        case ctl_transport::FrameKind::ACK:
+            return ctl_transport::encode_ack(out, capacity, fragment.stream_id, fragment.ack);
+        case ctl_transport::FrameKind::NACK:
+            return ctl_transport::encode_nack(out, capacity, fragment.stream_id,
+                                              fragment.nack.indices, fragment.nack.count);
+        case ctl_transport::FrameKind::CLOSE:
+            return ctl_transport::encode_close(out, capacity, fragment.stream_id, fragment.close);
+    }
+    return 0;
+}
+
+void run_ctl_fragments(ClassResult& result) {
+    for (std::size_t index = 0; index < CTL_FRAME_CASES_COUNT; index = index + 1) {
+        const CtlFrameCase& entry = CTL_FRAME_CASES[index];
+        ctl_transport::Fragment fragment;
+        uint8_t out[ctl_transport::MAX_FRAGMENT_BYTES] = {};
+        const bool parsed = ctl_transport::parse_fragment(entry.raw.data, entry.raw.length, fragment);
+        const std::size_t length = parsed ? reencode(fragment, out, sizeof(out)) : 0;
+        record(result, parsed && length == entry.canonical.length && same(entry.canonical, out, length),
+               entry.name);
+    }
+    for (std::size_t index = 0; index < CTL_REFUSAL_CASES_COUNT; index = index + 1) {
+        const CtlRefusalCase& entry = CTL_REFUSAL_CASES[index];
+        ctl_transport::Fragment fragment;
+        record(result, !ctl_transport::parse_fragment(entry.raw.data, entry.raw.length, fragment),
+               entry.name);
+    }
+}
+
+}  // namespace
+
 uint32_t CorpusReport::total_passed() const {
     uint32_t total = 0;
     for (const ClassResult& result : classes) {
@@ -350,9 +399,10 @@ CorpusReport run_corpus() {
     CorpusReport report;
     const char* const labels[CORPUS_CLASS_COUNT] = {"nonce", "aead", "rt_body", "rt_float",
                                                     "rt_time", "replay", "pair_root_kdf",
-                                                    "beacon"};
+                                                    "beacon", "ctl_fragment"};
+    const uint8_t numbers[CORPUS_CLASS_COUNT] = {1, 2, 3, 4, 5, 6, 7, 8, 13};
     for (std::size_t index = 0; index < CORPUS_CLASS_COUNT; index = index + 1) {
-        report.classes[index].wire_class = static_cast<uint8_t>(index + 1);
+        report.classes[index].wire_class = numbers[index];
         report.classes[index].label = labels[index];
     }
 
@@ -362,6 +412,7 @@ CorpusReport run_corpus() {
     run_replay(report.classes[5]);
     run_kdf(report.classes[6]);
     run_beacons(report.classes[7]);
+    run_ctl_fragments(report.classes[8]);
     return report;
 }
 

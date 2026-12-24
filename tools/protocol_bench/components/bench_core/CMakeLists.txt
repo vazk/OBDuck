@@ -33,6 +33,7 @@ set(BENCH_VECTOR_FILES
     "${BENCH_VECTOR_DIR}/radio_replay_v1.json"
     "${BENCH_VECTOR_DIR}/pair_root_kdf_v1.json"
     "${BENCH_VECTOR_DIR}/radio_beacon_v1.json"
+    "${BENCH_VECTOR_DIR}/radio_ctl_fragment_v1.json"
 )
 set(BENCH_VECTOR_OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/bench_vectors_data.inc")
 
@@ -40,7 +41,7 @@ if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${BENCH_CORE_SOURCES}
         INCLUDE_DIRS "include"
-        REQUIRES radio_session wire beacon pair_keys crypto link
+        REQUIRES radio_session wire beacon pair_keys crypto link ctl_transport
     )
     idf_build_get_property(BENCH_PYTHON PYTHON)
     add_custom_command(
@@ -73,7 +74,7 @@ add_custom_command(
 obduck_host_library(obduck_bench_core ${BENCH_CORE_SOURCES} "${BENCH_VECTOR_OUTPUT}")
 target_include_directories(obduck_bench_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(obduck_bench_core PUBLIC obduck_radio_session obduck_wire obduck_beacon
-    obduck_pair_keys obduck_crypto obduck_link)
+    obduck_pair_keys obduck_crypto obduck_link obduck_ctl_transport)
 
 obduck_add_host_test(bench_core_test
     SOURCES test/bench_core_test.cpp

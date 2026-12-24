@@ -268,8 +268,17 @@ type does, and D-075's "never critical" is a rule for senders.
   - no encrypted peer on the receiver delivers nothing;
   - with only the PMKs different, whatever happens is recorded, not judged;
   - broadcast keeps arriving throughout.
-- [ ] Add class 13 to the bench's `BENCH_VECTOR_FILES`, so both boards run it.
+- [x] Add class 13 to the bench's `BENCH_VECTOR_FILES`, so both boards run it.
 - [ ] Host tests for the new commands, records and gates.
+
+**Host side, committed first:**
+
+- `bench_core` parses every `ctl` command above.
+- `bench.py` reads `ctl_open` and `ctl_end` records, and `gate_ctl` became the six gates above.
+- Class 13 runs in the boards' vector corpus.
+- The vectors gate requires class 13 from each board.
+
+The firmware roles, records and key commands wait for §1.5's dispatcher.
 
 **Commit:** *Give the protocol bench its ctl roles and gates.*
 
