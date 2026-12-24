@@ -64,7 +64,10 @@ firmware dispatcher's.
 header's, so `begin_request` refuses the type and only `begin_execute_command` builds it: one
 CSPRNG draw goes into both. The client learns the Hub's boot nonce from a `GetStatus` report
 that succeeded, product or `ExecuteCommand`, and forgets it when a command that carried it is
-refused `WRONG_STATE`. Until it knows one, only `GetStatus` goes out, with the wildcard.
+refused `WRONG_STATE` with detail `NONE`, the answer D-083 gives docs/17's steps 3 to 5. A
+`WRONG_STATE` with another detail (`HELLO_REQUIRED`, or the log commands' answer while the Hub has
+no storage) says nothing about the nonce. Until it knows one, only `GetStatus` goes out, with the
+wildcard.
 
 ## Generated code
 

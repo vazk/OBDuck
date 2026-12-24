@@ -524,6 +524,7 @@ const run_scenario = (scenario: JsonValue): ScenarioTrace => {
             trace.learned += 1;
         } else if (
             status === STATUS_CODE.WRONG_STATE &&
+            number_field(expectation, "detail_code") === 0 &&
             before !== null &&
             hex_from_bytes(before) === hex_from_bytes(request.boot_nonce)
         ) {

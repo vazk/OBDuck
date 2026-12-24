@@ -780,6 +780,23 @@ describe("ExecuteCommand in the client", () => {
         expect(client.boot_nonce).toBeNull();
     });
 
+    it("keeps the nonce on a WRONG_STATE whose detail is not NONE", () => {
+        // D-083: steps 3 to 5 refuse with detail NONE. HELLO_REQUIRED is step 1, and the log
+        // commands' NOT_IMPLEMENTED_IN_THIS_BUILD comes from a command that passed the nonce check.
+        const client = command_client();
+        learn(client, NONCE_A);
+        for (const detail_code of [DETAIL_CODE.HELLO_REQUIRED, DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD]) {
+            const mutation = begin(client, STOP_STREAMING);
+            const refused = refused_with(mutation.request_id, STATUS_CODE.WRONG_STATE);
+            send(client, mutation.request_id, {
+                ...refused,
+                status: { ...refused.status, detail_code },
+                result: refused.result === null ? null : { ...refused.result, detail_code }
+            });
+            expect(Array.from(client.boot_nonce ?? []), String(detail_code)).toStrictEqual(Array.from(NONCE_A));
+        }
+    });
+
     it("keeps the nonce when the refused command carried another one", () => {
         const client = command_client();
         learn(client, NONCE_A);

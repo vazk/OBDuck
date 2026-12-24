@@ -22,8 +22,10 @@
 //     skipped or truncated. Deleting that call is not a type error.
 //   - **The boot nonce is learned, never guessed.** `BootNonceTracker` learns it from a
 //     `GetStatus` report that succeeded and forgets it when a command that carried it is
-//     refused `WRONG_STATE`. D-083 gives a stale nonce and a stale project revision the same
-//     answer, so the tracker does not try to tell them apart.
+//     refused `WRONG_STATE` with detail `NONE`. D-083 gives a stale nonce and a stale project
+//     revision that same answer, so the tracker does not try to tell them apart; a
+//     `WRONG_STATE` with any other detail (`HELLO_REQUIRED` at step 1, or the log commands'
+//     `NOT_IMPLEMENTED_IN_THIS_BUILD` from a command that ran) says nothing about the nonce.
 //
 // Logic never branches on `human_detail`.
 
@@ -31,7 +33,7 @@ import * as ctl from "./generated/control";
 import * as pb from "./generated/usb";
 import { report_from_pb, report_to_pb, status_or_default, status_to_pb, wire_uint32 } from "./messages";
 import type { ResponseStatus, StatusReport } from "./messages";
-import { BOUNDS, STATUS_CODE } from "./usb_constants";
+import { BOUNDS, DETAIL_CODE, STATUS_CODE } from "./usb_constants";
 import { inspect } from "./wire_guard";
 
 // --- shapes ------------------------------------------------------------------
@@ -341,9 +343,13 @@ export const decode_execute_command_response = (data: Uint8Array): ExecuteComman
  *
  * Two transitions and nothing else. A `GetStatus` that succeeded and carries a report names
  * the current boot, whether it came as product `GetStatus` or inside `ExecuteCommand`. A
- * command refused `WRONG_STATE` while carrying the nonce held here may have named a boot
- * that has ended, and D-083 gives that the same answer as a stale project revision, so the
- * nonce is forgotten and the next `GetStatus` goes out with the wildcard. A reconnect is not
+ * command refused `WRONG_STATE` with detail `NONE` while carrying the nonce held here may have
+ * named a boot that has ended, and D-083 gives that the same answer as a stale project
+ * revision, so the nonce is forgotten and the next `GetStatus` goes out with the wildcard.
+ * D-083 gives every refusal of docs/17's steps 3 to 5 detail `NONE`, so a `WRONG_STATE` with
+ * another detail was decided elsewhere: before the payload was read (`HELLO_REQUIRED`), or by
+ * a command that passed the nonce check and ran (the log commands' `WRONG_STATE` until there is
+ * storage). Neither says the nonce is stale, and forgetting it would cost a needless bootstrap. A reconnect is not
  * a transition: docs/17 lets a command be retried across one inside the same Hub boot, and a
  * Hub that did reboot says so the first time the old nonce reaches it.
  */
@@ -370,6 +376,7 @@ export class BootNonceTracker {
     on_command_answer(sent_nonce: Uint8Array, status: ResponseStatus): void {
         if (
             status.status === STATUS_CODE.WRONG_STATE &&
+            status.detail_code === DETAIL_CODE.NONE &&
             this.#known !== null &&
             same_bytes(sent_nonce, this.#known)
         ) {
