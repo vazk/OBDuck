@@ -20,6 +20,7 @@ typedef struct _obduck_provisioning_RosterEntry {
     obduck_provisioning_RosterEntry_factory_mac_t factory_mac; /* 6 bytes, observed over USB at provisioning */
     obduck_ctl_DeviceRole role; /* DEVICE_ROLE_GAUGE in MVP */
     obduck_provisioning_RosterEntry_pair_root_t pair_root; /* 32 bytes, shared with this Gauge only */
+    uint32_t logical_address; /* 0x20 to 0x3F, assigned by the Console (D-084) */
 } obduck_provisioning_RosterEntry;
 
 typedef PB_BYTES_ARRAY_T(16) obduck_provisioning_ProvisioningBundle_project_id_t;
@@ -50,6 +51,9 @@ typedef struct _obduck_provisioning_ProvisioningBundle {
     /* A Hub only. It lists the Gauges, never a Bridge. */
     pb_size_t roster_count;
     obduck_provisioning_RosterEntry roster[8];
+    /* A Gauge only: its own logical address, 0x20 to 0x3F, the one its roster entry on the Hub
+ carries. Zero in a Hub's or a Bridge's bundle (D-084). */
+    uint32_t logical_address;
 } obduck_provisioning_ProvisioningBundle;
 
 
@@ -58,16 +62,17 @@ extern "C" {
 #endif
 
 /* Initializer values for message structs */
-#define obduck_provisioning_RosterEntry_init_default {{0, {0}}, {0, {0}}, _obduck_ctl_DeviceRole_MIN, {0, {0}}}
-#define obduck_provisioning_ProvisioningBundle_init_default {0, {0, {0}}, 0, {0, {0}}, _obduck_ctl_DeviceRole_MIN, "", 0, {0, {0}}, {0, {0}}, {0, {0}}, {0, {0}}, 0, {obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default}}
-#define obduck_provisioning_RosterEntry_init_zero {{0, {0}}, {0, {0}}, _obduck_ctl_DeviceRole_MIN, {0, {0}}}
-#define obduck_provisioning_ProvisioningBundle_init_zero {0, {0, {0}}, 0, {0, {0}}, _obduck_ctl_DeviceRole_MIN, "", 0, {0, {0}}, {0, {0}}, {0, {0}}, {0, {0}}, 0, {obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero}}
+#define obduck_provisioning_RosterEntry_init_default {{0, {0}}, {0, {0}}, _obduck_ctl_DeviceRole_MIN, {0, {0}}, 0}
+#define obduck_provisioning_ProvisioningBundle_init_default {0, {0, {0}}, 0, {0, {0}}, _obduck_ctl_DeviceRole_MIN, "", 0, {0, {0}}, {0, {0}}, {0, {0}}, {0, {0}}, 0, {obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default, obduck_provisioning_RosterEntry_init_default}, 0}
+#define obduck_provisioning_RosterEntry_init_zero {{0, {0}}, {0, {0}}, _obduck_ctl_DeviceRole_MIN, {0, {0}}, 0}
+#define obduck_provisioning_ProvisioningBundle_init_zero {0, {0, {0}}, 0, {0, {0}}, _obduck_ctl_DeviceRole_MIN, "", 0, {0, {0}}, {0, {0}}, {0, {0}}, {0, {0}}, 0, {obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero, obduck_provisioning_RosterEntry_init_zero}, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define obduck_provisioning_RosterEntry_device_id_tag 1
 #define obduck_provisioning_RosterEntry_factory_mac_tag 2
 #define obduck_provisioning_RosterEntry_role_tag 3
 #define obduck_provisioning_RosterEntry_pair_root_tag 4
+#define obduck_provisioning_RosterEntry_logical_address_tag 5
 #define obduck_provisioning_ProvisioningBundle_format_version_tag 1
 #define obduck_provisioning_ProvisioningBundle_project_id_tag 2
 #define obduck_provisioning_ProvisioningBundle_project_revision_tag 3
@@ -80,13 +85,15 @@ extern "C" {
 #define obduck_provisioning_ProvisioningBundle_hub_device_id_tag 10
 #define obduck_provisioning_ProvisioningBundle_hub_pair_root_tag 11
 #define obduck_provisioning_ProvisioningBundle_roster_tag 12
+#define obduck_provisioning_ProvisioningBundle_logical_address_tag 13
 
 /* Struct field encoding specification for nanopb */
 #define obduck_provisioning_RosterEntry_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, BYTES,    device_id,         1) \
 X(a, STATIC,   SINGULAR, BYTES,    factory_mac,       2) \
 X(a, STATIC,   SINGULAR, UENUM,    role,              3) \
-X(a, STATIC,   SINGULAR, BYTES,    pair_root,         4)
+X(a, STATIC,   SINGULAR, BYTES,    pair_root,         4) \
+X(a, STATIC,   SINGULAR, UINT32,   logical_address,   5)
 #define obduck_provisioning_RosterEntry_CALLBACK NULL
 #define obduck_provisioning_RosterEntry_DEFAULT NULL
 
@@ -102,7 +109,8 @@ X(a, STATIC,   SINGULAR, BYTES,    broadcast_key,     8) \
 X(a, STATIC,   SINGULAR, BYTES,    signal_dictionary,   9) \
 X(a, STATIC,   SINGULAR, BYTES,    hub_device_id,    10) \
 X(a, STATIC,   SINGULAR, BYTES,    hub_pair_root,    11) \
-X(a, STATIC,   REPEATED, MESSAGE,  roster,           12)
+X(a, STATIC,   REPEATED, MESSAGE,  roster,           12) \
+X(a, STATIC,   SINGULAR, UINT32,   logical_address,  13)
 #define obduck_provisioning_ProvisioningBundle_CALLBACK NULL
 #define obduck_provisioning_ProvisioningBundle_DEFAULT NULL
 #define obduck_provisioning_ProvisioningBundle_roster_MSGTYPE obduck_provisioning_RosterEntry
@@ -116,8 +124,8 @@ extern const pb_msgdesc_t obduck_provisioning_ProvisioningBundle_msg;
 
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_PROVISIONING_PROVISIONING_PB_H_MAX_SIZE obduck_provisioning_ProvisioningBundle_size
-#define obduck_provisioning_ProvisioningBundle_size 8883
-#define obduck_provisioning_RosterEntry_size     62
+#define obduck_provisioning_ProvisioningBundle_size 8937
+#define obduck_provisioning_RosterEntry_size     68
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -121,7 +121,10 @@ const common = (project: ProjectMaterial, device_id: Uint8Array, role: DeviceRol
     hardware,
     espnow_channel: project.espnow_channel,
     broadcast_key: project.broadcast_key,
-    signal_dictionary: project.signal_dictionary
+    signal_dictionary: project.signal_dictionary,
+    // D-084 appends the Gauge's logical address. Assigning one is WP4's; until then every bundle
+    // carries 0, the encoding format 1 had before the field existed.
+    logical_address: 0
 });
 
 /** A Gauge's bundle: its identity, the Hub's stable ID, and the one pair root it shares with the Hub. */
@@ -174,7 +177,8 @@ export const build_hub_bundle = (
             device_id: gauge.device_id,
             factory_mac: gauge.factory_mac,
             role: DeviceRole.DEVICE_ROLE_GAUGE,
-            pair_root: gauge.pair_root
+            pair_root: gauge.pair_root,
+            logical_address: 0
         };
     });
     return ProvisioningBundle.encode({

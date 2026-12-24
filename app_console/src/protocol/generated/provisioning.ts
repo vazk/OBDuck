@@ -27,6 +27,8 @@ export interface RosterEntry {
   role: DeviceRole;
   /** 32 bytes, shared with this Gauge only */
   pair_root: Uint8Array;
+  /** 0x20 to 0x3F, assigned by the Console (D-084) */
+  logical_address: number;
 }
 
 export interface ProvisioningBundle {
@@ -60,10 +62,21 @@ export interface ProvisioningBundle {
   hub_pair_root: Uint8Array;
   /** A Hub only. It lists the Gauges, never a Bridge. */
   roster: RosterEntry[];
+  /**
+   * A Gauge only: its own logical address, 0x20 to 0x3F, the one its roster entry on the Hub
+   * carries. Zero in a Hub's or a Bridge's bundle (D-084).
+   */
+  logical_address: number;
 }
 
 function createBaseRosterEntry(): RosterEntry {
-  return { device_id: new Uint8Array(0), factory_mac: new Uint8Array(0), role: 0, pair_root: new Uint8Array(0) };
+  return {
+    device_id: new Uint8Array(0),
+    factory_mac: new Uint8Array(0),
+    role: 0,
+    pair_root: new Uint8Array(0),
+    logical_address: 0,
+  };
 }
 
 export const RosterEntry: MessageFns<RosterEntry> = {
@@ -79,6 +92,9 @@ export const RosterEntry: MessageFns<RosterEntry> = {
     }
     if (message.pair_root.length !== 0) {
       writer.uint32(34).bytes(message.pair_root);
+    }
+    if (message.logical_address !== 0) {
+      writer.uint32(40).uint32(message.logical_address);
     }
     return writer;
   },
@@ -128,6 +144,14 @@ export const RosterEntry: MessageFns<RosterEntry> = {
             message.pair_root = reader.bytes();
             continue;
           }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.logical_address = reader.uint32();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -155,6 +179,7 @@ function createBaseProvisioningBundle(): ProvisioningBundle {
     hub_device_id: new Uint8Array(0),
     hub_pair_root: new Uint8Array(0),
     roster: [],
+    logical_address: 0,
   };
 }
 
@@ -195,6 +220,9 @@ export const ProvisioningBundle: MessageFns<ProvisioningBundle> = {
     }
     for (const v of message.roster) {
       RosterEntry.encode(v!, writer.uint32(98).fork()).join();
+    }
+    if (message.logical_address !== 0) {
+      writer.uint32(104).uint32(message.logical_address);
     }
     return writer;
   },
@@ -306,6 +334,14 @@ export const ProvisioningBundle: MessageFns<ProvisioningBundle> = {
             }
 
             message.roster.push(RosterEntry.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 13: {
+            if (tag !== 104) {
+              break;
+            }
+
+            message.logical_address = reader.uint32();
             continue;
           }
         }

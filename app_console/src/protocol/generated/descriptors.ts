@@ -170,6 +170,7 @@ const OBDUCK_PROVISIONING_PROVISIONING_BUNDLE: MessageSpec = {
     10: { name: "hub_device_id", wire_types: [2], shape: "bytes", bound: 16 },
     11: { name: "hub_pair_root", wire_types: [2], shape: "bytes", bound: 32 },
     12: { name: "roster", wire_types: [2], shape: "repeated", message: "obduck.provisioning.RosterEntry", bound: 8 },
+    13: { name: "logical_address", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
 const OBDUCK_PROVISIONING_ROSTER_ENTRY: MessageSpec = {
@@ -177,6 +178,7 @@ const OBDUCK_PROVISIONING_ROSTER_ENTRY: MessageSpec = {
     2: { name: "factory_mac", wire_types: [2], shape: "bytes", bound: 6 },
     3: { name: "role", wire_types: [0], shape: "scalar", bits: 32 },
     4: { name: "pair_root", wire_types: [2], shape: "bytes", bound: 32 },
+    5: { name: "logical_address", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
 const OBDUCK_USB_ABORT_PROVISION_REQUEST: MessageSpec = {

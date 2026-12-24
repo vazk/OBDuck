@@ -35,6 +35,7 @@ message RosterEntry {
     bytes factory_mac = 2;                  // 6 bytes, observed over USB at provisioning
     obduck.ctl.DeviceRole role = 3;         // DEVICE_ROLE_GAUGE in MVP
     bytes pair_root = 4;                    // 32 bytes, shared with this Gauge only
+    uint32 logical_address = 5;             // 0x20 to 0x3F, assigned by the Console (D-084)
 }
 
 message ProvisioningBundle {
@@ -61,4 +62,8 @@ message ProvisioningBundle {
 
     // A Hub only. It lists the Gauges, never a Bridge.
     repeated RosterEntry roster = 12;
+
+    // A Gauge only: its own logical address, 0x20 to 0x3F, the one its roster entry on the Hub
+    // carries. Zero in a Hub's or a Bridge's bundle (D-084).
+    uint32 logical_address = 13;
 }
