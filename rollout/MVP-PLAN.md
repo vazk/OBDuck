@@ -500,12 +500,15 @@ Command vectors close in step 7 and log-transfer vectors close in step 8.
 **Status (2026-12-23).** Started. D-081 bounds `TelemetryEvent.signals` by one topic, 16. The Hub
 now serves `SubscribeTelemetry` and `TelemetryEvent` from its own RT, latest-wins, so a Console
 that stops reading costs dropped events, never an RT frame. Framing, items 1 to 3, is shared and
-passes in both endpoints, and backpressure is proven on both sides. Not met, from an audit on
-2026-12-23:
+passes in both endpoints, and backpressure is proven on both sides. An audit on 2026-12-23 listed
+what was missing, and its round closed:
 - item 7 on `ctl_dispatch`, the radio dispatcher production uses;
-- shared exchange vectors for items 4 to 6, and the Console's half of most of item 5's failures;
-- fuzzing of nine G2 payloads, and a dispatcher fuzz that can fail;
-- a Console decoder bug, where an enum of 2³¹ or more decodes negative.
+- fuzzing of all twenty G2 payloads on both sides, seeded from the corpus up to the full payload;
+- a dispatcher fuzz that can fail;
+- an enum of 2³¹ or more, read negative by the Console and through a C enum by the firmware.
+
+Not met: shared exchange vectors for items 4 to 6, and with them the Console's half of most of
+item 5's failures.
 
 ---
 

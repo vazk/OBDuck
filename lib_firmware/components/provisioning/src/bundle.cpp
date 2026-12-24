@@ -10,6 +10,7 @@
 #include "pb_decode.h"
 
 #include <cstring>
+#include <type_traits>
 
 namespace obduck {
 namespace provisioning {
@@ -23,6 +24,17 @@ constexpr uint32_t ROLE_BRIDGE = obduck_ctl_DeviceRole_DEVICE_ROLE_BRIDGE;
 constexpr uint8_t MAC_GROUP_BIT = 0x01u;
 
 const uint8_t EMPTY_INPUT[1] = {0};
+
+// The number a role arrived with. nanopb stores whatever number the wire carried, and in C++
+// loading a number outside a C enum's range through the enum type is undefined behaviour, so the
+// field is read as the integer its storage holds (as usb_protocol's messages.cpp does).
+template <typename Enum>
+uint32_t enum_number(const Enum& field) {
+    typename std::underlying_type<Enum>::type number = 0;
+    static_assert(sizeof(number) == sizeof(field), "an enum is stored as its underlying type");
+    std::memcpy(&number, &field, sizeof(number));
+    return static_cast<uint32_t>(number);
+}
 
 bool all_zero(const uint8_t* bytes, std::size_t length) {
     uint8_t accumulated = 0;
@@ -101,7 +113,7 @@ BundleValidation check_roster(const Bundle& bundle) {
         if (!is_unicast_mac(entry.factory_mac)) {
             return refuse(BundleError::MAC_INVALID, position);
         }
-        if (static_cast<uint32_t>(entry.role) != ROLE_GAUGE) {
+        if (enum_number(entry.role) != ROLE_GAUGE) {
             return refuse(BundleError::ROSTER_ROLE_INVALID, position);
         }
         if (!is_key(entry.pair_root)) {
@@ -168,7 +180,7 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
     if (!same_id(bundle.device_id, expected.device_id)) {
         return refuse(BundleError::WRONG_DEVICE);
     }
-    if (static_cast<uint32_t>(bundle.role) != expected.role) {
+    if (enum_number(bundle.role) != expected.role) {
         return refuse(BundleError::WRONG_ROLE);
     }
     if (expected.hardware == nullptr || std::strcmp(bundle.hardware, expected.hardware) != 0) {
@@ -187,7 +199,7 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
     }
 
     // 6. A role this build provisions: a Hub, a Gauge, and the receive-only Bridge (D-069).
-    const uint32_t role = static_cast<uint32_t>(bundle.role);
+    const uint32_t role = enum_number(bundle.role);
     if (role != ROLE_HUB && role != ROLE_GAUGE && role != ROLE_BRIDGE) {
         return refuse(BundleError::ROLE_UNSUPPORTED);
     }

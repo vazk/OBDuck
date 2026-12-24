@@ -2845,6 +2845,46 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## G2's audit round: the radio boundary, every payload fuzzed — 2026-12-23
+
+Two agents, one per endpoint, under the reduced testing rules. Both fixed a real bug of the same
+kind.
+- **Item 7 on `ctl_dispatch`.** The radio dispatcher production uses is now tested directly:
+  - ctl types 65 and 66, the USB `SetCanMode` and `SetDiagnosticPoller` numbers, critical and
+    not, with five kinds of body. A Hub and a Gauge close every one, and nothing acts on any;
+  - commands 17 to 20, carrying a CAN mode or a poller under any nonce: `UNKNOWN_MESSAGE_TYPE`;
+  - `CommandRequest` pinned, from the descriptor the radio decodes with, to fields 1 to 4 and
+    commands 10 to 16. Adding `set_can_mode = 17` to `control.proto` and regenerating failed it.
+- **Every G2 payload fuzzed on both sides.** All twenty payloads, seeded from
+  `usb_messages_v1.json` and mutated by protobuf structure up to the 2048-byte cap. The firmware
+  runs 60 000 iterations in about 0.5 s, and the Console 40 000 in about 0.7 s. The Console's old
+  random-bytes fuzz was replaced, because the new one includes its noise.
+- **A dispatcher fuzz that can fail.** Its rig has a staging slot that records any access past its
+  capacity, real SHA-256 and a counting activator. It feeds mutated request payloads, re-framed
+  with a valid CRC, among replays of a real transaction. 253 commits reach the digest check. With
+  the digest comparison removed, it failed with 253 activations. Feeding records through COBS and
+  the byte receiver cost about 1 s, so records go straight to `validate_record`; the
+  record-parser fuzz covers that layer.
+- **The enum bug.** protobuf enums arrive as any 32-bit number:
+  - ts-proto reads them as signed, so on the Console every G2 decoder read a status of 2³¹ or more
+    as negative. Logic only compares for equality, so no branch went wrong, but re-encoding a
+    decoded message threw. `wire_uint32()` in `messages.ts` now returns the wire value.
+  - nanopb stores whatever number arrived in a C enum, and reading an out-of-range value through
+    that type is undefined behaviour in C++. The new fuzz hit it under UBSan with a `HelloResponse`
+    `device_kind` of 8. `enum_number()` now reads the storage as an integer, at all seven decode
+    sites in `usb_protocol` and the three role reads in `provisioning/src/bundle.cpp`.
+  - No CI test fails without the firmware fix. Only a sanitizer build shows it, and CI has none.
+  - Which number such a value means is not stated anywhere: an open decision in the handover.
+- **Checks that could not fail,** each now real. Each of the Console's caught an injected defect
+  the old version missed:
+  - the Console's `string_field_over_bound`, now nested as the firmware runner nests it;
+  - the Console's authority corpus check, which asserted the vector's own field;
+  - the Console's provisioning tap, which decoded an empty stream;
+  - the firmware's framing case name, compared with itself;
+  - the firmware's telemetry loop count, incremented unconditionally.
+
+Left from the audit: shared exchange vectors for items 4 to 6, which both endpoints run.
+
 ## Class 9 in both endpoints, the commands fuzzed, and the G2 audit — 2026-12-23
 
 Three agents built in parallel, each in its own worktree. Midway the owner asked for less

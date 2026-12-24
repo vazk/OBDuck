@@ -139,18 +139,18 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   parser fuzzing, and dispatcher tests proving `SetCanMode` and `SetDiagnosticPoller`
   unreachable over the radio.
   An audit on 2026-12-23 found what is missing:
-  - [ ] Item 7 on `ctl_dispatch`: ctl types 65 and 66, and a `CommandRequest` oneof pinned to
+  - [x] Item 7 on `ctl_dispatch`: ctl types 65 and 66, and a `CommandRequest` oneof pinned to
     its seven commands, so adding a CAN-mode command fails a test.
   - [ ] Shared exchange vectors for items 4 to 6, run by both endpoints. They cover newer-minor
     Hello, a conflicting duplicate, every item-5 failure with real SHA-256, and subscribe and
     unsubscribe.
-  - [ ] Fuzz the nine unfuzzed G2 payloads on both sides, seeded from `usb_messages_v1.json`,
+  - [x] Fuzz the nine unfuzzed G2 payloads on both sides, seeded from `usb_messages_v1.json`,
     up to the full payload size.
-  - [ ] A dispatcher fuzz that can fail: staging, digest and a counting activator configured,
+  - [x] A dispatcher fuzz that can fail: staging, digest and a counting activator configured,
     and records re-framed with a valid CRC.
-  - [ ] The Console's G2 decoders read an enum of 2³¹ or more as negative; `commands.ts` already
-    handles it.
-  - [ ] Checks that cannot fail, among them `string_field_over_bound` on the Console.
+  - [x] The Console's G2 decoders read an enum of 2³¹ or more as negative. Fixed, and the
+    firmware's decoders, which read such a value through a C enum (undefined behaviour), too.
+  - [x] Checks that cannot fail, among them `string_field_over_bound` on the Console.
 - [ ] **Electron, main process:** project create and reopen; secrets through `SecretStore`.
   `project_store.ts` deliberately writes a 0600 JSON file today, and step 6's exit needs the
   OS-protected store. Typed IPC only; the renderer gets no serial access.

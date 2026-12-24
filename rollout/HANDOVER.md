@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `4c47af6` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at `ea9caa5` or later, and nothing is in flight.
 
 ## Start here
 
@@ -105,7 +105,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 |---|---|
 | Host C++ tests | 53 programs |
 | Schema and tool tests | 288 |
-| Console tests | 535 |
+| Console tests | 548 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -191,22 +191,16 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs
    the layout install, but `MVP-PLAN.md` does not schedule it.
 
-   **G2's exit.** An audit on 2026-12-23 listed what is missing; the notes have the detail.
-   In order:
-   - **The radio dispatcher.** Item 7 is proven only on a `usb_protocol` dispatcher built with
-     the test-only RADIO origin. `ctl_dispatch`, the radio dispatcher production uses, has no
-     test naming `SetCanMode` or `SetDiagnosticPoller`, and no test fails if `CommandRequest`
-     gains such a command.
-   - **The Console half of items 4 to 6.** No shared exchange vectors exist. Both endpoints share
+   **G2's exit.** An audit on 2026-12-23 listed what was missing. Its round closed every item
+   but one (`ea9caa5`, `4bd4561`):
+   - **Left: shared exchange vectors for items 4 to 6**, run by both endpoints. Today both share
      only the payload bytes. The Console has no test for most of item 5's failures (duplicate
      chunk, overlap, wrong target, rollback, bad SHA-256, out of space, duplicate commit), nor
-     for `REQUEST_ID_CONFLICT` or unsubscribe.
-   - **Fuzzing.** Nine of the 20 G2 payloads are fuzzed on neither side. The firmware dispatcher
-     fuzz cannot fail, because its rig makes a commit impossible.
-   - **A Console decoder bug.** ts-proto reads an enum as signed 32-bit, so a status of 2³¹ or
-     more decodes negative. `commands.ts` handles this; the G2 decoders in `messages.ts` do not.
-   - **Checks that cannot fail.** One is `string_field_over_bound` on the Console, which passes
-     for the wrong reason.
+     for `REQUEST_ID_CONFLICT` or unsubscribe. Write the corpus from docs/17 first, as class 9
+     was written.
+   - **No sanitizer build in CI.** The round's fuzz found undefined behaviour, an enum read out
+     of range, only in a manual ASan and UBSan build. A host sanitizer target in `make
+     host-test` would keep that class of bug found.
 
    Step 7's Hub and Console USB halves are built, and class 9 passes in both (D-082, D-083).
    What it still needs:
@@ -244,6 +238,7 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 | The Console's `sender_id`. docs/17 says the Console uses its "provisioned manager ID", but nothing provisions one, and `PROJECT.md` uses "manager" for the Hub. `UsbClient` takes it as an option and refuses `ExecuteCommand` without one | Step 6's project files, step 7's UI | A random 16-byte Console ID in the project file, made at project creation. The Hub does not check it in MVP, where USB possession authorizes; docs/17's wording is corrected |
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
 | No MVP step installs a layout | Step 9 | A step 7b after step 7, USB only |
+| What an enum value of 2³¹ or more on the wire means. protobuf's decoders read it as a negative `int32`; both endpoints now read it as the unsigned number, an unknown code either way | Nothing yet | State in docs/14 and docs/17 that enum fields are read as `uint32` and an unknown value is refused or ignored as its field's rule says |
 | Built without a `D-nnn` | Nothing yet | Record each, or change it. See the list below |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 
