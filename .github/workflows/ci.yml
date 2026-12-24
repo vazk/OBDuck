@@ -38,6 +38,10 @@ jobs:
       - name: make host-test
         run: make host-test
 
+      # The same programs under ASan and UBSan, so undefined behaviour fails the run.
+      - name: make host-sanitize
+        run: make host-sanitize
+
   schema:
     name: Schema validation and slot append-only check
     runs-on: ubuntu-latest
