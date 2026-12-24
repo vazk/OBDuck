@@ -76,7 +76,12 @@ enum class BundleError : uint8_t {
     ROSTER_ROLE_INVALID,
     CHANNEL_INVALID,
     // Empty, or refused by the injected canonical parser.
-    DICTIONARY_INVALID
+    DICTIONARY_INVALID,
+    // D-084. A Gauge's own logical address, or a roster entry's, that is outside 0x20 to 0x3F
+    // (zero included), or a Hub's or Bridge's bundle carrying a nonzero address of its own.
+    ADDRESS_INVALID,
+    // Two roster entries with one logical address. Names the second.
+    ADDRESS_CONFLICT
 };
 
 const char* bundle_error_name(BundleError error);

@@ -94,11 +94,12 @@ Bundle gauge_bundle() {
     std::memcpy(bundle.hub_device_id.bytes, IDS.hub, 16);
     bundle.hub_device_id.size = 16;
     set_bytes(bundle.hub_pair_root, 32, 0x21);
+    bundle.logical_address = 0x20;
     return bundle;
 }
 
 void set_roster_entry(obduck_provisioning_RosterEntry& entry, const uint8_t* id, uint8_t mac_seed,
-                      uint8_t root_seed) {
+                      uint8_t root_seed, uint32_t address) {
     std::memcpy(entry.device_id.bytes, id, 16);
     entry.device_id.size = 16;
     // 0x02 in the first octet: locally administered and unicast, so a valid MAC.
@@ -107,14 +108,15 @@ void set_roster_entry(obduck_provisioning_RosterEntry& entry, const uint8_t* id,
     fill(entry.factory_mac.bytes + 1, 5, mac_seed);
     entry.role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
     set_bytes(entry.pair_root, 32, root_seed);
+    entry.logical_address = address;
 }
 
 Bundle hub_bundle() {
     Bundle bundle = obduck_provisioning_ProvisioningBundle_init_zero;
     set_common(bundle, IDS.hub, ROLE_HUB);
     bundle.roster_count = 2;
-    set_roster_entry(bundle.roster[0], IDS.gauge_a, 0x30, 0x21);
-    set_roster_entry(bundle.roster[1], IDS.gauge_b, 0x60, 0x51);
+    set_roster_entry(bundle.roster[0], IDS.gauge_a, 0x30, 0x21, 0x20);
+    set_roster_entry(bundle.roster[1], IDS.gauge_b, 0x60, 0x51, 0x21);
     return bundle;
 }
 
@@ -310,7 +312,7 @@ OBDUCK_TEST(a_gauge_bundle_carrying_a_roster_is_refused) {
     // Least privilege: a Gauge must never hold other devices' pair roots.
     Bundle bundle = gauge_bundle();
     bundle.roster_count = 1;
-    set_roster_entry(bundle.roster[0], IDS.gauge_b, 0x60, 0x51);
+    set_roster_entry(bundle.roster[0], IDS.gauge_b, 0x60, 0x51, 0x21);
     OBDUCK_CHECK_EQ(gauge_outcome(bundle), std::string("SECTION_FORBIDDEN"));
 }
 
@@ -336,7 +338,7 @@ OBDUCK_TEST(a_hub_bundle_carrying_gauge_fields_is_refused) {
 OBDUCK_TEST(a_bridge_bundle_carrying_any_pairwise_material_is_refused) {
     Bundle with_roster = bridge_bundle();
     with_roster.roster_count = 1;
-    set_roster_entry(with_roster.roster[0], IDS.gauge_a, 0x30, 0x21);
+    set_roster_entry(with_roster.roster[0], IDS.gauge_a, 0x30, 0x21, 0x20);
     OBDUCK_CHECK_EQ(bridge_outcome(with_roster), std::string("SECTION_FORBIDDEN"));
 
     Bundle with_hub_id = bridge_bundle();
@@ -496,8 +498,65 @@ OBDUCK_TEST(an_error_that_is_not_about_a_roster_entry_names_no_entry) {
                     static_cast<unsigned>(ROSTER_INDEX_NONE));
 }
 
+// --- D-084: logical addresses -------------------------------------------------------------
+
+OBDUCK_TEST(a_gauge_carries_its_own_address_from_0x20_to_0x3f) {
+    for (uint32_t address : {0x20u, 0x2Au, 0x3Fu}) {
+        Bundle bundle = gauge_bundle();
+        bundle.logical_address = address;
+        OBDUCK_CHECK_EQ(gauge_outcome(bundle), std::string("OK"));
+    }
+    for (uint32_t address : {0x00u, 0x01u, 0x10u, 0x1Fu, 0x40u, 0xFFu, 0x120u}) {
+        Bundle bundle = gauge_bundle();
+        bundle.logical_address = address;
+        OBDUCK_CHECK_EQ(gauge_outcome(bundle) + " " + std::to_string(address),
+                        std::string("ADDRESS_INVALID ") + std::to_string(address));
+    }
+}
+
+OBDUCK_TEST(every_roster_entry_carries_a_gauge_address_and_the_bad_one_is_named) {
+    for (uint32_t address : {0x00u, 0x01u, 0x1Fu, 0x40u}) {
+        Bundle bundle = hub_bundle();
+        bundle.roster[1].logical_address = address;
+        const std::vector<uint8_t> bytes = encode(bundle);
+        Bundle decoded = obduck_provisioning_ProvisioningBundle_init_zero;
+        const BundleValidation result = validate_bundle(
+            bytes.data(), bytes.size(), expect_for(IDS.hub, ROLE_HUB), ACCEPT, decoded);
+        OBDUCK_CHECK_EQ(std::string(bundle_error_name(result.error)), std::string("ADDRESS_INVALID"));
+        OBDUCK_CHECK_EQ(static_cast<unsigned>(result.roster_index), 1u);
+    }
+}
+
+OBDUCK_TEST(a_roster_naming_one_address_twice_names_the_second) {
+    Bundle bundle = hub_bundle();
+    bundle.roster_count = 3;
+    uint8_t gauge_c[16];
+    fill(gauge_c, 16, 0xd0);
+    set_roster_entry(bundle.roster[2], gauge_c, 0x90, 0x81, 0x20);
+    const std::vector<uint8_t> bytes = encode(bundle);
+    Bundle decoded = obduck_provisioning_ProvisioningBundle_init_zero;
+    const BundleValidation result = validate_bundle(
+        bytes.data(), bytes.size(), expect_for(IDS.hub, ROLE_HUB), ACCEPT, decoded);
+    OBDUCK_CHECK_EQ(std::string(bundle_error_name(result.error)), std::string("ADDRESS_CONFLICT"));
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.roster_index), 2u);
+
+    bundle.roster[2].logical_address = 0x22;
+    OBDUCK_CHECK_EQ(hub_outcome(bundle), std::string("OK"));
+}
+
+OBDUCK_TEST(a_hub_or_a_bridge_carrying_an_address_of_its_own_is_refused) {
+    Bundle hub = hub_bundle();
+    hub.logical_address = 0x01;
+    OBDUCK_CHECK_EQ(hub_outcome(hub), std::string("ADDRESS_INVALID"));
+    hub.logical_address = 0x20;
+    OBDUCK_CHECK_EQ(hub_outcome(hub), std::string("ADDRESS_INVALID"));
+    Bundle bridge = bridge_bundle();
+    bridge.logical_address = 0x10;
+    OBDUCK_CHECK_EQ(bridge_outcome(bridge), std::string("ADDRESS_INVALID"));
+}
+
 OBDUCK_TEST(every_error_has_a_name) {
-    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::DICTIONARY_INVALID);
+    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::ADDRESS_CONFLICT);
          value = value + 1) {
         const std::string name = bundle_error_name(static_cast<BundleError>(value));
         OBDUCK_CHECK(!name.empty());

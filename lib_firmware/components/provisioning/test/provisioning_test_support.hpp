@@ -257,6 +257,7 @@ inline std::vector<uint8_t> gauge_bundle(uint32_t channel = 6, uint32_t revision
     bundle.hub_device_id.size = 16;
     fill_pattern(bundle.hub_pair_root.bytes, 32, 0x21);
     bundle.hub_pair_root.size = 32;
+    bundle.logical_address = 0x20;
 
     std::vector<uint8_t> out(obduck_provisioning_ProvisioningBundle_size + 16, 0);
     pb_ostream_t stream = pb_ostream_from_buffer(out.data(), out.size());

@@ -25,6 +25,15 @@ constexpr uint8_t MAC_GROUP_BIT = 0x01u;
 
 const uint8_t EMPTY_INPUT[1] = {0};
 
+// D-084: a Gauge's logical address, assigned by the Console from 0x20 (docs/11's device C
+// class, 0x20 to 0x3F).
+constexpr uint32_t GAUGE_ADDRESS_MIN = 0x20;
+constexpr uint32_t GAUGE_ADDRESS_MAX = 0x3F;
+
+bool is_gauge_address(uint32_t address) {
+    return address >= GAUGE_ADDRESS_MIN && address <= GAUGE_ADDRESS_MAX;
+}
+
 // The number a role arrived with. nanopb stores whatever number the wire carried, and in C++
 // loading a number outside a C enum's range through the enum type is undefined behaviour, so the
 // field is read as the integer its storage holds (as usb_protocol's messages.cpp does).
@@ -90,6 +99,10 @@ BundleValidation check_gauge_material(const Bundle& bundle) {
     if (!is_key(bundle.hub_pair_root)) {
         return refuse(BundleError::KEY_INVALID);
     }
+    // Its own address, the one its roster entry on the Hub carries (D-084).
+    if (!is_gauge_address(bundle.logical_address)) {
+        return refuse(BundleError::ADDRESS_INVALID);
+    }
     return {};
 }
 
@@ -119,6 +132,17 @@ BundleValidation check_roster(const Bundle& bundle) {
         if (!is_key(entry.pair_root)) {
             return refuse(BundleError::KEY_INVALID, position);
         }
+        // D-084: the address the Hub's frames to this Gauge carry, and the key its replay
+        // windows are kept under, so it is a Gauge's and no two entries share it. The second
+        // occurrence is named, as for a repeated ID.
+        if (!is_gauge_address(entry.logical_address)) {
+            return refuse(BundleError::ADDRESS_INVALID, position);
+        }
+        for (pb_size_t earlier = 0; earlier < index; earlier = earlier + 1) {
+            if (entry.logical_address == bundle.roster[earlier].logical_address) {
+                return refuse(BundleError::ADDRESS_CONFLICT, position);
+            }
+        }
     }
     return {};
 }
@@ -146,6 +170,8 @@ const char* bundle_error_name(BundleError error) {
         case BundleError::ROSTER_ROLE_INVALID: return "ROSTER_ROLE_INVALID";
         case BundleError::CHANNEL_INVALID: return "CHANNEL_INVALID";
         case BundleError::DICTIONARY_INVALID: return "DICTIONARY_INVALID";
+        case BundleError::ADDRESS_INVALID: return "ADDRESS_INVALID";
+        case BundleError::ADDRESS_CONFLICT: return "ADDRESS_CONFLICT";
     }
     return "UNKNOWN";
 }
@@ -233,7 +259,12 @@ BundleValidation validate_bundle(const uint8_t* data, std::size_t length,
         return refuse(BundleError::KEY_INVALID);
     }
 
-    // 9. The role's own material. A Bridge has none beyond the common fields.
+    // 9. The role's own material. A Bridge has none beyond the common fields. Only a Gauge
+    //    carries its own logical address: the Hub's is fixed at 0x01, and a Bridge has none
+    //    (D-084), so either carries 0.
+    if (role != ROLE_GAUGE && bundle.logical_address != 0) {
+        return refuse(BundleError::ADDRESS_INVALID);
+    }
     if (role != ROLE_BRIDGE) {
         const BundleValidation material =
             role == ROLE_GAUGE ? check_gauge_material(bundle) : check_roster(bundle);
