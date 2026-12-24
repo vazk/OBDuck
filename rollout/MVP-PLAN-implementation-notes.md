@@ -2845,6 +2845,35 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Phases 2 and 3: the renderer, the command surface, the sanitizer pass — 2026-12-24
+
+- **The renderer** (high, `a8a09e2`). Vanilla TypeScript with no new dependency, in three tabs.
+  - The wizard enforces Gauges, then Bridges, then the Hub, in the controller as well as the
+    buttons.
+  - A device handle from an earlier scan is refused before any IPC call.
+  - Live events that arrive before `live_start` answers are held until it does.
+  - Every IPC error code has words, which a `Record` type enforces.
+  - It ran offscreen on macOS against the real main process, once `ELECTRON_RUN_AS_NODE` was
+    unset.
+- **The command surface** (high, `4b09ad3`, `6c1a5db`).
+  - The IPC gains `hub_get_status` and `hub_execute_command`, over one connection per port that
+    the live view shares.
+  - A retry resends the recorded bytes under the same request ID; three unanswered sends are
+    `COMMAND_UNANSWERED`.
+  - `SimulatedHub` follows docs/17's check order with a nonce and a result cache. One test: a
+    dropped answer is resent byte for byte, answered from the cache, and run only once.
+  - A protocol fix: the boot-nonce tracker forgot the nonce on every `WRONG_STATE`, including the
+    log commands' "no storage" answer, which had passed the nonce check. It now forgets only on
+    detail `NONE`, which D-083 gives docs/17's steps 3 to 5. Class 9's driver follows the same
+    rule, and the corpus is unchanged.
+- **The sanitizer pass** (medium, `0303beb`). `make host-sanitize` builds every host target with
+  ASan and UBSan, with UB fatal, and runs all 56 programs in about 2 minutes. `make ci` and the
+  hosted workflow both run it. It found nothing.
+- **`EspNowLink`'s delivery-task stack** now exists only when the task runs, which gives the Gauge
+  6480 bytes more internal RAM (`cc73289`).
+- **The linker note** was a library named directly and also reached through `hub_runtime`, so
+  CMake repeated it. The direct mention is gone (`c8b528c`). The host build prints no warning.
+
 ## Phase 1 of the orchestrated run: WP4's host half and step 6's main process — 2026-12-24
 
 The owner asked for parallel Opus agents at medium to extra-high effort, chosen by need, with an

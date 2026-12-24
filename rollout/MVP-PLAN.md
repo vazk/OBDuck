@@ -563,8 +563,11 @@ behind a named adapter: Electron's OS-protected store, or a 0600 file the headle
 with a migration from one to the other. The project carries the Console ID and Gauge addresses
 (D-084); add, replace and remove bump the revision, and remove rotates the broadcast key. The
 main process serves projects, discovery by `Hello`, provisioning and live telemetry over one
-typed IPC contract. The renderer is being built. Not met: the renderer, and a run against the
-boards.
+typed IPC contract. The renderer has three tabs: project and provisioning (discovery by
+`Hello`, the wizard with Gauges first and the Hub last, "Waiting for vehicle unit"), live telemetry
+and the Hub (stale groups as no data, reconnect and backpressure shown, the dictionary's hash), and
+Display Studio. It ran offscreen against the real main process. Not met: a run of the wizard
+against the boards.
 
 ---
 
@@ -621,10 +624,14 @@ boot-nonce tracking. Wire-format class 9,
 endpoints, and D-083 settled the two answers it found unstated. The firmware fuzzes every command
 payload, and the Console fuzzes the response decoder. D-060's search exists and finds nothing:
 `tools/check_key_material.py`, run by `make firmware-build`, as far as the keys on the laptop that
-runs it reach. Not met:
-- the radio half on boards: a Gauge's GetStatus and its refused mutations through `ctl_dispatch`;
-- the Console's command UI;
-- nine encrypted peers on the Hub.
+runs it reach. The Console's command surface is built end to end: `hub_get_status` and
+`hub_execute_command` over IPC, the zero-nonce bootstrap, retries with identical bytes across a
+timeout or a reconnect, a stale nonce answered by reading GetStatus again, `REQUEST_ID_CONFLICT`
+never a success, the log commands shown as needing storage, and a Hub pane in the window, tested
+against a scripted Hub. Not met, all on boards:
+- the radio half: a Gauge's GetStatus and its refused mutations through `ctl_dispatch`;
+- nine encrypted peers on the Hub;
+- streaming resuming after a reboot with logging stopped.
 
 ---
 

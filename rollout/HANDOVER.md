@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `e256cfa` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at `6c1a5db` or later, and nothing is in flight.
 
 ## Start here
 
@@ -111,9 +111,9 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 56 programs. The macOS linker prints `ignoring duplicate libraries: 'libobduck_provisioning.a'` for `provision_device_sim` since WP4, a static library reached by two paths; not yet cleaned up |
+| Host C++ tests | 56 programs, and the same 56 under ASan and UBSan (`make host-sanitize`) |
 | Schema and tool tests | 305. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 640 |
+| Console tests | 697 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -215,12 +215,17 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
      - `provision_cli` reuses a transaction ID after a refused commit.
    - **No sanitizer build in CI.** The audit round's undefined behaviour showed only under one.
 
-   Step 7's Hub and Console USB halves are built, and class 9 passes in both (D-082, D-083).
-   What it still needs:
-   - the Console's command UI;
-   - nine encrypted peers on the Hub;
-   - the radio half on boards: a Gauge's GetStatus and its refused mutations through
-     `ctl_dispatch`.
+   **Steps 6 and 7's Console is built on the host** (`a8a09e2`, `6c1a5db`): the renderer's three
+   tabs, the wizard, the live view and a Hub command pane, all over the typed IPC. Neither has run
+   against boards. Open points from building them:
+   - `ExecuteCommandResponse` carries no `LogStatus`, `StartLog` returns no session identity, and
+     `AddLogMarker` has no marker identity, though D-064 promises the last two. WP9 needs all three;
+   - commands carry the project's current revision, so adding a Gauge record blocks Hub commands
+     until the Hub is provisioned again. The window explains this;
+   - `in_provisioned_hub_roster` is worked out from the Hub's provisioned revision and roster
+     fingerprint, because the project file keeps no list of the Hub's roster;
+   - a replaced Gauge's old unit needs its factory-reset gesture, which nothing tells the operator;
+   - `npm ci` reports 15 audit findings in the existing lockfile.
 8. **WP12, remaining small items:**
    - the Gauge's touch controller fails an I2C read about every 4 s; the FT5x06 driver's
      tuning-register writes at init are the first suspect;

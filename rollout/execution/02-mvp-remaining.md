@@ -154,7 +154,7 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 - [x] **Electron, main process:** project create and reopen; secrets through `SecretStore`.
   `project_store.ts` deliberately writes a 0600 JSON file today, and step 6's exit needs the
   OS-protected store. Typed IPC only; the renderer gets no serial access.
-- [ ] **Electron, renderer:**
+- [x] **Electron, renderer:**
   - device discovery by `Hello`, never by port order;
   - compatibility display;
   - the provisioning wizard: Gauges first, Hub last, "Waiting for vehicle unit";
@@ -188,7 +188,7 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   refused `PERMISSION_DENIED` with no state change.
 - [ ] At least nine encrypted peers configured and tested on the Hub.
 - [x] Console: command client.
-- [ ] Console: command UI.
+- [x] Console: command UI.
 - [x] Fuzz every command payload: the firmware through all three doors, the Console's response
   decoder.
 - [x] D-060's search: no key material in the source tree or build outputs.
