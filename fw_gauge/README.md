@@ -70,8 +70,8 @@ Wi-Fi and lwIP allocate from PSRAM first (`sdkconfig.defaults`): with the radio 
 74.5 KB of it, as two contiguous internal DMA blocks. So the display is set up before Wi-Fi
 starts, and the boot log gives the largest free internal DMA block before and after each step.
 `gauge_radio.cpp` refuses to compile without `CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP`, and
-`tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory, so a stale
-one in `fw_gauge/` no longer overrides `sdkconfig.defaults`. The radio's status line gives its
+`tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory and deletes it
+before configuring, so a stale one no longer overrides `sdkconfig.defaults`. The radio's status line gives its
 task's free stack.
 
 ## What the demo shows
@@ -123,13 +123,14 @@ configure fetches LVGL and the drivers from the Espressif component registry, so
 network once. To build only this application:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge -DSDKCONFIG=$PWD/build/fw_gauge/sdkconfig -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && rm -f build/fw_gauge/sdkconfig && idf.py -C fw_gauge -B build/fw_gauge -DSDKCONFIG=$PWD/build/fw_gauge/sdkconfig -DIDF_TARGET=esp32s3 build
 ```
 
 Use the `esp-idf-v5.5.5` checkout. `~/esp/esp-idf` is 6.0.1, where this does not build.
 
-`sdkconfig` is generated once and then left alone. After changing `sdkconfig.defaults`, delete
-`fw_gauge/sdkconfig` so the change takes effect.
+The command deletes `build/fw_gauge/sdkconfig` first, because an `sdkconfig` left by an earlier
+configure silently wins over every later change to `sdkconfig.defaults`; `make firmware-build`
+does the same, and so does every build command below.
 
 ## Bring-up
 
@@ -164,7 +165,7 @@ The default build carries the Console product protocol on the port. For bring-up
 log there instead, so build the **diagnostics** variant, from the repository root:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_gauge -B build/fw_gauge_log -DSDKCONFIG=$PWD/build/fw_gauge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_gauge/sdkconfig.defaults;$PWD/fw_gauge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && rm -f build/fw_gauge_log/sdkconfig && idf.py -C fw_gauge -B build/fw_gauge_log -DSDKCONFIG=$PWD/build/fw_gauge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_gauge/sdkconfig.defaults;$PWD/fw_gauge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
 ```
 
 Flash it with `python tools/flash_board.py build/fw_gauge_log`, from the repository root, or

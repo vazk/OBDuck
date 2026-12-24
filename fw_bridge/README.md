@@ -107,11 +107,12 @@ make firmware-build
 from the repository root, with ESP-IDF sourced. To build only this application:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_bridge -B build/fw_bridge -DSDKCONFIG=$PWD/build/fw_bridge/sdkconfig -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && rm -f build/fw_bridge/sdkconfig && idf.py -C fw_bridge -B build/fw_bridge -DSDKCONFIG=$PWD/build/fw_bridge/sdkconfig -DIDF_TARGET=esp32s3 build
 ```
 
-Use the `esp-idf-v5.5.5` checkout. After changing `sdkconfig.defaults`, delete
-`fw_bridge/sdkconfig` so the change takes effect. The image is about 800 kB of the 1 MB
+Use the `esp-idf-v5.5.5` checkout. The command deletes `build/fw_bridge/sdkconfig` first,
+because an `sdkconfig` left by an earlier configure silently wins over every later change to
+`sdkconfig.defaults`; `make firmware-build` does the same. The image is about 800 kB of the 1 MB
 factory partition.
 
 ## Bring-up
@@ -141,7 +142,7 @@ decodes and logs exactly as the default build does, but the product protocol is 
 so it can be neither provisioned nor watched:
 
 ```
-. ~/esp/esp-idf-v5.5.5/export.sh && idf.py -C fw_bridge -B build/fw_bridge_log -DSDKCONFIG=$PWD/build/fw_bridge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_bridge/sdkconfig.defaults;$PWD/fw_bridge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
+. ~/esp/esp-idf-v5.5.5/export.sh && rm -f build/fw_bridge_log/sdkconfig && idf.py -C fw_bridge -B build/fw_bridge_log -DSDKCONFIG=$PWD/build/fw_bridge_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_bridge/sdkconfig.defaults;$PWD/fw_bridge/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
 ```
 
 and flash `build/fw_bridge_log` the same way. Read it with

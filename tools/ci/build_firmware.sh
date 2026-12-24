@@ -43,11 +43,13 @@ case "${reported_version}" in
         ;;
 esac
 
-# Each build keeps its sdkconfig in its own build directory, as the bench's do. Left in the
-# source directory, an sdkconfig from an earlier configure outlives every later change to
-# sdkconfig.defaults and silently wins over it: that built a Hub with ESP-IDF's 7 encrypted
-# peers and a Gauge whose Wi-Fi took internal RAM the display needs. hub_radio.cpp and
-# gauge_radio.cpp refuse to compile with either value wrong.
+# Each build keeps its sdkconfig in its own build directory, as the bench's do, and deletes it
+# before configuring, so every build generates it again from sdkconfig.defaults. An sdkconfig
+# from an earlier configure, in the source directory or the build directory, outlives every
+# later change to sdkconfig.defaults and silently wins over it: that built a Hub with
+# ESP-IDF's 7 encrypted peers and a Gauge whose Wi-Fi took internal RAM the display needs.
+# hub_radio.cpp and gauge_radio.cpp refuse to compile with either value wrong. Nothing is
+# configured by hand here: a setting a build needs belongs in its sdkconfig.defaults.
 for application in fw_hub fw_gauge fw_bridge tools/ci/idf_compile_check; do
     build_name="$(basename "${application}")"
     build_dir="${OBDUCK_REPO_ROOT}/build/${build_name}"
@@ -55,6 +57,7 @@ for application in fw_hub fw_gauge fw_bridge tools/ci/idf_compile_check; do
         obduck_warn "${application}/sdkconfig exists and is ignored: this build uses ${build_dir}/sdkconfig. Delete it."
     fi
     obduck_heading "idf.py build ${application} (target ${pinned_target})"
+    rm -f "${build_dir}/sdkconfig"
     idf.py -C "${OBDUCK_REPO_ROOT}/${application}" -B "${build_dir}" -DSDKCONFIG="${build_dir}/sdkconfig" -DIDF_TARGET="${pinned_target}" build
 done
 
@@ -76,11 +79,12 @@ printf 'fw_bridge links none of esp_now_send, esp_wifi_80211_tx, esp_now_add_pee
 # The protocol bench (MVP-PLAN.md step 4): test equipment, one application with a build-time
 # role. Both roles are built because both are flashed, into the directories
 # tools/flash_board.py and tools/protocol_bench/README.md name. Each build keeps its own
-# sdkconfig in its build directory, so the two never share one.
+# sdkconfig in its build directory, so the two never share one, and deletes it first, as above.
 bench_app="${OBDUCK_REPO_ROOT}/tools/protocol_bench/firmware"
 for role in a b; do
     bench_build="${OBDUCK_REPO_ROOT}/build/protocol_bench_${role}"
     obduck_heading "idf.py build tools/protocol_bench/firmware, role ${role} (target ${pinned_target})"
+    rm -f "${bench_build}/sdkconfig"
     idf.py -C "${bench_app}" -B "${bench_build}" -DSDKCONFIG="${bench_build}/sdkconfig" "-DSDKCONFIG_DEFAULTS=${bench_app}/sdkconfig.defaults;${bench_app}/sdkconfig.role_${role}" -DIDF_TARGET="${pinned_target}" build
 done
 

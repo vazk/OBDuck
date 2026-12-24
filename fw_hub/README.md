@@ -107,7 +107,7 @@ product protocol is invisible. The product-debug variant keeps the product proto
 second interface and gives the first to the log instead of SLCAN:
 
 ```
-idf.py -C fw_hub -B build/fw_hub_debug -DSDKCONFIG=$PWD/build/fw_hub_debug/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.product_debug" -DIDF_TARGET=esp32s3 build
+rm -f build/fw_hub_debug/sdkconfig && idf.py -C fw_hub -B build/fw_hub_debug -DSDKCONFIG=$PWD/build/fw_hub_debug/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.product_debug" -DIDF_TARGET=esp32s3 build
 ```
 
 No CAN tool can reach the Hub in this build.
@@ -120,7 +120,7 @@ running this image cannot be provisioned; flash the default image for that. It s
 the active configuration, so a provisioned Hub publishes RT and its radio status line shows.
 
 ```
-idf.py -C fw_hub -B build/fw_hub_log -DSDKCONFIG=$PWD/build/fw_hub_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
+rm -f build/fw_hub_log/sdkconfig && idf.py -C fw_hub -B build/fw_hub_log -DSDKCONFIG=$PWD/build/fw_hub_log/sdkconfig "-DSDKCONFIG_DEFAULTS=$PWD/fw_hub/sdkconfig.defaults;$PWD/fw_hub/sdkconfig.diagnostics" -DIDF_TARGET=esp32s3 build
 ```
 
 ## Provisioning
@@ -205,8 +205,8 @@ pairwise `GetStatus` is answered through `ctl_dispatch` by `hub_runtime::RadioSt
 the USB `GetStatus` reports; every radio mutation is refused (D-048).
 `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` is 9: eight Gauges and a future Bridge courier.
 ESP-IDF 5.5.5's default is 7. `hub_radio.cpp` refuses to compile with fewer than the roster's
-maximum, and `tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory,
-so a stale one in `fw_hub/` no longer overrides `sdkconfig.defaults`. The radio's status line
+maximum, and `tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory
+and deletes it before configuring, so a stale one no longer overrides `sdkconfig.defaults`. The radio's status line
 gives its task's free stack.
 
 **One task owns the radio** (`radio_runner`): received frames, then RT when due, then ctl, so
@@ -278,7 +278,9 @@ make firmware-build
 from the repository root builds this application, `fw_gauge`, `fw_bridge` and the compile
 check with the ESP-IDF version pinned in [`../versions.json`](../versions.json). The first configure fetches
 esp_tinyusb and tinyusb from the Espressif component registry, so it needs the network once.
-After changing `sdkconfig.defaults` or `partitions.csv`, delete `fw_hub/sdkconfig`.
+It deletes each build's `sdkconfig` before configuring, because an `sdkconfig` left by an
+earlier configure silently wins over every later change to `sdkconfig.defaults`; the variant
+commands above do the same.
 
 Flash it with the repository's script, from the repository root, with no buttons:
 
