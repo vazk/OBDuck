@@ -49,7 +49,8 @@ Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is
 | WP2's report-tool fixes: stale records, cut keys, split lines | Done (agent) | `76b098a` |
 | WP12: `flash_board.py`'s false failure after a verified flash; the simulated source's ranges by unit | Done (agent) | `5c990ac`, `3e6b3cd` |
 | Hub USB: live telemetry over USB (D-081), `ExecuteCommand` through `CommandTarget` with RT stop and restart (D-082) | Done (agent) | `4edfdff`, `347d52b` |
-| Wire-format class 9, `command_authority_v1.json`: 16 scenarios and 80 requests written from the documents, with a Python check that replays them through its own model (D-083) | Corpus done; the C++ and TypeScript runners are not | this commit |
+| Wire-format class 9, `command_authority_v1.json`: 16 scenarios and 80 requests written from the documents, with a Python check that replays them through its own model (D-083) | Corpus done; the C++ and TypeScript runners are not | `8b0d335` |
+| D-060's search for key material, run by `make firmware-build`: the bench's real keys in the tree, its history and every image, and the vectors' keys in the product images. None found | Done | this commit |
 
 **Decisions recorded this session:**
 
@@ -283,6 +284,11 @@ Read this before reporting anything as working.
   no bus attached.
 - **Stored keys.** Neither the Hub nor the Gauge yet uses the keys it stores for the radio
   toward the other; that is step 5.
+- **The key search** knows only the keys on the laptop that runs it: the Console's secrets files
+  under `~/.obduck`. A clean clone has none, so there it checks for PEM keys and the vectors'
+  keys only. It skips test-vector keys whose bytes step by a constant, such as all `0xFF`,
+  because erased flash holds them. It exempts the protocol bench from the vector-key search
+  because the bench carries the vectors as test data.
 - **CI.** No hosted CI has run. The Electron Console's own UI has not driven a board; the
   command-line tool has.
 
@@ -353,8 +359,11 @@ Places where a test can pass while the code is wrong.
 
 ## How the work was done
 
-- **One commit per finished piece on `main`,** after `make ci` passes with no warnings and no
-  skipped check. The status documents (this file, the implementation notes, `MVP-PLAN.md`'s step
+- **One commit per finished piece on `main`,** after the gates its change touches pass, and the
+  commit message names them. The full `make ci` runs once per batch, on the merged tree, before
+  the batch's status commit, with no warnings and no skipped check. The owner chose this on
+  2026-12-23 because a full run per commit made a batch take too long. A from-scratch build, for
+  a claim of no warnings, is for a batch that closes a gate. The status documents (this file, the implementation notes, `MVP-PLAN.md`'s step
   status, and the execution plan's boxes) move in the same commit or the one right after. Updating
   this file alone leaves the notes stale.
 - **Each new test is seen failing before its fix,** or each suite is shown failing on an injected

@@ -2845,6 +2845,45 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-060's search for key material — 2026-12-23
+
+Step 7's exit asks for "a search of the source tree and build outputs for key material" that finds
+none. D-060 removed the development keys, so there is nothing known to grep for. What does exist
+is searched instead, by `tools/check_key_material.py` at the end of `make firmware-build`:
+- **The real project keys,** from every Console `*.secrets.json` under `~/.obduck`. On this laptop
+  that is the bench project's broadcast key and Gauge pair root. They are searched for in every
+  tracked file (raw, hex in both cases, base64 padded and not, URL-safe), in every commit's
+  changes as text (`git log --all -S`), and in all 54 firmware images, bench included.
+- **The test vectors' keys,** in the 36 product images. These are the Hub, Gauge, Bridge and the
+  compile check, which links every shippable component.
+- **PEM private keys** in any tracked file.
+
+Nothing was found. It prints no key: a finding names the secrets file and label, or the vector
+file and field.
+
+**The first run found 76 matches, none of them a key.**
+- Every product image held the all-`0xFF` AEAD vector key, as erased flash and padding do. Every
+  image also held `00 01 … 1f`, the KDF vector's pair root.
+- Vector keys whose bytes step by a constant are now skipped. That covers all `0xFF`, `00 01 02 …`,
+  and ASCII `@AB…_`, which character tables hold. Seven of the vectors' keys are still searched for.
+- The protocol bench held every vector key, because it runs classes 1 to 8 and 13 on the board.
+  It is exempt from that one search and still searched for project keys.
+
+`tools/tests/test_key_material.py` plants each kind of material in a throwaway repository and
+build directory: the project key raw, in four text spellings, in an image, in the bench image and
+in history after deletion; a vector key in a product image; a PEM key. It also checks that a
+public 16-byte identifier is not taken for a key, and that the tool's output never contains a key.
+Each of six injected defects failed at least one test:
+- no base64 spellings;
+- no history search;
+- the bench searched for vector keys;
+- no filter for stepped keys;
+- no PEM check;
+- a label that prints the key.
+
+What it cannot prove: a key it does not know. On a clean clone without `~/.obduck`, it checks only
+for PEM keys and the vectors' keys.
+
 ## Wire-format class 9 written from the documents, and D-083 — 2026-12-23
 
 `schema/testvectors/command_authority_v1.json` is class 9: command authority and boot identity,

@@ -174,7 +174,10 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   refused `PERMISSION_DENIED` with no state change.
 - [ ] At least nine encrypted peers configured and tested on the Hub.
 - [ ] Console: command client and UI.
-- [ ] D-060's search: no key material in the source tree or build outputs.
+- [x] D-060's search: no key material in the source tree or build outputs.
+  `tools/check_key_material.py`, run at the end of `make firmware-build`, looks for the real
+  project keys under `~/.obduck` in the tree, its history and every image, and for the vectors'
+  keys in the product images. It found none.
 
 ## WP9: step 8, logging
 

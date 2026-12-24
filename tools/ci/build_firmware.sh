@@ -74,3 +74,9 @@ for role in a b; do
     obduck_heading "idf.py build tools/protocol_bench/firmware, role ${role} (target ${pinned_target})"
     idf.py -C "${bench_app}" -B "${bench_build}" -DSDKCONFIG="${bench_build}/sdkconfig" "-DSDKCONFIG_DEFAULTS=${bench_app}/sdkconfig.defaults;${bench_app}/sdkconfig.role_${role}" -DIDF_TARGET="${pinned_target}" build
 done
+
+# D-060: no build contains key material. Searched here, against the images just built: the real
+# project keys (every Console secrets file under ~/.obduck) in the tracked tree, its history and
+# every image, and the test vectors' keys in the product images. It prints no key.
+obduck_heading "No key material in the tree, its history or the firmware images (D-060)"
+python3 "${OBDUCK_REPO_ROOT}/tools/check_key_material.py" --require-images || obduck_fail "Key material was found. See the FOUND lines above (D-060)."
