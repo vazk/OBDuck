@@ -823,17 +823,15 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
 
     if (!staging_active_) {
         // Commit of the already-active transaction/revision is idempotent (docs/17), after
-        // the restart step 6 allows as well. A commit this boot made is known by its
-        // transaction ID; one an earlier boot made, by the active bytes, because the
-        // configuration slot keeps no transaction ID.
-        const bool committed_this_boot =
-            has_committed_transaction_ &&
-            bounded_equal(committed_transaction_id_, request.transaction_id);
+        // the restart step 6 allows as well. It is known by the active bytes' SHA-256 and
+        // size, in the boot that committed as after a restart: step 5 accepts a commit only
+        // when both match, and a transaction ID alone does not say which bytes it names. A
+        // successful commit records both.
         const bool names_active_bytes =
             !device_.active_bundle_sha256.empty() &&
             bounded_equal(request.sha256, device_.active_bundle_sha256) &&
             request.encoded_size == device_.active_bundle_bytes;
-        if (committed_this_boot || names_active_bytes) {
+        if (names_active_bytes) {
             response.status.status = static_cast<uint32_t>(StatusCode::OK);
             response.activated_project_revision = device_.project_revision;
             response.already_active = true;
@@ -889,8 +887,6 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
         device_.active_bundle_sha256 = staged_manifest_.sha256;
         device_.active_bundle_bytes = staged_manifest_.encoded_size;
         ++device_.state_revision;
-        committed_transaction_id_ = staged_transaction_id_;
-        has_committed_transaction_ = true;
 
         response.status.status = static_cast<uint32_t>(StatusCode::OK);
         response.activated_project_revision = device_.project_revision;

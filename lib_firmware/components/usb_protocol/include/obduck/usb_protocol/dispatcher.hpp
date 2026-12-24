@@ -442,11 +442,6 @@ private:
     uint32_t last_chunk_length_ = 0;
     // The last drop_staging() could not erase the slot.
     bool staging_fault_ = false;
-    // The transaction whose commit already activated in this boot, so a repeat commit is
-    // idempotent rather than a second activation. After a reboot, DeviceState's active bundle
-    // digest answers instead.
-    bool has_committed_transaction_ = false;
-    TransactionId committed_transaction_id_;
 
     TelemetryPublisher telemetry_;
     uint32_t telemetry_sequence_ = 0;
