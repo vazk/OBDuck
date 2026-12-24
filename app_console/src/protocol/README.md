@@ -22,6 +22,7 @@ shared vector only one side executes does not close a gate.
 | `authority.ts` | Which types may travel on which transport, who may ask for what, and what this build implements |
 | `telemetry_sink.ts` | The Console's end of backpressure: one slot, latest wins |
 | `usb_client.ts` | Request identity, the `Hello` gate, routing of responses and events, and `begin_execute_command()` |
+| `pair_keys.ts` | The frozen pair-root KDF (docs/14, D-044): canonical peer order, the SHA-256 salt, and each edge's directional CTL keys, ESP-NOW LMK and join-proof keys; V1-B0 groundwork, nothing in a production flow calls it yet |
 | `vector_corpus.ts` | Test support: reading the committed vector files |
 | `exchange_corpus.ts` | Test support: reading `usb_exchanges_v1.json`, framing what a runner plays, and masking, re-encoding and comparing fields with a wire walker of its own |
 
