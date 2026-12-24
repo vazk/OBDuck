@@ -208,5 +208,13 @@ void build_probe(uint8_t channel, uint32_t sequence, uint64_t t_us, BuiltFrame& 
     frame_out.group_count = 1;
 }
 
+void build_hello(uint64_t t_us, BuiltFrame& frame_out) {
+    frame_out = BuiltFrame();
+    frame_out.header.dict_id = DICT_ID;
+    frame_out.header.topic_id = TOPIC_HELLO;
+    frame_out.header.t_us = t_us & wire::RT_T_US_MAX;
+    frame_out.group_count = 0;
+}
+
 }  // namespace bench
 }  // namespace obduck

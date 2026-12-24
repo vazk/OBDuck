@@ -220,6 +220,101 @@ OBDUCK_TEST(reject_beacon_stale_and_fresh_records_name_their_codes) {
     OBDUCK_CHECK_EQ(formatted(fresh), std::string("OBB1 fresh t=11 group=0\n"));
 }
 
+OBDUCK_TEST(ctl_open_and_end_records_have_the_fields_bench_py_reads) {
+    Record open;
+    open.kind = RecordKind::CTL_OPEN;
+    open.time_us = 1000;
+    open.ctl.peer = 1;
+    open.ctl.stream_id = 32769;
+    open.ctl.kind = obduck::bench::CtlKind::STATUS;
+    open.ctl.bytes = 0;
+    open.ctl.drop_ppm = 0;
+    open.ctl.keys = obduck::bench::KeysLabel::GOOD;
+    OBDUCK_CHECK_EQ(formatted(open),
+                    std::string("OBB1 ctl_open t=1000 peer=1 sid=32769 kind=status bytes=0 drop=0 "
+                                "keys=good\n"));
+
+    Record end = open;
+    end.kind = RecordKind::CTL_END;
+    end.time_us = 5200;
+    end.ctl.close = 0;
+    end.ctl.latency_us = 4200;
+    end.ctl.retransmissions = 1;
+    end.ctl.app = 0;
+    end.ctl.check = obduck::bench::CtlCheck::PASSED;
+    OBDUCK_CHECK_EQ(formatted(end),
+                    std::string("OBB1 ctl_end t=5200 peer=1 sid=32769 kind=status bytes=0 drop=0 "
+                                "keys=good close=COMPLETE us=4200 rtx=1 app=OK check=1\n"));
+
+    Record lost = end;
+    lost.ctl.kind = obduck::bench::CtlKind::ECHO;
+    lost.ctl.bytes = 1024;
+    lost.ctl.drop_ppm = 200000;
+    lost.ctl.keys = obduck::bench::KeysLabel::LMK_BAD;
+    lost.ctl.close = 1;
+    lost.ctl.latency_us = 500000;
+    lost.ctl.retransmissions = 4;
+    lost.ctl.app = obduck::bench::APP_NONE;
+    lost.ctl.check = obduck::bench::CtlCheck::NONE;
+    OBDUCK_CHECK_EQ(formatted(lost),
+                    std::string("OBB1 ctl_end t=5200 peer=1 sid=32769 kind=echo bytes=1024 "
+                                "drop=200000 keys=lmk_bad close=TIMEOUT us=500000 rtx=4 app=- "
+                                "check=-\n"));
+
+    Record refused = end;
+    refused.ctl.kind = obduck::bench::CtlKind::MUTATE;
+    refused.ctl.keys = obduck::bench::KeysLabel::PMK_BAD;
+    refused.ctl.app = 4;
+    refused.ctl.check = obduck::bench::CtlCheck::FAILED;
+    OBDUCK_CHECK_EQ(formatted(refused),
+                    std::string("OBB1 ctl_end t=5200 peer=1 sid=32769 kind=mutate bytes=0 drop=0 "
+                                "keys=pmk_bad close=COMPLETE us=4200 rtx=1 app=PERMISSION_DENIED "
+                                "check=0\n"));
+
+    // Codes from a later minor print as numbers rather than as some other name.
+    Record unknown = end;
+    unknown.ctl.keys = obduck::bench::KeysLabel::UNPEER;
+    unknown.ctl.close = 99;
+    unknown.ctl.app = 42;
+    OBDUCK_CHECK_EQ(formatted(unknown),
+                    std::string("OBB1 ctl_end t=5200 peer=1 sid=32769 kind=status bytes=0 drop=0 "
+                                "keys=unpeer close=99 us=4200 rtx=1 app=42 check=1\n"));
+}
+
+OBDUCK_TEST(status_codes_print_by_their_docs_17_names) {
+    const char* names[] = {"OK",
+                           "INVALID_ARGUMENT",
+                           "UNSUPPORTED",
+                           "WRONG_STATE",
+                           "PERMISSION_DENIED",
+                           "BUSY",
+                           "NOT_FOUND",
+                           "INTEGRITY_FAILED",
+                           "OUT_OF_SPACE",
+                           "REQUEST_ID_CONFLICT",
+                           "UNSUPPORTED_MAJOR",
+                           "INTERNAL_ERROR"};
+    for (int32_t code = 0; code < 12; code = code + 1) {
+        OBDUCK_CHECK(obduck::bench::status_code_name(code) != nullptr);
+        OBDUCK_CHECK_EQ(std::string(obduck::bench::status_code_name(code)), std::string(names[code]));
+    }
+    OBDUCK_CHECK(obduck::bench::status_code_name(12) == nullptr);
+    OBDUCK_CHECK(obduck::bench::status_code_name(-1) == nullptr);
+}
+
+OBDUCK_TEST(role_bs_hello_is_the_smallest_rt_frame_on_its_own_topic) {
+    BuiltFrame hello;
+    obduck::bench::build_hello(4242000, hello);
+    OBDUCK_CHECK_EQ(hello.header.topic_id, obduck::bench::TOPIC_HELLO);
+    OBDUCK_CHECK_EQ(hello.header.dict_id, obduck::bench::DICT_ID);
+    OBDUCK_CHECK_EQ(hello.header.t_us, static_cast<uint64_t>(4242000));
+    OBDUCK_CHECK_EQ(hello.group_count, static_cast<std::size_t>(0));
+    uint8_t body[obduck::wire::MAX_PLAINTEXT_BYTES] = {};
+    std::size_t length = 0;
+    OBDUCK_CHECK(obduck::bench::encode_frame(hello, body, sizeof(body), length));
+    OBDUCK_CHECK_EQ(obduck::wire::rt_frame_bytes(length), static_cast<std::size_t>(37));
+}
+
 OBDUCK_TEST(a_line_builder_writes_fixed_point_negatives_and_hex_and_never_overruns) {
     char line[96] = {};
     obduck::bench::LineBuilder builder(line, sizeof(line), "mb");

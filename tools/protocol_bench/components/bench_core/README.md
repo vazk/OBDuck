@@ -13,6 +13,8 @@ firmware in `../../firmware` is the radio, NVS, tasks and USB around it. See
 | `ring.hpp` | The single-producer ring between the receive path and the USB writer | `bench_core_test` |
 | `microbench.hpp` | The codec and protected-packet microbenchmarks, with a round-trip check on every iteration | `bench_core_test` |
 | `command.hpp` | The console commands | `bench_core_test` |
+| `ctl_driver.hpp` | What `ctl status`, `ctl echo` and `ctl mutate` ask the other board, when, and what each answer must say; one `ctl_open` and one `ctl_end` record per stream | `bench_ctl_test`, over two sessions, runners and transports on `link_loopback` with `ctl_dispatch` answering; its committed transcripts `test/ctl_records_a.txt` and `_b.txt` are what `tools/tests/test_protocol_bench.py` feeds to `bench.py`'s gates |
+| `ctl_roles.hpp` | The receive-side loss of `ctl drop`, role A's `StatusProvider`, how each board learns the other's MAC, and the pairwise peer with the native keys `ctl lmk`, `ctl pmk` and `ctl unpeer` change | `bench_ctl_test`, with a model of ESP-NOW's native peer table |
 | `vector_corpus.hpp` | The committed vectors as tables, and the runner both boards run at boot | `bench_corpus_test` |
 
 The vector tables are generated at build time from `schema/testvectors/` by

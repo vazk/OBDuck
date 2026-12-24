@@ -464,6 +464,54 @@ class CtlGateTests(unittest.TestCase):
         self.assertEqual(gate(bench.evaluate(ctl_log("B", leaked)), CTL_KEYS)["verdict"], "FAIL")
 
 
+CTL_TRANSCRIPT_DIR = os.path.join(BENCH_DIR, "components", "bench_core", "test")
+
+
+def ctl_transcript(role):
+    """What the firmware's ctl driver printed on `role`'s board in bench_ctl_test, which runs
+    both roles over two radio sessions on link_loopback and fails when these committed lines are
+    not what the driver prints."""
+    return support.read(os.path.join(CTL_TRANSCRIPT_DIR, f"ctl_records_{role.lower()}.txt")).splitlines()
+
+
+class CtlRecordContractTests(unittest.TestCase):
+    """The ctl records are one contract tested from both ends: bench_ctl_test pins what the
+    driver prints to the committed transcripts, and here bench.py reads those same lines. A
+    field renamed on either side fails one of the two."""
+
+    OPEN_FIELDS = {"t", "peer", "sid", "kind", "bytes", "drop", "keys"}
+    END_FIELDS = OPEN_FIELDS | {"close", "us", "rtx", "app", "check"}
+
+    def captures(self):
+        logs = {}
+        for role in ("A", "B"):
+            lines = ctl_transcript(role)
+            times = [int(record[1]["t"]) for record in map(bench.parse_record, lines) if record]
+            # A capture that runs on past the longest deadline, so every open can be judged.
+            logs[role] = log_from([boot_line(role)] + lines + [stat_line(max(times) + 5_000_000)])
+        return logs
+
+    def test_the_drivers_records_carry_exactly_the_fields_the_gates_read(self):
+        for role in ("A", "B"):
+            records = [record for record in map(bench.parse_record, ctl_transcript(role)) if record]
+            self.assertTrue(records, role)
+            for kind, fields in records:
+                self.assertIn(kind, ("ctl_open", "ctl_end"))
+                self.assertEqual(set(fields), self.END_FIELDS if kind == "ctl_end" else self.OPEN_FIELDS,
+                                 (role, kind, fields))
+                self.assertIn(fields["kind"], ("status", "echo", "mutate"))
+                self.assertIn(fields["keys"], ("good", "lmk_bad", "pmk_bad", "unpeer"))
+                if kind == "ctl_end":
+                    self.assertIn(fields["check"], ("1", "0", "-"))
+
+    def test_every_ctl_gate_passes_on_what_the_driver_prints(self):
+        logs = self.captures()
+        result = bench.evaluate(logs["B"], logs["A"])
+        for name in (CTL_STATUS, CTL_ECHO, CTL_MUTATE, CTL_ENDS, CTL_LOSS, CTL_KEYS):
+            entry = gate(result, name)
+            self.assertEqual(entry["verdict"], "PASS", entry)
+
+
 class ReportTests(unittest.TestCase):
 
     def test_the_rendered_report_names_every_gate_and_its_verdict(self):

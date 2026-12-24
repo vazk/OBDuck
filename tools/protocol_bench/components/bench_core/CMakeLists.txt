@@ -13,6 +13,8 @@
 set(BENCH_CORE_SOURCES
     "src/bench.cpp"
     "src/command.cpp"
+    "src/ctl_driver.cpp"
+    "src/ctl_roles.cpp"
     "src/fault_link.cpp"
     "src/microbench.cpp"
     "src/records.cpp"
@@ -41,7 +43,8 @@ if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${BENCH_CORE_SOURCES}
         INCLUDE_DIRS "include"
-        REQUIRES radio_session wire beacon pair_keys crypto link ctl_transport
+        REQUIRES radio_session wire beacon pair_keys crypto link ctl_transport ctl_dispatch
+            radio_runner boot_identity nanopb
     )
     idf_build_get_property(BENCH_PYTHON PYTHON)
     add_custom_command(
@@ -74,7 +77,8 @@ add_custom_command(
 obduck_host_library(obduck_bench_core ${BENCH_CORE_SOURCES} "${BENCH_VECTOR_OUTPUT}")
 target_include_directories(obduck_bench_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(obduck_bench_core PUBLIC obduck_radio_session obduck_wire obduck_beacon
-    obduck_pair_keys obduck_crypto obduck_link obduck_ctl_transport)
+    obduck_pair_keys obduck_crypto obduck_link obduck_ctl_transport obduck_ctl_dispatch
+    obduck_radio_runner obduck_boot_identity)
 
 obduck_add_host_test(bench_core_test
     SOURCES test/bench_core_test.cpp
@@ -89,4 +93,17 @@ obduck_add_host_test(bench_validator_test
 obduck_add_host_test(bench_corpus_test
     SOURCES test/bench_corpus_test.cpp
     LIBRARIES obduck_bench_core obduck_vectors
+)
+
+# The ctl roles over two radio sessions, runners and transports on link_loopback, with
+# ctl_dispatch answering. It compares what the driver prints with the committed transcripts
+# that tools/tests/test_protocol_bench.py feeds to bench.py's gates, so the record format is one
+# contract tested from both ends; a changed transcript is written to the build directory.
+obduck_add_host_test(bench_ctl_test
+    SOURCES test/bench_ctl_test.cpp
+    LIBRARIES obduck_bench_core obduck_link_loopback obduck_epoch_store
+)
+target_compile_definitions(bench_ctl_test PRIVATE
+    "BENCH_CTL_TRANSCRIPT_DIR=\"${CMAKE_CURRENT_LIST_DIR}/test\""
+    "BENCH_CTL_OUTPUT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\""
 )

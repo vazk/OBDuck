@@ -27,10 +27,15 @@ constexpr uint8_t DICT_ID = 1;
 
 // Topic 1 is the multi-rate telemetry stream whose groups role B tracks for freshness.
 // Topic 2 carries the size shapes, whose grouping exists only to measure frame sizes.
-// Topic 0xF0 carries channel pre-screen probes.
+// Topic 0xF0 carries channel pre-screen probes. Topic 0xF1 is role B's hello, which role A
+// reads only for the MAC it came from.
 constexpr uint8_t TOPIC_TELEMETRY = 1;
 constexpr uint8_t TOPIC_SHAPES = 2;
 constexpr uint8_t TOPIC_PROBE = 0xF0;
+constexpr uint8_t TOPIC_HELLO = 0xF1;
+
+// Role B broadcasts a hello this often, so role A learns B's MAC soon after either boots.
+constexpr uint64_t HELLO_PERIOD_US = 1000000;
 
 bool is_bench_topic(uint8_t topic_id);
 
@@ -114,6 +119,12 @@ bool encode_frame(const BuiltFrame& frame, uint8_t* body_out, std::size_t capaci
 // A channel pre-screen probe: topic 0xF0, slot 0 the channel, slot 1 the probe's sequence
 // number on that channel. Values carried as floats are exact up to 2^24.
 void build_probe(uint8_t channel, uint32_t sequence, uint64_t t_us, BuiltFrame& frame_out);
+
+// Role B's hello: topic 0xF1 and no groups, the smallest RT frame. Role A pairs with role B,
+// and needs B's MAC for it, which only a frame B sends can give: B otherwise sends nothing
+// until a ctl stream, and a ctl frame cannot reach A before A holds B as a peer. Under the
+// broadcast key, so A's session authenticates it before A reads its source.
+void build_hello(uint64_t t_us, BuiltFrame& frame_out);
 
 }  // namespace bench
 }  // namespace obduck

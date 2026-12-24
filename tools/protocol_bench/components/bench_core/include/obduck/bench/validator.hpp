@@ -22,16 +22,6 @@
 namespace obduck {
 namespace bench {
 
-class RecordSink {
-public:
-    RecordSink() = default;
-    virtual ~RecordSink() = default;
-    RecordSink(const RecordSink& other) = delete;
-    RecordSink& operator=(const RecordSink& other) = delete;
-
-    virtual void emit(const Record& record) = 0;
-};
-
 // Converts the session's cycle counts to nanoseconds. Zero cycles-per-microsecond (the host)
 // leaves every stage at zero.
 uint32_t cycles_to_ns(uint32_t cycles, uint32_t cycles_per_us);

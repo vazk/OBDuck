@@ -1,8 +1,11 @@
 #include "obduck/bench/records.hpp"
 
 #include "obduck/beacon/beacon.hpp"
+#include "obduck/ctl_transport/fragment.hpp"
 #include "obduck/radio_session/radio_session.hpp"
 #include "obduck/wire/net_header.hpp"
+
+#include "control.pb.h"
 
 #include <cstring>
 
@@ -46,6 +49,63 @@ const char* plane_text(uint8_t plane) {
 }
 
 }  // namespace
+
+const char* ctl_kind_name(CtlKind kind) {
+    switch (kind) {
+        case CtlKind::STATUS:
+            return "status";
+        case CtlKind::ECHO:
+            return "echo";
+        case CtlKind::MUTATE:
+            return "mutate";
+    }
+    return "unknown";
+}
+
+const char* keys_label_name(KeysLabel keys) {
+    switch (keys) {
+        case KeysLabel::GOOD:
+            return "good";
+        case KeysLabel::LMK_BAD:
+            return "lmk_bad";
+        case KeysLabel::PMK_BAD:
+            return "pmk_bad";
+        case KeysLabel::UNPEER:
+            return "unpeer";
+    }
+    return "unknown";
+}
+
+const char* status_code_name(int32_t status) {
+    switch (status) {
+        case obduck_ctl_StatusCode_STATUS_CODE_OK:
+            return "OK";
+        case obduck_ctl_StatusCode_STATUS_CODE_INVALID_ARGUMENT:
+            return "INVALID_ARGUMENT";
+        case obduck_ctl_StatusCode_STATUS_CODE_UNSUPPORTED:
+            return "UNSUPPORTED";
+        case obduck_ctl_StatusCode_STATUS_CODE_WRONG_STATE:
+            return "WRONG_STATE";
+        case obduck_ctl_StatusCode_STATUS_CODE_PERMISSION_DENIED:
+            return "PERMISSION_DENIED";
+        case obduck_ctl_StatusCode_STATUS_CODE_BUSY:
+            return "BUSY";
+        case obduck_ctl_StatusCode_STATUS_CODE_NOT_FOUND:
+            return "NOT_FOUND";
+        case obduck_ctl_StatusCode_STATUS_CODE_INTEGRITY_FAILED:
+            return "INTEGRITY_FAILED";
+        case obduck_ctl_StatusCode_STATUS_CODE_OUT_OF_SPACE:
+            return "OUT_OF_SPACE";
+        case obduck_ctl_StatusCode_STATUS_CODE_REQUEST_ID_CONFLICT:
+            return "REQUEST_ID_CONFLICT";
+        case obduck_ctl_StatusCode_STATUS_CODE_UNSUPPORTED_MAJOR:
+            return "UNSUPPORTED_MAJOR";
+        case obduck_ctl_StatusCode_STATUS_CODE_INTERNAL_ERROR:
+            return "INTERNAL_ERROR";
+        default:
+            return nullptr;
+    }
+}
 
 LineBuilder::LineBuilder(char* out, std::size_t capacity, const char* type)
     : out_(out), capacity_(capacity) {
@@ -289,6 +349,43 @@ std::size_t format_record(const Record& record, char* out, std::size_t capacity)
         case RecordKind::FRESH: {
             LineBuilder line(out, capacity, "fresh");
             line.add("t", record.time_us).add_unsigned("group", record.code);
+            return line.finish();
+        }
+        case RecordKind::CTL_OPEN:
+        case RecordKind::CTL_END: {
+            // bench.py's ctl gates read exactly these keys; tools/tests/test_protocol_bench.py
+            // feeds them bench_ctl_test's transcripts.
+            const CtlFields& ctl = record.ctl;
+            const bool end = record.kind == RecordKind::CTL_END;
+            LineBuilder line(out, capacity, end ? "ctl_end" : "ctl_open");
+            line.add("t", record.time_us)
+                .add_unsigned("peer", ctl.peer)
+                .add_unsigned("sid", ctl.stream_id)
+                .add_text("kind", ctl_kind_name(ctl.kind))
+                .add_unsigned("bytes", ctl.bytes)
+                .add_unsigned("drop", ctl.drop_ppm)
+                .add_text("keys", keys_label_name(ctl.keys));
+            if (end) {
+                // A code from a later minor prints as its number, never as another name.
+                const char* close = ctl_transport::close_code_name(ctl.close);
+                if (close != nullptr) {
+                    line.add_text("close", close);
+                } else {
+                    line.add_unsigned("close", ctl.close);
+                }
+                line.add_unsigned("us", ctl.latency_us).add_unsigned("rtx", ctl.retransmissions);
+                const char* app = status_code_name(ctl.app);
+                if (ctl.app == APP_NONE) {
+                    line.add_text("app", "-");
+                } else if (app != nullptr) {
+                    line.add_text("app", app);
+                } else {
+                    line.add("app", ctl.app);
+                }
+                line.add_text("check", ctl.check == CtlCheck::PASSED   ? "1"
+                                       : ctl.check == CtlCheck::FAILED ? "0"
+                                                                       : "-");
+            }
             return line.finish();
         }
     }

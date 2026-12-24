@@ -46,7 +46,53 @@ enum class RecordKind : uint8_t {
     // Role B: a telemetry group crossed its max_age_ms with no fresh update.
     STALE = 4,
     // Role B: a stale group was refreshed.
-    FRESH = 5
+    FRESH = 5,
+    // The board that opened a ctl stream: one record when it opens, one when it ends.
+    CTL_OPEN = 6,
+    CTL_END = 7
+};
+
+// What a ctl stream asked for: `kind=`.
+enum class CtlKind : uint8_t { STATUS = 0, ECHO = 1, MUTATE = 2 };
+
+const char* ctl_kind_name(CtlKind kind);
+
+// The native ESP-NOW keys in force on the board that prints the record, as the `ctl lmk`,
+// `ctl pmk` and `ctl unpeer` commands left them: `keys=`.
+enum class KeysLabel : uint8_t { GOOD = 0, LMK_BAD = 1, PMK_BAD = 2, UNPEER = 3 };
+
+const char* keys_label_name(KeysLabel keys);
+
+// Whether an answer said what it had to: `check=1` or `check=0`, or `check=-` when no answer
+// came to judge.
+enum class CtlCheck : uint8_t { NONE = 0, PASSED = 1, FAILED = 2 };
+
+// `app=`: the StatusCode an answer carried, or `-` when it carried none.
+constexpr int32_t APP_NONE = -1;
+
+// docs/17's name for a StatusCode, without the STATUS_CODE_ prefix; nullptr for a code this
+// build does not know.
+const char* status_code_name(int32_t status);
+
+// One ctl stream, as the board that opened it saw it. CTL_OPEN carries the first six fields
+// below; CTL_END carries them all, so each record reads alone.
+struct CtlFields {
+    // The other board's logical address.
+    uint8_t peer = 0;
+    uint16_t stream_id = 0;
+    CtlKind kind = CtlKind::STATUS;
+    // The echo's payload; 0 for GetStatus and for a mutation.
+    uint16_t bytes = 0;
+    // The receive loss in force, parts per million, from `ctl drop`.
+    uint32_t drop_ppm = 0;
+    KeysLabel keys = KeysLabel::GOOD;
+    // The close code, which may be one a later minor added.
+    uint16_t close = 0;
+    // From the stream's opening to its close, and how many frames went again.
+    uint32_t latency_us = 0;
+    uint32_t retransmissions = 0;
+    int32_t app = APP_NONE;
+    CtlCheck check = CtlCheck::NONE;
 };
 
 // One per-frame event. Fixed size, so it can sit in a ring.
@@ -74,6 +120,19 @@ struct Record {
     int32_t rssi = 0;
     // STALE: time since the last telemetry frame, and how late the detection was.
     uint32_t span_ms[2] = {};
+    // CTL_OPEN and CTL_END.
+    CtlFields ctl;
+};
+
+// Where records go: on a board, the ring the output task drains; in a test, a list.
+class RecordSink {
+public:
+    RecordSink() = default;
+    virtual ~RecordSink() = default;
+    RecordSink(const RecordSink& other) = delete;
+    RecordSink& operator=(const RecordSink& other) = delete;
+
+    virtual void emit(const Record& record) = 0;
 };
 
 // Formats one record as a line ending in '\n'. Returns the length written, excluding the
