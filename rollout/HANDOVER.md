@@ -79,7 +79,10 @@ Date of this record: 2026-12-23. `main` is at `ea9caa5` or later, and nothing is
   which reverses docs/14's out-of-sync rule for a higher revision. The Console's `sender_id` is a
   random Console ID in the project file. The code is WP4's.
 
-**The next decision is D-085.**
+- **D-085:** a commit whose staged bytes fail verification drops staging. A commit refused
+  before they are examined, or a refused chunk, leaves staging as it was.
+
+**The next decision is D-086.**
 
 ## Nothing is in flight
 
@@ -198,7 +201,8 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
 
    **G2's exit.** An audit on 2026-12-23 listed what was missing. Its round closed every item
    but one (`ea9caa5`, `4bd4561`):
-   - **Left: the endpoints' runners for the exchange corpus.** The corpus,
+   - **Left: the Console's runner for the exchange corpus.** The firmware's runs every firmware
+     step (`provisioning/test/usb_exchange_vector_test.cpp`). The corpus,
      `schema/testvectors/usb_exchanges_v1.json` (`5cd6858`), has 18 scenarios and 155 steps for
      items 4 to 6, written from docs/17 and the schema alone, with real bundles and real SHA-256.
      It leaves out every outcome docs/17 does not fix; the notes list them.

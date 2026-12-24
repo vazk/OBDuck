@@ -2417,3 +2417,30 @@ Hub, so the Hub refuses other senders, was not chosen for MVP.
 and `17-mvp-usb-protocol.md` § *Bundle contents* and § *Live telemetry and commands* are rewritten
 to match. The schema fields, the beacon rule, `bridge_rx`'s group rule, the checker's warning and
 the Console's ID are built in WP4.
+
+## D-085 — A commit whose staged bytes fail verification drops staging
+
+`17-mvp-usb-protocol.md` listed what ends a staged provisioning transaction: a commit,
+`AbortProvision`, or a confirmed `BeginProvision` that replaces it. It did not say what a refused
+commit does. The firmware dropped staging when the staged bytes failed their SHA-256 check or the
+bundle was refused, and kept it otherwise. The agent that ran G2's exchange vectors read the
+list as complete, and changed the firmware to keep staging on every refusal. The owner chose to
+drop it on 2026-12-23.
+
+**A commit whose staged bytes fail verification drops staging: their SHA-256 is not the
+manifest's, the bundle breaks a content rule, or it cannot be stored. A commit refused before the
+staged bytes are examined leaves staging as it was: the transfer is incomplete, or the request
+names a size or digest the manifest does not declare. A refused chunk leaves staging as it was.**
+
+- **Bytes that fail verification are worth nothing.** No retry of that commit can succeed, and
+  resuming cannot repair bytes already written. Keeping them only holds the one staging slot
+  until the Console aborts. Dropping them lets the Console begin again at once.
+- **A wrong request is not a wrong transfer.** An early commit, or one naming another digest or
+  size, says nothing about the staged bytes, so a transfer that is fine can still finish.
+- **The previous configuration stays active either way,** so nothing about the device's running
+  state depends on the choice.
+
+`17-mvp-usb-protocol.md` § *Transaction sequence* is rewritten to say so. In
+`schema/testvectors/usb_exchanges_v1.json`, `bad_sha256` refuses a commit naming the wrong digest,
+which keeps staging, and then a commit naming the manifest's digest, which drops it. Reading R1
+now covers refused chunks only.

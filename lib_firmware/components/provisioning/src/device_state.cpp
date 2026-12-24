@@ -65,6 +65,13 @@ bool load_active_configuration(const ConfigStore& store, const DictionaryCheck& 
     state.project_id.assign(decoded.project_id.bytes, STABLE_ID_BYTES);
     state.project_revision = decoded.project_revision;
 
+    // What a repeat commit of this bundle names: its digest and length, so the dispatcher can
+    // answer it as already active although this boot did not commit it (docs/17).
+    crypto::Sha256Digest bundle_digest{};
+    crypto::sha256(buffer, length, bundle_digest);
+    state.active_bundle_sha256.assign(bundle_digest.data(), bundle_digest.size());
+    state.active_bundle_bytes = length;
+
     // A device computes the dictionary's identity from the bytes it holds and never trusts a
     // declared hash (docs/17 § Bundle contents).
     crypto::Sha256Digest digest{};

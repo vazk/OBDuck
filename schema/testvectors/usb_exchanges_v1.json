@@ -42,8 +42,8 @@
   "readings": [
     {
       "id": "R1",
-      "reading": "A refused WriteProvisionChunk or CommitProvision leaves the staged transaction and its next offset as they were.",
-      "rests_on": "docs/17 section Transaction sequence: staging persists until commit, AbortProvision, or an explicitly confirmed BeginProvision that replaces a different pending transaction. A refused commit is not a commit. The documents never say a refusal discards staging, nor that it keeps it in so many words.",
+      "reading": "A refused WriteProvisionChunk leaves the staged transaction and its next offset as they were. (A refused CommitProvision is fixed by D-085: staged bytes that fail verification are dropped, and a commit refused before they are examined leaves staging as it was.)",
+      "rests_on": "docs/17 section Transaction sequence: staging persists until commit, AbortProvision, or an explicitly confirmed BeginProvision that replaces a different pending transaction. The documents never say a refused chunk discards staging, nor that it keeps it in so many words.",
       "steps": "Every step marked rests_on R1."
     },
     {
@@ -58,7 +58,7 @@
     "Detail codes beyond WRONG_TARGET, ROLLBACK_REVISION and UNSUPPORTED_BUNDLE_FORMAT at BeginProvision (D-068, docs/17 Bundle contents). The registry exists only in usb_authority_v1.json; docs/17 maps no other code to a provisioning, telemetry, unknown-type or per-connection-conflict refusal, nor any code to a success.",
     "Which fields a refusal fills, outside the dispatcher's preamble-only refusals (D-083).",
     "Whether an identical retry is answered from the cache (docs/17: MAY), the cache's size, whether refusals are recorded, and whether a request ID reused under another message type is a conflict.",
-    "Whether a refused chunk or commit keeps staging (reading R1), and whether a subscription survives a reconnect (reading R2).",
+    "Whether a refused chunk keeps staging (reading R1), and whether a subscription survives a reconnect (reading R2).",
     "The status of AbortProvision naming a transaction that is not staged, and the answer to GetProvisionStatus for one.",
     "The device's answer to a request other than ExecuteCommand sent before Hello, and to a second Hello on one connection.",
     "What a Console does with a Hello answer under a major it does not support, and what 'ignore only fields explicitly optional in the protobuf schema' means for a proto3 schema that marks no field optional.",
@@ -4547,7 +4547,7 @@
         "firmware",
         "console"
       ],
-      "description": "The manifest declares B8's SHA-256, but the staged bytes are B8_TAMPERED: same length, one byte different. Commit is refused, and so is a commit that names the staged bytes' real digest instead of the manifest's. Nothing becomes active. The bytes are not what a Console session sends, so every step after Hello is runner_built for the Console.",
+      "description": "The manifest declares B8's SHA-256, but the staged bytes are B8_TAMPERED: same length, one byte different. A commit that names the staged bytes' real digest instead of the manifest's is refused before the bytes are examined, and staging stays. A commit that names the manifest's digest finds the staged bytes fail verification: it is refused and staging is dropped (D-085). Nothing becomes active. The bytes are not what a Console session sends, so every step after Hello is runner_built for the Console.",
       "steps": [
         {
           "op": "request",
@@ -4873,66 +4873,10 @@
         },
         {
           "op": "request",
-          "name": "commit_manifest_digest",
-          "message_type": 19,
-          "type_name": "CommitProvision",
-          "request_id": 1822174280,
-          "header": {
-            "major": 1,
-            "minor": 0
-          },
-          "request": {
-            "message": "obduck.usb.CommitProvisionRequest",
-            "protoc_text": "transaction_id: \"i\\230\\367\\261\\212\\3441[N\\240\\200}\\210\\3231c\"\nsha256: \"\\010\\\"\\361\\267\\346K\\265\\271}\\342\\335-hm\\306c\\005\\321c\\243\\267\\202\\177\\312\\263P\\177\\333\\030\\023\\350y\"\nencoded_size: 2070\n",
-            "payload_hex": "0a106998f7b18ae4315b4ea0807d88d3316312200822f1b7e64bb5b97de2dd2d686dc66305d163a3b7827fcab3507fdb1813e879189610",
-            "fields": {
-              "transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163",
-              "sha256_hex": "0822f1b7e64bb5b97de2dd2d686dc66305d163a3b7827fcab3507fdb1813e879",
-              "encoded_size": 2070,
-              "describes": "B8"
-            }
-          },
-          "console": {
-            "role": "runner_built",
-            "must": "Treat the answer as a refusal, never as success, whatever non-OK status it carries. Revision 7 stays the active one.",
-            "basis": "docs/17 section Request, response, and event rules: status codes; docs/17 Transaction sequence step 5"
-          },
-          "expect": {
-            "outcome": "refused",
-            "not_fixed": [
-              "status",
-              "detail_code"
-            ],
-            "state_after": {
-              "active_project_revision": 7,
-              "staging": {
-                "transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163",
-                "next_offset": 2070
-              },
-              "subscribed": false
-            },
-            "basis": "docs/17 Transaction sequence step 5: accepted only when the exact length and SHA-256 match"
-          },
-          "note": "Status and detail are not fixed by the documents.",
-          "rests_on": [
-            "R1"
-          ],
-          "response": {
-            "message": "obduck.usb.CommitProvisionResponse",
-            "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
-            "hex": "0a02080b",
-            "placeholder": [
-              "status",
-              "detail_code"
-            ]
-          }
-        },
-        {
-          "op": "request",
           "name": "commit_staged_digest",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 3214630062,
+          "request_id": 1822174280,
           "header": {
             "major": 1,
             "minor": 0
@@ -4967,11 +4911,59 @@
               },
               "subscribed": false
             },
-            "basis": "docs/17: the manifest names the SHA-256 of the exact transferred bytes, and commit is accepted only when it matches"
+            "basis": "docs/17 Transaction sequence step 5 and D-085: a commit whose request names a digest the manifest does not declare is refused before the staged bytes are examined, and staging stays"
           },
-          "rests_on": [
-            "R1"
-          ],
+          "note": "Status and detail are not fixed by the documents.",
+          "response": {
+            "message": "obduck.usb.CommitProvisionResponse",
+            "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
+            "hex": "0a02080b",
+            "placeholder": [
+              "status",
+              "detail_code"
+            ]
+          }
+        },
+        {
+          "op": "request",
+          "name": "commit_manifest_digest",
+          "message_type": 19,
+          "type_name": "CommitProvision",
+          "request_id": 3214630062,
+          "header": {
+            "major": 1,
+            "minor": 0
+          },
+          "request": {
+            "message": "obduck.usb.CommitProvisionRequest",
+            "protoc_text": "transaction_id: \"i\\230\\367\\261\\212\\3441[N\\240\\200}\\210\\3231c\"\nsha256: \"\\010\\\"\\361\\267\\346K\\265\\271}\\342\\335-hm\\306c\\005\\321c\\243\\267\\202\\177\\312\\263P\\177\\333\\030\\023\\350y\"\nencoded_size: 2070\n",
+            "payload_hex": "0a106998f7b18ae4315b4ea0807d88d3316312200822f1b7e64bb5b97de2dd2d686dc66305d163a3b7827fcab3507fdb1813e879189610",
+            "fields": {
+              "transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163",
+              "sha256_hex": "0822f1b7e64bb5b97de2dd2d686dc66305d163a3b7827fcab3507fdb1813e879",
+              "encoded_size": 2070,
+              "describes": "B8"
+            }
+          },
+          "console": {
+            "role": "runner_built",
+            "must": "Treat the answer as a refusal, never as success, whatever non-OK status it carries. Revision 7 stays the active one, and the transaction is gone: a Console starts again with a fresh BeginProvision.",
+            "basis": "docs/17 section Request, response, and event rules: status codes; docs/17 Transaction sequence step 5; D-085"
+          },
+          "expect": {
+            "outcome": "refused",
+            "not_fixed": [
+              "status",
+              "detail_code"
+            ],
+            "state_after": {
+              "active_project_revision": 7,
+              "staging": null,
+              "subscribed": false
+            },
+            "basis": "docs/17 Transaction sequence step 5 and D-085: the staged bytes fail verification, so the commit is refused and staging is dropped"
+          },
+          "note": "Status and detail are not fixed by the documents.",
           "response": {
             "message": "obduck.usb.CommitProvisionResponse",
             "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
@@ -4988,103 +4980,6 @@
           "message_type": 2,
           "type_name": "GetStatus",
           "request_id": 1022064031,
-          "header": {
-            "major": 1,
-            "minor": 0
-          },
-          "request": {
-            "message": "obduck.usb.GetStatusRequest",
-            "protoc_text": "",
-            "payload_hex": "",
-            "fields": {}
-          },
-          "console": {
-            "role": "runner_built"
-          },
-          "expect": {
-            "outcome": "ok",
-            "status": 0,
-            "status_name": "OK",
-            "fields": {
-              "report": {
-                "project_id_hex": "a5470033234b913369202600a64c0b68",
-                "project_revision": 7,
-                "can_mode": 0,
-                "logging": false,
-                "dictionary_sha256_hex": "cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53"
-              },
-              "telemetry_subscription_active": false,
-              "log_read_session_active": false,
-              "provisioning_state": 3,
-              "pending_transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163"
-            },
-            "state_after": {
-              "active_project_revision": 7,
-              "staging": {
-                "transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163",
-                "next_offset": 2070
-              },
-              "subscribed": false
-            }
-          },
-          "rests_on": [
-            "R1"
-          ],
-          "response": {
-            "message": "obduck.usb.GetStatusResponse",
-            "protoc_text": "status { }\nreport { project_id: \"\\245G\\0003#K\\2213i &\\000\\246L\\013h\" project_revision: 7 can_mode: CAN_MODE_LISTEN_ONLY logging: false dictionary_sha256: \"\\315IM\\220\\227\\355\\265\\035\\036Z[\\200\\321y\\022m\\220z\\232\\276\\350\\232X\\330\\032{R\\003\\251&<S\" }\ntelemetry_subscription_active: false\nlog_read_session_active: false\nprovisioning_state: PROVISIONING_STATE_PENDING_TRANSACTION\npending_transaction_id: \"i\\230\\367\\261\\212\\3441[N\\240\\200}\\210\\3231c\"\n",
-            "hex": "0a0012360a10a5470033234b913369202600a64c0b6818075a20cd494d9097edb51d1e5a5b80d179126d907a9abee89a58d81a7b5203a9263c53280332106998f7b18ae4315b4ea0807d88d33163"
-          }
-        },
-        {
-          "op": "request",
-          "name": "abort",
-          "message_type": 20,
-          "type_name": "AbortProvision",
-          "request_id": 2873853129,
-          "header": {
-            "major": 1,
-            "minor": 0
-          },
-          "request": {
-            "message": "obduck.usb.AbortProvisionRequest",
-            "protoc_text": "transaction_id: \"i\\230\\367\\261\\212\\3441[N\\240\\200}\\210\\3231c\"\n",
-            "payload_hex": "0a106998f7b18ae4315b4ea0807d88d33163",
-            "fields": {
-              "transaction_id_hex": "6998f7b18ae4315b4ea0807d88d33163"
-            }
-          },
-          "console": {
-            "role": "runner_built"
-          },
-          "expect": {
-            "outcome": "ok",
-            "status": 0,
-            "status_name": "OK",
-            "fields": {
-              "staging_cleared": true
-            },
-            "state_after": {
-              "active_project_revision": 7,
-              "staging": null,
-              "subscribed": false
-            }
-          },
-          "rests_on": [
-            "R1"
-          ],
-          "response": {
-            "message": "obduck.usb.AbortProvisionResponse",
-            "protoc_text": "status { }\nstaging_cleared: true\n",
-            "hex": "0a001001"
-          }
-        },
-        {
-          "op": "request",
-          "name": "get_status_at_the_end",
-          "message_type": 2,
-          "type_name": "GetStatus",
-          "request_id": 7252824,
           "header": {
             "major": 1,
             "minor": 0
@@ -5143,7 +5038,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 1057628971,
+          "request_id": 2873853129,
           "header": {
             "major": 1,
             "minor": 0
@@ -5207,7 +5102,7 @@
           "name": "begin",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 1531397616,
+          "request_id": 7252824,
           "header": {
             "major": 1,
             "minor": 0
@@ -5264,7 +5159,7 @@
           "name": "chunk_0",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 3790834856,
+          "request_id": 1057628971,
           "header": {
             "major": 1,
             "minor": 0
@@ -5315,7 +5210,7 @@
           "name": "chunk_1024",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2424954202,
+          "request_id": 1531397616,
           "header": {
             "major": 1,
             "minor": 0
@@ -5366,7 +5261,7 @@
           "name": "commit_incomplete",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 42074485,
+          "request_id": 3790834856,
           "header": {
             "major": 1,
             "minor": 0
@@ -5403,9 +5298,6 @@
             },
             "basis": "docs/17 Transaction sequence step 5: the exact length must match"
           },
-          "rests_on": [
-            "R1"
-          ],
           "response": {
             "message": "obduck.usb.CommitProvisionResponse",
             "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
@@ -5421,7 +5313,7 @@
           "name": "chunk_2048",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2870655271,
+          "request_id": 2424954202,
           "header": {
             "major": 1,
             "minor": 0
@@ -5461,9 +5353,6 @@
             },
             "basis": "docs/17 Transaction sequence step 3: contiguous chunk"
           },
-          "rests_on": [
-            "R1"
-          ],
           "response": {
             "message": "obduck.usb.WriteProvisionChunkResponse",
             "protoc_text": "status { }\nnext_offset: 2070\nduplicate_accepted: false\n",
@@ -5475,7 +5364,7 @@
           "name": "commit_wrong_digest",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 171121010,
+          "request_id": 42074485,
           "header": {
             "major": 1,
             "minor": 0
@@ -5513,9 +5402,6 @@
             },
             "basis": "docs/17 Transaction sequence step 5; usb.proto CommitProvisionRequest: sha256 is repeated so commit cannot rely on staged state alone"
           },
-          "rests_on": [
-            "R1"
-          ],
           "response": {
             "message": "obduck.usb.CommitProvisionResponse",
             "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
@@ -5531,7 +5417,7 @@
           "name": "commit_wrong_size",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 3188960361,
+          "request_id": 2870655271,
           "header": {
             "major": 1,
             "minor": 0
@@ -5569,9 +5455,6 @@
             },
             "basis": "docs/17 Transaction sequence step 5: the exact length must match"
           },
-          "rests_on": [
-            "R1"
-          ],
           "response": {
             "message": "obduck.usb.CommitProvisionResponse",
             "protoc_text": "status { status: STATUS_CODE_INTERNAL_ERROR }\n",
@@ -5587,7 +5470,7 @@
           "name": "commit",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 3044036192,
+          "request_id": 171121010,
           "header": {
             "major": 1,
             "minor": 0
@@ -5621,9 +5504,6 @@
             },
             "basis": "docs/17 Transaction sequence step 5"
           },
-          "rests_on": [
-            "R1"
-          ],
           "response": {
             "message": "obduck.usb.CommitProvisionResponse",
             "protoc_text": "status { }\nactivated_project_revision: 8\nalready_active: false\nreboot_required: false\n",
@@ -5639,7 +5519,7 @@
           "name": "hello_after_commit",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 3190659652,
+          "request_id": 3188960361,
           "header": {
             "major": 1,
             "minor": 0
@@ -5709,7 +5589,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 1488478909,
+          "request_id": 3044036192,
           "header": {
             "major": 1,
             "minor": 0
@@ -5773,7 +5653,7 @@
           "name": "begin",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 650295209,
+          "request_id": 3190659652,
           "header": {
             "major": 1,
             "minor": 0
@@ -5830,7 +5710,7 @@
           "name": "chunk_0",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2804397690,
+          "request_id": 1488478909,
           "header": {
             "major": 1,
             "minor": 0
@@ -5881,7 +5761,7 @@
           "name": "abort_another_transaction",
           "message_type": 20,
           "type_name": "AbortProvision",
-          "request_id": 75585062,
+          "request_id": 650295209,
           "header": {
             "major": 1,
             "minor": 0
@@ -5932,7 +5812,7 @@
           "name": "begin_other_without_replace",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 36067091,
+          "request_id": 2804397690,
           "header": {
             "major": 1,
             "minor": 0
@@ -5994,7 +5874,7 @@
           "name": "begin_other_with_replace",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 2036440013,
+          "request_id": 75585062,
           "header": {
             "major": 1,
             "minor": 0
@@ -6052,7 +5932,7 @@
           "name": "get_status_after_replace",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 3617904452,
+          "request_id": 36067091,
           "header": {
             "major": 1,
             "minor": 0
@@ -6103,7 +5983,7 @@
           "name": "abort",
           "message_type": 20,
           "type_name": "AbortProvision",
-          "request_id": 2113290114,
+          "request_id": 2036440013,
           "header": {
             "major": 1,
             "minor": 0
@@ -6143,7 +6023,7 @@
           "name": "abort_again",
           "message_type": 20,
           "type_name": "AbortProvision",
-          "request_id": 4055806313,
+          "request_id": 3617904452,
           "header": {
             "major": 1,
             "minor": 0
@@ -6190,7 +6070,7 @@
           "name": "get_status_at_the_end",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 1183416949,
+          "request_id": 2113290114,
           "header": {
             "major": 1,
             "minor": 0
@@ -6255,7 +6135,7 @@
           "name": "other_hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 344304200,
+          "request_id": 4055806313,
           "header": {
             "major": 1,
             "minor": 0
@@ -6314,7 +6194,7 @@
           "name": "other_begin",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 3855153939,
+          "request_id": 1183416949,
           "header": {
             "major": 1,
             "minor": 0
@@ -6371,7 +6251,7 @@
           "name": "other_chunk_0",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2030289181,
+          "request_id": 344304200,
           "header": {
             "major": 1,
             "minor": 0
@@ -6426,7 +6306,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 3754969991,
+          "request_id": 3855153939,
           "header": {
             "major": 1,
             "minor": 0
@@ -6493,7 +6373,7 @@
           "name": "status_of_the_other_transaction",
           "message_type": 18,
           "type_name": "GetProvisionStatus",
-          "request_id": 1449711725,
+          "request_id": 2030289181,
           "header": {
             "major": 1,
             "minor": 0
@@ -6540,7 +6420,7 @@
           "name": "abort_other",
           "message_type": 20,
           "type_name": "AbortProvision",
-          "request_id": 3455113382,
+          "request_id": 3754969991,
           "header": {
             "major": 1,
             "minor": 0
@@ -6580,7 +6460,7 @@
           "name": "begin",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 4001986699,
+          "request_id": 1449711725,
           "header": {
             "major": 1,
             "minor": 0
@@ -6640,7 +6520,7 @@
           "name": "chunk_0",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2279602285,
+          "request_id": 3455113382,
           "header": {
             "major": 1,
             "minor": 0
@@ -6691,7 +6571,7 @@
           "name": "chunk_1024",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 2644553666,
+          "request_id": 4001986699,
           "header": {
             "major": 1,
             "minor": 0
@@ -6742,7 +6622,7 @@
           "name": "chunk_2048",
           "message_type": 17,
           "type_name": "WriteProvisionChunk",
-          "request_id": 3042710168,
+          "request_id": 2279602285,
           "header": {
             "major": 1,
             "minor": 0
@@ -6793,7 +6673,7 @@
           "name": "commit",
           "message_type": 19,
           "type_name": "CommitProvision",
-          "request_id": 1699155523,
+          "request_id": 2644553666,
           "header": {
             "major": 1,
             "minor": 0
@@ -6841,7 +6721,7 @@
           "name": "hello_after_commit",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 1644761348,
+          "request_id": 3042710168,
           "header": {
             "major": 1,
             "minor": 0
@@ -6921,7 +6801,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 1047224172,
+          "request_id": 1699155523,
           "header": {
             "major": 1,
             "minor": 0
@@ -6986,7 +6866,7 @@
           "name": "begin",
           "message_type": 16,
           "type_name": "BeginProvision",
-          "request_id": 3164432797,
+          "request_id": 1644761348,
           "header": {
             "major": 1,
             "minor": 0
@@ -7059,7 +6939,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 1081949492,
+          "request_id": 1047224172,
           "header": {
             "major": 1,
             "minor": 0
@@ -7123,7 +7003,7 @@
           "name": "get_status",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 3902776223,
+          "request_id": 3164432797,
           "header": {
             "major": 1,
             "minor": 0
@@ -7171,7 +7051,7 @@
           "name": "subscribe",
           "message_type": 32,
           "type_name": "SubscribeTelemetry",
-          "request_id": 572839054,
+          "request_id": 1081949492,
           "header": {
             "major": 1,
             "minor": 0
@@ -7217,7 +7097,7 @@
           "name": "get_status_subscribed",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 342812209,
+          "request_id": 3902776223,
           "header": {
             "major": 1,
             "minor": 0
@@ -7265,7 +7145,7 @@
           "name": "unsubscribe",
           "message_type": 33,
           "type_name": "UnsubscribeTelemetry",
-          "request_id": 4240148630,
+          "request_id": 572839054,
           "header": {
             "major": 1,
             "minor": 0
@@ -7303,7 +7183,7 @@
           "name": "unsubscribe_again",
           "message_type": 33,
           "type_name": "UnsubscribeTelemetry",
-          "request_id": 2910376399,
+          "request_id": 342812209,
           "header": {
             "major": 1,
             "minor": 0
@@ -7344,7 +7224,7 @@
           "name": "subscribe_other_dictionary",
           "message_type": 32,
           "type_name": "SubscribeTelemetry",
-          "request_id": 793864030,
+          "request_id": 4240148630,
           "header": {
             "major": 1,
             "minor": 0
@@ -7392,7 +7272,7 @@
           "name": "get_status_before_empty_expectation",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 1741089280,
+          "request_id": 2910376399,
           "header": {
             "major": 1,
             "minor": 0
@@ -7440,7 +7320,7 @@
           "name": "subscribe_whatever_is_active",
           "message_type": 32,
           "type_name": "SubscribeTelemetry",
-          "request_id": 1062569204,
+          "request_id": 793864030,
           "header": {
             "major": 1,
             "minor": 0
@@ -7491,7 +7371,7 @@
           "name": "hello_again",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 449263470,
+          "request_id": 1741089280,
           "header": {
             "major": 1,
             "minor": 0
@@ -7558,7 +7438,7 @@
           "name": "get_status_after_reconnect",
           "message_type": 2,
           "type_name": "GetStatus",
-          "request_id": 4190431523,
+          "request_id": 1062569204,
           "header": {
             "major": 1,
             "minor": 0
@@ -7609,7 +7489,7 @@
           "name": "subscribe_after_reconnect",
           "message_type": 32,
           "type_name": "SubscribeTelemetry",
-          "request_id": 3429689335,
+          "request_id": 449263470,
           "header": {
             "major": 1,
             "minor": 0
@@ -7659,7 +7539,7 @@
           "name": "unsubscribe_at_the_end",
           "message_type": 33,
           "type_name": "UnsubscribeTelemetry",
-          "request_id": 393934377,
+          "request_id": 4190431523,
           "header": {
             "major": 1,
             "minor": 0
@@ -7712,7 +7592,7 @@
           "name": "hello",
           "message_type": 1,
           "type_name": "Hello",
-          "request_id": 2391709640,
+          "request_id": 3429689335,
           "header": {
             "major": 1,
             "minor": 0
@@ -7776,7 +7656,7 @@
           "name": "subscribe",
           "message_type": 32,
           "type_name": "SubscribeTelemetry",
-          "request_id": 502123481,
+          "request_id": 393934377,
           "header": {
             "major": 1,
             "minor": 0
@@ -7919,7 +7799,7 @@
           "name": "unsubscribe",
           "message_type": 33,
           "type_name": "UnsubscribeTelemetry",
-          "request_id": 938467918,
+          "request_id": 2391709640,
           "header": {
             "major": 1,
             "minor": 0

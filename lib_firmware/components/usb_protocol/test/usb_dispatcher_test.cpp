@@ -626,6 +626,7 @@ OBDUCK_TEST(a_staging_failure_at_each_step_is_named_in_human_detail_and_nothing_
     }
 }
 
+// D-085: staged bytes that fail verification are worth nothing, so a refused commit drops them.
 OBDUCK_TEST(a_digest_mismatch_at_commit_names_the_failure_and_drops_the_staged_bytes) {
     const std::vector<uint8_t> bundle(600, 0x6b);
     const DeviceState state = make_hub_state();

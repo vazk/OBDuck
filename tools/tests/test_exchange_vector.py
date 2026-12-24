@@ -477,9 +477,13 @@ class Device:
         manifest = staging["manifest"]
         staged = staging["bytes"]
         if len(staged) != manifest["encoded_size"] or size != manifest["encoded_size"] \
-                or digest != manifest["sha256_hex"] \
-                or hashlib.sha256(staged).hexdigest() != manifest["sha256_hex"]:
-            return self.refused()        # R1: staging stays
+                or digest != manifest["sha256_hex"]:
+            # D-085: refused before the staged bytes are examined, so staging stays.
+            return self.refused()
+        if hashlib.sha256(staged).hexdigest() != manifest["sha256_hex"]:
+            # D-085: the staged bytes fail verification, so staging is dropped.
+            self.staging = None
+            return self.refused()
         problem = self.content_problem(staged, manifest)
         if problem:
             raise NotFixed("a content refusal: " + problem)

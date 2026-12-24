@@ -287,14 +287,19 @@ device has none until this commit, and adopts that one from the moment the commi
    begins a new one.
 5. `CommitProvision` is accepted only when the exact length and SHA-256 match and all nested
    fields, permissions, schema references, keys, and device limits validate. The device then
-   atomically switches the active configuration slot and returns the activated revision.
+   atomically switches the active configuration slot and returns the activated revision. A
+   commit refused before the staged bytes are examined (the transfer is incomplete, or the
+   request names a size or digest the manifest does not declare) leaves staging as it was. A
+   commit whose staged bytes fail verification (their SHA-256 is not the manifest's, the bundle
+   breaks a rule above, or it cannot be stored) drops staging, and the Console starts again with
+   a new `BeginProvision` (D-085).
 6. If reboot is required, it occurs only after the commit response has entered the USB
    transmit queue. Reconnecting `Hello` proves which revision became active.
 
 Power loss or cable removal before successful commit leaves the previous configuration
 active. MVP has one bounded staging slot and no clock-based expiry: it persists until commit,
-`AbortProvision`, or an explicitly confirmed `BeginProvision` that replaces a different
-pending transaction. It cannot grow beyond the advertised bundle limit. `AbortProvision`
+a commit whose staged bytes fail verification, `AbortProvision`, or an explicitly confirmed
+`BeginProvision` that replaces a different pending transaction. It cannot grow beyond the advertised bundle limit. `AbortProvision`
 never touches the active slot. Commit of the already-active transaction/revision is
 idempotent.
 

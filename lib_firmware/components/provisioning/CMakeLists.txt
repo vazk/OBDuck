@@ -68,3 +68,13 @@ obduck_add_host_test(provisioning_usb_activator_test
     SOURCES test/provisioning_usb_activator_test.cpp
     LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
 )
+
+# G2 items 4 to 6, usb_exchanges_v1.json: every firmware scenario against a Hub built as
+# product_stack builds one - the dispatcher, flash staging, SHA-256, activator and store - with
+# reboots over the same simulated flash. Here rather than in usb_protocol, which never depends
+# on this component; gauge_ui supplies the canonical parser, as on the device.
+obduck_add_host_test(usb_exchange_vector_test
+    SOURCES test/usb_exchange_vector_test.cpp
+    LIBRARIES obduck_provisioning obduck_gauge_ui obduck_vectors
+)
+target_include_directories(usb_exchange_vector_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")

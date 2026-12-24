@@ -2845,6 +2845,35 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The firmware runs G2's exchange corpus, and D-085 — 2026-12-23
+
+`provisioning/test/usb_exchange_vector_test.cpp` runs all 15 firmware scenarios of
+`usb_exchanges_v1.json`, which is 150 steps. It lives in `provisioning` because it needs the real
+activator, and `usb_protocol` never depends on `provisioning`. It builds the target as
+`product_stack::start()` does: the real dispatcher, flash staging over simulated flash, real
+SHA-256, the real activator and validator, and the config store. A reboot rebuilds every per-boot
+object over the same flash. It checks every field a step fixes and reports any it does not know.
+Three injected defects were each caught: a chunk past the next offset, no staged-digest check, and
+staging forgotten at boot.
+
+**Two firmware behaviours failed first.**
+- **A repeat commit after the restart.** After the restart docs/17's step 6 allows, a repeat
+  commit of the active transaction answered `NO_TRANSACTION`, because the committed transaction
+  was remembered only in memory. docs/17 makes that commit idempotent. `DeviceState` now keeps the
+  active bundle's SHA-256 and size, filled from the active slot at boot and by a commit. A commit
+  naming them with nothing staged answers `already_active`. One consequence: after a reboot, a
+  commit naming another transaction ID with the active bundle's digest and size is also
+  `already_active`. The documents do not fix that case.
+- **A commit refused on a staged-digest mismatch dropped staging.** The agent read docs/17's list
+  of what ends staging as complete, and changed the firmware to keep staging. The owner chose the
+  opposite, recorded as D-085. That change was reverted at merge, with the dispatcher test that
+  pins the drop. The corpus was regenerated to follow D-085:
+  - `bad_sha256` refuses a commit naming the wrong digest, which keeps staging, then a commit
+    naming the manifest's digest, which drops it;
+  - commit refusals no longer rest on reading R1, which now covers refused chunks only.
+
+  The self-check model follows D-085, and failed when its drop was removed.
+
 ## G2's exchange corpus for items 4 to 6 — 2026-12-23
 
 `schema/testvectors/usb_exchanges_v1.json` is the shared request-and-response corpus for G2's items
