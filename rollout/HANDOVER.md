@@ -34,7 +34,7 @@ session ended.
   receive lanes in `link` and `link_espnow`, the radio runner (received frames, RT, then ctl),
   and transactional peer installation. No firmware uses the runner yet. §1.6's host side is
   committed: the bench's `ctl` commands, six ctl gates in `bench.py`, and class 13 in the boards'
-  vector run; its firmware roles wait for §1.5's dispatcher, which an agent is building. Neither the envelope dispatch nor the bench's pairwise cases exist.
+  vector run. **§1.5's dispatcher is committed** (`ctl_dispatch`). Next: §1.6's firmware roles. Neither the envelope dispatch nor the bench's pairwise cases exist.
 - **Step 4b's last check is not done:** with the Hub on a charger and no cable to the laptop, the
   Bridge kept showing its live values, but the Hub was never switched off to show no data within
   500 ms.
@@ -144,7 +144,7 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 | Whether a device's project revision must match the Hub's at join | Step 5 | Adding a Gauge bumps the revision; existing Gauges keep the older one. A Bridge is added at the current revision |
 | `TelemetryEvent.signals` has no stated bound | Step 6 | The current 32 cites a bitmap width D-055 replaced with 16 |
 | No MVP step installs a layout | Step 9 | See item 8 above |
-| Built without a `D-nnn`: the Bridge binds `dict_id` from the Hub's ProjectBeacon because it never joins; 500 ms without RT makes every group stale; `Hello.hardware_revision` carries the hardware string, capped at 24 characters; a device restarts if the link drops while a commit reply is held; bench secrets are a 0600 JSON file; the Hub's second USB interface and the Gauge's port are build-time choices between product protocol and log | Nothing yet | Each extends what the documents state. Record them, or change them |
+| Built without a `D-nnn`: `ctl_dispatch` answers a radio `CommandRequest` with a stale nonce `WRONG_STATE`, a zero request ID `INVALID_ARGUMENT` and an unset command `UNSUPPORTED`, codes neither docs/14 nor docs/17 states; the Bridge binds `dict_id` from the Hub's ProjectBeacon because it never joins; 500 ms without RT makes every group stale; `Hello.hardware_revision` carries the hardware string, capped at 24 characters; a device restarts if the link drops while a commit reply is held; bench secrets are a 0600 JSON file; the Hub's second USB interface and the Gauge's port are build-time choices between product protocol and log | Nothing yet | Each extends what the documents state. Record them, or change them |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 
 Open on evidence, not decision: the STI signal set (step 2), the log storage (step 8), the ESP-NOW

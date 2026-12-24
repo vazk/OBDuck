@@ -201,18 +201,18 @@ runner yet: the bench does in §1.6, the Hub and Gauge in step 5.
 
 `lib_firmware/components/ctl_dispatch` over `control.pb.h`.
 
-- [ ] `static_assert(obduck_ctl_CtlEnvelope_size <= ctl_transport::MAX_MESSAGE_BYTES)`, so schema
+- [x] `static_assert(obduck_ctl_CtlEnvelope_size <= ctl_transport::MAX_MESSAGE_BYTES)`, so schema
   growth fails the build.
-- [ ] Decode `CtlEnvelope`. Malformed protobuf is refused. Rule 13. Route on `msg_type`.
-- [ ] **Field checks before any use:**
+- [x] Decode `CtlEnvelope`. Malformed protobuf is refused. Rule 13. Route on `msg_type`.
+- [x] **Field checks before any use:**
   - `sender_id` exactly 16 bytes, then equal to the peer's device ID (rule 12);
   - `boot_nonce` exactly 16 bytes, never padded: a short value copied into a zeroed array would
     become the all-zero GetStatus wildcard;
   - `request_id` nonzero;
   - an unset `command` oneof refused, never treated as nothing to do.
-- [ ] **Echo** (D-075, D-079 rule 6): `sequence` and the payload back byte for byte; the per-peer
+- [x] **Echo** (D-075, D-079 rule 6): `sequence` and the payload back byte for byte; the per-peer
   token bucket, in fixed storage.
-- [ ] **`CommandRequest` on a Hub:**
+- [x] **`CommandRequest` on a Hub:**
   - `get_status` passes `CommandTarget` with the zero nonce allowed, and answers `StatusReport`
     from a `StatusProvider` the firmware implements;
   - every mutating command from a radio peer answers exactly `PERMISSION_DENIED`, with no
@@ -220,12 +220,19 @@ runner yet: the bench does in §1.6, the Hub and Gauge in step 5.
     are all valid (D-048).
   - Permission is decided apart from authentication, which `radio_session` did, and apart from
     `CommandTarget`'s nonce and cache rules.
-- [ ] **Client helpers:** build a GetStatus or Echo request. Check that the answer's type fits
+- [x] **Client helpers:** build a GetStatus or Echo request. Check that the answer's type fits
   the request: GetStatus gets `StatusReport` or `CommandResult`; Echo gets `EchoResponse`.
-- [ ] Tests for every branch, including a short `boot_nonce` and a short `sender_id`.
+- [x] Tests for every branch, including a short `boot_nonce` and a short `sender_id`.
 
 A critical Echo is answered: `CRITICAL` changes only what a receiver that does not know the
 type does, and D-075's "never critical" is a rule for senders.
+
+Built by an agent in its own worktree. Permission is decided before the request ID and nonce, so
+every radio mutation answers exactly `PERMISSION_DENIED` and never reaches `CommandTarget`; only
+`get_status` and `get_log_status` are named as reads, so a command added later is refused by
+default. 40 tests, written first against stubs (38 failed), and 24 injected defects each caught.
+One injection found a gap: a 15-byte `sender_id` decodes zero-filled and matched a peer whose ID
+ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
 
 **Commit:** *Dispatch ctl envelopes: Echo, GetStatus and refused mutations.*
 

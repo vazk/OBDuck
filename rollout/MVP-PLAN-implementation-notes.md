@@ -2845,6 +2845,26 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The ctl dispatcher — 2026-12-23
+
+`ctl_dispatch`, built by an agent in its own worktree and merged after §1.4, which it predated.
+
+- **Permission first.** Permission is decided before the request ID and nonce. Every radio
+  mutation therefore answers exactly `PERMISSION_DENIED`, whatever else it carries, and never
+  reaches `CommandTarget`. Only the two reads are named, so a command added to `control.proto`
+  later is refused by default.
+- **The boot nonce.** The dispatcher overwrites `StatusReport.boot_nonce` with `CommandTarget`'s
+  own value, so a status provider cannot report another boot than the one the request was
+  checked against.
+- **A decoded body that is wrong closes the stream.** A `MALFORMED` close is used rather than an
+  answer, because nothing in such a body can be trusted, not even a request ID.
+- **Sizes.** The dispatcher is 3,344 bytes and the client 2,076, measured on the host.
+- **Tests.** 40 tests were written against stubs first, and 38 failed. Injecting 24 defects one at
+  a time caught each. One injection showed a gap: a 15-byte `sender_id` decodes zero-filled and
+  matched a peer whose ID ends in `0x00`, a case now tested.
+- **Not yet decided.** Three StatusCodes, for a stale nonce, a zero request ID and an unset
+  command, are the code's choice and stated nowhere else; the handover lists them.
+
 ## The bench's ctl gates, before its ctl roles — 2026-12-23
 
 The host side of §1.6 is built before the firmware roles, which need §1.5's dispatcher.
