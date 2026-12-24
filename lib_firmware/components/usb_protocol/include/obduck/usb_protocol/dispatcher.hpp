@@ -398,6 +398,7 @@ private:
                         const StatusReport* report);
     // What GetStatus reports, over 0x0002 and inside ExecuteCommand alike.
     void fill_status_report(StatusReport& report) const;
+    uint32_t provisioning_state() const;
 
     bool commands_available() const {
         return command_target_ != nullptr && command_executor_ != nullptr;

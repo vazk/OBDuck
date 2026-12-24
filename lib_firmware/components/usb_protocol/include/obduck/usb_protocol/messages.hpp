@@ -51,6 +51,7 @@ constexpr uint32_t PROVISIONING_STATE_UNSPECIFIED = 0;
 constexpr uint32_t PROVISIONING_STATE_FACTORY = 1;
 constexpr uint32_t PROVISIONING_STATE_PROVISIONED = 2;
 constexpr uint32_t PROVISIONING_STATE_PENDING_TRANSACTION = 3;
+constexpr uint32_t PROVISIONING_STATE_FAULTED = 4;
 
 // D-081: an event names one dictionary, a v1 dictionary holds one topic, and a topic carries
 // at most 16 slots (D-055). Eight groups is the v1 dictionary's own bound. A device advertises

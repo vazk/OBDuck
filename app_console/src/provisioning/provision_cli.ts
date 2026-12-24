@@ -109,7 +109,9 @@ const describe_hello = (hello: HelloResponse): string => {
               ? "provisioned"
               : hello.provisioning_state === PROVISIONING_STATE.PENDING_TRANSACTION
                 ? "pending-transaction"
-                : "unknown";
+                : hello.provisioning_state === PROVISIONING_STATE.FAULTED
+                  ? "faulted"
+                  : "unknown";
     return [
         `kind=${role_name(hello.device_kind)}`,
         `hardware=${hello.hardware_revision}`,
@@ -199,6 +201,10 @@ const run_watch = async (args: Arguments, link: DeviceLink): Promise<number> => 
         write_line(`device: ${describe_hello(hello)}`);
         if (hello.provisioning_state === PROVISIONING_STATE.FACTORY) {
             write_line("the device is not provisioned, so it has no dictionary and no telemetry");
+            return 6;
+        }
+        if (hello.provisioning_state === PROVISIONING_STATE.FAULTED) {
+            write_line("configuration fault: provision again. Its stored configuration failed validation at boot, so it runs nothing");
             return 6;
         }
         write_line(`status: ${describe_status(await session.get_status())}`);

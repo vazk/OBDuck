@@ -95,13 +95,17 @@ message ResponseStatus {
 // 0x0001 Hello - bootstrap-stable across protocol majors
 // ---------------------------------------------------------------------------
 
-// Whether the device holds an active project, and whether a provisioning
+// Whether the device holds an active, valid project, and whether a provisioning
 // transaction survived the last disconnect.
 enum ProvisioningState {
     PROVISIONING_STATE_UNSPECIFIED = 0;
-    PROVISIONING_STATE_FACTORY = 1;             // no active project
-    PROVISIONING_STATE_PROVISIONED = 2;         // active project, no staging
+    PROVISIONING_STATE_FACTORY = 1;             // no stored project
+    PROVISIONING_STATE_PROVISIONED = 2;         // an active project that validated at boot, no staging
     PROVISIONING_STATE_PENDING_TRANSACTION = 3; // staging holds an unfinished transaction
+    // The stored configuration failed validation at boot, so nothing runs (D-087). The
+    // kept project ID and revision are still reported; the device needs provisioning
+    // again within that project, and is never shown as healthy.
+    PROVISIONING_STATE_FAULTED = 4;
 }
 
 // The device's supported product-protocol range. Reported even when the
@@ -145,8 +149,9 @@ message HelloResponse {
     ProvisioningState provisioning_state = 6;
     bytes factory_wifi_mac = 7;         // 6 bytes, the factory identity a project binds to
     bytes device_id = 8;                // 16 bytes; empty when no stable id is assigned
-    bytes project_id = 9;               // 16 bytes; empty when no project is active
-    uint32 project_revision = 10;
+    // 16 bytes; empty when no project is stored. In FAULTED, the kept project's, not running.
+    bytes project_id = 9;
+    uint32 project_revision = 10;       // in FAULTED, the kept project's
     SizeLimits limits = 11;
     bytes pending_transaction_id = 12;  // 16 bytes; empty when staging is clean
 }

@@ -115,6 +115,12 @@ const relation_of = (device: DiscoveredDevice): DeviceViewModel["relation"] => {
                     : `Belongs to another project (${short_hex(project_id)}); re-homing needs its factory-reset gesture`,
                 tone: "bad"
             };
+        case "faulted":
+            // D-087: never healthy. It runs nothing until it is provisioned again.
+            return {
+                label: `Configuration fault: provision again${device.record_name === null ? "" : ` (${device.record_name})`}`,
+                tone: "warn"
+            };
         case "no_project":
             return { label: "Open a project to see how it relates", tone: "neutral" };
     }

@@ -63,6 +63,41 @@
       }
     },
     {
+      "name": "hello_response_faulted",
+      "message": "obduck.usb.HelloResponse",
+      "description": "D-087: a device whose stored configuration failed validation at boot reports FAULTED, the enum's appended value 4, and still names the kept project ID and revision.",
+      "protoc_text": "status { }\ndevice_kind: DEVICE_ROLE_HUB\nhardware_revision: \"rev-b\"\nfirmware_version: \"0.1.0+g1234567\"\nsupported { min_major: 1 max_major: 1 max_minor: 0 }\nprovisioning_state: PROVISIONING_STATE_FAULTED\nfactory_wifi_mac: \"\\174\\337\\241\\001\\002\\003\"\ndevice_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\nproject_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\nproject_revision: 7\nlimits { max_record_payload: 2048 max_provision_chunk: 1024 max_bundle_bytes: 4096 max_pipelined_requests: 1 max_telemetry_signals: 16 }\n",
+      "encoded_hex": "0a0010011a057265762d62220e302e312e302b67313233343536372a040801100130043a067cdfa10102034210101112131415161718191a1b1c1d1e1f4a10a0a1a2a3a4a5a6a7a8a9aaabacadaeaf50075a0d08801010800818802020012810",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "device_kind": 1,
+        "hardware_revision": "rev-b",
+        "firmware_version": "0.1.0+g1234567",
+        "supported": {
+          "min_major": 1,
+          "max_major": 1,
+          "max_minor": 0
+        },
+        "provisioning_state": 4,
+        "factory_wifi_mac_hex": "7cdfa1010203",
+        "device_id_hex": "101112131415161718191a1b1c1d1e1f",
+        "project_id_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+        "project_revision": 7,
+        "limits": {
+          "max_record_payload": 2048,
+          "max_provision_chunk": 1024,
+          "max_bundle_bytes": 4096,
+          "max_pipelined_requests": 1,
+          "max_telemetry_signals": 16
+        },
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
       "name": "hello_response_unsupported_major",
       "message": "obduck.usb.HelloResponse",
       "description": "What a device answers a Hello request under a major it does not support. No other payload is processed.",

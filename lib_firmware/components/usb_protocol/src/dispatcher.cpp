@@ -446,6 +446,19 @@ void Dispatcher::cache_store(uint32_t request_id, uint16_t message_type, uint64_
 
 // --- handlers --------------------------------------------------------------
 
+uint32_t Dispatcher::provisioning_state() const {
+    if (staging_active_) {
+        return PROVISIONING_STATE_PENDING_TRANSACTION;
+    }
+    // D-087: a stored configuration that failed validation at boot is FAULTED, never
+    // PROVISIONED, although its kept project ID and revision are still reported.
+    if (device_.configuration_fault) {
+        return PROVISIONING_STATE_FAULTED;
+    }
+    return device_.project_id.empty() ? PROVISIONING_STATE_FACTORY
+                                      : PROVISIONING_STATE_PROVISIONED;
+}
+
 Dispatcher::Reply Dispatcher::handle_hello(const ValidationResult& validation) {
     HelloRequest request;
     if (!decode_hello_request(validation.payload, validation.payload_length, request)) {
@@ -463,11 +476,7 @@ Dispatcher::Reply Dispatcher::handle_hello(const ValidationResult& validation) {
     response.supported.min_major = PROTOCOL_MAJOR;
     response.supported.max_major = PROTOCOL_MAJOR;
     response.supported.max_minor = PROTOCOL_MINOR;
-    response.provisioning_state =
-        staging_active_
-            ? PROVISIONING_STATE_PENDING_TRANSACTION
-            : (device_.project_id.empty() ? PROVISIONING_STATE_FACTORY
-                                          : PROVISIONING_STATE_PROVISIONED);
+    response.provisioning_state = provisioning_state();
     response.factory_wifi_mac = device_.factory_wifi_mac;
     response.device_id = device_.device_id;
     response.project_id = device_.project_id;
@@ -510,11 +519,7 @@ Dispatcher::Reply Dispatcher::handle_get_status(const ValidationResult& validati
     fill_status_report(response.report);
     response.telemetry_subscription_active = telemetry_subscribed_;
     response.log_read_session_active = false;
-    response.provisioning_state =
-        staging_active_
-            ? PROVISIONING_STATE_PENDING_TRANSACTION
-            : (device_.project_id.empty() ? PROVISIONING_STATE_FACTORY
-                                          : PROVISIONING_STATE_PROVISIONED);
+    response.provisioning_state = provisioning_state();
     if (staging_active_) {
         response.pending_transaction_id = staged_transaction_id_;
     }
@@ -1143,9 +1148,19 @@ Dispatcher::Reply Dispatcher::handle_execute_command(const ValidationResult& val
                              0, &report);
     }
 
-    // 5. The project revision the Console composed this against. A refusal like those before
-    //    it: it changes nothing, the result cache included, so the same request ID composed
-    //    against the active revision still runs. Only a command that ran is recorded (D-083).
+    // 5. A Hub whose stored configuration failed validation at boot runs nothing (D-087). It
+    //    keeps that configuration's revision, so the revision check below would pass. Refused
+    //    like it, unrecorded; GetLogStatus is a query and changes nothing, so it still runs.
+    if (device_.configuration_fault && command.kind != CommandKind::GET_LOG_STATUS) {
+        const char* reason = "CONFIGURATION_FAULT";
+        return command_reply(request_id, StatusCode::WRONG_STATE, none, 0, reason,
+                             reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
+    }
+
+    //    Then the project revision the Console composed this against. A refusal like those
+    //    before it: it changes nothing, the result cache included, so the same request ID
+    //    composed against the active revision still runs. Only a command that ran is recorded
+    //    (D-083).
     if (command.project_revision != device_.project_revision) {
         const char* reason = "PROJECT_REVISION";
         return command_reply(request_id, StatusCode::WRONG_STATE, none, 0, reason,

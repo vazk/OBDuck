@@ -125,6 +125,28 @@ describe("the provisioning wizard's order", () => {
     });
 });
 
+describe("a unit whose stored configuration faulted at boot (D-087)", () => {
+    it("puts its record back to needing provisioning, and offers the unit for its own record only", () => {
+        const left = { ...provisioned_gauge("left", "02aaaaaaaaaa"), in_provisioned_hub_roster: true };
+        const right = record("right", "gauge");
+        const faulted = attached("faulted", "gauge", { relation: "faulted", record_name: "left" }, {
+            provisioning_state: "faulted",
+            device_id_hex: left.device_id_hex,
+            project_id_hex: PROJECT_ID,
+            factory_mac_hex: "02aaaaaaaaaa",
+            project_revision: 1
+        });
+        const wizard = build_wizard(project([left, right, record("hub", "hub", { needs_provisioning: false })]), [faulted]);
+        const step = wizard.steps.find((candidate) => candidate.key === "gauge:left");
+        expect(step).toMatchObject({ status: "needs_provisioning", status_label: "Configuration fault: provision again" });
+        expect(step?.candidates[0]).toMatchObject({ device_handle: "faulted", eligible: true });
+        expect(step?.candidates[0]?.reason).toContain("Configuration fault: provision again");
+        expect(wizard.complete).toBe(false);
+        const for_right = wizard.steps.find((candidate) => candidate.key === "gauge:right")?.candidates[0];
+        expect(for_right).toMatchObject({ eligible: false, reason: "It is left in this project, not right." });
+    });
+});
+
 describe("which attached unit may be provisioned onto a record", () => {
     it("offers a factory unit or the record's own unit, and says why every other one is refused", () => {
         const left = provisioned_gauge("left", "02aaaaaaaaaa");

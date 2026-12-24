@@ -486,6 +486,21 @@ describe("live telemetry", () => {
         expect(events.filter((event) => event.type === "live_telemetry")).toHaveLength(1);
     });
 
+    it("shows a unit whose configuration faulted at boot as needing provisioning again, and views nothing from it (D-087)", async () => {
+        const { device, handle } = await provisioned_gauge();
+        device.faulted = true;
+        const found = (await ok("devices_discover", { include_unknown_vendors: false })).find((entry) => entry.usb.device_key === "gauge");
+        expect(found).toMatchObject({ relation: "faulted", record_name: "gauge-1", hello: { provisioning_state: "faulted" } });
+        expect(await error_code("live_start", { device_handle: found?.device_handle ?? handle, requested_hz: 10 })).toBe("NOT_IN_PROJECT");
+        expect(device.subscriptions).toBe(0);
+
+        // Provisioning it again within its project is how it recovers.
+        await ok("device_provision", { device_handle: found?.device_handle ?? handle, role: "gauge", name: "gauge-1", replace_pending: false });
+        expect((await ok("devices_discover", { include_unknown_vendors: false })).find((entry) => entry.usb.device_key === "gauge")?.relation).toBe(
+            "this_project"
+        );
+    });
+
     it("refuses a live view of a device the open project did not provision", async () => {
         await create_project();
         attach("gauge", [{ path: "/dev/gauge", device: { role: "gauge" } }]);

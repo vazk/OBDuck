@@ -68,17 +68,23 @@ export enum UsbMessageType {
 }
 
 /**
- * Whether the device holds an active project, and whether a provisioning
+ * Whether the device holds an active, valid project, and whether a provisioning
  * transaction survived the last disconnect.
  */
 export enum ProvisioningState {
   PROVISIONING_STATE_UNSPECIFIED = 0,
-  /** PROVISIONING_STATE_FACTORY - no active project */
+  /** PROVISIONING_STATE_FACTORY - no stored project */
   PROVISIONING_STATE_FACTORY = 1,
-  /** PROVISIONING_STATE_PROVISIONED - active project, no staging */
+  /** PROVISIONING_STATE_PROVISIONED - an active project that validated at boot, no staging */
   PROVISIONING_STATE_PROVISIONED = 2,
   /** PROVISIONING_STATE_PENDING_TRANSACTION - staging holds an unfinished transaction */
   PROVISIONING_STATE_PENDING_TRANSACTION = 3,
+  /**
+   * PROVISIONING_STATE_FAULTED - The stored configuration failed validation at boot, so nothing runs (D-087). The
+   * kept project ID and revision are still reported; the device needs provisioning
+   * again within that project, and is never shown as healthy.
+   */
+  PROVISIONING_STATE_FAULTED = 4,
 }
 
 /**
@@ -148,8 +154,9 @@ export interface HelloResponse {
   factory_wifi_mac: Uint8Array;
   /** 16 bytes; empty when no stable id is assigned */
   device_id: Uint8Array;
-  /** 16 bytes; empty when no project is active */
+  /** 16 bytes; empty when no project is stored. In FAULTED, the kept project's, not running. */
   project_id: Uint8Array;
+  /** in FAULTED, the kept project's */
   project_revision: number;
   limits:
     | SizeLimits

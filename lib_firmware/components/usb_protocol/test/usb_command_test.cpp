@@ -464,6 +464,30 @@ OBDUCK_TEST(a_mutation_composed_against_another_revision_changes_nothing) {
     OBDUCK_CHECK_EQ(status_of(hub.send(status)), OK);
 }
 
+// --- a configuration fault ---------------------------------------------------------------------
+
+OBDUCK_TEST(a_hub_whose_configuration_faulted_at_boot_refuses_every_mutation_but_answers_status) {
+    // D-087: the stored configuration failed validation, so nothing runs. It keeps the
+    // project's revision, so a command composed against it passes step 5 and must still be
+    // refused, unrecorded, before the executor sees it.
+    Hub hub;
+    hub.config.device.configuration_fault = true;
+    hub.dispatcher.reset(new Dispatcher(hub.config));
+    hub.hello();
+
+    const Exchange answer = hub.send(set_streaming(true, 0x160));
+    OBDUCK_CHECK_EQ(status_of(answer), WRONG_STATE);
+    OBDUCK_CHECK(answer.response.status.human_detail.equals("CONFIGURATION_FAULT"));
+    OBDUCK_CHECK(hub.executor.calls.empty());
+    OBDUCK_CHECK_EQ(hub.target.cached_entry_count(), std::size_t{0});
+    OBDUCK_CHECK_EQ(hub.dispatcher->device().state_revision, 0u);
+
+    const Exchange status = hub.send(command(CommandKind::GET_STATUS, 0x161, ZERO_NONCE));
+    OBDUCK_CHECK_EQ(status_of(status), OK);
+    OBDUCK_CHECK(status.response.has_report);
+    OBDUCK_CHECK(status.response.report.configuration_fault);
+}
+
 // --- execution, the state revision and the one cache -----------------------------------------
 
 OBDUCK_TEST(a_change_advances_the_state_revision_and_a_no_change_does_not) {

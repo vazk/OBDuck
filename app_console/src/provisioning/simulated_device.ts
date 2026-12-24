@@ -86,6 +86,8 @@ export class SimulatedDevice implements DeviceLink {
     /** When set, a subscribe answer names this dictionary hash instead of the bundle's. */
     subscribe_answer_sha256: Uint8Array | null = null;
     commits = 0;
+    /** Reports FAULTED (D-087): its stored configuration failed validation at boot. A commit clears it. */
+    faulted = false;
     begins: { transaction_id: Uint8Array; replace_pending: boolean }[] = [];
 
     constructor(options: Partial<SimulatedDeviceOptions> = {}) {
@@ -210,7 +212,9 @@ export class SimulatedDevice implements DeviceLink {
                     supported: { min_major: this.options.major, max_major: this.options.major, max_minor: PROTOCOL_MINOR },
                     provisioning_state: this.pending !== null
                         ? PROVISIONING_STATE.PENDING_TRANSACTION
-                        : this.revision > 0 ? PROVISIONING_STATE.PROVISIONED : PROVISIONING_STATE.FACTORY,
+                        : this.faulted
+                          ? PROVISIONING_STATE.FAULTED
+                          : this.revision > 0 ? PROVISIONING_STATE.PROVISIONED : PROVISIONING_STATE.FACTORY,
                     factory_wifi_mac: this.options.factory_mac,
                     device_id: this.device_id,
                     project_id: this.project_id,
@@ -309,6 +313,7 @@ export class SimulatedDevice implements DeviceLink {
                     return;
                 }
                 this.commits += 1;
+                this.faulted = false;
                 this.active_bundle = this.pending.staged;
                 this.pending = null;
                 if (this.#adopting !== null) {

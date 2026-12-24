@@ -135,4 +135,14 @@ describe("a discovered device, described", () => {
         expect(model.relation.label).toContain("factory-reset gesture");
         expect(describe_device(device({ relation: "this_project", record_name: "left" })).relation.label).toBe("In this project as left");
     });
+
+    it("shows a unit whose stored configuration faulted at boot as needing provisioning again, never as healthy", () => {
+        const model = describe_device(device({
+            relation: "faulted",
+            record_name: "left",
+            hello: { ...device({}).hello!, provisioning_state: "faulted", device_id_hex: "10".repeat(16), project_id_hex: "a0".repeat(16) }
+        }));
+        expect(model.relation).toEqual({ label: "Configuration fault: provision again (left)", tone: "warn" });
+        expect(model.facts).toContainEqual(["State", "faulted"]);
+    });
 });

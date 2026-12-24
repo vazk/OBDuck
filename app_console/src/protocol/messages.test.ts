@@ -58,7 +58,7 @@ import {
     encode_write_provision_chunk_response
 } from "./messages";
 import type { ResponseStatus } from "./messages";
-import { BOUNDS, MAX_PAYLOAD_SIZE, MAX_PROVISION_CHUNK_BYTES } from "./usb_constants";
+import { BOUNDS, MAX_PAYLOAD_SIZE, MAX_PROVISION_CHUNK_BYTES, PROVISIONING_STATE } from "./usb_constants";
 
 /** A protobuf varint, for building payloads by hand. */
 const varint = (value: number): number[] => {
@@ -212,6 +212,16 @@ describe("field-level decoding", () => {
         expect(hello.limits?.max_provision_chunk).toBe(MAX_PROVISION_CHUNK_BYTES);
         // Provisioned with clean staging, so the pending id is absent rather than zeroed.
         expect(hello.pending_transaction_id).toHaveLength(0);
+    });
+
+    it("reads FAULTED, the state appended for a stored configuration that failed at boot (D-087)", () => {
+        const entry = find_case(cases, "hello_response_faulted");
+        const hello = decode_hello_response(hex_field(entry, "encoded_hex"));
+        expect(hello?.provisioning_state).toBe(PROVISIONING_STATE.FAULTED);
+        expect(hello?.provisioning_state).toBe(number_field(field_of(entry, "fields"), "provisioning_state"));
+        // It still names the kept project and revision.
+        expect(hex_from_bytes(hello?.project_id ?? new Uint8Array(0))).toBe(string_field(field_of(entry, "fields"), "project_id_hex"));
+        expect(hello?.project_revision).toBe(7);
     });
 
     it("reads a telemetry event with per-group ages and an invalid signal", () => {

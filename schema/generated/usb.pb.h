@@ -40,13 +40,17 @@ typedef enum _obduck_usb_UsbMessageType {
     obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80 /* 0x0050, step 7 */
 } obduck_usb_UsbMessageType;
 
-/* Whether the device holds an active project, and whether a provisioning
+/* Whether the device holds an active, valid project, and whether a provisioning
  transaction survived the last disconnect. */
 typedef enum _obduck_usb_ProvisioningState {
     obduck_usb_ProvisioningState_PROVISIONING_STATE_UNSPECIFIED = 0,
-    obduck_usb_ProvisioningState_PROVISIONING_STATE_FACTORY = 1, /* no active project */
-    obduck_usb_ProvisioningState_PROVISIONING_STATE_PROVISIONED = 2, /* active project, no staging */
-    obduck_usb_ProvisioningState_PROVISIONING_STATE_PENDING_TRANSACTION = 3 /* staging holds an unfinished transaction */
+    obduck_usb_ProvisioningState_PROVISIONING_STATE_FACTORY = 1, /* no stored project */
+    obduck_usb_ProvisioningState_PROVISIONING_STATE_PROVISIONED = 2, /* an active project that validated at boot, no staging */
+    obduck_usb_ProvisioningState_PROVISIONING_STATE_PENDING_TRANSACTION = 3, /* staging holds an unfinished transaction */
+    /* The stored configuration failed validation at boot, so nothing runs (D-087). The
+ kept project ID and revision are still reported; the device needs provisioning
+ again within that project, and is never shown as healthy. */
+    obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED = 4
 } obduck_usb_ProvisioningState;
 
 /* Struct definitions */
@@ -110,8 +114,9 @@ typedef struct _obduck_usb_HelloResponse {
     obduck_usb_ProvisioningState provisioning_state;
     obduck_usb_HelloResponse_factory_wifi_mac_t factory_wifi_mac; /* 6 bytes, the factory identity a project binds to */
     obduck_usb_HelloResponse_device_id_t device_id; /* 16 bytes; empty when no stable id is assigned */
-    obduck_usb_HelloResponse_project_id_t project_id; /* 16 bytes; empty when no project is active */
-    uint32_t project_revision;
+    /* 16 bytes; empty when no project is stored. In FAULTED, the kept project's, not running. */
+    obduck_usb_HelloResponse_project_id_t project_id;
+    uint32_t project_revision; /* in FAULTED, the kept project's */
     bool has_limits;
     obduck_usb_SizeLimits limits;
     obduck_usb_HelloResponse_pending_transaction_id_t pending_transaction_id; /* 16 bytes; empty when staging is clean */
@@ -332,8 +337,8 @@ extern "C" {
 #define _obduck_usb_UsbMessageType_ARRAYSIZE ((obduck_usb_UsbMessageType)(obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND+1))
 
 #define _obduck_usb_ProvisioningState_MIN obduck_usb_ProvisioningState_PROVISIONING_STATE_UNSPECIFIED
-#define _obduck_usb_ProvisioningState_MAX obduck_usb_ProvisioningState_PROVISIONING_STATE_PENDING_TRANSACTION
-#define _obduck_usb_ProvisioningState_ARRAYSIZE ((obduck_usb_ProvisioningState)(obduck_usb_ProvisioningState_PROVISIONING_STATE_PENDING_TRANSACTION+1))
+#define _obduck_usb_ProvisioningState_MAX obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED
+#define _obduck_usb_ProvisioningState_ARRAYSIZE ((obduck_usb_ProvisioningState)(obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED+1))
 
 #define obduck_usb_ResponseStatus_status_ENUMTYPE obduck_ctl_StatusCode
 

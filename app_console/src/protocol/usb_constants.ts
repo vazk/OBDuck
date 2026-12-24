@@ -131,7 +131,9 @@ export const PROVISIONING_STATE = {
     UNSPECIFIED: 0,
     FACTORY: 1,
     PROVISIONED: 2,
-    PENDING_TRANSACTION: 3
+    PENDING_TRANSACTION: 3,
+    /** The stored configuration failed validation at boot (D-087). */
+    FAULTED: 4
 } as const;
 
 /**

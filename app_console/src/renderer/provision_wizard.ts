@@ -21,6 +21,9 @@ export type StepStatus = "needs_provisioning" | "waiting_for_vehicle_unit" | "pr
 
 export const WAITING_FOR_VEHICLE_UNIT = "Waiting for vehicle unit";
 
+/** D-087: an attached unit whose stored configuration failed validation at boot. */
+export const CONFIGURATION_FAULT = "Configuration fault: provision again";
+
 export interface WizardCandidate {
     device_handle: string;
     label: string;
@@ -82,7 +85,10 @@ export const hub_blocked_reason = (project: ProjectSummary): string | null => {
  * provisioned with admits it. A Hub that needs provisioning for another Gauge's sake still admits
  * every Gauge it already lists, so the Hub's own state is not the question.
  */
-const gauge_status = (gauge: DeviceSummary): [StepStatus, string] => {
+const gauge_status = (gauge: DeviceSummary, faulted: ReadonlySet<string>): [StepStatus, string] => {
+    if (faulted.has(gauge.device_id_hex)) {
+        return ["needs_provisioning", CONFIGURATION_FAULT];
+    }
     if (gauge.needs_provisioning) {
         return ["needs_provisioning", gauge.pending_transaction_id_hex === null
             ? "Needs provisioning"
@@ -94,9 +100,12 @@ const gauge_status = (gauge: DeviceSummary): [StepStatus, string] => {
     return ["provisioned", `Provisioned at revision ${String(gauge.provisioned_revision)}`];
 };
 
-const other_status = (record: DeviceSummary | undefined, role: DeviceRoleName): [StepStatus, string] => {
+const other_status = (record: DeviceSummary | undefined, role: DeviceRoleName, faulted: ReadonlySet<string>): [StepStatus, string] => {
     if (record === undefined) {
         return ["not_yet_provisioned", role === "hub" ? "Not provisioned yet: its ID is reserved" : "Not provisioned yet"];
+    }
+    if (faulted.has(record.device_id_hex)) {
+        return ["needs_provisioning", CONFIGURATION_FAULT];
     }
     if (record.needs_provisioning) {
         return ["needs_provisioning", record.pending_transaction_id_hex === null
@@ -132,18 +141,25 @@ const candidate_for = (
     if (device.relation === "other_project") {
         return refuse("It belongs to another project; re-homing it needs its factory-reset gesture.");
     }
-    if (device.relation === "this_project" && hello.device_id_hex !== target_device_id_hex) {
+    // A faulted unit keeps its IDs (D-086), so it is still only its own record's.
+    if ((device.relation === "this_project" || device.relation === "faulted") && hello.device_id_hex !== "" &&
+        hello.device_id_hex !== target_device_id_hex) {
         return refuse(device.record_name === null
             ? "It holds an ID this project no longer has; it needs its factory-reset gesture."
             : `It is ${device.record_name} in this project, not ${target}.`);
     }
-    if (device.relation === "factory" && role !== "hub" && target_mac_hex !== null && target_mac_hex !== hello.factory_mac_hex) {
+    if ((device.relation === "factory" || (device.relation === "faulted" && hello.device_id_hex === "")) &&
+        role !== "hub" && target_mac_hex !== null && target_mac_hex !== hello.factory_mac_hex) {
         return refuse(`${record_name} already lives on the unit with MAC ${target_mac_hex}; replace it to put this unit in its place.`);
     }
-    const note = hello.pending_transaction_id_hex === ""
-        ? null
-        : `It holds an unfinished transaction ${short_hex(hello.pending_transaction_id_hex)}; you will be asked before it is replaced.`;
-    return { device_handle: device.device_handle, label, eligible: true, reason: note };
+    const notes: string[] = [];
+    if (device.relation === "faulted") {
+        notes.push(`${CONFIGURATION_FAULT}: its stored configuration failed validation at boot, so it runs nothing.`);
+    }
+    if (hello.pending_transaction_id_hex !== "") {
+        notes.push(`It holds an unfinished transaction ${short_hex(hello.pending_transaction_id_hex)}; you will be asked before it is replaced.`);
+    }
+    return { device_handle: device.device_handle, label, eligible: true, reason: notes.length === 0 ? null : notes.join(" ") };
 };
 
 const candidates_for = (
@@ -161,9 +177,12 @@ const candidates_for = (
 export const build_wizard = (project: ProjectSummary, devices: readonly DiscoveredDevice[]): WizardModel => {
     const hub = project.devices.find((device) => device.role === "hub");
     const steps: WizardStep[] = [];
+    // The records whose attached unit reports FAULTED: never shown provisioned (D-087).
+    const faulted = new Set(devices.flatMap((device) =>
+        device.relation === "faulted" && device.hello !== null && device.hello.device_id_hex !== "" ? [device.hello.device_id_hex] : []));
 
     for (const gauge of project.devices.filter((device) => device.role === "gauge")) {
-        const [status, status_label] = gauge_status(gauge);
+        const [status, status_label] = gauge_status(gauge, faulted);
         steps.push({
             key: `gauge:${gauge.name}`,
             role: "gauge",
@@ -177,7 +196,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
         });
     }
     for (const bridge of project.devices.filter((device) => device.role === "bridge")) {
-        const [status, status_label] = other_status(bridge, "bridge");
+        const [status, status_label] = other_status(bridge, "bridge", faulted);
         steps.push({
             key: `bridge:${bridge.name}`,
             role: "bridge",
@@ -191,7 +210,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
         });
     }
     const blocked = hub_blocked_reason(project);
-    const [hub_status, hub_label] = other_status(hub, "hub");
+    const [hub_status, hub_label] = other_status(hub, "hub", faulted);
     steps.push({
         key: "hub",
         role: "hub",

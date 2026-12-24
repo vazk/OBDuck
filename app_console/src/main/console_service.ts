@@ -141,6 +141,9 @@ const provisioning_state_name = (state: number): ProvisioningStateName => {
     if (state === PROVISIONING_STATE.PENDING_TRANSACTION) {
         return "pending-transaction";
     }
+    if (state === PROVISIONING_STATE.FAULTED) {
+        return "faulted";
+    }
     return "unknown";
 };
 
@@ -398,6 +401,9 @@ export class ConsoleService {
                     device.provisioning_state === PROVISIONING_STATE.FACTORY) {
                     throw new ConsoleError("NOT_IN_PROJECT", "the device is not provisioned in the open project");
                 }
+                if (device.provisioning_state === PROVISIONING_STATE.FAULTED) {
+                    throw new ConsoleError("NOT_IN_PROJECT", "configuration fault: provision again");
+                }
                 await Promise.resolve();
             },
             flush_interval_ms: this.#deps.live_flush_interval_ms,
@@ -486,6 +492,10 @@ export class ConsoleService {
                 hex_of(hello.project_id) !== store.document.project_id_hex ||
                 hello.provisioning_state === PROVISIONING_STATE.FACTORY) {
                 throw new ConsoleError("NOT_IN_PROJECT", "this Hub is not the open project's provisioned Hub");
+            }
+            if (hello.provisioning_state === PROVISIONING_STATE.FAULTED) {
+                // D-087: it refuses every mutation anyway; say why before asking.
+                throw new ConsoleError("NOT_IN_PROJECT", "configuration fault: provision again");
             }
             return await work(lease.connection);
         } finally {
@@ -810,10 +820,14 @@ export class ConsoleService {
         let record_name: string | null = null;
         const store = this.#store;
         if (store !== null) {
+            const faulted = described.provisioning_state === "faulted";
             if (described.device_id_hex === "") {
-                relation = "factory";
+                // A faulted unit whose stored bundle would not even decode keeps no IDs.
+                relation = faulted ? "faulted" : "factory";
             } else if (described.project_id_hex === store.document.project_id_hex) {
-                relation = "this_project";
+                // D-087: a faulted unit runs nothing, so it is never shown as this project's
+                // healthy unit. It keeps its IDs, so it is still offered for its own record.
+                relation = faulted ? "faulted" : "this_project";
                 record_name = store.device_by_id(described.device_id_hex)?.name ?? null;
             } else {
                 relation = "other_project";

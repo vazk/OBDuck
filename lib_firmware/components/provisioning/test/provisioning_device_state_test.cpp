@@ -141,8 +141,11 @@ OBDUCK_TEST(a_configuration_for_other_hardware_is_refused_and_reported_as_a_faul
     OBDUCK_CHECK(std::memcmp(state.device_id.data(), test_ids().gauge, 16) == 0);
     OBDUCK_CHECK(std::memcmp(state.project_id.data(), test_ids().project, 16) == 0);
     OBDUCK_CHECK_EQ(state.project_revision, 3u);
-    OBDUCK_CHECK_EQ(hello_for(state).provisioning_state,
-                    static_cast<uint32_t>(PROVISIONING_STATE_PROVISIONED));
+    // D-087: Hello says FAULTED, never PROVISIONED, and still names the kept project.
+    const HelloResponse hello = hello_for(state);
+    OBDUCK_CHECK_EQ(hello.provisioning_state, static_cast<uint32_t>(PROVISIONING_STATE_FAULTED));
+    OBDUCK_CHECK(std::memcmp(hello.project_id.data(), test_ids().project, 16) == 0);
+    OBDUCK_CHECK_EQ(hello.project_revision, 3u);
 }
 
 namespace {

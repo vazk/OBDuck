@@ -168,7 +168,7 @@ export interface ProjectSummary {
 
 // --- devices ---------------------------------------------------------------------------------
 
-export type ProvisioningStateName = "factory" | "provisioned" | "pending-transaction" | "unknown";
+export type ProvisioningStateName = "factory" | "provisioned" | "pending-transaction" | "faulted" | "unknown";
 
 /** What a device's Hello said, as public data. */
 export interface DeviceHello {
@@ -200,9 +200,12 @@ export interface ProtocolCompatibility {
  *   factory        no stable ID yet; any record may be provisioned onto it.
  *   this_project   provisioned in the open project as `record_name`.
  *   other_project  provisioned in another project; re-homing needs its factory-reset gesture.
+ *   faulted        its stored configuration failed validation at boot (D-087), and it is not
+ *                  another project's: it runs nothing and needs provisioning again, as
+ *                  `record_name` when it still names this project's record.
  *   no_project     no project is open, so nothing can be said.
  */
-export type ProjectRelation = "factory" | "this_project" | "other_project" | "no_project";
+export type ProjectRelation = "factory" | "this_project" | "other_project" | "faulted" | "no_project";
 
 export interface DiscoveredDevice {
     /** Opaque, valid until the next discovery. The only way the renderer names a device. */
@@ -230,7 +233,7 @@ export interface DiscoveredDevice {
     hello: DeviceHello | null;
     compatibility: ProtocolCompatibility | null;
     relation: ProjectRelation;
-    /** The record this device is, when `relation` is `this_project`. */
+    /** The record this device is, when `relation` is `this_project` or `faulted`. */
     record_name: string | null;
 }
 
