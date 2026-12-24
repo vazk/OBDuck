@@ -65,7 +65,7 @@ bool HubReceiver::take_candidate(link::Address& mac_out) {
     return true;
 }
 
-void HubReceiver::bind(const beacon::ProjectBeacon& body) {
+void HubReceiver::bind(const radio_session::RxMeta& meta, const beacon::ProjectBeacon& body) {
     if (binding_ == Binding::BOUND) {
         return;
     }
@@ -76,7 +76,22 @@ void HubReceiver::bind(const beacon::ProjectBeacon& body) {
     }
     forget_values();
     binding_ = Binding::BOUND;
+    binding_epoch_ = meta.header.epoch;
     binding_generation_ = binding_generation_ + 1;
+}
+
+bool HubReceiver::outlived(const radio_session::RxMeta& meta) {
+    if (binding_ != Binding::BOUND || meta.header.epoch == binding_epoch_) {
+        return false;
+    }
+    // radio_session refuses an older epoch, so a different one is newer: the Hub restarted.
+    // dict_id is unique only within (src, epoch) (docs/14), so the binding ends with the boot
+    // it was made under, and what the Hub said before is no longer current (D-086).
+    counters_.hub_restarts = counters_.hub_restarts + 1;
+    forget_values();
+    binding_ = Binding::WAITING_FOR_HUB;
+    binding_generation_ = binding_generation_ + 1;
+    return true;
 }
 
 void HubReceiver::mismatch() {
@@ -95,6 +110,9 @@ void HubReceiver::on_project_beacon(const radio_session::RxMeta& meta,
         return;
     }
     counters_.project_beacons = counters_.project_beacons + 1;
+    // A new boot's beacon ends the old boot's binding before it is judged: only a beacon from
+    // the new epoch can bind again.
+    outlived(meta);
 
     if (has_expectation_) {
         const beacon::ProjectBeaconVerdict verdict = beacon::evaluate_project_beacon(expectation_, body);
@@ -116,7 +134,7 @@ void HubReceiver::on_project_beacon(const radio_session::RxMeta& meta,
         // The MAC is the link-level source, never a body field (D-046).
         candidate_mac_ = meta.source_mac;
         candidate_pending_ = true;
-        bind(body);
+        bind(meta, body);
         return;
     }
 
@@ -128,7 +146,7 @@ void HubReceiver::on_project_beacon(const radio_session::RxMeta& meta,
                       std::memcmp(body.signal_dictionary_sha256.data(), dictionary_.identity().data(),
                                   beacon::DICTIONARY_HASH_BYTES) == 0;
     if (same) {
-        bind(body);
+        bind(meta, body);
         return;
     }
     mismatch();
@@ -150,6 +168,11 @@ void HubReceiver::on_rt(const radio_session::RxMeta& meta, const wire::RtReader&
         return;
     }
     counters_.rt_frames = counters_.rt_frames + 1;
+    if (outlived(meta)) {
+        // The new boot's RT came before its beacon. Its dict_id names nothing yet (D-086).
+        counters_.dropped_other_epoch = counters_.dropped_other_epoch + 1;
+        return;
+    }
     if (binding_ != Binding::BOUND) {
         counters_.dropped_unbound = counters_.dropped_unbound + 1;
         return;
@@ -157,21 +180,14 @@ void HubReceiver::on_rt(const radio_session::RxMeta& meta, const wire::RtReader&
 
     const uint32_t now_ms = clock_ == nullptr ? 0 : clock_();
     const uint64_t t_us = body.header().t_us;
-    if (have_frame_) {
-        if (meta.header.epoch != last_epoch_) {
-            // radio_session refuses an older epoch, so a different one is newer: the Hub
-            // restarted, its clock began again, and what it said before is no longer current.
-            counters_.hub_restarts = counters_.hub_restarts + 1;
-            forget_values();
-        } else if (t_us <= last_t_us_) {
-            // Latest value wins. An older frame applied now would refresh its groups with data
-            // the newest frame already superseded.
-            counters_.dropped_out_of_order = counters_.dropped_out_of_order + 1;
-            return;
-        }
+    if (have_frame_ && t_us <= last_t_us_) {
+        // Latest value wins. An older frame applied now would refresh its groups with data the
+        // newest frame already superseded. Every frame here is from the binding's epoch, so
+        // the two times are on one clock.
+        counters_.dropped_out_of_order = counters_.dropped_out_of_order + 1;
+        return;
     }
     have_frame_ = true;
-    last_epoch_ = meta.header.epoch;
     last_t_us_ = t_us;
     snapshot_.note_frame(now_ms);
 

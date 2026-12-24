@@ -7,7 +7,10 @@
 // provisioned Hub proves it; RT reaches the snapshot the interpreter renders; a held group goes
 // blank whole while the others update (D-084); a silent Hub shows no data within the group's
 // maximum age and everything blank by 500 ms; and the refusals: another dictionary, a lower
-// revision, a pair root that does not match, a report naming another Hub.
+// revision, a pair root that does not match, a report naming another Hub. And what a bound
+// Gauge does when things change: a candidate at another MAC never evicts the verified Hub, a
+// pending candidate is replaced, OUT_OF_SYNC blanks at once, and a Hub restart blanks until
+// the new boot's beacon binds again (D-086).
 
 #include "radio_rig.hpp"
 
@@ -314,4 +317,115 @@ OBDUCK_TEST(a_link_that_refuses_the_native_peer_leaves_the_gauge_listening) {
     world.gauge.native.refuse = false;
     world.run(2505, 3700);
     OBDUCK_CHECK(world.gauge.join->state() == JoinState::VERIFIED);
+}
+
+OBDUCK_TEST(a_candidate_at_another_mac_never_evicts_the_verified_hub) {
+    World world;
+    world.run(0, 300);
+    OBDUCK_CHECK(world.gauge.join->state() == JoinState::VERIFIED);
+    const radio_session::Peer* before = world.gauge.session.find_peer(gauge_link::HUB_ADDRESS);
+    OBDUCK_CHECK(before != nullptr);
+    const std::array<uint8_t, 16> lmk = before == nullptr ? std::array<uint8_t, 16>() : before->lmk;
+
+    // Any enrolled device holding the broadcast key can send a beacon that judges CANDIDATE_HUB.
+    world.gauge.join->on_candidate(OTHER_MAC, 305000);
+    world.run(305, 2500);
+    OBDUCK_CHECK(world.gauge.join->counters().kept_verified >= 1);
+    OBDUCK_CHECK(world.gauge.join->state() == JoinState::VERIFIED);
+    OBDUCK_CHECK(world.gauge.join->binding().verified_mac() == HUB_MAC);
+    const radio_session::Peer* after = world.gauge.session.find_peer(gauge_link::HUB_ADDRESS);
+    OBDUCK_CHECK(after != nullptr && after->mac == HUB_MAC && after->lmk == lmk);
+    OBDUCK_CHECK_EQ(world.gauge.native.table.size(), std::size_t{1});
+    OBDUCK_CHECK_EQ(world.gauge.native.table.count(HUB_MAC), std::size_t{1});
+    OBDUCK_CHECK_EQ(world.gauge.join->counters().installs, 1u);
+}
+
+OBDUCK_TEST(a_pending_candidate_is_replaced_by_the_next_one) {
+    World world;
+    // A candidate nobody answers for is installed and being proved when the Hub's own beacon
+    // arrives. The Gauge's link holds one encrypted peer, so the old one must go first.
+    world.gauge.join->on_candidate(OTHER_MAC, 0);
+    OBDUCK_CHECK(world.gauge.join->state() == JoinState::PROVING);
+    OBDUCK_CHECK_EQ(world.gauge.native.table.count(OTHER_MAC), std::size_t{1});
+
+    world.run(0, 300);
+    OBDUCK_CHECK_EQ(world.gauge.join->counters().installs, 2u);
+    OBDUCK_CHECK_EQ(world.gauge.native.limit_refusals, 0);
+    OBDUCK_CHECK(world.gauge.join->state() == JoinState::VERIFIED);
+    OBDUCK_CHECK(world.gauge.join->binding().verified_mac() == HUB_MAC);
+    OBDUCK_CHECK_EQ(world.gauge.native.table.size(), std::size_t{1});
+    OBDUCK_CHECK_EQ(world.gauge.native.table.count(HUB_MAC), std::size_t{1});
+    const radio_session::Peer* hub_peer = world.gauge.session.find_peer(gauge_link::HUB_ADDRESS);
+    OBDUCK_CHECK(hub_peer != nullptr && hub_peer->mac == HUB_MAC);
+}
+
+OBDUCK_TEST(a_bound_gauge_told_out_of_sync_blanks_at_once) {
+    World world;
+    world.view({"engine_rpm", "coolant_c"});
+    world.run(0, 1500);
+    OBDUCK_CHECK_EQ(state_of(world.gauge.render(), 0), std::string("VALUE"));
+    OBDUCK_CHECK_EQ(state_of(world.gauge.render(), 1), std::string("VALUE"));
+    const uint32_t bound_generation = world.gauge.receiver.binding_generation();
+
+    // The same boot's next beacon names another dictionary: OUT_OF_SYNC, invariant 1. Nothing
+    // the Hub said under the old one is shown, not even within the groups' maximum ages.
+    crypto::Sha256Digest other = {};
+    other.fill(0x5c);
+    OBDUCK_CHECK(world.hub.announce_dictionary(other));
+    world.step(1505);
+    OBDUCK_CHECK(world.gauge.receiver.last_verdict() == beacon::ProjectBeaconVerdict::OUT_OF_SYNC);
+    OBDUCK_CHECK(world.gauge.receiver.binding() == rt_receiver::Binding::DICTIONARY_MISMATCH);
+    OBDUCK_CHECK(world.gauge.receiver.binding_generation() != bound_generation);
+    gauge_ui::RenderPlan plan = world.gauge.render();
+    for (std::size_t index = 0; index < plan.widget_count; index = index + 1) {
+        OBDUCK_CHECK(state_of(plan, index) != std::string("VALUE"));
+        OBDUCK_CHECK(std::isnan(plan.widgets[index].value));
+    }
+
+    // RT keeps arriving and is dropped.
+    const uint32_t dropped = world.gauge.receiver.counters().dropped_unbound;
+    world.run(1510, 1800);
+    OBDUCK_CHECK(world.gauge.receiver.counters().dropped_unbound > dropped);
+    OBDUCK_CHECK(state_of(world.gauge.render(), 0) != std::string("VALUE"));
+}
+
+OBDUCK_TEST(a_hub_restart_blanks_the_gauge_until_the_new_boots_beacon) {
+    // D-086: the binding is scoped to the Hub's epoch. The new boot's RT is not rendered under
+    // the old boot's dictionary, and what the old boot said is gone at once.
+    World world;
+    world.view({"engine_rpm", "coolant_c"});
+    world.run(0, 1500);
+    OBDUCK_CHECK_EQ(state_of(world.gauge.render(), 0), std::string("VALUE"));
+    OBDUCK_CHECK_EQ(state_of(world.gauge.render(), 1), std::string("VALUE"));
+    const uint32_t bound_generation = world.gauge.receiver.binding_generation();
+
+    // The new boot's first RT frame, a few milliseconds on: well inside every group's age.
+    OBDUCK_CHECK(world.hub.restart());
+    const uint32_t frames = world.gauge.receiver.counters().rt_frames;
+    uint32_t now = 1500;
+    while (world.gauge.receiver.counters().rt_frames == frames && now < 1600) {
+        now = now + 5;
+        world.step(now);
+    }
+    OBDUCK_CHECK(now < 1550);
+    OBDUCK_CHECK_EQ(world.gauge.receiver.counters().hub_restarts, 1u);
+    OBDUCK_CHECK(world.gauge.receiver.counters().dropped_other_epoch >= 1);
+    OBDUCK_CHECK(world.gauge.receiver.binding() == rt_receiver::Binding::WAITING_FOR_HUB);
+    OBDUCK_CHECK(world.gauge.receiver.binding_generation() != bound_generation);
+    gauge_ui::RenderPlan plan = world.gauge.render();
+    for (std::size_t index = 0; index < plan.widget_count; index = index + 1) {
+        OBDUCK_CHECK(state_of(plan, index) != std::string("VALUE"));
+        OBDUCK_CHECK(std::isnan(plan.widgets[index].value));
+    }
+
+    // Until the new boot's beacon, its RT shows nothing.
+    world.run(1510, 1950);
+    OBDUCK_CHECK(world.gauge.receiver.binding() == rt_receiver::Binding::WAITING_FOR_HUB);
+    OBDUCK_CHECK(state_of(world.gauge.render(), 0) != std::string("VALUE"));
+
+    // The next beacon is the new boot's, and binds again.
+    world.run(1955, 2600);
+    OBDUCK_CHECK(world.gauge.receiver.binding() == rt_receiver::Binding::BOUND);
+    OBDUCK_CHECK_EQ(state_of(world.gauge.render(), 0), std::string("VALUE"));
+    OBDUCK_CHECK_EQ(world.gauge.receiver.counters().hub_restarts, 1u);
 }

@@ -16,9 +16,9 @@ using gauge_link::JoinState;
 namespace {
 
 struct Fleet {
-    Fleet() : hub(network), gauge_a(network, GAUGE_A_MAC), gauge_b(network, GAUGE_B_MAC) {
+    explicit Fleet(const Project& project = Project())
+        : hub(network), gauge_a(network, GAUGE_A_MAC), gauge_b(network, GAUGE_B_MAC) {
         now_ms_ref() = 0;
-        const Project project;
         GaugeOptions second;
         second.second = true;
         hub_config = validated(*hub_bundle(project));
@@ -171,4 +171,59 @@ OBDUCK_TEST(the_hubs_get_status_reports_what_is_true_of_it) {
     OBDUCK_CHECK(std::memcmp(report.dictionary_sha256.bytes, dictionary.data(), 32) == 0);
     OBDUCK_CHECK_EQ(std::string(report.fw_version), std::string("host-test"));
     OBDUCK_CHECK(report.uptime_us >= 305000u);
+}
+
+OBDUCK_TEST(an_address_is_the_bundles_never_a_roster_position) {
+    // D-084: the Console assigns each Gauge its address. Here A, at 0x20, is the roster's second
+    // entry and B, at 0x2A, its first: an address made from the position, 0x20 + index, puts
+    // neither Gauge where its own bundle says it is.
+    Project project;
+    project.roster_reversed = true;
+    Fleet fleet(project);
+    OBDUCK_CHECK(fleet.gauges_started);
+    OBDUCK_CHECK(fleet.hub_config != nullptr);
+    OBDUCK_CHECK(fleet.hub.start(*fleet.hub_config));
+    const radio_session::Peer* a = fleet.hub.session.find_peer(GAUGE_A_ADDRESS);
+    const radio_session::Peer* b = fleet.hub.session.find_peer(GAUGE_B_ADDRESS);
+    OBDUCK_CHECK(a != nullptr && a->mac == GAUGE_A_MAC);
+    OBDUCK_CHECK(b != nullptr && b->mac == GAUGE_B_MAC);
+    fleet.run(0, 400);
+    OBDUCK_CHECK(fleet.gauge_a.join->state() == JoinState::VERIFIED);
+    OBDUCK_CHECK(fleet.gauge_b.join->state() == JoinState::VERIFIED);
+    OBDUCK_CHECK_EQ(fleet.hub.dispatch.counters().status_reports, 2u);
+}
+
+OBDUCK_TEST(a_full_roster_and_a_courier_fit_the_hubs_encrypted_peer_limit) {
+    // Every roster entry is an encrypted ESP-NOW peer. fw_hub's sdkconfig.defaults sets the limit
+    // for the eight Gauges of a full roster and a future Bridge courier: nine.
+    OBDUCK_CHECK(hub_encrypted_peer_limit() >= hub_runtime::MAX_ROSTER + 1);
+    Project project;
+    project.more_gauges = hub_runtime::MAX_ROSTER - 2;
+    Fleet fleet(project);
+    OBDUCK_CHECK(fleet.hub_config != nullptr);
+    OBDUCK_CHECK(fleet.hub.start(*fleet.hub_config));
+    OBDUCK_CHECK_EQ(fleet.hub.installed, hub_runtime::MAX_ROSTER);
+    OBDUCK_CHECK_EQ(fleet.hub.native.table.size(), hub_runtime::MAX_ROSTER);
+    OBDUCK_CHECK_EQ(fleet.hub.native.limit_refusals, 0);
+    const uint8_t courier_lmk[16] = {0x11};
+    OBDUCK_CHECK(fleet.hub.native.add_native_peer(OTHER_MAC, courier_lmk));
+    OBDUCK_CHECK_EQ(fleet.hub.native.table.size(), hub_runtime::MAX_ROSTER + 1);
+    fleet.run(0, 400);
+    OBDUCK_CHECK(fleet.gauge_a.join->state() == JoinState::VERIFIED);
+    OBDUCK_CHECK(fleet.gauge_b.join->state() == JoinState::VERIFIED);
+}
+
+OBDUCK_TEST(under_esp_idfs_default_limit_the_eighth_gauge_is_refused_by_the_link) {
+    // What a stale sdkconfig built: seven encrypted peers. The link refuses the eighth, which is
+    // reported, and the seven before it keep their peers.
+    Project project;
+    project.more_gauges = hub_runtime::MAX_ROSTER - 2;
+    Fleet fleet(project);
+    fleet.hub.native.encrypted_limit = IDF_DEFAULT_ENCRYPTED_PEERS;
+    OBDUCK_CHECK(fleet.hub.start(*fleet.hub_config));
+    OBDUCK_CHECK_EQ(fleet.hub.installed, IDF_DEFAULT_ENCRYPTED_PEERS);
+    OBDUCK_CHECK(fleet.hub.results[hub_runtime::MAX_ROSTER - 1].install ==
+                 radio_runner::InstallStatus::REFUSED_BY_LINK);
+    OBDUCK_CHECK(fleet.hub.session.find_peer(0x30 + hub_runtime::MAX_ROSTER - 3) == nullptr);
+    OBDUCK_CHECK(fleet.hub.session.find_peer(GAUGE_A_ADDRESS) != nullptr);
 }

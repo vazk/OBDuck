@@ -31,8 +31,14 @@
 // THE HUB'S CLOCK. A group's Hub age is the age it reported plus the time between the frame
 // that carried it and the newest frame, both on the Hub's clock. The receiver's clock decides
 // only staleness. A frame older than the newest one from the same Hub boot is dropped, because
-// applying it would refresh a group with older data, and a new epoch is a Hub restart, after
-// which everything it said before is forgotten.
+// applying it would refresh a group with older data.
+//
+// A BINDING IS SCOPED TO THE HUB'S EPOCH (D-086). docs/14: dict_id is unique within (src,
+// epoch), so the beacon that binds names the dictionary for its own epoch only. The epoch it came
+// under is recorded. A frame from the Hub under another epoch is a Hub restart: the values are
+// forgotten, the receiver goes back to WAITING_FOR_HUB and the binding generation moves. An RT
+// frame that does so is dropped, and a beacon that does so is then judged as any other, so only
+// a beacon from the new epoch binds again. The Gauge and the Bridge alike.
 //
 // Not thread-safe. The device serialises the upcalls and the readers.
 
@@ -59,7 +65,7 @@ constexpr uint8_t MVP_DICT_ID = 1;
 constexpr uint32_t HUB_SILENCE_MS = 500;
 
 enum class Binding : uint8_t {
-    // No acceptable ProjectBeacon from the Hub yet. Nothing is shown.
+    // No acceptable ProjectBeacon from the Hub's current boot yet. Nothing is shown.
     WAITING_FOR_HUB = 0,
     // The Hub's beacon named this device's dictionary.
     BOUND = 1,
@@ -83,8 +89,11 @@ struct ReceiverCounters {
     // Groups the snapshot refused: another dict_id or topic, mixed groups, no known slot.
     uint32_t groups_refused = 0;
     uint32_t dictionary_mismatches = 0;
-    // The Hub's epoch moved on: it restarted, and what it said before is forgotten.
+    // The Hub's epoch moved on while bound: it restarted, the binding ended and what it said
+    // before is forgotten.
     uint32_t hub_restarts = 0;
+    // RT from a new Hub epoch before that epoch's beacon bound the dictionary.
+    uint32_t dropped_other_epoch = 0;
     // With an expectation: beacons judged neither a candidate nor out of sync (another Hub ID, a
     // lower revision, another channel). Ignored.
     uint32_t beacons_ignored = 0;
@@ -189,13 +198,17 @@ public:
 private:
     void forget_values();
     uint8_t group_of(uint16_t present) const;
-    void bind(const beacon::ProjectBeacon& body);
+    void bind(const radio_session::RxMeta& meta, const beacon::ProjectBeacon& body);
+    // True when a frame from the Hub ended a binding made under another epoch.
+    bool outlived(const radio_session::RxMeta& meta);
     void mismatch();
 
     gauge_ui::SignalDictionary& dictionary_;
     MillisClock clock_;
     gauge_ui::SignalSnapshot snapshot_;
     Binding binding_ = Binding::WAITING_FOR_HUB;
+    // The Hub's epoch the binding beacon came under. Meaningful while BOUND.
+    uint16_t binding_epoch_ = 0;
     uint32_t binding_generation_ = 0;
     ReceiverCounters counters_;
 
@@ -207,7 +220,6 @@ private:
     link::Address candidate_mac_ = {};
 
     bool have_frame_ = false;
-    uint16_t last_epoch_ = 0;
     uint64_t last_t_us_ = 0;
     // The t_us of the frame that last refreshed each group, on the Hub's clock.
     uint64_t group_t_us_[gauge_ui::MAX_ACQUISITION_GROUPS] = {};

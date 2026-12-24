@@ -555,9 +555,69 @@ OBDUCK_TEST(a_hub_restart_forgets_what_the_hub_said_before) {
     rig.publisher->tick(50 * 1000u);
     rig.network.pump();
     OBDUCK_CHECK_EQ(rig.receiver.counters().hub_restarts, 1u);
+    // The new boot's beacon came first: the binding ended with the old epoch and began again
+    // under the new one, and the interpreter is told twice.
+    OBDUCK_CHECK(rig.receiver.binding() == Binding::BOUND);
+    OBDUCK_CHECK_EQ(rig.receiver.binding_generation(), 3u);
     const TelemetryEvent after = rig.event(3100);
     OBDUCK_CHECK_EQ(after.monotonic_us, uint64_t{50000});
     OBDUCK_CHECK_EQ(valid_count(after), std::size_t{8});
+}
+
+OBDUCK_TEST(rt_from_a_restarted_hub_waits_for_the_new_boots_beacon) {
+    // D-086: a binding is scoped to the Hub's epoch, because dict_id is unique only within
+    // (src, epoch) (docs/14). The new boot's RT can arrive before its beacon; it is not rendered
+    // under the old boot's dictionary.
+    Rig rig;
+    rig.start(0);
+    rig.run(0, 3000, 5);
+    OBDUCK_CHECK_EQ(valid_count(rig.event(3000)), std::size_t{8});
+    const uint32_t bound_generation = rig.receiver.binding_generation();
+
+    rig.hub_sequencer.begin_boot(rig.hub_epochs);
+    g_now_ms = 3100;
+    // What the new boot's acquisition says first, from a topic that starts again too.
+    rt_publisher::SimulatedTopic restarted;
+    restarted.attach(rig.plan);
+    wire::RtGroup groups[rt_publisher::MAX_GROUPS];
+    const std::size_t count = restarted.sample(50, groups, rt_publisher::MAX_GROUPS);
+    OBDUCK_CHECK(count > 0);
+    wire::RtBodyHeader header;
+    header.dict_id = rig.plan.dict_id;
+    header.topic_id = rig.plan.topic_id;
+    header.t_us = 50 * 1000u;
+    header.group_count = static_cast<uint8_t>(count);
+    OBDUCK_CHECK(rig.hub.send_rt(header, groups, count) == radio_session::SendStatus::OK);
+    rig.network.pump();
+
+    OBDUCK_CHECK_EQ(rig.receiver.counters().hub_restarts, 1u);
+    OBDUCK_CHECK(rig.receiver.binding() == Binding::WAITING_FOR_HUB);
+    OBDUCK_CHECK(rig.receiver.binding_generation() != bound_generation);
+    OBDUCK_CHECK(!rig.receiver.receiving(3100));
+    OBDUCK_CHECK_EQ(rig.receiver.newest_t_us(), uint64_t{0});
+    const TelemetryEvent waiting = rig.event(3100);
+    OBDUCK_CHECK_EQ(valid_count(waiting), std::size_t{0});
+    for (std::size_t index = 0; index < waiting.age_count; index = index + 1) {
+        OBDUCK_CHECK(waiting.ages[index].stale);
+    }
+
+    // More of the new boot's RT changes nothing until its beacon names the dictionary.
+    header.t_us = 60 * 1000u;
+    OBDUCK_CHECK(rig.hub.send_rt(header, groups, count) == radio_session::SendStatus::OK);
+    rig.network.pump();
+    OBDUCK_CHECK(rig.receiver.binding() == Binding::WAITING_FOR_HUB);
+    OBDUCK_CHECK_EQ(valid_count(rig.event(3100)), std::size_t{0});
+    OBDUCK_CHECK_EQ(rig.receiver.counters().hub_restarts, 1u);
+
+    rig.source.attach(rig.plan);
+    rig.publisher.reset(new rt_publisher::HubPublisher(rig.hub, rig.source));
+    g_now_ms = 3200;
+    rig.publisher->start(rig.identity(), 150);
+    rig.publisher->tick(150 * 1000u);
+    rig.network.pump();
+    OBDUCK_CHECK(rig.receiver.binding() == Binding::BOUND);
+    OBDUCK_CHECK_EQ(valid_count(rig.event(3200)), std::size_t{8});
+    OBDUCK_CHECK_EQ(rig.receiver.counters().hub_restarts, 1u);
 }
 
 OBDUCK_TEST(the_bridge_never_transmits) {

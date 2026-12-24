@@ -18,7 +18,7 @@ RT does not wait for the join: the beacon binds the dictionary, and RT is group-
 
 | Test | What it covers |
 |---|---|
-| `gauge_link_test` | configuration from the bundle; beacon, install, proof, matching LMKs on both ends; RT into the interpreter; a held group blank whole (D-084); a silent Hub; another dictionary; higher and lower revisions; a wrong pair root; a report naming another Hub; a link that refuses the peer |
-| `hub_roster_test` | the Hub's half: `hub_runtime::Roster` from a bundle, peers at each Gauge's address, a refused entry, two Gauges joining, the Hub's ctl `GetStatus` reporting its real state |
+| `gauge_link_test` | configuration from the bundle; beacon, install, proof, matching LMKs on both ends; RT into the interpreter; a held group blank whole (D-084); a silent Hub; another dictionary; higher and lower revisions; a wrong pair root; a report naming another Hub; a link that refuses the peer; a candidate at another MAC kept off a verified Hub; a pending candidate replaced within a one-peer link; a bound Gauge told OUT_OF_SYNC blank at once; a Hub restart blank until its new boot's beacon (D-086) |
+| `hub_roster_test` | the Hub's half: `hub_runtime::Roster` from a bundle, peers at each Gauge's address, a refused entry, two Gauges joining, an address that is not the roster position, a full roster and a courier within fw_hub's encrypted-peer limit and the eighth Gauge refused under ESP-IDF's default, the Hub's ctl `GetStatus` reporting its real state |
 
 Both run on bundles that `validate_bundle()` accepted, built in `test/radio_rig.hpp`.

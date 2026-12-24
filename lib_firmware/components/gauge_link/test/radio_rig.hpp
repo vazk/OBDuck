@@ -49,6 +49,8 @@ namespace radio_rig {
 const link::Address HUB_MAC = {{0x02, 0xaa, 0x00, 0x00, 0x00, 0x01}};
 const link::Address GAUGE_A_MAC = {{0x02, 0xcc, 0x00, 0x00, 0x00, 0x20}};
 const link::Address GAUGE_B_MAC = {{0x02, 0xcc, 0x00, 0x00, 0x00, 0x21}};
+// Nobody's: a beacon source no Hub of the project sits at.
+const link::Address OTHER_MAC = {{0x02, 0xdd, 0x00, 0x00, 0x00, 0x01}};
 
 constexpr uint8_t GAUGE_A_ADDRESS = 0x20;
 // Not the next after A: an address is what the bundle says, never a roster position.
@@ -75,6 +77,25 @@ inline std::string committed_dictionary() {
     std::ifstream file(path, std::ios::binary);
     return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 }
+
+// ESP-NOW's limit on encrypted peers, as fw_hub's sdkconfig.defaults sets it. Read from the file
+// the Hub's build reads, so a test here sees the limit the Hub's image is built with.
+inline std::size_t hub_encrypted_peer_limit() {
+    const std::string path =
+        std::string(vectors::testvectors_directory()) + "/../../fw_hub/sdkconfig.defaults";
+    std::ifstream file(path);
+    const std::string key = "CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=";
+    std::string line;
+    while (std::getline(file, line)) {
+        if (line.compare(0, key.size(), key) == 0) {
+            return static_cast<std::size_t>(std::strtoul(line.c_str() + key.size(), nullptr, 10));
+        }
+    }
+    std::abort();
+}
+
+// ESP-IDF's own default for that limit: what a stale sdkconfig gave the Hub.
+constexpr std::size_t IDF_DEFAULT_ENCRYPTED_PEERS = 7;
 
 inline std::string replaced(std::string text, const std::string& from, const std::string& to) {
     const std::size_t at = text.find(from);
@@ -110,7 +131,15 @@ struct Project {
     uint8_t root_b_seed = 0x51;
     uint32_t hub_revision = REVISION;
     std::string hub_dictionary = committed_dictionary();
+    // The Hub's roster lists Gauge B before Gauge A, so neither address is its position.
+    bool roster_reversed = false;
+    // Gauges past A and B, to fill the roster: at 0x30 upward, MACs 02:cc:00:00:01:nn.
+    std::size_t more_gauges = 0;
 };
+
+inline link::Address extra_gauge_mac(std::size_t index) {
+    return {{0x02, 0xcc, 0x00, 0x00, 0x01, static_cast<uint8_t>(index)}};
+}
 
 inline void set_common(provisioning::Bundle& bundle, const Project& project, uint8_t own_seed,
                        uint32_t role, const char* hardware, uint32_t revision,
@@ -132,19 +161,27 @@ inline std::unique_ptr<provisioning::Bundle> hub_bundle(const Project& project) 
     *bundle = obduck_provisioning_ProvisioningBundle_init_zero;
     set_common(*bundle, project, project.hub_id_seed, obduck_ctl_DeviceRole_DEVICE_ROLE_HUB,
                HUB_HARDWARE, project.hub_revision, project.hub_dictionary);
-    bundle->roster_count = 2;
-    obduck_provisioning_RosterEntry& a = bundle->roster[0];
+    bundle->roster_count = static_cast<pb_size_t>(2 + project.more_gauges);
+    obduck_provisioning_RosterEntry& a = bundle->roster[project.roster_reversed ? 1 : 0];
     fill_field(a.device_id, 16, project.gauge_a_id_seed);
     copy_mac(a.factory_mac, GAUGE_A_MAC);
     a.role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
     fill_field(a.pair_root, 32, project.root_a_seed);
     a.logical_address = GAUGE_A_ADDRESS;
-    obduck_provisioning_RosterEntry& b = bundle->roster[1];
+    obduck_provisioning_RosterEntry& b = bundle->roster[project.roster_reversed ? 0 : 1];
     fill_field(b.device_id, 16, project.gauge_b_id_seed);
     copy_mac(b.factory_mac, GAUGE_B_MAC);
     b.role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
     fill_field(b.pair_root, 32, project.root_b_seed);
     b.logical_address = GAUGE_B_ADDRESS;
+    for (std::size_t index = 0; index < project.more_gauges; index = index + 1) {
+        obduck_provisioning_RosterEntry& more = bundle->roster[2 + index];
+        fill_field(more.device_id, 16, static_cast<uint8_t>(0xc0 + 2 * index));
+        copy_mac(more.factory_mac, extra_gauge_mac(index));
+        more.role = obduck_ctl_DeviceRole_DEVICE_ROLE_GAUGE;
+        fill_field(more.pair_root, 32, static_cast<uint8_t>(0x60 + 3 * index));
+        more.logical_address = static_cast<uint32_t>(0x30 + index);
+    }
     return bundle;
 }
 
@@ -243,12 +280,18 @@ public:
     std::deque<link::Received> frames;
 };
 
-// ESP-NOW's native peer table: MAC to LMK.
+// ESP-NOW's native peer table: MAC to LMK. Every peer here has an LMK, so every one counts
+// against ESP-NOW's encrypted-peer limit, and an add past it is refused as esp_now_add_peer()
+// refuses it.
 class FakeNative final : public radio_runner::NativePeers {
 public:
     bool add_native_peer(const link::Address& mac, const uint8_t* lmk) override {
         adds = adds + 1;
         if (refuse || (refuse_one && mac == refused_mac)) {
+            return false;
+        }
+        if (table.count(mac) == 0 && table.size() >= encrypted_limit) {
+            limit_refusals = limit_refusals + 1;
             return false;
         }
         std::array<uint8_t, 16> copy = {};
@@ -266,8 +309,10 @@ public:
     bool refuse = false;
     bool refuse_one = false;
     link::Address refused_mac = {};
+    std::size_t encrypted_limit = IDF_DEFAULT_ENCRYPTED_PEERS;
     int adds = 0;
     int removes = 0;
+    int limit_refusals = 0;
 };
 
 inline uint32_t next_random(void* context) {
@@ -296,6 +341,7 @@ const boot_identity::BootNonce HUB_BOOT_NONCE = {
 
 struct HubDevice {
     explicit HubDevice(link_loopback::LoopbackNetwork& network) : link(network, HUB_MAC) {
+        native.encrypted_limit = hub_encrypted_peer_limit();
     }
 
     link_loopback::LoopbackLink link;
@@ -319,6 +365,7 @@ struct HubDevice {
     hub_runtime::PeerResult results[hub_runtime::MAX_ROSTER];
     std::size_t installed = 0;
     FakeNative native;
+    rt_publisher::HubIdentity identity;
 
     // Configures everything from the validated bundle, as fw_hub's hub_radio does.
     bool start(const provisioning::Bundle& bundle, bool status_names_another_hub = false) {
@@ -364,13 +411,26 @@ struct HubDevice {
         state.firmware_version.assign("host-test");
         status.set_identity(hub_runtime::hub_identity_from(state));
 
-        rt_publisher::HubIdentity identity;
+        identity = rt_publisher::HubIdentity();
         identity.project_id = config.project_id;
         identity.hub_device_id = config.own_device_id;
         identity.project_revision = bundle.project_revision;
         std::memcpy(identity.dictionary_sha256.data(), dictionary.data(), 32);
         identity.espnow_channel = static_cast<uint8_t>(bundle.espnow_channel);
         identity.boot_nonce = HUB_BOOT_NONCE;
+        return publisher.start(identity, now_ms_ref());
+    }
+
+    // The Hub restarts: its next frames carry a new epoch. The publisher keeps its schedule, so
+    // the new boot's RT reaches a Gauge before its next ProjectBeacon, as when the first beacon
+    // of a boot is lost.
+    bool restart() {
+        return sequencer.begin_boot(epochs) == wire::SequencerStatus::OK;
+    }
+
+    // The Hub's ProjectBeacon names another dictionary from its next tick, in the same boot.
+    bool announce_dictionary(const crypto::Sha256Digest& dictionary) {
+        std::memcpy(identity.dictionary_sha256.data(), dictionary.data(), dictionary.size());
         return publisher.start(identity, now_ms_ref());
     }
 
@@ -381,6 +441,9 @@ struct HubDevice {
 
 struct GaugeDevice {
     GaugeDevice(link_loopback::LoopbackNetwork& network, const link::Address& mac) : link(network, mac) {
+        // A Gauge holds one encrypted peer, the Hub: replacing a candidate removes the old one
+        // first, so this never refuses.
+        native.encrypted_limit = 1;
     }
 
     link_loopback::LoopbackLink link;
