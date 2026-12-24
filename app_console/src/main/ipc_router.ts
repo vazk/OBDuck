@@ -1,0 +1,223 @@
+// Every typed IPC method, validated and answered as an `IpcResult`.
+//
+// A request from the renderer is untrusted input: it is checked against the method's shape
+// here before the service sees it, and a malformed one is `INVALID_REQUEST`. Every failure the
+// service raises is mapped to one of the contract's codes; nothing crosses as a thrown error,
+// because Electron would flatten it to a message.
+//
+// `register_console_ipc` takes anything with `handle(channel, listener)`, so a test registers
+// against a plain object and invokes the handlers exactly as `ipcMain` would.
+
+import {
+    ipc_channel_of,
+    IPC_METHODS
+} from "../ipc/console_ipc";
+import type {
+    IpcError,
+    IpcErrorCode,
+    IpcMethod,
+    IpcMethodResult,
+    IpcRequest,
+    IpcResponse
+} from "../ipc/console_ipc";
+import {
+    InsideRepositoryError,
+    ProjectExistsError,
+    ProjectFormatError,
+    ProjectNotFoundError,
+    RecordConflictError,
+    SecretBackendUnavailableError
+} from "../provisioning/project_store";
+import { DeviceIdentityError, WrongDeviceKindError } from "../provisioning/provision_flow";
+import {
+    DeviceRefusedError,
+    LinkLostError,
+    NotProductPortError,
+    PendingTransactionError,
+    VersionMismatchError
+} from "../provisioning/provision_session";
+import { MissingSecretError } from "../secret_store/project_secrets";
+import { ConsoleError } from "./console_service";
+import type { ConsoleService } from "./console_service";
+
+class InvalidRequest extends Error {}
+
+type Fields = Record<string, unknown>;
+
+const object_of = (raw: unknown): Fields => {
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+        throw new InvalidRequest("the request must be an object");
+    }
+    return raw as Fields;
+};
+
+const string_of = (fields: Fields, key: string, max_length = 4096): string => {
+    const value = fields[key];
+    if (typeof value !== "string" || value.length === 0 || value.length > max_length) {
+        throw new InvalidRequest(`${key} must be a non-empty string of at most ${String(max_length)} characters`);
+    }
+    return value;
+};
+
+const integer_of = (fields: Fields, key: string, min: number, max: number): number => {
+    const value = fields[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+        throw new InvalidRequest(`${key} must be an integer from ${String(min)} to ${String(max)}`);
+    }
+    return value;
+};
+
+const boolean_of = (fields: Fields, key: string): boolean => {
+    const value = fields[key];
+    if (typeof value !== "boolean") {
+        throw new InvalidRequest(`${key} must be a boolean`);
+    }
+    return value;
+};
+
+const one_of = <T extends string>(fields: Fields, key: string, allowed: readonly T[]): T => {
+    const value = fields[key];
+    if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
+        throw new InvalidRequest(`${key} must be one of ${allowed.join(", ")}`);
+    }
+    return value as T;
+};
+
+type Handler<M extends IpcMethod> = (service: ConsoleService, raw: unknown) => Promise<IpcResponse<M>>;
+
+/** One validator-and-call per method; the mapped type makes a missing method a compile error. */
+const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
+    choose_directory: (service, raw) =>
+        service.choose_directory(one_of(object_of(raw), "purpose", ["create", "open"] as const)),
+    project_create: (service, raw) => {
+        const fields = object_of(raw);
+        return service.create_project(
+            string_of(fields, "directory"),
+            string_of(fields, "name", 64),
+            integer_of(fields, "espnow_channel", 1, 11)
+        );
+    },
+    project_open: (service, raw) => service.open_project(string_of(object_of(raw), "directory")),
+    project_migrate: (service, raw) => service.migrate_project(string_of(object_of(raw), "directory")),
+    project_close: (service, raw) => {
+        object_of(raw);
+        return service.close_project();
+    },
+    project_get: (service, raw) => {
+        object_of(raw);
+        return service.get_project();
+    },
+    project_add_gauge: (service, raw) => service.add_gauge(string_of(object_of(raw), "name", 64)),
+    project_add_bridge: (service, raw) => service.add_bridge(string_of(object_of(raw), "name", 64)),
+    project_replace_gauge: (service, raw) => service.replace_gauge(string_of(object_of(raw), "name", 64)),
+    project_remove_device: (service, raw) => service.remove_device(string_of(object_of(raw), "name", 64)),
+    devices_discover: (service, raw) =>
+        service.discover({ include_unknown_vendors: boolean_of(object_of(raw), "include_unknown_vendors") }),
+    device_provision: (service, raw) => {
+        const fields = object_of(raw);
+        const role = one_of(fields, "role", ["hub", "gauge", "bridge"] as const);
+        return service.provision({
+            device_handle: string_of(fields, "device_handle", 64),
+            role,
+            name: role === "hub" ? "hub" : string_of(fields, "name", 64),
+            replace_pending: boolean_of(fields, "replace_pending")
+        });
+    },
+    live_start: (service, raw) => {
+        const fields = object_of(raw);
+        return service.start_live({
+            device_handle: string_of(fields, "device_handle", 64),
+            requested_hz: integer_of(fields, "requested_hz", 1, 50)
+        });
+    },
+    live_stop: (service, raw) => service.stop_live(string_of(object_of(raw), "live_id", 64))
+};
+
+const error_of = (code: IpcErrorCode, error: Error): IpcError => ({ code, message: error.message, detail: null });
+
+/** Maps whatever the service threw to the contract's error. Messages name rules, never values. */
+export const to_ipc_error = (error: unknown): IpcError => {
+    if (error instanceof ConsoleError) {
+        return { code: error.code, message: error.message, detail: error.detail };
+    }
+    if (error instanceof InvalidRequest) {
+        return error_of("INVALID_REQUEST", error);
+    }
+    if (error instanceof DeviceRefusedError) {
+        return {
+            code: "DEVICE_REFUSED",
+            message: error.message,
+            detail: {
+                kind: "device_refused",
+                stage: error.what,
+                status: error.status,
+                detail_code: error.detail_code,
+                human_detail: error.human_detail
+            }
+        };
+    }
+    if (error instanceof PendingTransactionError) {
+        return {
+            code: "PENDING_TRANSACTION",
+            message: error.message.replace("Re-run with --replace-pending", "Confirm replacing it"),
+            detail: { kind: "pending_transaction", pending_transaction_id_hex: error.pending_transaction_id_hex }
+        };
+    }
+    if (error instanceof VersionMismatchError) {
+        return {
+            code: "VERSION_MISMATCH",
+            message: error.message,
+            detail: { kind: "version_mismatch", device_major: error.device_major, device_minor: error.device_minor }
+        };
+    }
+    const table: [new (...args: never[]) => Error, IpcErrorCode][] = [
+        [NotProductPortError, "NOT_PRODUCT_PORT"],
+        [LinkLostError, "LINK_LOST"],
+        [WrongDeviceKindError, "WRONG_DEVICE_KIND"],
+        [DeviceIdentityError, "DEVICE_IDENTITY"],
+        [ProjectExistsError, "PROJECT_EXISTS"],
+        [ProjectNotFoundError, "PROJECT_NOT_FOUND"],
+        [ProjectFormatError, "PROJECT_INVALID"],
+        [InsideRepositoryError, "INSIDE_REPOSITORY"],
+        [RecordConflictError, "RECORD_CONFLICT"],
+        [MissingSecretError, "PROJECT_INVALID"]
+    ];
+    for (const [type, code] of table) {
+        if (error instanceof type) {
+            return error_of(code, error);
+        }
+    }
+    if (error instanceof SecretBackendUnavailableError) {
+        return error_of(error.kind === "headless-file" ? "NEEDS_MIGRATION" : "SECRET_STORE_UNAVAILABLE", error);
+    }
+    if (error instanceof RangeError) {
+        // The bundle builder's and the project model's bound checks.
+        return error_of("BUNDLE_INVALID", error);
+    }
+    return { code: "INTERNAL", message: error instanceof Error ? error.message : String(error), detail: null };
+};
+
+/** Validates and answers one call. Never throws. */
+export const answer = async <M extends IpcMethod>(
+    service: ConsoleService,
+    method: M,
+    raw: IpcRequest<M> | unknown
+): Promise<IpcMethodResult<M>> => {
+    try {
+        const handler = HANDLERS[method] as Handler<M>;
+        const value = await handler(service, raw);
+        return { ok: true, value };
+    } catch (error: unknown) {
+        return { ok: false, error: to_ipc_error(error) } as IpcMethodResult<M>;
+    }
+};
+
+export interface IpcRegistrar {
+    handle(channel: string, listener: (event: unknown, request: unknown) => Promise<unknown>): void;
+}
+
+export const register_console_ipc = (registrar: IpcRegistrar, service: ConsoleService): void => {
+    for (const method of IPC_METHODS) {
+        registrar.handle(ipc_channel_of(method), (_event, request) => answer(service, method, request));
+    }
+};

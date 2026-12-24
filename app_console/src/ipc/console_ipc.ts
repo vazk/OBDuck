@@ -1,0 +1,447 @@
+// The typed IPC contract between the Console's main process and its renderer.
+//
+// One module, imported by both sides: the main process registers a handler per method, the
+// preload script exposes one bridge function per method, and the renderer calls them. Nothing
+// else crosses the boundary. In particular:
+//
+//   - The renderer has no serial access. It names a device by the opaque `device_handle` a
+//     discovery returned; only the main process knows which port that is and opens it.
+//   - The renderer receives no secret. Every type below is public project data, device
+//     identity, or progress text the session writes, none of which carries a key. A test in
+//     `../main/console_service.test.ts` scans every answer for the project's keys.
+//
+// The channel for a method is `obduck:` followed by its name, so the sandboxed preload script,
+// which cannot `require` this module at runtime, can build the channel from the method name
+// and still have the compiler check both.
+//
+// Every method answers an `IpcResult`: a value, or an `IpcError` whose `code` is one the method
+// declares. Electron flattens a thrown error to its message, so errors travel as data.
+//
+// This module must stay free of Node imports: the renderer bundle includes it.
+
+import type { SecretStoreStatus } from "../main/ipc_channels";
+import type { DeviceRoleName } from "../provisioning/project_store";
+import type { SecretStoreKind } from "../secret_store/project_secrets";
+import type { UsbDeviceGroup } from "../serial/serial_types";
+
+// Type-only re-exports: erased from both bundles, so no Node module reaches the renderer.
+export type { SecretStoreStatus } from "../main/ipc_channels";
+export type { DeviceRoleName } from "../provisioning/project_store";
+export type { SecretStoreKind } from "../secret_store/project_secrets";
+
+export const IPC_CHANNEL_PREFIX = "obduck:";
+
+/** Main-to-renderer events all travel on this one channel. */
+export const CONSOLE_EVENT_CHANNEL = "obduck:event";
+export type ConsoleEventChannel = typeof CONSOLE_EVENT_CHANNEL;
+
+// --- errors -----------------------------------------------------------------------------------
+
+export type IpcErrorCode =
+    /** The request's shape is not the method's. A renderer bug, never an operator error. */
+    | "INVALID_REQUEST"
+    /** The method needs an open project. */
+    | "NO_PROJECT_OPEN"
+    | "PROJECT_EXISTS"
+    | "PROJECT_NOT_FOUND"
+    /** The project file is not one this Console reads. */
+    | "PROJECT_INVALID"
+    /** Project directories may not be inside a git work tree. */
+    | "INSIDE_REPOSITORY"
+    /** The project's keys are in the bench tool's 0600 file; `project_migrate` moves them. */
+    | "NEEDS_MIGRATION"
+    /** The OS refuses to protect keys (for example Linux with no keyring). Nothing may proceed. */
+    | "SECRET_STORE_UNAVAILABLE"
+    /** A name taken, a wrong role, a full roster, a missing record. */
+    | "RECORD_CONFLICT"
+    /** The handle is from an earlier discovery; discover again. */
+    | "UNKNOWN_DEVICE_HANDLE"
+    /** Another operation holds this device. */
+    | "DEVICE_BUSY"
+    /** The port answered as SLCAN: it is the Hub's other interface. */
+    | "NOT_PRODUCT_PORT"
+    /** The port went away or stayed silent. */
+    | "LINK_LOST"
+    /** The device speaks another product-protocol major. */
+    | "VERSION_MISMATCH"
+    /** The device is not the role the operator asked for. */
+    | "WRONG_DEVICE_KIND"
+    /** The device holds an identity this project cannot provision over (another project, or
+     * another record's unit). Re-homing needs the device's factory-reset gesture. */
+    | "DEVICE_IDENTITY"
+    /** Another transaction is pending on the device. Repeat with `replace_pending: true` only
+     * after the operator confirms discarding it (docs/17). */
+    | "PENDING_TRANSACTION"
+    /** The device answered, and the answer is no. */
+    | "DEVICE_REFUSED"
+    /** The bundle builder refused at the desk what the device would refuse at commit. */
+    | "BUNDLE_INVALID"
+    /** The device is not provisioned in the open project, so it has nothing to show. */
+    | "NOT_IN_PROJECT"
+    | "INTERNAL";
+
+export type IpcErrorDetail =
+    | { kind: "device_refused"; stage: string; status: number; detail_code: number; human_detail: string }
+    | { kind: "pending_transaction"; pending_transaction_id_hex: string }
+    | { kind: "version_mismatch"; device_major: number; device_minor: number };
+
+export interface IpcError<Code extends IpcErrorCode = IpcErrorCode> {
+    code: Code;
+    /** For the operator. Never carries a key. */
+    message: string;
+    detail: IpcErrorDetail | null;
+}
+
+export type IpcResult<Value, Code extends IpcErrorCode = IpcErrorCode> =
+    | { ok: true; value: Value }
+    | { ok: false; error: IpcError<Code> };
+
+// --- public project data ---------------------------------------------------------------------
+
+export interface DeviceSummary {
+    name: string;
+    role: DeviceRoleName;
+    device_id_hex: string;
+    factory_mac_hex: string | null;
+    hardware: string | null;
+    /** A Gauge's, 0x20 to 0x3F (D-084). Null for the Hub and a Bridge. */
+    logical_address: number | null;
+    provisioned_revision: number | null;
+    /** The device needs a USB provisioning to hold what the project now says. */
+    needs_provisioning: boolean;
+    /** A Gauge's: whether the Hub's roster lists it (it does once its MAC is known). */
+    in_hub_roster: boolean;
+    /** A transaction the Console wrote down and has not seen finish. */
+    pending_transaction_id_hex: string | null;
+}
+
+export interface ProjectSummary {
+    directory: string;
+    name: string;
+    project_id_hex: string;
+    /** D-084: the Console's `sender_id`. */
+    console_id_hex: string;
+    project_revision: number;
+    /** Reserved at creation, before the Hub is attached (docs/17). */
+    hub_device_id_hex: string;
+    espnow_channel: number;
+    secret_store_kind: SecretStoreKind;
+    /** Which store answered, for diagnostics. */
+    secret_store_backend: string;
+    /** The canonical dictionary the Console provisions and decodes with. */
+    dictionary: { name: string; sha256_hex: string };
+    devices: DeviceSummary[];
+}
+
+// --- devices ---------------------------------------------------------------------------------
+
+export type ProvisioningStateName = "factory" | "provisioned" | "pending-transaction" | "unknown";
+
+/** What a device's Hello said, as public data. */
+export interface DeviceHello {
+    role: DeviceRoleName | null;
+    device_kind: number;
+    hardware: string;
+    firmware: string;
+    provisioning_state: ProvisioningStateName;
+    factory_mac_hex: string;
+    /** Empty on a factory device. */
+    device_id_hex: string;
+    project_id_hex: string;
+    project_revision: number;
+    pending_transaction_id_hex: string;
+    max_bundle_bytes: number | null;
+}
+
+export interface ProtocolCompatibility {
+    compatible: boolean;
+    console_major: number;
+    console_minor: number;
+    /** The device's, when it said: from its Hello's range, or from a refusal under another major. */
+    device_major: number | null;
+    device_minor: number | null;
+}
+
+/**
+ * How the device relates to the open project:
+ *   factory        no stable ID yet; any record may be provisioned onto it.
+ *   this_project   provisioned in the open project as `record_name`.
+ *   other_project  provisioned in another project; re-homing needs its factory-reset gesture.
+ *   no_project     no project is open, so nothing can be said.
+ */
+export type ProjectRelation = "factory" | "this_project" | "other_project" | "no_project";
+
+export interface DiscoveredDevice {
+    /** Opaque, valid until the next discovery. The only way the renderer names a device. */
+    device_handle: string;
+    usb: {
+        device_key: string;
+        vendor_id: string | null;
+        product_id: string | null;
+        serial_number: string | null;
+        /** False: the device cannot be recognised after a replug into another port. Show it. */
+        has_stable_key: boolean;
+        /** The interface that answered Hello, for display only. */
+        port_path: string | null;
+    };
+    /**
+     * product        an interface answered Hello: `hello` is set.
+     * incompatible   it answered under another product-protocol major.
+     * slcan_only     only the Hub's SLCAN interface answered; no product interface found.
+     * silent         no interface answered.
+     * not_probed     not an Espressif vendor ID and `include_unknown_vendors` was off, or the
+     *                device is busy with another operation (`busy` says which).
+     */
+    identification: "product" | "incompatible" | "slcan_only" | "silent" | "not_probed";
+    busy: boolean;
+    hello: DeviceHello | null;
+    compatibility: ProtocolCompatibility | null;
+    relation: ProjectRelation;
+    /** The record this device is, when `relation` is `this_project`. */
+    record_name: string | null;
+}
+
+// --- requests and answers --------------------------------------------------------------------
+
+export interface ProjectCreateRequest {
+    directory: string;
+    name: string;
+    espnow_channel: number;
+}
+
+export interface ProjectOpenRequest {
+    directory: string;
+}
+
+export interface ProjectMigrateRequest {
+    directory: string;
+}
+
+export interface ProjectMigrateResponse {
+    keys_moved: number;
+    from_version: number;
+    project: ProjectSummary;
+}
+
+export interface ChooseDirectoryRequest {
+    purpose: "create" | "open";
+}
+
+export interface DeviceNameRequest {
+    name: string;
+}
+
+export interface DiscoverRequest {
+    /** Probe devices whose USB vendor is not Espressif's too. Off by default: probing writes
+     * bytes, and an unknown serial device deserves not to receive them. */
+    include_unknown_vendors: boolean;
+}
+
+export interface ProvisionRequest {
+    device_handle: string;
+    role: DeviceRoleName;
+    /** The record's name; ignored for the Hub, whose record is bound to the reserved ID. A
+     * factory Gauge or Bridge under a new name becomes a new record. */
+    name: string;
+    /** Only after the operator confirmed discarding another pending transaction. */
+    replace_pending: boolean;
+}
+
+export interface ProvisionResponse {
+    device: DeviceSummary;
+    revision: number;
+    resumed: boolean;
+    reconnects: number;
+    project: ProjectSummary;
+}
+
+export interface LiveStartRequest {
+    device_handle: string;
+    requested_hz: number;
+}
+
+export interface LiveStartResponse {
+    /** Names this live view in the events it sends. */
+    live_id: string;
+}
+
+export interface LiveStopRequest {
+    live_id: string;
+}
+
+export type EmptyRequest = Record<string, never>;
+
+/** Every method: its request, its answer, and the error codes it may return. */
+export interface IpcMethods {
+    choose_directory: { request: ChooseDirectoryRequest; response: string | null; errors: "INVALID_REQUEST" | "INTERNAL" };
+    project_create: {
+        request: ProjectCreateRequest;
+        response: ProjectSummary;
+        errors:
+            | "INVALID_REQUEST"
+            | "PROJECT_EXISTS"
+            | "INSIDE_REPOSITORY"
+            | "SECRET_STORE_UNAVAILABLE"
+            | "INTERNAL";
+    };
+    project_open: {
+        request: ProjectOpenRequest;
+        response: ProjectSummary;
+        errors:
+            | "INVALID_REQUEST"
+            | "PROJECT_NOT_FOUND"
+            | "PROJECT_INVALID"
+            | "INSIDE_REPOSITORY"
+            | "NEEDS_MIGRATION"
+            | "SECRET_STORE_UNAVAILABLE"
+            | "INTERNAL";
+    };
+    /** Moves a bench project's keys out of its 0600 file into the OS store, then opens it. */
+    project_migrate: {
+        request: ProjectMigrateRequest;
+        response: ProjectMigrateResponse;
+        errors: "INVALID_REQUEST" | "PROJECT_NOT_FOUND" | "PROJECT_INVALID" | "INSIDE_REPOSITORY" | "SECRET_STORE_UNAVAILABLE" | "INTERNAL";
+    };
+    project_close: { request: EmptyRequest; response: null; errors: "INVALID_REQUEST" | "INTERNAL" };
+    /** The open project, or null. */
+    project_get: { request: EmptyRequest; response: ProjectSummary | null; errors: "INVALID_REQUEST" | "INTERNAL" };
+    /** Adds a Gauge record (new ID, pair root, address); bumps the revision. */
+    project_add_gauge: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
+    /** Adds a Bridge record; the revision stays (D-069). */
+    project_add_bridge: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
+    /** A new unit in a Gauge's place: new ID, root and address; bumps the revision. */
+    project_replace_gauge: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
+    /** Removes a Gauge or Bridge, rotates the broadcast key; bumps the revision. */
+    project_remove_device: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
+    /** Enumerates USB devices and identifies each by probing (SLCAN query, then Hello), never by port order. */
+    devices_discover: { request: DiscoverRequest; response: DiscoveredDevice[]; errors: "INVALID_REQUEST" | "INTERNAL" };
+    device_provision: {
+        request: ProvisionRequest;
+        response: ProvisionResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "UNKNOWN_DEVICE_HANDLE"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "WRONG_DEVICE_KIND"
+            | "DEVICE_IDENTITY"
+            | "PENDING_TRANSACTION"
+            | "DEVICE_REFUSED"
+            | "BUNDLE_INVALID"
+            | "RECORD_CONFLICT"
+            | "INTERNAL";
+    };
+    live_start: {
+        request: LiveStartRequest;
+        response: LiveStartResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "UNKNOWN_DEVICE_HANDLE"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "NOT_IN_PROJECT"
+            | "DEVICE_REFUSED"
+            | "INTERNAL";
+    };
+    live_stop: { request: LiveStopRequest; response: null; errors: "INVALID_REQUEST" | "INTERNAL" };
+}
+
+export type IpcMethod = keyof IpcMethods;
+export type IpcRequest<M extends IpcMethod> = IpcMethods[M]["request"];
+export type IpcResponse<M extends IpcMethod> = IpcMethods[M]["response"];
+export type IpcMethodErrors<M extends IpcMethod> = IpcMethods[M]["errors"];
+export type IpcMethodResult<M extends IpcMethod> = IpcResult<IpcResponse<M>, IpcMethodErrors<M>>;
+
+export const ipc_channel_of = (method: IpcMethod): string => `${IPC_CHANNEL_PREFIX}${method}`;
+
+/** Every method, once. The compiler checks the list against `IpcMethods` both ways. */
+export const IPC_METHODS = [
+    "choose_directory",
+    "project_create",
+    "project_open",
+    "project_migrate",
+    "project_close",
+    "project_get",
+    "project_add_gauge",
+    "project_add_bridge",
+    "project_replace_gauge",
+    "project_remove_device",
+    "devices_discover",
+    "device_provision",
+    "live_start",
+    "live_stop"
+] as const satisfies readonly IpcMethod[];
+
+type UnlistedMethod = Exclude<IpcMethod, (typeof IPC_METHODS)[number]>;
+// Fails to compile when a method is added to `IpcMethods` without being listed above.
+export const IPC_METHODS_ARE_COMPLETE: [UnlistedMethod] extends [never] ? true : never = true;
+
+// --- events ----------------------------------------------------------------------------------
+
+/** One group's freshness and its members, as the device judged them (invariant 2). */
+export interface LiveGroup {
+    group_index: number;
+    name: string;
+    /** The Hub's age, ms; null when the group was never heard. */
+    age_ms: number | null;
+    stale: boolean;
+    signals: { slot: number; name: string; unit: string; valid: boolean; value: number | null }[];
+}
+
+export interface LiveTelemetry {
+    /** The Hub's monotonic time, microseconds. Times and ages are the Hub's (D-069). */
+    monotonic_us: number;
+    sequence: number;
+    /** Events the device coalesced since the last one it sent (latest wins). */
+    dropped_since_last: number;
+    /** Events the main process coalesced because the renderer had not taken the last one. */
+    coalesced_in_console: number;
+    groups: LiveGroup[];
+}
+
+/**
+ * connecting     opening and subscribing.
+ * live           subscribed; telemetry events follow.
+ * reconnecting   the link went away; the main process keeps trying until stopped.
+ * stopped        stopped by `live_stop` or a project close.
+ * failed         gave up, with `message`, for a reason a retry cannot fix (another
+ *                dictionary, another project, another protocol major).
+ */
+export type LiveState = "connecting" | "live" | "reconnecting" | "stopped" | "failed";
+
+export type ConsoleEvent =
+    | { type: "provision_progress"; device_handle: string; line: string }
+    | {
+          type: "live_state";
+          live_id: string;
+          state: LiveState;
+          message: string | null;
+          /** The dictionary values are named by (invariant 1). */
+          dictionary: { name: string; sha256_hex: string };
+          granted_hz: number | null;
+      }
+    | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry };
+
+// --- the preload bridge ----------------------------------------------------------------------
+
+export type ConsoleApi = {
+    [M in IpcMethod]: (request: IpcRequest<M>) => Promise<IpcMethodResult<M>>;
+};
+
+/** What `window.obduck_console` is. */
+export interface ConsoleBridge {
+    /** W0's two adapters, kept for the existing renderer. They reject on failure. */
+    list_usb_devices: () => Promise<UsbDeviceGroup[]>;
+    secret_store_status: () => Promise<SecretStoreStatus>;
+    /** Every typed method. */
+    api: ConsoleApi;
+    /** Subscribes to main-process events; returns the unsubscribe function. */
+    on_event: (listener: (event: ConsoleEvent) => void) => () => void;
+    host_versions: { platform: string; electron: string; chrome: string; node: string };
+}
