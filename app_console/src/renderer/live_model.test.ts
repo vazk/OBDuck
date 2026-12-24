@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConsoleEvent, LiveGroup, LiveState, LiveTelemetry } from "../ipc/console_ipc";
-import { apply_live_event, begin_live, LIVE_SILENCE_FLOOR_MS, live_display, NO_DATA, values_expire_at_ms } from "./live_model";
+import { apply_live_event, begin_live, LIVE_SILENCE_FLOOR_MS, live_display, live_silence_limit_ms, NO_DATA, values_expire_at_ms } from "./live_model";
 import type { LiveViewState } from "./live_model";
 
 const DICTIONARY = { name: "obduck/sigdict-canonical/v1", sha256_hex: "5a".repeat(32) };
@@ -11,13 +11,13 @@ const DICTIONARY = { name: "obduck/sigdict-canonical/v1", sha256_hex: "5a".repea
 /** The renderer's clock when the test's events arrive. */
 const T0 = 10_000;
 
-const state_event = (live_id: string, state: LiveState, message: string | null = null): ConsoleEvent => ({
+const state_event = (live_id: string, state: LiveState, message: string | null = null, granted_hz = 10): ConsoleEvent => ({
     type: "live_state",
     live_id,
     state,
     message,
     dictionary: DICTIONARY,
-    granted_hz: state === "live" ? 10 : null
+    granted_hz: state === "live" ? granted_hz : null
 });
 
 const group = (name: string, index: number, stale: boolean, value: number | null, valid = true, max_age_ms = 2000): LiveGroup => ({
@@ -43,10 +43,10 @@ const telemetry_event = (live_id: string, telemetry: Partial<LiveTelemetry>): Co
     }
 });
 
-const running = (): LiveViewState => {
-    const started = { ...begin_live("usb-1", "Hub", 10), live_id: "live-1" };
+const running = (granted_hz = 10): LiveViewState => {
+    const started = { ...begin_live("usb-1", "Hub", granted_hz), live_id: "live-1" };
     const connecting = apply_live_event(started, state_event("live-1", "connecting"), T0);
-    return apply_live_event(connecting, state_event("live-1", "live"), T0);
+    return apply_live_event(connecting, state_event("live-1", "live", null, granted_hz), T0);
 };
 
 const values = (state: LiveViewState, now_ms = T0): string[] =>
@@ -65,11 +65,19 @@ describe("live values", () => {
     });
 
     it("shows an invalid or null signal as no data, and a group never heard as such", () => {
+        // A group with no age is never heard, so its value is no data even when it is not marked
+        // stale; one whose max age the dictionary does not name can never be aged, so neither.
         const state = apply_live_event(running(), telemetry_event("live-1", {
-            groups: [group("a", 0, false, 12, false), group("b", 1, false, null), { ...group("c", 2, false, 4), age_ms: null }]
+            groups: [
+                group("a", 0, false, 12, false),
+                group("b", 1, false, null),
+                { ...group("c", 2, false, 4), age_ms: null },
+                { ...group("d", 3, false, 5), max_age_ms: null }
+            ]
         }), T0);
-        expect(values(state)).toEqual([NO_DATA, NO_DATA, "4"]);
+        expect(values(state)).toEqual([NO_DATA, NO_DATA, NO_DATA, NO_DATA]);
         expect(live_display(state, T0).groups[2]?.freshness).toBe("never heard");
+        expect(values_expire_at_ms(state, T0)).toBe(T0 + LIVE_SILENCE_FLOOR_MS);
     });
 
     it("forgets the last values across a reconnect: once live again, nothing shows until a new event", () => {
@@ -134,6 +142,25 @@ describe("live values", () => {
 
         state = apply_live_event(state, telemetry_event("live-1", { sequence: 2, groups: [group("polled_obd", 1, false, 92, true, 5000)] }), T0 + 900);
         expect(values(state, T0 + 900)).toEqual(["92"]);
+    });
+
+    it("scales the silence limit with the granted rate: max(500, 2.5 periods) (D-087)", () => {
+        expect(live_silence_limit_ms(50)).toBe(500);
+        expect(live_silence_limit_ms(10)).toBe(500);
+        expect(live_silence_limit_ms(2)).toBe(1250);
+        expect(live_silence_limit_ms(1)).toBe(2500);
+        expect(live_silence_limit_ms(null)).toBe(500);
+
+        // At 1 Hz the next event is due a second after the last, so 600 ms of quiet is normal.
+        const state = apply_live_event(running(1), telemetry_event("live-1", {
+            groups: [group("polled_obd", 1, false, 91, true, 5000)]
+        }), T0);
+        expect(values(state, T0 + 600)).toEqual(["91"]);
+        expect(values(state, T0 + 2500)).toEqual(["91"]);
+        expect(values_expire_at_ms(state, T0)).toBe(T0 + 2500);
+        const silent = live_display(state, T0 + 2501);
+        expect(silent.showing_values).toBe(false);
+        expect(silent.explanation).toContain("No event for more than 2500 ms");
     });
 });
 

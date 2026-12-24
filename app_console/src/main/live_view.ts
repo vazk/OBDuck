@@ -18,7 +18,9 @@
 // connect, and resubscribes, because a subscription belongs to the connection it was made on.
 //
 // A group the device marks stale shows every member as no data, never some members a value
-// (D-084 (2)), whatever an individual signal's `valid` says.
+// (D-084 (2)), whatever an individual signal's `valid` says. An event waits here up to the flush
+// interval, so each is stamped when offered and the time it waited is added to every age the
+// device sent: the window then ages the group from an age that was true when it was forwarded.
 //
 // The project's dictionary labels the values only where the device proves it holds that one, as
 // `provision_cli watch` does (`telemetry_view.ts`): a subscribe answer naming another hash is
@@ -36,15 +38,18 @@ import { AGE_UNKNOWN } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
 import { ConnectionClosedError } from "./device_connection";
 
-/** Names every group and signal in one event from the dictionary it was checked against. */
-export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabels, coalesced: number): LiveTelemetry => {
+/**
+ * Names every group and signal in one event from the dictionary it was checked against.
+ * `held_ms` is how long the event waited in the main process; it is added to every known age.
+ */
+export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabels, coalesced: number, held_ms = 0): LiveTelemetry => {
     const groups: LiveGroup[] = event.ages.map((age) => {
         const never_heard = age.age_ms >= AGE_UNKNOWN;
         const stale = age.stale || never_heard;
         return {
             group_index: age.acquisition_group,
             name: labels.groups[age.acquisition_group] ?? `group ${String(age.acquisition_group)}`,
-            age_ms: never_heard ? null : age.age_ms,
+            age_ms: never_heard ? null : age.age_ms + held_ms,
             max_age_ms: labels.group_max_age_ms[age.acquisition_group] ?? null,
             stale,
             signals: event.signals
@@ -95,6 +100,8 @@ export interface LiveViewOptions {
     check_device: (session: LiveSession) => Promise<void>;
     flush_interval_ms: number;
     reconnect_delay_ms: number;
+    /** The main process's monotonic clock, ms; `performance.now()` unless a test gives one. */
+    now_ms?: () => number;
 }
 
 /** The device named another dictionary than the one this view decodes with (invariant 1). */
@@ -110,12 +117,18 @@ export class LiveView {
     #stopped = false;
     #granted_hz: number | null = null;
     #pending: TelemetryEvent | null = null;
+    /** When `#pending` was offered, on `#now_ms()`. */
+    #pending_at_ms = 0;
     #coalesced = 0;
     #flush_timer: ReturnType<typeof setTimeout> | null = null;
     #reconnecting = false;
 
     constructor(options: LiveViewOptions) {
         this.#options = options;
+    }
+
+    #now_ms(): number {
+        return this.#options.now_ms === undefined ? performance.now() : this.#options.now_ms();
     }
 
     get live_id(): string {
@@ -242,6 +255,7 @@ export class LiveView {
             this.#coalesced += 1;
         }
         this.#pending = event;
+        this.#pending_at_ms = this.#now_ms();
         if (this.#flush_timer === null) {
             this.#flush_timer = setTimeout(() => {
                 this.#flush();
@@ -258,10 +272,11 @@ export class LiveView {
         this.#pending = null;
         const coalesced = this.#coalesced;
         this.#coalesced = 0;
+        const held_ms = Math.max(0, Math.round(this.#now_ms() - this.#pending_at_ms));
         this.#options.emit({
             type: "live_telemetry",
             live_id: this.#options.live_id,
-            telemetry: decode_live_event(event, this.#options.labels, coalesced)
+            telemetry: decode_live_event(event, this.#options.labels, coalesced, held_ms)
         });
     }
 

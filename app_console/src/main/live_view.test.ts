@@ -12,7 +12,7 @@ import { PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
 import { read_dictionary_labels } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
 import { DictionaryMismatchError, LiveView } from "./live_view";
-import type { LiveSession } from "./live_view";
+import type { LiveSession, LiveViewOptions } from "./live_view";
 
 const DICTIONARY_PATH = resolve(__dirname, "../../../schema/generated/sigdict_canonical_v1.txt");
 
@@ -122,7 +122,9 @@ const wait_for = async (predicate: () => boolean, what: string): Promise<void> =
     }
 };
 
-const setup = async (): Promise<{ labels: DictionaryLabels; session: ScriptedSession; view: LiveView; events: ConsoleEvent[] }> => {
+const setup = async (
+    change: Partial<LiveViewOptions> = {}
+): Promise<{ labels: DictionaryLabels; session: ScriptedSession; view: LiveView; events: ConsoleEvent[] }> => {
     const labels = read_dictionary_labels(Uint8Array.from(await readFile(DICTIONARY_PATH)));
     const session = new ScriptedSession(labels.identity);
     const events: ConsoleEvent[] = [];
@@ -136,7 +138,8 @@ const setup = async (): Promise<{ labels: DictionaryLabels; session: ScriptedSes
         },
         check_device: () => Promise.resolve(),
         flush_interval_ms: 5,
-        reconnect_delay_ms: 5
+        reconnect_delay_ms: 5,
+        ...change
     });
     return { labels, session, view, events };
 };
@@ -192,6 +195,52 @@ describe("the dictionary a live view accepts values under (invariant 1)", () => 
         const forwarded = events.find((event) => event.type === "live_telemetry");
         const groups = forwarded?.type === "live_telemetry" ? forwarded.telemetry.groups : [];
         expect(groups.map((group) => [group.name, group.max_age_ms])).toEqual([["passive_engine", 200], ["polled_obd", 1500]]);
+    });
+});
+
+describe("the time an event waits in the main process", () => {
+    it("is added to every group age the device sent, and a group never heard stays so", async () => {
+        let clock = 1000;
+        const { labels, session, view, events } = await setup({ now_ms: () => clock });
+        await view.start();
+        session.telemetry?.({
+            ...event_under(labels.identity, 1),
+            ages: [{ acquisition_group: 0, age_ms: 20, stale: false }, { acquisition_group: 2, age_ms: 0xffffffff, stale: true }]
+        });
+        // Held 40 ms on the main process's clock before the flush forwards it.
+        clock = 1040;
+        await wait_for(() => events.some((event) => event.type === "live_telemetry"), "telemetry");
+        const forwarded = events.find((event) => event.type === "live_telemetry");
+        const groups = forwarded?.type === "live_telemetry" ? forwarded.telemetry.groups : [];
+        expect(groups.map((group) => group.age_ms)).toEqual([60, null]);
+    });
+
+    it("is measured from the latest event offered, not the first one it replaced", async () => {
+        let clock = 1000;
+        const { labels, session, view, events } = await setup({ now_ms: () => clock });
+        await view.start();
+        session.telemetry?.(event_under(labels.identity, 1));
+        clock = 1030;
+        session.telemetry?.(event_under(labels.identity, 2));
+        clock = 1035;
+        await wait_for(() => events.some((event) => event.type === "live_telemetry"), "telemetry");
+        const forwarded = events.find((event) => event.type === "live_telemetry");
+        expect(forwarded?.type === "live_telemetry" ? forwarded.telemetry.groups[0]?.age_ms : null).toBe(25);
+    });
+});
+
+describe("a stop during the first subscribe", () => {
+    it("sends no SubscribeTelemetry when the stop comes while the device is being checked", async () => {
+        let stop: (() => Promise<void>) | null = null;
+        const { session, view, events } = await setup({
+            check_device: async () => {
+                await stop?.();
+            }
+        });
+        stop = () => view.stop();
+        await view.start();
+        expect(session.subscribes).toBe(0);
+        expect(states(events)).toEqual(["connecting", "stopped"]);
     });
 });
 

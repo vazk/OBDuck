@@ -12,8 +12,12 @@
 //   - every group ages on the renderer's clock from the last event: its age is the event's
 //     `age_ms` plus the time since the event arrived, and past the group's max age (its
 //     strictest member's `max_age_ms`, D-084 (2)) it shows no data until a fresher event;
-//   - once no event has arrived for more than LIVE_SILENCE_FLOOR_MS, no value is shown at all,
-//     whatever the dictionary allows: the firmware's Hub-silence rule (`rt_receiver`);
+//   - a group with no age (never heard), or whose max age the dictionary does not name, shows
+//     no data: it cannot be aged, so it is never shown as current;
+//   - once no event has arrived for longer than the silence limit, max(LIVE_SILENCE_FLOOR_MS,
+//     2.5 periods of the granted rate) (D-087), no value is shown at all, whatever the
+//     dictionary allows: the firmware's Hub-silence rule (`rt_receiver`), widened so a slow
+//     subscription's normal gap between events is not taken for silence;
 //   - an event that names another dictionary than the view's shows no value.
 //
 // The dictionary the values are named by is shown with its full hash (invariant 1), beside the
@@ -28,8 +32,17 @@ import type { Tone } from "./device_view";
 
 export type LivePhase = "starting" | LiveState;
 
-/** After this long with no event, ms, no value is shown, as the Gauge's 500 ms Hub-silence rule. */
+/** The silence limit's floor, ms: the Gauge's 500 ms Hub-silence rule. */
 export const LIVE_SILENCE_FLOOR_MS = 500;
+
+/** Event periods the silence limit allows at the granted rate (D-087). */
+const LIVE_SILENCE_PERIODS = 2.5;
+
+/** After this long with no event, ms, no value is shown: max(500, 2.5 × 1000 / granted Hz) (D-087). */
+export const live_silence_limit_ms = (granted_hz: number | null): number =>
+    granted_hz === null || granted_hz <= 0
+        ? LIVE_SILENCE_FLOOR_MS
+        : Math.max(LIVE_SILENCE_FLOOR_MS, (LIVE_SILENCE_PERIODS * 1000) / granted_hz);
 
 export interface LiveViewState {
     /** Null until `live_start` answers. */
@@ -121,7 +134,7 @@ export const values_expire_at_ms = (state: LiveViewState, now_ms: number): numbe
     if (!live_display(state, now_ms).showing_values || arrived_at === null || state.telemetry === null) {
         return null;
     }
-    let first = arrived_at + LIVE_SILENCE_FLOOR_MS;
+    let first = arrived_at + live_silence_limit_ms(state.granted_hz);
     for (const group of state.telemetry.groups) {
         const age = age_now_ms(group.age_ms, arrived_at, now_ms);
         if (group.stale || age === null || group.max_age_ms === null || age > group.max_age_ms) {
@@ -160,7 +173,7 @@ export interface LiveDisplay {
     rate_text: string;
     backpressure_text: string;
     /** Whether values may be shown at all: only while live, under the view's dictionary, and
-     * within LIVE_SILENCE_FLOOR_MS of the last event. Each group is also judged by its own age. */
+     * within the silence limit of the last event. Each group is also judged by its own age. */
     showing_values: boolean;
     groups: LiveGroupRow[];
 }
@@ -198,18 +211,21 @@ export const live_display = (state: LiveViewState, now_ms: number): LiveDisplay 
     const dictionary = state.dictionary;
     const proven = telemetry !== null && dictionary !== null && telemetry.dictionary_sha256_hex === dictionary.sha256_hex;
     const arrived_at = state.telemetry_at_ms;
-    const silent = arrived_at === null || now_ms - arrived_at > LIVE_SILENCE_FLOOR_MS;
+    const silence_limit_ms = live_silence_limit_ms(state.granted_hz);
+    const silent = arrived_at === null || now_ms - arrived_at > silence_limit_ms;
     const showing_values = state.phase === "live" && proven && !silent;
     const groups: LiveGroupRow[] = (telemetry?.groups ?? []).map((group) => {
         // D-084 (2): the device's `stale`, or older now than the group's strictest member allows.
         const age = arrived_at === null ? group.age_ms : age_now_ms(group.age_ms, arrived_at, now_ms);
         const stale = group.stale || (age !== null && group.max_age_ms !== null && age > group.max_age_ms);
+        // No age, or no max age to judge one by: never shown as current.
+        const ageable = age !== null && group.max_age_ms !== null;
         return {
             name: group.name,
             stale,
             freshness: freshness_of(age, stale),
             signals: group.signals.map((signal) => {
-                const shown = showing_values && !stale && signal.valid && signal.value !== null;
+                const shown = showing_values && ageable && !stale && signal.valid && signal.value !== null;
                 return {
                     slot: signal.slot,
                     name: signal.name,
@@ -223,7 +239,7 @@ export const live_display = (state: LiveViewState, now_ms: number): LiveDisplay 
 
     let explanation = state.message === null ? phase.explanation : `${phase.explanation} ${state.message}`;
     if (state.phase === "live" && telemetry !== null && proven && silent) {
-        explanation = `${explanation} No event for more than ${String(LIVE_SILENCE_FLOOR_MS)} ms: values are hidden until the next one.`;
+        explanation = `${explanation} No event for more than ${String(silence_limit_ms)} ms: values are hidden until the next one.`;
     }
 
     let event_dictionary_text: string;
