@@ -82,7 +82,9 @@ Date of this record: 2026-12-23. `main` is at `6c1a5db` or later, and nothing is
 - **D-085:** a commit whose staged bytes fail verification drops staging. A commit refused
   before they are examined, or a refused chunk, leaves staging as it was.
 
-**The next decision is D-086.**
+- **D-086:** the final review's seven answers: replace rotates the broadcast key, a binding is scoped to the Hub's epoch, pre-D-084 bundles refused, the Hub's USB telemetry blanks a stale group, re-homing refused on the device, a MAC entering the roster bumps the revision, duplicate MACs refused.
+
+**The next decision is D-087.**
 
 ## Nothing is in flight
 
@@ -206,14 +208,9 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    - **Console gaps the runner found,** none of which a G2 case pins:
      - another Console's pending transaction: the session waits for the operator to confirm,
        where the corpus expected an unprompted abort and begin. That needs a decision;
-     - nothing resubscribes after a reconnect, because step 6 is not built;
      - the session always sends 1024-byte chunks, ignoring a smaller advertised limit;
      - after a timeout in a live-view call, the session can send nothing more on that
-       connection;
-     - a missing major version shows as a timeout;
-     - `format_event` prints a valid value inside a stale group, against D-084;
-     - `provision_cli` reuses a transaction ID after a refused commit.
-   - **No sanitizer build in CI.** The audit round's undefined behaviour showed only under one.
+       connection.
 
    **Steps 6 and 7's Console is built on the host** (`a8a09e2`, `6c1a5db`): the renderer's three
    tabs, the wizard, the live view and a Hub command pane, all over the typed IPC. Neither has run
@@ -298,8 +295,10 @@ Read this before reporting anything as working.
   native LMK peers, and the Hub's roster over the air are unproven.
 - **A migrated project** cannot be opened by `provision_cli`, because plain Node has no OS
   store. Keep the bench project at `~/.obduck/bench` headless while the CLI drives it.
-- **Class 9** runs on the host only. The Hub does not answer ctl yet (WP4), so the runner's radio
-  steps use a status provider of its own, reporting what the USB GetStatus reports.
+- **Class 9** runs on the host only.
+- **Since the final review's fix round** (D-086), see the notes for what each fix proves. Still
+  unproven by any test: the sdkconfig actually in a flashed image (checked only from the
+  generated header), and the Console against real devices.
 - **The bench's ctl roles** are host-tested against a model of ESP-NOW's native peer table, not
   against ESP-NOW. On a board, nothing has yet shown the runner's wakeups, `set_pmk()`, the
   window of 4 against the driver's queue, the runner's stack, or the heap left for Wi-Fi.
@@ -322,8 +321,8 @@ Read this before reporting anything as working.
 - **Provisioning** has run once per board. Not observed: a power cut during a real flash write,
   staging resumed across a real reboot, and CAN staying quiet during provisioning, which ran with
   no bus attached.
-- **Stored keys.** Neither the Hub nor the Gauge yet uses the keys it stores for the radio
-  toward the other; that is step 5.
+- **Stored keys.** The Hub and the Gauge use their stored keys for the radio on the host since
+  WP4; never yet over the air.
 - **The key search** knows only the keys on the laptop that runs it: the Console's secrets files
   under `~/.obduck`. A clean clone has none, so there it checks for PEM keys and the vectors'
   keys only. It skips test-vector keys whose bytes step by a constant, such as all `0xFF`,

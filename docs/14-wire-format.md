@@ -224,7 +224,9 @@ Hub IDs. A revision lower than the Gauge's own is stale and dropped. An unexpect
 hash marks the Gauge out of sync and requests reprovisioning rather than rendering data under
 the wrong contract. A higher revision is the same Hub after a roster change, such as another
 Gauge added, and joins like its own (D-084). With an acceptable revision and the expected hash,
-it may temporarily install that observed MAC with the derived LMK. It commits or replaces the peer binding only after a
+it may temporarily install that observed MAC with the derived LMK. A binding holds for the
+beacon's Hub epoch only: RT under another epoch drops the receiver's values and shows no data
+until a ProjectBeacon of the new epoch binds again (D-086). It commits or replaces the peer binding only after a
 pairwise application-authenticated `GetStatus` response proves possession of the A/C
 directional key. A pending candidate never evicts an already verified peer before that proof.
 Therefore the group beacon discovers a candidate; it is not by itself proof that the sender

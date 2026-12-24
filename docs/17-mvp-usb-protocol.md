@@ -266,7 +266,11 @@ a rollback, carries exactly its role's sections, holds only non-zero 32-byte key
 dictionary that parses. Roster IDs must be unique and must not repeat the Hub's own. A Gauge's
 own logical address and every roster entry's are from `0x20` to `0x3F`, unique within the
 roster, and a Hub's or a Bridge's own address is 0; a fault is `ADDRESS_INVALID`, a repeated
-roster address `ADDRESS_CONFLICT` (D-084).
+roster address `ADDRESS_CONFLICT` (D-084). Two roster entries may not share a factory MAC
+(`MAC_CONFLICT`). A device holding an active configuration refuses a bundle of another project,
+`WRONG_TARGET`, at `BeginProvision` and at commit: re-homing needs the recovery gesture. A stored
+bundle that breaks these rules, such as one from before D-084, faults the device at boot until it
+is provisioned again (D-086).
 
 A content refusal carries detail code `BUNDLE_CONTENT_INVALID`, and `human_detail` names the
 rule that failed. An acceptable bundle that could not be persisted carries
@@ -295,7 +299,7 @@ device has none until this commit, and adopts that one from the moment the commi
    request names a size or digest the manifest does not declare) leaves staging as it was. A
    commit whose staged bytes fail verification (their SHA-256 is not the manifest's, the bundle
    breaks a rule above, or it cannot be stored) drops staging, and the Console starts again with
-   a new `BeginProvision` (D-085).
+   a new `BeginProvision` (D-085). A refused chunk leaves staging as it was.
 6. If reboot is required, it occurs only after the commit response has entered the USB
    transmit queue. Reconnecting `Hello` proves which revision became active.
 
@@ -323,7 +327,9 @@ current state. The Console resubscribes after reconnect—there is no replay of 
 telemetry.
 
 The Hub serves the event from its own RT: the values it publishes, the time on its own clock,
-and each group's age from its acquisition.
+and each group's age from its acquisition. A signal is valid only while its acquisition group
+is fresh; a stale group's members are all invalid together, from the Hub as from the Bridge
+(D-084, D-086).
 
 A receive-only Bridge serves the same `SubscribeTelemetry` and `TelemetryEvent` from the Hub's
 radio broadcast. It carries the Hub's acquisition times and ages unchanged, reports a group it

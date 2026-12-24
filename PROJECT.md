@@ -344,9 +344,10 @@ Rules that hold across every phase. Breaking one is a bug regardless of what it 
 | [`docs/01-feasibility.md`](docs/01-feasibility.md) | Risk register |
 | [`README.md`](README.md) | Index of all documents |
 
-**Status:** implementation, mid-MVP. Both firmware applications build for esp32s3 and the
-host test suite, the schema toolchain and the Console all run in CI. **Nothing has run on
-hardware**; no ESP32 board has been attached at any point.
+**Status:** implementation, mid-MVP. The Hub, Gauge and receive-only Bridge firmware build for
+esp32s3, and the host test suite, the schema toolchain and the Console run in `make ci`. The Hub
+has received CAN on the car, and the Gauge, Bridge and the protocol bench have run on bench
+boards; most of steps 5 to 7 is tested on the host only.
 [`rollout/HANDOVER.md`](rollout/HANDOVER.md) is the status record and says what is built, what
 no test proves, and what blocks the next step. Build order is in
 [`docs/12-system-overview.md`](docs/12-system-overview.md) §7. The first vehicle is fixed as

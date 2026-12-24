@@ -2444,3 +2444,40 @@ names a size or digest the manifest does not declare. A refused chunk leaves sta
 `schema/testvectors/usb_exchanges_v1.json`, `bad_sha256` refuses a commit naming the wrong digest,
 which keeps staging, and then a commit naming the manifest's digest, which drops it. Reading R1
 now covers refused chunks only.
+
+## D-086 — Seven answers to the final review of the step 5 to 7 work
+
+An extra-high-effort review of `02b8132..ec0f1db` found seven questions the documents left open or
+answered in a way the code could not keep. The owner chose each as recommended on 2026-12-24.
+
+1. **Replacing a Gauge rotates the broadcast key, as removing one does.** D-084's case for letting
+   a higher revision join rests on rotation shutting out a unit that left the project. A replaced
+   unit keeps the old key otherwise, and could join the new revision and forge group-authenticated
+   beacons and RT. Every remaining device then needs provisioning, as after a removal.
+2. **A dictionary binding is scoped to the Hub's epoch.** `14-wire-format.md` makes `dict_id`
+   unique within `(src, epoch)`. When RT arrives under another epoch, the receiver forgets its
+   values, shows no data, and binds again only from a ProjectBeacon of the new epoch. Before that,
+   a Hub restarted with another dictionary had its first second of RT rendered under the old one.
+3. **A format-1 bundle without the addresses D-084 appended is refused, at commit and at boot.**
+   D-084 called them appended fields, but a Gauge or roster entry without one is invalid. A device
+   whose stored configuration predates D-084 therefore boots faulted, with its radio off, until it
+   is provisioned again. Every bench device needs reprovisioning after its first D-084 image.
+4. **The Hub's USB `TelemetryEvent` blanks a stale group whole,** as the Bridge does under D-084:
+   a member is valid only while its group is fresh. One message served by two devices follows
+   one rule.
+5. **A provisioned device refuses another project's bundle, `WRONG_TARGET`,** at
+   `BeginProvision` and again at commit, so re-homing needs the physical recovery gesture
+   `17-mvp-usb-protocol.md` requires on the device too, not only in the Console. A device whose
+   active configuration fails validation at boot keeps its stored identities for this check.
+6. **Recording a Gauge's factory MAC bumps the project revision,** because it changes what the
+   Hub's bundle holds. A Hub reprovisioned for that change is then always at a higher revision, and
+   the Console accepts "confirmed by the reconnecting Hello" only when the revision advanced. That
+   closes a lost commit answer being taken for success when nothing activated.
+7. **Two roster entries with one factory MAC are refused, `MAC_CONFLICT`,** at the second entry,
+   by the firmware and by the Console. Otherwise the Hub's peer table silently replaces the first
+   Gauge's LMK with the second's.
+
+`14-wire-format.md` § `ProjectBeacon` and § *Why acquisition groups*, and
+`17-mvp-usb-protocol.md` § *Bundle contents*, § *Transaction sequence* and § *Live telemetry and
+commands*, are rewritten to match. D-085's rule that a refused chunk leaves staging as it was is
+also written into § *Transaction sequence*, where it had not been carried.
