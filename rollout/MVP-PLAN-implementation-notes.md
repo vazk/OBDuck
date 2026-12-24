@@ -2845,6 +2845,48 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Phase 1 of the orchestrated run: WP4's host half and step 6's main process — 2026-12-24
+
+The owner asked for parallel Opus agents at medium to extra-high effort, chosen by need, with an
+extra-high review at the end. Phase 0 appended a Gauge's logical address to the bundle
+(`85fb228`). Phase 1 ran three agents with disjoint files, the address rules stated identically
+in each brief.
+- **Tools, vector, display** (medium, `8d0ee08`):
+  - the dictionary checker warns once on `polled_obd`'s mixed ages, which are five, not three;
+  - the bundle vector carries addresses and five refusal cases. A pre-D-084 Gauge bundle is now
+    byte for byte the `gauge_without_a_logical_address` refusal;
+  - the Console's `format_event` blanks a stale group whole.
+
+  No document named the address errors, so `ADDRESS_INVALID` and `ADDRESS_CONFLICT` were chosen
+  and handed to the other two agents.
+- **Step 6, project and main process** (high, `e7df6d0` to `ac4ce62`):
+  - keys behind a named adapter, Electron's `safeStorage` or a 0600 file for the CLI alone;
+    fsync-and-rename writes, keys before the file that names them;
+  - project format 2 with the Console ID, addresses from `0x20`, and revision bookkeeping;
+  - a migration, tried on a copy of the bench project;
+  - `provision_cli` and the main process share one provisioning flow. A refused commit clears
+    the pending transaction (D-085);
+  - the typed IPC contract `src/ipc/console_ipc.ts`.
+
+  `ProvisionSession` now raises `VersionMismatchError` where it used to time out.
+- **WP4 firmware** (high, `48b7668` to `e256cfa`):
+  - the receive path moved from `bridge_rx` to `rt_receiver`, with D-084's group rule in
+    `gauge_ui`;
+  - the Gauge's join (`gauge_link`): beacon, peer install, then proof by a pairwise GetStatus
+    naming the provisioned project and Hub;
+  - the Hub's roster as peers at their own addresses, both radios on the runner, nine encrypted
+    peers, the address rules in `bundle.cpp`;
+  - Gauge B in the tests uses `0x2A`, so only an address taken from the bundle passes.
+
+  The Gauge's RAM is the board risk: about 86 KB left after the static image, 74.5 KB of it for
+  display DMA, so Wi-Fi and lwIP may allocate in PSRAM. Images: Hub `0xda110`, Gauge `0x13b960`,
+  Bridge `0xc3ae0`.
+- **The exchange corpus** had no roster addresses, so the Hub refused its own configuration
+  under the new rule. The corpus was regenerated with `0x20` and `0x21` (`54dd577`).
+- **Merging.** The vector would break the firmware's tests until the firmware's validator landed,
+  so the Console half was stacked on an integration branch, and the renderer can start from it.
+  Each agent saw its new tests fail on injected defects, four at most each.
+
 ## The Console runs G2's exchange corpus; G2 met on the host — 2026-12-23
 
 Two suites run `usb_exchanges_v1.json` in the Console. `protocol/usb_exchanges.test.ts` sends

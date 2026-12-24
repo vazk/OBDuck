@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `86c7135` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at `e256cfa` or later, and nothing is in flight.
 
 ## Start here
 
@@ -111,9 +111,9 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 54 programs |
-| Schema and tool tests | 299 |
-| Console tests | 614 |
+| Host C++ tests | 56 programs. The macOS linker prints `ignoring duplicate libraries: 'libobduck_provisioning.a'` for `provision_device_sim` since WP4, a static library reached by two paths; not yet cleaned up |
+| Schema and tool tests | 305. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
+| Console tests | 640 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -178,18 +178,14 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    - a `D-nnn` recording step 4's measurements, which is R4's remaining half.
 4. **WP3, close step 4b:** the owner switches the Hub off while `provision_cli watch` runs on the
    Bridge. Pass: every value shows no data within 500 ms.
-5. **WP4, step 5, the Hub's RT on the Gauges.** First, three decisions with recommendations in
-   [`execution/02-mvp-remaining.md`](execution/02-mvp-remaining.md) § WP4: a Gauge's logical
-   address, the half-stale group, and the revision at join; the receive-queue question was
-   settled by D-080. Then:
-   - the Gauge reads its provisioned dictionary and keys, shares `bridge_rx`'s receive logic,
-     learns the Hub's MAC from the ProjectBeacon, and installs the Hub as a peer with
-     `install_peer`;
-   - `fw_hub` and `fw_gauge` move onto the radio runner;
-   - the Hub can already stop and restart RT, with a truthful streaming flag, through
-     `ExecuteCommand` SetStreaming over USB (D-082);
-   - the Hub's `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` is raised to 9. ESP-IDF 5.5.5's real
-     default is 7, not 6 as `esp_now.h` still says.
+5. **WP4, step 5, the Hub's RT on the Gauges.** The host half is built (D-084; `48b7668` to
+   `e256cfa`): the Gauge joins and renders RT, the receive path is shared with the Bridge, the
+   Hub loads its roster, both radios run on the runner, nine encrypted peers. What is left needs
+   the boards: reflash a Gauge from bench role B to `fw_gauge`, bring up the second Gauge,
+   provision a fresh bench project, then live values, the dictionary hash, a held group blank,
+   Hub off → no data within 500 ms, and RT stopped and restarted. **First check the Gauge's
+   internal RAM at boot:** about 86 KB is left after the static image, and the display's DMA
+   buffers take 74.5 KB.
 6. **WP5, step 2 at the car:** a capture
    (`python -m can.logger -i slcan -c <port> -b 500000 -f ~/obduck-captures/sti-1.asc`, with the
    Hub's diagnostics build), the STI profile, the replay fixture, real signals on the Hub. Step 5's
@@ -268,7 +264,13 @@ The choices built without a `D-nnn`:
   though D-064 says step 7 defines both. Harmless while every log command answers `WRONG_STATE`;
   WP9 needs them, as appended fields.
 - The Bridge binds `dict_id` from the Hub's ProjectBeacon, because it never joins.
-- 500 ms without RT makes every group stale.
+- 500 ms without RT makes every group stale. Since WP4 this applies to the Gauge too, which
+  the board check "Hub off → no data within 500 ms" relies on.
+- A Gauge renders RT once the beacon binds the dictionary, before the pairwise proof; the proof
+  gates ctl only.
+- A verified Hub is never replaced by a new candidate until the Gauge restarts.
+- Removing a device rotates the broadcast key, so every remaining device needs provisioning.
+  `MVP.md` calls rotation V1; docs/12 and D-084 rely on removal rotating it.
 - `Hello.hardware_revision` carries the hardware string, capped at 24 characters.
 - A device restarts if the link drops while a commit reply is held.
 - The bench's secrets are a 0600 JSON file.
@@ -287,6 +289,10 @@ Read this before reporting anything as working.
   `link_loopback`, ASan and UBSan, injected defects. `link_espnow`'s lanes, critical sections and
   task-notification wakeups are device-only and have no test at all. No product image uses the
   runner yet; the bench images do.
+- **WP4's radio path** has run on the host only: the Gauge's join, its RAM with Wi-Fi up, nine
+  native LMK peers, and the Hub's roster over the air are unproven.
+- **A migrated project** cannot be opened by `provision_cli`, because plain Node has no OS
+  store. Keep the bench project at `~/.obduck/bench` headless while the CLI drives it.
 - **Class 9** runs on the host only. The Hub does not answer ctl yet (WP4), so the runner's radio
   steps use a status provider of its own, reporting what the USB GetStatus reports.
 - **The bench's ctl roles** are host-tested against a model of ESP-NOW's native peer table, not

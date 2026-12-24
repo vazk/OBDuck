@@ -64,29 +64,29 @@ the radio runner needs it.
 
 Then:
 
-- [ ] **Gauge.**
-  - [ ] Read the stored bundle in `on_configuration`: dictionary, broadcast key, Hub ID, Hub
+- [x] **Gauge.**
+  - [x] Read the stored bundle in `on_configuration`: dictionary, broadcast key, Hub ID, Hub
     pair root, and its own logical address.
-  - [ ] Start `link_espnow` and `radio_session`.
-  - [ ] Learn the Hub's MAC through `beacon::evaluate_project_beacon` and `HubPeerBinding`;
+  - [x] Start `link_espnow` and `radio_session`.
+  - [x] Learn the Hub's MAC through `beacon::evaluate_project_beacon` and `HubPeerBinding`;
     both exist and are called only by tests today.
-  - [ ] Add the Hub as a peer with its LMK, through WP1's helper.
-  - [ ] Feed RT into the snapshot the UI already reads.
-  - [ ] Share the receive path with `bridge_rx` rather than copy it: move the binding and
+  - [x] Add the Hub as a peer with its LMK, through WP1's helper.
+  - [x] Feed RT into the snapshot the UI already reads.
+  - [x] Share the receive path with `bridge_rx` rather than copy it: move the binding and
     freshness logic into a component both use. `BridgeReceiver`'s snapshot is private today.
-  - [ ] Show the provisioned dictionary's hash.
-  - [ ] An unprovisioned Gauge shows that it waits for provisioning. It does not fall back to
+  - [x] Show the provisioned dictionary's hash.
+  - [x] An unprovisioned Gauge shows that it waits for provisioning. It does not fall back to
     the demo dictionary.
-- [ ] **Hub.**
-  - [ ] Read the roster and add each Gauge as a peer with its LMK.
-  - [ ] Set `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=9` in `fw_hub/sdkconfig.defaults` (eight
+- [x] **Hub.**
+  - [x] Read the roster and add each Gauge as a peer with its LMK.
+  - [x] Set `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=9` in `fw_hub/sdkconfig.defaults` (eight
     Gauges plus a future Bridge) and delete the stale `sdkconfig`.
-  - [ ] Local bench control to stop and restart RT. The status beacon's streaming flag
+  - [x] Local bench control to stop and restart RT. The status beacon's streaming flag
     reports the real state; today `rt_publisher.cpp` always sets it.
-  - [ ] Answer ctl GetStatus through WP1.
+  - [x] Answer ctl GetStatus through WP1.
   - [x] Simulated source with plausible ranges: RPM 0–8000, voltage 11–15 V. The dictionary
     declares no ranges, only units, so the range is chosen by unit.
-- [ ] **Host tests:**
+- [x] **Host tests:**
   - the Gauge's receive path over `link_loopback`: beacon, binding, peer, RT, stale, Hub
     silent;
   - the Hub's roster loading;
@@ -151,7 +151,7 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   - [x] The Console's G2 decoders read an enum of 2³¹ or more as negative. Fixed, and the
     firmware's decoders, which read such a value through a C enum (undefined behaviour), too.
   - [x] Checks that cannot fail, among them `string_field_over_bound` on the Console.
-- [ ] **Electron, main process:** project create and reopen; secrets through `SecretStore`.
+- [x] **Electron, main process:** project create and reopen; secrets through `SecretStore`.
   `project_store.ts` deliberately writes a 0600 JSON file today, and step 6's exit needs the
   OS-protected store. Typed IPC only; the renderer gets no serial access.
 - [ ] **Electron, renderer:**

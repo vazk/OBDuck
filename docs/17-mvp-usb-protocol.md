@@ -263,7 +263,10 @@ physical USB possession.
 `CommitProvision` refuses a bundle unless it decodes within bounds, targets this device, is not
 a rollback, carries exactly its role's sections, holds only non-zero 32-byte keys, non-zero
 16-byte stable IDs and unicast 6-byte MACs, names a channel from 1 to 11, and carries a
-dictionary that parses. Roster IDs must be unique and must not repeat the Hub's own.
+dictionary that parses. Roster IDs must be unique and must not repeat the Hub's own. A Gauge's
+own logical address and every roster entry's are from `0x20` to `0x3F`, unique within the
+roster, and a Hub's or a Bridge's own address is 0; a fault is `ADDRESS_INVALID`, a repeated
+roster address `ADDRESS_CONFLICT` (D-084).
 
 A content refusal carries detail code `BUNDLE_CONTENT_INVALID`, and `human_detail` names the
 rule that failed. An acceptable bundle that could not be persisted carries

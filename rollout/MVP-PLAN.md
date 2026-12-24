@@ -471,6 +471,14 @@ and CI provisioning afterwards.
   command surface is added in step 7.
 - Timestamps are stamped at the Hub at acquisition, not when a consumer sees the frame.
 
+**Status (2026-12-24).** The host half is built; nothing has run on a board. The Gauge reads its
+bundle, joins its Hub through the project beacon and a pairwise GetStatus proof, installs it at
+`0x01` with its LMK, and renders RT from a receive path it now shares with the Bridge, where a
+stale group blanks whole (D-084). An unprovisioned Gauge waits for provisioning; the demo
+dictionary is gone. The Hub loads its roster and installs each Gauge at its own address, answers
+ctl GetStatus, runs on the radio runner, and allows nine encrypted peers. Bundles carry and check
+logical addresses (D-084). Not met: everything on the boards, and real signals (WP5).
+
 ---
 
 ## Gate G2 — Implement and verify the frozen MVP USB product protocol
@@ -549,6 +557,14 @@ first and show `Waiting for vehicle unit`.
 - The Console displays decoded live Hub telemetry with dictionary identity and visible
   reconnect/backpressure behavior; it does not implement the ESP-NOW RT decoder.
 - Portable backup, restore and full rotation are V1 and are not built here.
+
+**Status (2026-12-24).** The project model and the main process are built. Project keys live
+behind a named adapter: Electron's OS-protected store, or a 0600 file the headless CLI alone uses,
+with a migration from one to the other. The project carries the Console ID and Gauge addresses
+(D-084); add, replace and remove bump the revision, and remove rotates the broadcast key. The
+main process serves projects, discovery by `Hello`, provisioning and live telemetry over one
+typed IPC contract. The renderer is being built. Not met: the renderer, and a run against the
+boards.
 
 ---
 
