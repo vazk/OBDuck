@@ -130,9 +130,9 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 
 ## WP7: G2 and step 6, the Console
 
-- [ ] **Decide: `TelemetryEvent.signals` bound.** Recommendation: one topic, 16, matching D-055.
+- [x] **Decide: `TelemetryEvent.signals` bound.** D-081: one topic, 16. Recommendation: one topic, 16, matching D-055.
   The current 32 in `schema/usb.options` cites reasoning D-055 replaced.
-- [ ] **Hub serves telemetry over USB.** `SubscribeTelemetry` and `TelemetryEvent` from the
+- [x] **Hub serves telemetry over USB.** `hub_runtime`, latest-wins. `SubscribeTelemetry` and `TelemetryEvent` from the
   Hub's own RT; nothing in `fw_hub` calls `product_stack::telemetry()` yet. Backpressure
   never blocks acquisition.
 - [ ] **G2 exit:** the remaining `17-mvp-usb-protocol.md` G2 corpus in C++ and TypeScript, host
@@ -153,18 +153,19 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 
 ## WP8: step 7, commands and Gauge status
 
-- [ ] **Decide: one command cache.** `usb_protocol`'s dispatcher keys its cache on request ID,
+- [x] **Decide: one command cache.** D-082, as recommended. `usb_protocol`'s dispatcher keys its cache on request ID,
   type and payload fingerprint. `boot_identity::CommandTarget` keys its cache on sender, boot
   nonce and request ID, as D-064 and `docs/17` require. Recommendation:
   `ExecuteCommand` goes through `CommandTarget` only, and the dispatcher's cache stays for the
   provisioning family.
-- [ ] **Hub `ExecuteCommand` over USB:**
+- [x] **Hub `ExecuteCommand` over USB:**
   - `GetStatus`;
   - `SetStreaming`, for the current boot only (D-049);
   - `SelectTelemetryPlan`;
   - the log commands, answered `WRONG_STATE` until WP9 provides storage.
   - Today every one is refused `NOT_IMPLEMENTED_IN_THIS_BUILD`.
-- [ ] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority.
+- [ ] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority. **The corpus
+  does not exist** in `schema/testvectors`; write it independently from docs/14 and docs/17 first.
 - [ ] Gauge status reconciliation over the radio with WP1's GetStatus. A Gauge's mutations are
   refused `PERMISSION_DENIED` with no state change.
 - [ ] At least nine encrypted peers configured and tested on the Hub.

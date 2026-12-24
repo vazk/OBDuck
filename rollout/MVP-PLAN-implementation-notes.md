@@ -2845,6 +2845,42 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The Hub's USB half: live telemetry (D-081) and ExecuteCommand (D-082) — 2026-12-23
+
+Built by an agent in its own worktree, in parallel with WP1, and merged after it.
+
+- **Live telemetry.** A new component, `hub_runtime`, turns the Hub's own RT into
+  `TelemetryEvent`s, with the Hub's clock and ages from acquisition. `HubPublisher` gained an
+  observer called on every tick. Events go to the product stack's single-slot, lock-free
+  publisher, so the radio never waits for USB. The widest event is 292 bytes.
+- **ExecuteCommand.** It goes through `CommandTarget`: the nonce first, then the cache keyed by
+  sender, nonce and request ID. A recorded result carries a fingerprint of its request, so a
+  reused ID with another payload is `REQUEST_ID_CONFLICT` and never overwrites the record.
+  `HubPublisher` gained `set_streaming()` and a truthful streaming flag and state revision in the
+  StatusBeacon; until now `rt_publisher.cpp` always set the flag. Stopped RT sends no frames,
+  while acquisition, beacons and the Console's live view continue. The product stack holds one
+  `CommandTarget` per boot and exposes it for the radio's dispatcher to share; only GetStatus is
+  safe to share without serialising.
+- **Codes.** docs/17 now states the six-step check order and its codes. `ctl_dispatch` answers
+  the radio the same way.
+- **Tests.** Written against stubs first: 35 of 41 failed, and the other six cover behaviour that
+  already existed. Each then failed under at least one of 32 injected defects.
+- **Found missing.** Wire-format class 9, the `ExecuteCommand` corpus step 7 names, does not exist
+  in `schema/testvectors`.
+- **The flaky Console test,** `provision_e2e`'s restart race, failed once in the agent's runs and
+  once on the merged tree, and passed on every rerun.
+
+Choices the agent made that docs/17 under D-082 now states:
+- `ExecuteCommand` carries all seven step-7 commands, GetStatus included.
+- A command whose `project_revision` is not the active one is `WRONG_STATE`.
+- The Hub's one telemetry plan uses the dictionary's `topic.id` as its `plan_id`.
+
+Choices no document states yet, listed in the handover:
+- `StopLog` is refused with the other log commands.
+- `SetStreaming{true}` on a Hub whose radio never started answers OK while GetStatus reports
+  streaming off.
+- No new detail codes, so a stale nonce and a revision mismatch look alike by detail.
+
 ## The bench's ctl roles — 2026-12-23
 
 Built by an agent in its own worktree; WP1 is code-complete with it, short of the board run.

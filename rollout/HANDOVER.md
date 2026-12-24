@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `a9e0856` or later.
+Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is in flight.
 
 ## Start here
 
@@ -22,8 +22,7 @@ Date of this record: 2026-12-23. `main` is at `a9e0856` or later.
    [`MVP-PLAN-implementation-notes.md`](MVP-PLAN-implementation-notes.md) for what was built, what
    surprised, and what it does not prove. The newest sections sit just above *Cross-cutting
    issues*.
-5. Check whether the two agent branches below have landed (see *In flight*), then prove the
-   state with `make ci` (see *Prove the state*).
+5. Prove the state with `make ci` (see *Prove the state*).
 
 ## Where the work stands
 
@@ -49,7 +48,7 @@ Date of this record: 2026-12-23. `main` is at `a9e0856` or later.
 | A review of the first transport ([`execution/01-ctl-transport-review.md`](execution/01-ctl-transport-review.md)) and the plan revised after it | Done | `035e0b8` |
 | WP2's report-tool fixes: stale records, cut keys, split lines | Done (agent) | `76b098a` |
 | WP12: `flash_board.py`'s false failure after a verified flash; the simulated source's ranges by unit | Done (agent) | `5c990ac`, `3e6b3cd` |
-| Hub USB: G2 telemetry over USB (D-081), then step 7's `ExecuteCommand` (D-082) | **In flight** (agent), see below | |
+| Hub USB: live telemetry over USB (D-081), `ExecuteCommand` through `CommandTarget` with RT stop and restart (D-082) | Done (agent) | `4edfdff`, `347d52b` |
 
 **Decisions recorded this session:**
 
@@ -63,21 +62,20 @@ Date of this record: 2026-12-23. `main` is at `a9e0856` or later.
 - **D-080:** received frames queue by plane. RT and beacons go in latest-wins lanes of 4. ctl
   goes in a FIFO of 16 that RT never displaces.
 
-The in-flight Hub agent was assigned **D-081** (`TelemetryEvent.signals` bounded at 16) and
-**D-082** (one command cache: `ExecuteCommand` through `boot_identity::CommandTarget`). Use
-**D-083** for the next decision unless those numbers did not land.
+- **D-081:** `TelemetryEvent.signals` is bounded by one topic, 16.
+- **D-082:** one command cache. `ExecuteCommand` goes through `boot_identity::CommandTarget`
+  only. docs/17 now states the check order and the codes.
 
-## In flight when this was written
+**The next decision is D-083.**
 
-One agent was still working, in its own git worktree under `.claude/worktrees/`. Each was told to
-commit on its own branch, add no attribution line, and leave `rollout/` untouched. The main
-session merges a branch, runs `make ci` and updates the status documents.
+## Nothing is in flight
 
-| Branch | Task | Files it may touch |
-|---|---|---|
-| `worktree-agent-a804ae0afdd7708c5` | Commit 1: D-081, then the Hub serving `SubscribeTelemetry`/`TelemetryEvent` from its own RT. Commit 2: D-082, then Hub `ExecuteCommand` over USB: GetStatus; SetStreaming for the current boot, with a publisher stop and restart and a truthful streaming flag; SelectTelemetryPlan; the log commands answering `WRONG_STATE`. Asked to report whether wire-format class 9 exists, not to invent it | `usb_protocol`, `boot_identity` (extend only), `product_stack`, `rt_publisher`, `fw_hub/main/hub_usb.cpp`, schema `usb.options`, docs/17, docs/00 |
+Every agent branch of this session was merged and its worktree removed. If
+`git worktree list` shows anything under `.claude/worktrees/`, it is not this session's.
+`/Users/vazkus/workspace/esp-obd2-ecosystem-r5`, on `r5-parallel`, is an older worktree that is
+not this work's; leave it.
 
-**If a branch has commits and is not on `main`:**
+**Merging an agent's branch, when a later session runs agents again:**
 
 1. Read its log and diff.
 2. `git cherry-pick` its commits onto `main`. The usual conflicts are in
@@ -85,12 +83,7 @@ session merges a branch, runs `make ci` and updates the status documents.
    several components add a line at the same place; keep every line.
 3. Run `make ci`.
 4. Tick the plan's boxes and update this file and the notes.
-5. Remove the worktree with `git worktree remove` and delete its branch.
-
-**If a branch has no commits,** the task restarts from its section of the plan.
-
-`/Users/vazkus/workspace/esp-obd2-ecosystem-r5` is an older worktree on `r5-parallel` that is not
-this work's. Leave it.
+5. Remove the worktree and delete its branch.
 
 ## Prove the state before you trust this file
 
@@ -98,11 +91,11 @@ this work's. Leave it.
 . /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22 && make ci
 ```
 
-Expected at `a9e0856`, all passing with no compiler warnings and no skipped check:
+Expected at `347d52b`, all passing with no compiler warnings and no skipped check:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 48 programs |
+| Host C++ tests | 51 programs |
 | Schema and tool tests | 269 |
 | Console tests | 327. One is intermittent: `provision_e2e.test.ts` › *confirms by Hello when the restart outruns the commit's reply* failed once on 2026-12-23 and passed on a rerun. It drives the firmware over a pseudo-terminal and races a restart against the commit reply. `make` stops at the first failure, so after it fails, rerun `make console-test` and then `make firmware-build` |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5 |
@@ -131,8 +124,7 @@ are on hand; only one has run.
 
 The task breakdown is in [`execution/`](execution/README.md). Each package's boxes say what is done.
 
-1. **Land the in-flight branch** (above), if it has not landed.
-2. **WP1 §1.7, the board run.** It needs the owner:
+1. **WP1 §1.7, the board run.** It needs the owner:
    - put the Gauge back on USB;
    - confirm which board is on which port.
 
@@ -158,19 +150,19 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    Capture both boards on a timetable, as step 4 was run, and report every gate as PASS, FAIL
    or NOT MEASURED. Record what a different PMK does as a new `D-nnn` (D-079 rule 7). Flash
    `fw_hub` back to the Hub afterwards.
-3. **WP1 §1.8:**
+2. **WP1 §1.8:**
    - record the costs: RAM per stream slot (about 2.2 KB) and per pool, code size, latency, send
      failures, heap, lane drops;
    - tick the boxes;
    - update `MVP-PLAN.md` step 4's status.
-4. **WP2, close step 4:**
+3. **WP2, close step 4:**
    - a one-hour 60 Hz run, which needs nobody at the bench;
    - the owner's wording for the zero-allocation gate (recommended: "none in our code, and no
      growth");
    - a `D-nnn` recording step 4's measurements, which is R4's remaining half.
-5. **WP3, close step 4b:** the owner switches the Hub off while `provision_cli watch` runs on the
+4. **WP3, close step 4b:** the owner switches the Hub off while `provision_cli watch` runs on the
    Bridge. Pass: every value shows no data within 500 ms.
-6. **WP4, step 5, the Hub's RT on the Gauges.** First, four decisions with recommendations in
+5. **WP4, step 5, the Hub's RT on the Gauges.** First, three decisions with recommendations in
    [`execution/02-mvp-remaining.md`](execution/02-mvp-remaining.md) § WP4: a Gauge's logical
    address, the half-stale group, and the revision at join; the receive-queue question was
    settled by D-080. Then:
@@ -178,17 +170,28 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
      learns the Hub's MAC from the ProjectBeacon, and installs the Hub as a peer with
      `install_peer`;
    - `fw_hub` and `fw_gauge` move onto the radio runner;
+   - the Hub can already stop and restart RT, with a truthful streaming flag, through
+     `ExecuteCommand` SetStreaming over USB (D-082);
    - the Hub's `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` is raised to 9. ESP-IDF 5.5.5's real
      default is 7, not 6 as `esp_now.h` still says.
-7. **WP5, step 2 at the car:** a capture
+6. **WP5, step 2 at the car:** a capture
    (`python -m can.logger -i slcan -c <port> -b 500000 -f ~/obduck-captures/sti-1.asc`, with the
    Hub's diagnostics build), the STI profile, the replay fixture, real signals on the Hub. Step 5's
    exit needs these. Never commit captures.
-8. **WP6 to WP11:** step 1's transmit half (blocked on parts), the Console (G2 and step 6),
-   step 7's commands (the Hub's USB half is the in-flight agent), step 8 logging (blocked on
+7. **WP6 to WP11:** step 1's transmit half (blocked on parts), the Console (G2 and step 6),
+   step 7's commands, step 8 logging (blocked on
    parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs
    the layout install, but `MVP-PLAN.md` does not schedule it.
-9. **WP12, remaining small items:**
+
+   Step 7's Hub USB half is built (D-082). What it still needs:
+   - **wire-format class 9**, the `ExecuteCommand` corpus, which does not exist yet; write it
+     independently from docs/14 and docs/17, then run it in C++ and TypeScript;
+   - the Console's command client: a `CommandRequest` encoder, an `ExecuteCommandResponse`
+     decoder with the wire guard, and `authority.ts`, which still treats `ExecuteCommand` as
+     unimplemented;
+   - fuzzing of the command payloads;
+   - nine encrypted peers on the Hub.
+8. **WP12, remaining small items:**
    - the Gauge's touch controller fails an I2C read about every 4 s; the FT5x06 driver's
      tuning-register writes at init are the first suspect;
    - pixel shift is seen in the log, not yet watched on the panel;
@@ -221,9 +224,14 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 
 The choices built without a `D-nnn`:
 
-- `ctl_dispatch` answers a radio `CommandRequest` with a stale nonce `WRONG_STATE`, a zero
-  request ID `INVALID_ARGUMENT`, and an unset command `UNSUPPORTED`. Neither docs/14 nor docs/17
-  states these codes.
+- `ctl_dispatch` answers a radio `CommandRequest` with the codes docs/17 now states for USB
+  (D-082): a stale nonce `WRONG_STATE`, a zero request ID `INVALID_ARGUMENT`, an unset command
+  `UNSUPPORTED`. docs/14 does not yet say that the radio uses docs/17's codes.
+- The Hub refuses `StopLog` with `WRONG_STATE`, like the other log commands.
+- `SetStreaming{true}` on a Hub whose radio never started answers OK, while GetStatus reports
+  streaming off.
+- There are no new detail codes, so by detail a stale nonce and a revision mismatch look alike.
+  Both mean: read GetStatus again.
 - The Bridge binds `dict_id` from the Hub's ProjectBeacon, because it never joins.
 - 500 ms without RT makes every group stale.
 - `Hello.hardware_revision` carries the hardware string, capped at 24 characters.

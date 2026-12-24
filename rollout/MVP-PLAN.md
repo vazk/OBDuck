@@ -497,6 +497,11 @@ TypeScript, parser fuzzing passes, telemetry backpressure does not block acquisi
 dispatcher tests prove `SetCanMode` and `SetDiagnosticPoller` cannot be reached over radio.
 Command vectors close in step 7 and log-transfer vectors close in step 8.
 
+**Status (2026-12-23).** Started. D-081 bounds `TelemetryEvent.signals` by one topic, 16. The Hub
+now serves `SubscribeTelemetry` and `TelemetryEvent` from its own RT, latest-wins, so a Console
+that stops reading costs dropped events, never an RT frame. Not met: the rest of the G2 corpus in
+TypeScript and host parser fuzzing beyond what exists.
+
 ---
 
 ## Step 6 — MVP Console: project management, USB provisioning, and live telemetry
@@ -578,6 +583,17 @@ sufficient.
   (D-060). Every device in the fleet, bench units included, runs on keys generated at
   provisioning and read from storage; a search of the source tree and build outputs for key
   material finds none, because none was ever committed.
+
+**Status (2026-12-23).** The Hub's USB half is built: `ExecuteCommand` goes through
+`CommandTarget` only (D-082). It carries GetStatus; SetStreaming for the current boot, with RT
+stopping and restarting and a truthful streaming flag; SelectTelemetryPlan; and the log commands,
+which answer `WRONG_STATE` until storage exists. A retry returns the recorded result byte for byte,
+also after a reconnect, and a stale nonce is refused before the cache. The radio half, a Gauge's
+GetStatus and its refused mutations, is `ctl_dispatch`, not yet on a board. Not met:
+- wire-format class 9, which does not exist in `schema/testvectors` and must be written;
+- the Console's command client;
+- fuzzing the command payloads;
+- nine encrypted peers on the Hub.
 
 ---
 
