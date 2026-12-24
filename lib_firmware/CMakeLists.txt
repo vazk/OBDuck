@@ -48,6 +48,9 @@ add_subdirectory(components/radio_session)
 # firmware runner for vector class 13.
 add_subdirectory(components/ctl_transport)
 
+# What a ctl request means: the envelope, Echo, GetStatus and every radio mutation refused.
+add_subdirectory(components/ctl_dispatch)
+
 # The task that owns the radio, in one order: received frames, RT, then ctl; and the peer
 # install that keeps the session and the link's native table together.
 add_subdirectory(components/radio_runner)

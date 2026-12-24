@@ -27,6 +27,7 @@ idf_component_register(
         can_twai
         radio_session
         ctl_transport
+        ctl_dispatch
         radio_runner
         epoch_store
         epoch_store_nvs
