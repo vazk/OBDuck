@@ -126,6 +126,14 @@ BundleValidation check_roster(const Bundle& bundle) {
         if (!is_unicast_mac(entry.factory_mac)) {
             return refuse(BundleError::MAC_INVALID, position);
         }
+        // D-086: the Hub installs each entry as the link's native peer at this MAC, one peer per
+        // MAC. The second occurrence is named, as for a repeated ID.
+        for (pb_size_t earlier = 0; earlier < index; earlier = earlier + 1) {
+            if (std::memcmp(entry.factory_mac.bytes, bundle.roster[earlier].factory_mac.bytes,
+                            MAC_BYTES) == 0) {
+                return refuse(BundleError::MAC_CONFLICT, position);
+            }
+        }
         if (enum_number(entry.role) != ROLE_GAUGE) {
             return refuse(BundleError::ROSTER_ROLE_INVALID, position);
         }
@@ -172,6 +180,7 @@ const char* bundle_error_name(BundleError error) {
         case BundleError::DICTIONARY_INVALID: return "DICTIONARY_INVALID";
         case BundleError::ADDRESS_INVALID: return "ADDRESS_INVALID";
         case BundleError::ADDRESS_CONFLICT: return "ADDRESS_CONFLICT";
+        case BundleError::MAC_CONFLICT: return "MAC_CONFLICT";
     }
     return "UNKNOWN";
 }

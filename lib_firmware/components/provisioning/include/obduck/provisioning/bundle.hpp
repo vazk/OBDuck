@@ -81,7 +81,10 @@ enum class BundleError : uint8_t {
     // (zero included), or a Hub's or Bridge's bundle carrying a nonzero address of its own.
     ADDRESS_INVALID,
     // Two roster entries with one logical address. Names the second.
-    ADDRESS_CONFLICT
+    ADDRESS_CONFLICT,
+    // D-086. Two roster entries with one factory MAC: the link holds one native peer per MAC,
+    // so the second would take over the first's. Names the second.
+    MAC_CONFLICT
 };
 
 const char* bundle_error_name(BundleError error);

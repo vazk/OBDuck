@@ -544,6 +544,26 @@ OBDUCK_TEST(a_roster_naming_one_address_twice_names_the_second) {
     OBDUCK_CHECK_EQ(hub_outcome(bundle), std::string("OK"));
 }
 
+OBDUCK_TEST(a_roster_naming_one_factory_mac_twice_names_the_second) {
+    // D-086. The Hub installs each entry as the link's native peer at its factory MAC, and the
+    // link holds one peer per MAC: a second entry at the same MAC would take over the first's.
+    Bundle bundle = hub_bundle();
+    bundle.roster_count = 3;
+    uint8_t gauge_c[16];
+    fill(gauge_c, 16, 0xd0);
+    set_roster_entry(bundle.roster[2], gauge_c, 0x60, 0x81, 0x22);
+    const std::vector<uint8_t> bytes = encode(bundle);
+    Bundle decoded = obduck_provisioning_ProvisioningBundle_init_zero;
+    const BundleValidation result = validate_bundle(
+        bytes.data(), bytes.size(), expect_for(IDS.hub, ROLE_HUB), ACCEPT, decoded);
+    OBDUCK_CHECK_EQ(std::string(bundle_error_name(result.error)), std::string("MAC_CONFLICT"));
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.roster_index), 2u);
+
+    // One octet apart is another MAC.
+    bundle.roster[2].factory_mac.bytes[5] = static_cast<uint8_t>(bundle.roster[2].factory_mac.bytes[5] ^ 0x01);
+    OBDUCK_CHECK_EQ(hub_outcome(bundle), std::string("OK"));
+}
+
 OBDUCK_TEST(a_hub_or_a_bridge_carrying_an_address_of_its_own_is_refused) {
     Bundle hub = hub_bundle();
     hub.logical_address = 0x01;
@@ -556,7 +576,7 @@ OBDUCK_TEST(a_hub_or_a_bridge_carrying_an_address_of_its_own_is_refused) {
 }
 
 OBDUCK_TEST(every_error_has_a_name) {
-    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::ADDRESS_CONFLICT);
+    for (unsigned value = 0; value <= static_cast<unsigned>(BundleError::MAC_CONFLICT);
          value = value + 1) {
         const std::string name = bundle_error_name(static_cast<BundleError>(value));
         OBDUCK_CHECK(!name.empty());
