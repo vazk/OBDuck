@@ -144,7 +144,9 @@ class KeyMaterialTests(unittest.TestCase):
         self.assertEqual(code, 0, output)
 
     def test_a_pem_private_key_is_found(self):
-        self.commit("certs/dev.pem", b"-----BEGIN EC PRIVATE KEY-----\nMHcCAQEE\n")
+        # Joined here so this file, which the search reads too, never holds the marker whole.
+        marker = b"-----BEGIN EC " + b"PRIVATE KEY-----"
+        self.commit("certs/dev.pem", marker + b"\nMHcCAQEE\n")
         code, output = self.run_tool()
         self.assertEqual(code, 1, output)
         self.assertIn("certs/dev.pem: a PEM private key", output)

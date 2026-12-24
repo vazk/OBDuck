@@ -499,8 +499,13 @@ Command vectors close in step 7 and log-transfer vectors close in step 8.
 
 **Status (2026-12-23).** Started. D-081 bounds `TelemetryEvent.signals` by one topic, 16. The Hub
 now serves `SubscribeTelemetry` and `TelemetryEvent` from its own RT, latest-wins, so a Console
-that stops reading costs dropped events, never an RT frame. Not met: the rest of the G2 corpus in
-TypeScript and host parser fuzzing beyond what exists.
+that stops reading costs dropped events, never an RT frame. Framing, items 1 to 3, is shared and
+passes in both endpoints, and backpressure is proven on both sides. Not met, from an audit on
+2026-12-23:
+- item 7 on `ctl_dispatch`, the radio dispatcher production uses;
+- shared exchange vectors for items 4 to 6, and the Console's half of most of item 5's failures;
+- fuzzing of nine G2 payloads, and a dispatcher fuzz that can fail;
+- a Console decoder bug, where an enum of 2³¹ or more decodes negative.
 
 ---
 
@@ -584,20 +589,20 @@ sufficient.
   provisioning and read from storage; a search of the source tree and build outputs for key
   material finds none, because none was ever committed.
 
-**Status (2026-12-23).** The Hub's USB half is built: `ExecuteCommand` goes through
-`CommandTarget` only (D-082). It carries GetStatus; SetStreaming for the current boot, with RT
-stopping and restarting and a truthful streaming flag; SelectTelemetryPlan; and the log commands,
+**Status (2026-12-23).** The Hub's and the Console's USB halves are built. `ExecuteCommand` goes
+through `CommandTarget` only (D-082). It carries GetStatus; SetStreaming for the current boot, with
+RT stopping and restarting and a truthful streaming flag; SelectTelemetryPlan; and the log commands,
 which answer `WRONG_STATE` until storage exists. A retry returns the recorded result byte for byte,
-also after a reconnect, and a stale nonce is refused before the cache. The radio half, a Gauge's
-GetStatus and its refused mutations, is `ctl_dispatch`, not yet on a board. Not met:
-The search D-060's exit item asks for exists and finds nothing: `tools/check_key_material.py`,
-run by `make firmware-build`, as far as the keys on the laptop that runs it reach.
-
-- wire-format class 9 in both endpoints. The corpus is written,
-  [`command_authority_v1.json`](../schema/testvectors/command_authority_v1.json), and D-083 settled
-  the two answers it found unstated; neither the firmware nor the Console runs it yet;
-- the Console's command client;
-- fuzzing the command payloads;
+also after a reconnect, and a stale nonce is refused before the cache. The Console has its command
+client: a builder that refuses what a Console may not send, a decoder behind the wire guard, and
+boot-nonce tracking. Wire-format class 9,
+[`command_authority_v1.json`](../schema/testvectors/command_authority_v1.json), passes in both
+endpoints, and D-083 settled the two answers it found unstated. The firmware fuzzes every command
+payload, and the Console fuzzes the response decoder. D-060's search exists and finds nothing:
+`tools/check_key_material.py`, run by `make firmware-build`, as far as the keys on the laptop that
+runs it reach. Not met:
+- the radio half on boards: a Gauge's GetStatus and its refused mutations through `ctl_dispatch`;
+- the Console's command UI;
 - nine encrypted peers on the Hub.
 
 ---

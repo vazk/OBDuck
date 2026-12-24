@@ -138,6 +138,19 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 - [ ] **G2 exit:** the remaining `17-mvp-usb-protocol.md` G2 corpus in C++ and TypeScript, host
   parser fuzzing, and dispatcher tests proving `SetCanMode` and `SetDiagnosticPoller`
   unreachable over the radio.
+  An audit on 2026-12-23 found what is missing:
+  - [ ] Item 7 on `ctl_dispatch`: ctl types 65 and 66, and a `CommandRequest` oneof pinned to
+    its seven commands, so adding a CAN-mode command fails a test.
+  - [ ] Shared exchange vectors for items 4 to 6, run by both endpoints. They cover newer-minor
+    Hello, a conflicting duplicate, every item-5 failure with real SHA-256, and subscribe and
+    unsubscribe.
+  - [ ] Fuzz the nine unfuzzed G2 payloads on both sides, seeded from `usb_messages_v1.json`,
+    up to the full payload size.
+  - [ ] A dispatcher fuzz that can fail: staging, digest and a counting activator configured,
+    and records re-framed with a valid CRC.
+  - [ ] The Console's G2 decoders read an enum of 2³¹ or more as negative; `commands.ts` already
+    handles it.
+  - [ ] Checks that cannot fail, among them `string_field_over_bound` on the Console.
 - [ ] **Electron, main process:** project create and reopen; secrets through `SecretStore`.
   `project_store.ts` deliberately writes a 0600 JSON file today, and step 6's exit needs the
   OS-protected store. Typed IPC only; the renderer gets no serial access.
@@ -168,12 +181,16 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   - [x] The corpus, `schema/testvectors/command_authority_v1.json`, written from docs/14 and
     docs/17 before reading the code, with a Python check that replays it through its own model.
     It found two answers no document stated, settled as D-083.
-  - [ ] The C++ runner, against the USB dispatcher, `CommandTarget` and `ctl_dispatch`.
-  - [ ] The TypeScript runner, against the Console's command client.
+  - [x] The C++ runner, against the USB dispatcher, `CommandTarget` and `ctl_dispatch`. It found
+    the Hub recording a step-5 refusal, now corrected.
+  - [x] The TypeScript runner, against the Console's command client.
 - [ ] Gauge status reconciliation over the radio with WP1's GetStatus. A Gauge's mutations are
   refused `PERMISSION_DENIED` with no state change.
 - [ ] At least nine encrypted peers configured and tested on the Hub.
-- [ ] Console: command client and UI.
+- [x] Console: command client.
+- [ ] Console: command UI.
+- [x] Fuzz every command payload: the firmware through all three doors, the Console's response
+  decoder.
 - [x] D-060's search: no key material in the source tree or build outputs.
   `tools/check_key_material.py`, run at the end of `make firmware-build`, looks for the real
   project keys under `~/.obduck` in the tree, its history and every image, and for the vectors'

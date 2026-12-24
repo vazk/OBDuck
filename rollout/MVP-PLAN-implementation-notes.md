@@ -2845,6 +2845,68 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Class 9 in both endpoints, the commands fuzzed, and the G2 audit — 2026-12-23
+
+Three agents built in parallel, each in its own worktree. Midway the owner asked for less
+testing time. Agents then ran their own test files while iterating, each full suite once, and at
+most four injected defects each. The full `make ci` ran once, on the merged tree.
+
+- **The Hub's runner** is `hub_runtime/test/command_authority_vector_test.cpp`. It sends every USB
+  step byte by byte through the real dispatcher, `HubCommands` and RT publisher, and every radio
+  step through the real `CtlDispatcher`.
+  - It failed first on exactly the expected step: the Hub recorded a step-5 refusal and answered
+    the corrected retry `REQUEST_ID_CONFLICT`.
+  - `handle_execute_command` now answers a project-revision refusal without recording it.
+    `usb_command_test`'s revision test also checks that.
+  - Injected defects were caught: a step-5 refusal recorded, the fingerprint comparison dropped,
+    radio mutations refused `GAUGE_MAY_NOT_MUTATE`.
+  - A cache lookup before the nonce check passed class 9. No step reused a recorded request ID
+    under another nonce within one boot. The scenario `the_nonce_is_checked_before_the_cache` was
+    added, and the Python model accepted it. With the defect injected again, the runner failed on both
+    new steps, answering `REQUEST_ID_CONFLICT` where `WRONG_STATE` is due.
+- **The Hub's command fuzz** is `hub_runtime/test/hub_command_fuzz_test.cpp`. It runs 5000 seeded
+  mutations of all seven commands, plus 1500 against a Hub with no boot identity, through the
+  Console and a Gauge over USB and a Gauge over the radio, in under a second. It asserts:
+  - nothing allocates;
+  - only a request that reaches step 6 is OK or changes anything;
+  - a Gauge changes nothing;
+  - a request refused at steps 1 to 5 leaves no record, which a probe under the same sender and
+    request ID shows by running.
+
+  The step-5 defect drew 85 failures. Both new programs pass under ASan and UBSan in a manual build.
+  CI has no sanitizer target.
+- **The Console's client** is `app_console/src/protocol/commands.ts`, plus `usb_client.ts`'s
+  `begin_execute_command`.
+  - The builder refuses everything a Console may not send: a short ID, a zero request ID, a request
+    ID that is not the header's, no command, the wildcard on a mutation, another sender's ID.
+  - `begin_request` refuses a hand-built `ExecuteCommand`, so one operation has one request ID.
+  - The nonce is learned from a successful GetStatus report and forgotten on `WRONG_STATE` for a
+    command that carried it. D-083 gives a stale revision and a stale nonce the same answer, so
+    the Console forgets on either.
+  - `authority.ts` gained "implemented in this build", meaning G2 plus `ExecuteCommand`, without
+    touching the vector's `implemented_in_g2`.
+  - 193 new tests failed against stubs first, and each of four injected defects was caught.
+  - The response fuzz found a real bug: ts-proto reads enums as signed 32-bit. `commands.ts`
+    returns the value as it was on the wire, but the G2 decoders in `messages.ts` still have the
+    bug. That is G2 work.
+- **The intermittent `provision_e2e` test** was a race in the harness, not a product bug. The
+  simulator writes the commit's reply and closes the pseudo-terminal a few microseconds later.
+  When it was descheduled in between, the tool read the reply and confirmed the ordinary way. The
+  test now builds the tool with a link that withholds everything after a commit request. Before:
+  7 failures in 97 runs. After: 0 in 30.
+- **The G2 audit** was read-only. Framing (items 1 to 3) is shared and passes in both endpoints,
+  and backpressure is proven on both sides. Missing:
+  - item 7 on `ctl_dispatch`, the radio dispatcher production uses. It is safe today only because
+    `control.proto` has no such command;
+  - exchange vectors for items 4 to 6. The Console lacks most of item 5's failures, the conflict
+    and unsubscribe;
+  - fuzzing of 9 of the 20 G2 payloads;
+  - a firmware dispatcher fuzz that can fail. Its rig makes a commit impossible.
+
+  It also found checks that cannot fail. One is the Console's `string_field_over_bound`, which
+  decodes a `ResponseStatus` as a preamble, so the bound is never reached. The G2 entry of
+  2026-09-20, further down, called G2's exit met on the host; this audit supersedes that.
+
 ## D-060's search for key material — 2026-12-23
 
 Step 7's exit asks for "a search of the source tree and build outputs for key material" that finds
@@ -2881,14 +2943,18 @@ Each of six injected defects failed at least one test:
 - no PEM check;
 - a label that prints the key.
 
+The batch's full run then found the search flagging its own test file. The test planted a PEM
+marker literally, and the file had become tracked when it was committed. The test now joins the
+marker from two pieces.
+
 What it cannot prove: a key it does not know. On a clean clone without `~/.obduck`, it checks only
 for PEM keys and the vectors' keys.
 
 ## Wire-format class 9 written from the documents, and D-083 — 2026-12-23
 
 `schema/testvectors/command_authority_v1.json` is class 9: command authority and boot identity,
-with docs/17's step-7 retry and authority corpus. It has 16 scenarios and 115 steps, of which 80
-are requests: 65 over USB and 15 over the radio. Every expectation was written from docs/14
+with docs/17's step-7 retry and authority corpus. It has 17 scenarios and 121 steps, of which 84
+are requests: 69 over USB and 15 over the radio. Every expectation was written from docs/14
 item 9, docs/17, D-045, D-064, D-077 and D-082 before the code was read. Payloads and responses
 come from `protoc --encode`. Four malformed payloads were built by hand, and each carries a note
 saying how. The scenarios cover:
@@ -2925,7 +2991,7 @@ injected edits:
   session identity `StartLog` returns, but `control.proto` has neither. Nothing depends on them
   while every log command answers `WRONG_STATE`.
 
-Not yet: either endpoint's runner. Until both pass, class 9 is not closed.
+Both endpoints now run it; see the next section up.
 
 ## The Hub's USB half: live telemetry (D-081) and ExecuteCommand (D-082) — 2026-12-23
 

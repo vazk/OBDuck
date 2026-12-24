@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at `4c47af6` or later, and nothing is in flight.
 
 ## Start here
 
@@ -49,8 +49,11 @@ Date of this record: 2026-12-23. `main` is at `347d52b` or later, and nothing is
 | WP2's report-tool fixes: stale records, cut keys, split lines | Done (agent) | `76b098a` |
 | WP12: `flash_board.py`'s false failure after a verified flash; the simulated source's ranges by unit | Done (agent) | `5c990ac`, `3e6b3cd` |
 | Hub USB: live telemetry over USB (D-081), `ExecuteCommand` through `CommandTarget` with RT stop and restart (D-082) | Done (agent) | `4edfdff`, `347d52b` |
-| Wire-format class 9, `command_authority_v1.json`: 16 scenarios and 80 requests written from the documents, with a Python check that replays them through its own model (D-083) | Corpus done; the C++ and TypeScript runners are not | `8b0d335` |
-| D-060's search for key material, run by `make firmware-build`: the bench's real keys in the tree, its history and every image, and the vectors' keys in the product images. None found | Done | this commit |
+| Wire-format class 9, `command_authority_v1.json`: 17 scenarios and 84 requests written from the documents, with a Python check that replays them through its own model (D-083) | Done | `8b0d335`, this batch's last commit |
+| Class 9 on the Hub: the runner, the step-5 refusal no longer recorded, and every command payload fuzzed through the Console and a Gauge over USB and a Gauge over the radio | Done (agent) | `f6600d4` |
+| The Console's `ExecuteCommand` client: builder, decoder behind the wire guard, boot-nonce tracking, `authority.ts`; class 9 in TypeScript; the response decoder fuzzed | Done (agent) | `4c47af6` |
+| D-060's search for key material, run by `make firmware-build`: the bench's real keys in the tree, its history and every image, and the vectors' keys in the product images. None found | Done | `bd5a228` |
+| The intermittent `provision_e2e` test: a harness race, now deterministic | Done (agent) | `89b1866` |
 
 **Decisions recorded this session:**
 
@@ -96,14 +99,14 @@ not this work's; leave it.
 . /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22 && make ci
 ```
 
-Expected at `347d52b`, all passing with no compiler warnings and no skipped check:
+Expected at this record's commit, all passing with no compiler warnings and no skipped check:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 51 programs |
-| Schema and tool tests | 269 |
-| Console tests | 327. One is intermittent: `provision_e2e.test.ts` › *confirms by Hello when the restart outruns the commit's reply* failed once on 2026-12-23 and passed on a rerun. It drives the firmware over a pseudo-terminal and races a restart against the commit reply. `make` stops at the first failure, so after it fails, rerun `make console-test` and then `make firmware-build` |
-| Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5 |
+| Host C++ tests | 53 programs |
+| Schema and tool tests | 288 |
+| Console tests | 535 |
+| Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
 The clean-clone procedure that closed G1, including fetching the nanopb generator so nothing is
@@ -188,22 +191,36 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs
    the layout install, but `MVP-PLAN.md` does not schedule it.
 
-   Step 7's Hub USB half is built (D-082). What it still needs:
-   - **wire-format class 9**: the corpus is written
-     (`schema/testvectors/command_authority_v1.json`, D-083), but no endpoint runs it yet. The
-     C++ runner should first fail on `a_stale_project_revision_is_refused_and_not_recorded`,
-     because the Hub records a step-5 refusal and docs/17 records only a command that ran;
-   - the Console's command client: a `CommandRequest` encoder, an `ExecuteCommandResponse`
-     decoder with the wire guard, and `authority.ts`, which still treats `ExecuteCommand` as
-     unimplemented;
-   - fuzzing of the command payloads;
-   - nine encrypted peers on the Hub.
+   **G2's exit.** An audit on 2026-12-23 listed what is missing; the notes have the detail.
+   In order:
+   - **The radio dispatcher.** Item 7 is proven only on a `usb_protocol` dispatcher built with
+     the test-only RADIO origin. `ctl_dispatch`, the radio dispatcher production uses, has no
+     test naming `SetCanMode` or `SetDiagnosticPoller`, and no test fails if `CommandRequest`
+     gains such a command.
+   - **The Console half of items 4 to 6.** No shared exchange vectors exist. Both endpoints share
+     only the payload bytes. The Console has no test for most of item 5's failures (duplicate
+     chunk, overlap, wrong target, rollback, bad SHA-256, out of space, duplicate commit), nor
+     for `REQUEST_ID_CONFLICT` or unsubscribe.
+   - **Fuzzing.** Nine of the 20 G2 payloads are fuzzed on neither side. The firmware dispatcher
+     fuzz cannot fail, because its rig makes a commit impossible.
+   - **A Console decoder bug.** ts-proto reads an enum as signed 32-bit, so a status of 2³¹ or
+     more decodes negative. `commands.ts` handles this; the G2 decoders in `messages.ts` do not.
+   - **Checks that cannot fail.** One is `string_field_over_bound` on the Console, which passes
+     for the wrong reason.
+
+   Step 7's Hub and Console USB halves are built, and class 9 passes in both (D-082, D-083).
+   What it still needs:
+   - the Console's command UI;
+   - nine encrypted peers on the Hub;
+   - the radio half on boards: a Gauge's GetStatus and its refused mutations through
+     `ctl_dispatch`.
 8. **WP12, remaining small items:**
    - the Gauge's touch controller fails an I2C read about every 4 s; the FT5x06 driver's
      tuning-register writes at init are the first suspect;
    - pixel shift is seen in the log, not yet watched on the panel;
-   - the intermittent Console test above: make its restart race deterministic, or give it a
-     bounded retry with a stated reason;
+   - `provision_e2e`'s other ordering, where the commit's reply arrives before the restart,
+     still rests on the simulator's 150 ms settle timer. To remove it, the simulator would
+     restart once the host closes the port, or after a time limit;
    - record the choices built without a `D-nnn` (the open decisions below);
    - a git remote.
 
@@ -224,6 +241,7 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 | A Gauge has no logical address: `RosterEntry` in `provisioning.proto` has none, nor does a Gauge's own bundle, and `RadioSession::add_peer()` needs one | Step 5 | Append `logical_address` to the roster entry and the Gauge's bundle, assigned by the Console from `0x20` |
 | A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | A stale group blanks every member; the dictionary checker warns on mixed max ages |
 | Whether a device's project revision must match the Hub's at join | Step 5 | A Gauge joins a Hub whose revision is not lower than its own |
+| The Console's `sender_id`. docs/17 says the Console uses its "provisioned manager ID", but nothing provisions one, and `PROJECT.md` uses "manager" for the Hub. `UsbClient` takes it as an option and refuses `ExecuteCommand` without one | Step 6's project files, step 7's UI | A random 16-byte Console ID in the project file, made at project creation. The Hub does not check it in MVP, where USB possession authorizes; docs/17's wording is corrected |
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
 | No MVP step installs a layout | Step 9 | A step 7b after step 7, USB only |
 | Built without a `D-nnn` | Nothing yet | Record each, or change it. See the list below |
@@ -260,6 +278,8 @@ Read this before reporting anything as working.
   `link_loopback`, ASan and UBSan, injected defects. `link_espnow`'s lanes, critical sections and
   task-notification wakeups are device-only and have no test at all. No product image uses the
   runner yet; the bench images do.
+- **Class 9** runs on the host only. The Hub does not answer ctl yet (WP4), so the runner's radio
+  steps use a status provider of its own, reporting what the USB GetStatus reports.
 - **The bench's ctl roles** are host-tested against a model of ESP-NOW's native peer table, not
   against ESP-NOW. On a board, nothing has yet shown the runner's wakeups, `set_pmk()`, the
   window of 4 against the driver's queue, the runner's stack, or the heap left for Wi-Fi.
@@ -354,8 +374,10 @@ Places where a test can pass while the code is wrong.
    same second can reuse a stale object. When injecting and removing a defect, `sleep 1; touch` the
    file before the rebuild.
 10. **Agent worktrees.** They live under `.claude/worktrees/` and show as locked while an agent
-    runs. An agent's branch starts from the `main` of when it was launched, so it may need a
-    rebase or a cherry-pick with conflicts.
+    runs. On 2026-12-23 every agent's worktree started at `7c31c14`, an old commit, not at
+    `main`, and each had to fast-forward before starting. Name the commit to start from in the
+    brief, and tell the agent to fast-forward to it. Merging may still need a rebase or a
+    cherry-pick with conflicts.
 
 ## How the work was done
 

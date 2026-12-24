@@ -465,7 +465,12 @@ const run_scenario = (scenario: JsonValue): ScenarioTrace => {
         if (command === null) {
             throw new Error(`${label}: the corpus says the Console builds a step with no command`);
         }
-        const draft: CommandDraft = command.kind === "get_status"
+        // A mutation naming a nonce the client never learned is a Console holding another boot's
+        // nonce from elsewhere, which the corpus sends to pin the Hub's order; it is built with
+        // that nonce given explicitly, as a GetStatus step is.
+        const foreign_nonce = command.kind !== "get_status" && client.boot_nonce !== null &&
+            hex_from_bytes(client.boot_nonce) !== hex_from_bytes(request.boot_nonce);
+        const draft: CommandDraft = command.kind === "get_status" || foreign_nonce
             ? { project_revision: request.project_revision, command, boot_nonce: request.boot_nonce }
             : { project_revision: request.project_revision, command };
 
@@ -479,7 +484,7 @@ const run_scenario = (scenario: JsonValue): ScenarioTrace => {
             continue;
         }
 
-        if (command.kind !== "get_status") {
+        if (command.kind !== "get_status" && !foreign_nonce) {
             if (client.boot_nonce === null) {
                 teach(client, request.boot_nonce);
                 trace.supplied += 1;
@@ -571,6 +576,16 @@ const IMPLIED: Record<string, { supplied: number; after: Record<string, BootName
     refused_before_the_payload_is_read: {
         supplied: 0,
         after: { mutation_before_hello: null, get_status_before_hello: null }
+    },
+    // A refusal of a nonce the Console did not send from its own knowledge says nothing about
+    // the one it holds, so it keeps it.
+    the_nonce_is_checked_before_the_cache: {
+        supplied: 1,
+        after: {
+            stop_streaming: "boot_1",
+            same_request_id_another_boots_nonce: "boot_1",
+            retry_stop_streaming: "boot_1"
+        }
     }
 };
 
