@@ -228,5 +228,58 @@ class ValidationTests(unittest.TestCase):
         for unit in model.UNIT_REGISTRY:
             self.assertLessEqual(len(unit), model.MAX_UNIT_BYTES, unit)
 
+
+class GroupAgeWarningTests(unittest.TestCase):
+    """D-084 rule 2: a group whose members declare different ages warns, never fails."""
+
+    def setUp(self):
+        self.baseline = support.read(BASELINE)
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+
+    def load(self, text):
+        path = os.path.join(self.directory.name, "candidate.yaml")
+        support.write(path, text)
+        return model.load_dictionary(path)
+
+    def test_the_placeholder_dictionary_warns_once_for_polled_obd(self):
+        dictionary = model.load_dictionary(support.SIGNALS)
+        self.assertEqual(len(dictionary.warnings), 1, dictionary.warnings)
+        warning = dictionary.warnings[0]
+        self.assertIn("polled_obd", warning)
+        for age in ("1500", "2000", "5000"):
+            self.assertIn(age, warning)
+        self.assertNotIn("passive_engine", warning)
+
+    def test_a_group_whose_members_agree_does_not_warn(self):
+        text = self.baseline.replace("max_age_ms: 5000", "max_age_ms: 2000")
+        self.assertEqual(self.load(text).warnings, [])
+
+    def test_the_warning_names_the_smallest_age_as_the_one_that_blanks_the_group(self):
+        warning = self.load(self.baseline).warnings[0]
+        self.assertIn("polled_obd", warning)
+        self.assertIn("stale after 2000 ms", warning)
+
+    def test_the_warning_does_not_change_the_dictionary_hash(self):
+        from obduck_schema import canonical
+
+        warned = self.load(self.baseline)
+        self.assertEqual(len(warned.warnings), 1)
+        _, before = canonical.identity(warned)
+        warned.warnings = []
+        _, after = canonical.identity(warned)
+        self.assertEqual(before, after)
+
+    def test_gen_schema_check_prints_the_warning_and_still_passes(self):
+        result = support.run_tool("gen_schema.py", "--check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.count("gen_schema: warning:"), 1, result.stderr)
+        self.assertIn("polled_obd", result.stderr)
+
+    def test_check_slots_still_passes_with_the_warning(self):
+        result = support.run_tool("check_slots.py", "--no-git")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

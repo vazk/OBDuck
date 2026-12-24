@@ -2,7 +2,7 @@
 //
 // The device decides what may be shown. Each signal carries `valid` and each acquisition group
 // `stale` (invariant 2): an invalid signal is printed as no data, never as a number, and a
-// stale group says so with the Hub's age. Times and ages are the Hub's, as the Bridge carries
+// stale group says so with the Hub's age and prints every member as no data (D-084). Times and ages are the Hub's, as the Bridge carries
 // them (D-069).
 //
 // The labels come from the canonical dictionary text, and only from text whose SHA-256 is the
@@ -91,6 +91,9 @@ export const format_event = (event: TelemetryEvent, labels: DictionaryLabels): s
     const parts: string[] = [];
     for (const age of event.ages) {
         const name = labels.groups[age.acquisition_group] ?? `group ${String(age.acquisition_group)}`;
+        // D-084: a group is one acquisition event, so a stale group blanks every member
+        // together, whatever an individual signal's `valid` says (invariant 2).
+        const stale = age.stale || age.age_ms >= AGE_UNKNOWN;
         let head: string;
         if (age.age_ms >= AGE_UNKNOWN) {
             head = `${name} STALE (never heard)`;
@@ -104,7 +107,7 @@ export const format_event = (event: TelemetryEvent, labels: DictionaryLabels): s
             .map((signal) => {
                 const label = labels.slots.get(signal.slot);
                 const signal_name = label?.name ?? `slot ${String(signal.slot)}`;
-                return signal.valid
+                return signal.valid && !stale
                     ? `${signal_name} ${format_value(signal.value, label?.unit ?? "")}`
                     : `${signal_name} --`;
             });

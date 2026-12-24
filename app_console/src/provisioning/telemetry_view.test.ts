@@ -2,8 +2,8 @@
 //
 // The labels are names and units only. Whether a value may be shown is the device's call,
 // carried in each signal's `valid` and each group's `stale`; this view never shows a number
-// the event marked invalid, and never shows any value under a dictionary other than the one
-// it was given (invariant 1).
+// the event marked invalid or any member of a stale group (D-084), and never shows any value
+// under a dictionary other than the one it was given (invariant 1).
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -75,10 +75,26 @@ describe("one watched event", () => {
     it("shows a stale group as stale, and an invalid signal as no data, never its value", () => {
         const line = format_event(event(), labels);
         expect(line).toContain("passive_vehicle STALE (age 260 ms): vehicle_speed --");
-        expect(line).toContain("polled_obd STALE (age 1600 ms): coolant_c --");
-        // A member of a stale group the device still marks valid keeps its own verdict.
-        expect(line).toContain("mil_on 1 bool");
         expect(line).not.toMatch(/vehicle_speed [0-9]/u);
+    });
+
+    it("blanks every member of a stale group, even one the event still marks valid (D-084)", () => {
+        const line = format_event(event(), labels);
+        // A group is one acquisition event: stale for one member is stale for all.
+        expect(line).toContain("polled_obd STALE (age 1600 ms): coolant_c --, mil_on --");
+        expect(line).not.toMatch(/mil_on [0-9]/u);
+    });
+
+    it("blanks a valid member of a group never heard", () => {
+        const line = format_event(
+            event({
+                ages: [{ acquisition_group: 0, age_ms: 65535, stale: false }],
+                signals: [{ slot: 0, value: 3012.5, acquisition_group: 0, valid: true }]
+            }),
+            labels
+        );
+        expect(line).toContain("passive_engine STALE (never heard): engine_rpm --");
+        expect(line).not.toContain("3012");
     });
 
     it("says when a group has never been heard", () => {

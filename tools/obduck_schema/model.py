@@ -405,7 +405,35 @@ def load_dictionary(path):
     if not dictionary.signals:
         raise SchemaError("at least one signal is required", path)
 
+    dictionary.warnings.extend(_group_age_warnings(dictionary))
     return dictionary
+
+
+def _group_age_warnings(dictionary):
+    """D-084 rule 2: warn, never fail, when one group's members declare different ages.
+
+    A group is one acquisition event, so it goes stale at its smallest member age and
+    every member then shows no data together. Differing ages are legal and leave the
+    canonical form and hash alone; the warning only makes the stricter rule visible.
+    """
+    warnings = []
+    for group in dictionary.groups:
+        members = [
+            signal for signal in dictionary.active_signals if signal.group == group.name
+        ]
+        ages = sorted({signal.max_age_ms for signal in members})
+        if len(ages) < 2:
+            continue
+        warnings.append(
+            "acquisition group '{0}': members declare different max_age_ms ({1}); the "
+            "group is stale after {2} ms, its smallest, and then every member shows no "
+            "data (D-084)".format(
+                group.name,
+                ", ".join("{0} {1}".format(s.name, s.max_age_ms) for s in members),
+                ages[0],
+            )
+        )
+    return warnings
 
 
 def _load_signal(entry, dictionary, path):
