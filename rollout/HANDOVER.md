@@ -118,10 +118,10 @@ Broken down task by task in [`execution/`](execution/README.md).
    breakout), and in-car RF and acceptance (step 9, needs a third Gauge; start from channels 1, 10
    and 3).
 8. **Smaller items:**
-   - `flash_board.py` reports a failure when esptool's watchdog reset errors as the board leaves
-     the bus, after every image has verified.
-   - The Hub's simulated source sweeps every signal from 0 to 100, so RPM never passes 100 and the
-     voltage reaches 99 V.
+   - Done on 2026-12-23, proven against a fake esptool only: `flash_board.py` no longer reports a
+     verified flash as failed when the watchdog reset errors; the next real flash is its first
+     live run. The Hub's simulated source sweeps each signal across a range chosen by its unit
+     (rpm 0..8000, V 11..15).
    - The Gauge's touch controller fails an I2C read about every 4 s; the FT5x06 driver's
      tuning-register writes at init are the first suspect.
    - Pixel shift is seen in the log, not yet watched on the panel.

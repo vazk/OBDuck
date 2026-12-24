@@ -84,7 +84,8 @@ Then:
   - [ ] Local bench control to stop and restart RT. The status beacon's streaming flag
     reports the real state; today `rt_publisher.cpp` always sets it.
   - [ ] Answer ctl GetStatus through WP1.
-  - [ ] Simulated source with plausible ranges: RPM 0–8000, voltage 11–15 V.
+  - [x] Simulated source with plausible ranges: RPM 0–8000, voltage 11–15 V. The dictionary
+    declares no ranges, only units, so the range is chosen by unit.
 - [ ] **Host tests:**
   - the Gauge's receive path over `link_loopback`: beacon, binding, peer, RT, stale, Hub
     silent;
@@ -213,8 +214,9 @@ MVP acceptance needs it, and `MVP-PLAN.md` does not schedule it.
 
 ## WP12: smaller items
 
-- [ ] `flash_board.py` reports a failure when esptool's watchdog reset errors as the board
-  leaves the bus, after every image verified.
+- [x] `flash_board.py` reports a failure when esptool's watchdog reset errors as the board
+  leaves the bus, after every image verified. Fixed against a fake esptool; the next real flash
+  is its first live run.
 - [ ] The Gauge's touch controller fails an I2C read about every 4 s; suspect the FT5x06
   driver's register writes at init.
 - [ ] Pixel shift: watch it on the panel, not only in the log.

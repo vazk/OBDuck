@@ -174,8 +174,9 @@ during provisioning, which happens on the bench, not while driving.
 MVP step 4b (D-069). With a valid active configuration, the Hub starts publishing as the last
 step of `app_main`, after CAN is up listen-only (D-049):
 
-- **RT**, one topic, from a simulated source: anonymous 0..100 waveforms for every active
-  signal in the provisioned dictionary, each acquisition group at its declared rate and
+- **RT**, one topic, from a simulated source: a sine for every active signal in the
+  provisioned dictionary, across a range chosen by its unit (rpm 0..8000, V 11..15; 0..100 for
+  other units), each acquisition group at its declared rate and
   carrying its own age, protected under the provisioned broadcast key. `rt_publisher` decides
   what is sent and when; `product_stack` reads the plan out of the dictionary with the parser
   provisioning already injects, so `fw_hub` itself never depends on `gauge_ui`.
