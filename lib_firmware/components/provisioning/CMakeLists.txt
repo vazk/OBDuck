@@ -56,9 +56,12 @@ target_include_directories(provisioning_staging_test PRIVATE "${CMAKE_CURRENT_SO
 # (step 4b); those targets are defined later in lib_firmware/CMakeLists.txt.
 add_executable(provision_device_sim test/provision_device_sim.cpp)
 target_include_directories(provision_device_sim PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
-target_link_libraries(provision_device_sim PRIVATE obduck_provisioning obduck_usb_transport
-                      obduck_vectors obduck_bridge_rx obduck_product_stack_plan
-                      obduck_link_loopback)
+# obduck_provisioning is not named here, though the sim uses it: it arrives PUBLIC through
+# product_stack_plan -> hub_runtime. CMake keeps every named library in the order given and
+# appends what they need after them, so naming it as well puts it on the line a second time,
+# after hub_runtime, and Apple's ld warns about the duplicate. No reordering avoids that.
+target_link_libraries(provision_device_sim PRIVATE obduck_usb_transport obduck_vectors
+                      obduck_bridge_rx obduck_product_stack_plan obduck_link_loopback)
 target_compile_features(provision_device_sim PRIVATE cxx_std_17)
 target_compile_options(provision_device_sim PRIVATE ${OBDUCK_HOST_WARNINGS})
 

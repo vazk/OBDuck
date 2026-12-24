@@ -25,23 +25,39 @@ windows, or the RT broadcast codec in MVP.
 
 ## What exists now
 
-The package builds and starts as an Electron desktop application. The window shows Display
-Studio — exact round and portrait AMOLED canvases, gauge/style/view editing, simulated states,
-local draft persistence, and editable JSON import/export — and the W0 adapter checks: attached
-USB devices and the secret store's health. Installing a compiled display bundle on physical
-hardware remains a later phase; Save draft is local only.
+The package builds and starts as an Electron desktop application. The window has three tabs,
+and a status drawer at the foot that holds the W0 adapter checks (host versions, the secret
+store's health, attached serial devices):
 
-Behind the window, the main process serves a typed IPC contract for projects, device discovery,
-provisioning and the live view. The contract, its handlers and the provisioning they run are
-built and unit-tested; at this commit the window does not call the project, provisioning or
-live-view methods yet. The same project and provisioning code runs headless in the bench tool,
+- **Project & provisioning.** Create, open and close a project; a `headless-file` project asks
+  before `project_migrate` moves its keys. The project's name, revision, IDs, key store,
+  dictionary and every device record with its status; Add Gauge, Add Bridge, replace and
+  remove, each saying how the revision moved and which devices then need provisioning. A Scan
+  discovers attached units by `Hello` and shows each one's identity, protocol compatibility
+  (and why an incompatible one is refused), relation to the project, busy state, and a warning
+  when it has no stable USB serial number. The wizard provisions Gauges first, then Bridges,
+  then the Hub, which it refuses while a Gauge still needs provisioning or none is in its
+  roster; a Gauge provisioned before its Hub shows "Waiting for vehicle unit". Each step offers
+  only the units that may go onto that record and says why others are refused, asks before
+  replacing another pending transaction, and shows the `provision_progress` lines.
+- **Live telemetry.** A live view of the Hub or a Bridge: its phase from `live_state` with
+  reconnects counted, the dictionary by its full hash, and the device's and the Console's
+  coalescing per event and in total. A stale group's members, an invalid signal, and every
+  value while the view is not live show as no data.
+- **Display Studio.** Exact round and portrait AMOLED canvases, gauge/style/view editing,
+  simulated states, local draft persistence, and editable JSON import/export. Installing a
+  compiled display bundle on physical hardware remains a later phase; Save draft is local only.
+
+Every IPC error code has words in the window, with the main process's own message and detail
+beside them. The renderer reaches devices and projects only through the typed IPC contract the
+main process serves. The same project and provisioning code runs headless in the bench tool,
 `provision_cli`.
 
 | Path | What it is |
 |---|---|
 | `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `preload.ts` exposes the bridge |
 | `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
-| `src/renderer/` | The window: Display Studio and the W0 adapter checks. It has no serial access and receives no key |
+| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
 | `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, independent of the window |
 | `src/provisioning/` | The project model (`project_store.ts`), the D-068 bundle builder, the provisioning transaction (`provision_session.ts`, `provision_flow.ts`), the serial `DeviceLink`, the telemetry printer, and the bench tool `provision_cli.ts` |
 | `src/protocol/` | The Console end of the MVP USB product protocol (gate G2), and step 7's `ExecuteCommand` client; see its README |
