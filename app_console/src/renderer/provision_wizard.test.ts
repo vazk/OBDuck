@@ -178,6 +178,8 @@ describe("add, replace and remove", () => {
         const replaced = describe_project_change("replace_gauge", "left", before,
             project([record("left", "gauge"), { ...hub, needs_provisioning: true }], 3));
         expect(replaced.headline).toContain("new ID, pair root and address");
+        // D-086 (1): the outgoing unit keeps the old key, so a replace rotates it as a removal does.
+        expect(replaced.headline).toContain("The broadcast key was rotated, so every device needs provisioning.");
         expect(replaced.needing_provisioning).toEqual(["Gauge left", "Hub"]);
 
         const removed = describe_project_change("remove_device", "left", before, project([{ ...hub, needs_provisioning: true }], 3));

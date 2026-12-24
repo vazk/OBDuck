@@ -258,7 +258,8 @@ export const describe_project_change = (
     const headlines: Record<ProjectChangeKind, string> = {
         add_gauge: `Added Gauge ${name}. ${moved}: the Hub's roster gains an entry.`,
         add_bridge: `Added Bridge ${name}. ${moved}: a Bridge is not in the Hub's roster, so nothing another device holds changes.`,
-        replace_gauge: `Replaced Gauge ${name} with a new unit: a new ID, pair root and address. ${moved}.`,
+        replace_gauge: `Replaced Gauge ${name} with a new unit: a new ID, pair root and address. ${moved}. ` +
+            "The broadcast key was rotated, so every device needs provisioning.",
         remove_device: `Removed ${removed === undefined ? name : display_name(removed)}. ${moved}. ` +
             "The broadcast key was rotated, so every remaining device needs provisioning."
     };

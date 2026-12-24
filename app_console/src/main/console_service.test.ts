@@ -306,7 +306,8 @@ describe("provisioning through IPC", () => {
             replace_pending: false
         });
         answers.push(provisioned_gauge);
-        expect(provisioned_gauge.revision).toBe(2);
+        // Added at 2; recording its MAC, which the Hub's roster will carry, moved it to 3 (D-086 (6)).
+        expect(provisioned_gauge.revision).toBe(3);
         expect(provisioned_gauge.device).toMatchObject({ logical_address: 0x20, needs_provisioning: false, in_hub_roster: true });
         expect(ProvisioningBundle.decode(gauge?.active_bundle ?? new Uint8Array(0)).logical_address).toBe(0x20);
         // The Hub still needs its roster.

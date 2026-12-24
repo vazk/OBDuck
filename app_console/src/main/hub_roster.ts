@@ -8,9 +8,9 @@
 // provisioned at, and `roster_fingerprint`, a hash of the entries it carried. So:
 //
 //   - A Gauge whose own bundle changed after the Hub's provisioning is not admitted as it is now.
-//     A replace gives it a new ID, an add makes it new, and a remove rotates the broadcast key and
-//     moves every device's `required_revision`, so the Hub's old configuration admits none of them
-//     until it is provisioned again.
+//     A replace gives it a new ID, an add makes it new, and a remove or a replace rotates the
+//     broadcast key and moves every device's `required_revision` (D-086 (1)), so the Hub's old
+//     configuration admits none of them until it is provisioned again.
 //   - Of the Gauges left, the Hub's roster lists those whose entries hash to its fingerprint. A
 //     Gauge whose MAC the project learned after the Hub's provisioning, at the same revision, is
 //     among them but was not listed. The fingerprint tells the two apart: the subset of them,
@@ -20,22 +20,22 @@
 //     The Gauges left are then taken as listed, which is right unless a Gauge's MAC was also
 //     learned after that provisioning.
 //
-// The fingerprint's formula is the project store's. It is not exported for a subset, so this
-// module repeats it and checks the copy against the store's own fingerprint of its whole roster.
-// If the two ever disagree, the copy is not used and the Gauges left are taken as listed.
+// Since D-086 (6) a Gauge's MAC entering the roster bumps the revision and moves that Gauge's
+// `required_revision`, so the first rule already sets aside a Gauge whose MAC the project learned
+// after the Hub's provisioning; the fingerprint still tells the two apart for a project file
+// written before that rule.
+//
+// The fingerprint's formula is the project store's, `roster_fingerprint_of`, applied here to a
+// subset. The store's own fingerprint of its whole roster is checked against it anyway; if the two
+// ever disagree, the Gauges left are taken as listed.
 
-import { createHash } from "node:crypto";
-
+import { roster_fingerprint_of } from "../provisioning/project_store";
 import type { DeviceRecord, ProjectStore } from "../provisioning/project_store";
+
+export { roster_fingerprint_of };
 
 /** A Hub's roster holds at most eight Gauges, so at most 2^8 subsets are tried. */
 const MAX_ROSTER = 8;
-
-/** `ProjectStore.roster_fingerprint()`'s formula, over any list of Gauges. */
-export const roster_fingerprint_of = (gauges: readonly DeviceRecord[]): string => {
-    const entries = gauges.map((gauge) => [gauge.device_id_hex, gauge.factory_mac_hex, gauge.logical_address]);
-    return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
-};
 
 /** Every non-empty subset of `items`, in their order, the largest first. */
 const subsets_largest_first = <T>(items: readonly T[]): T[][] => {

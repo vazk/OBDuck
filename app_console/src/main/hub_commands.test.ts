@@ -192,8 +192,9 @@ describe("the bootstrap and a mutation", () => {
         expect(sent?.payload_request_id).toBe(sent?.request_id);
         expect(status).toMatchObject({
             project_matches: true,
-            project_revision: 2,
-            console_project_revision: 2,
+            // Created at 1, gauge-1 added at 2, its MAC recorded at 3 (D-086 (6)).
+            project_revision: 3,
+            console_project_revision: 3,
             streaming: true,
             logging: false,
             can_mode: "listen_only",
@@ -213,7 +214,7 @@ describe("the bootstrap and a mutation", () => {
         expect(same_bytes(bootstrap?.boot_nonce, ZERO_NONCE)).toBe(true);
         expect(mutation?.command).toBe("set_streaming");
         expect(same_bytes(mutation?.boot_nonce, hub.boot_nonce)).toBe(true);
-        expect(mutation?.project_revision).toBe(2);
+        expect(mutation?.project_revision).toBe(3);
         expect(mutation?.payload_request_id).toBe(mutation?.request_id);
         expect(mutation?.request_id).not.toBe(bootstrap?.request_id);
         // The status after the change, so the window shows what the Hub now holds.
@@ -429,7 +430,7 @@ describe("which Gauges the Hub's provisioned roster admits", () => {
         const right = store.add_gauge("right");
         left.factory_mac_hex = "021111111111";
         store.record_provisioned(left, store.revision);
-        store.record_provisioned(store.hub_record(), store.revision);
+        store.record_provisioned(store.hub_record(), store.revision, store.roster_fingerprint());
         right.factory_mac_hex = "022222222222";
         store.record_provisioned(right, store.revision);
         expect(Array.from(provisioned_hub_roster(store))).toEqual([left.device_id_hex]);

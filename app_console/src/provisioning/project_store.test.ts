@@ -229,9 +229,10 @@ describe("add, replace and remove", () => {
         const bridge = store.add_bridge("bridge-1");
         const hub = store.hub_record();
         kept.factory_mac_hex = "020000000001";
-        for (const record of [kept, bridge, hub]) {
+        for (const record of [kept, bridge]) {
             store.record_provisioned(record, store.revision);
         }
+        store.record_provisioned(hub, store.revision, store.roster_fingerprint());
         expect([kept, bridge, hub].map((record) => store.needs_provisioning(record))).toEqual([false, false, false]);
         await store.save();
         const old_key = store.broadcast_key.expose_base64();
@@ -245,6 +246,31 @@ describe("add, replace and remove", () => {
         expect([kept, bridge, hub].map((record) => store.needs_provisioning(record))).toEqual([true, true, true]);
         expect(await readFile(join(store.directory, HEADLESS_SECRETS_FILE), "utf8")).not.toContain(old_key);
         expect(() => store.remove_device("hub")).toThrow(RecordConflictError);
+    });
+
+    it("replacing a Gauge rotates the broadcast key too, and leaves every other device needing provisioning (D-086)", async () => {
+        // The outgoing unit keeps the old key; without a rotation it could join the new revision.
+        const store = await headless_project();
+        const replaced = store.add_gauge("gauge-1");
+        const kept = store.add_gauge("gauge-2");
+        const bridge = store.add_bridge("bridge-1");
+        const hub = store.hub_record();
+        replaced.factory_mac_hex = "020000000001";
+        kept.factory_mac_hex = "020000000002";
+        for (const record of [replaced, kept, bridge]) {
+            store.record_provisioned(record, store.revision);
+        }
+        store.record_provisioned(hub, store.revision, store.roster_fingerprint());
+        await store.save();
+        const old_key = store.broadcast_key.expose_base64();
+        const revision = store.revision;
+
+        store.replace_gauge("gauge-1");
+        await store.save();
+        expect(store.revision).toBe(revision + 1);
+        expect(store.broadcast_key.expose_base64()).not.toBe(old_key);
+        expect([replaced, kept, bridge, hub].map((record) => store.needs_provisioning(record))).toEqual([true, true, true, true]);
+        expect(await readFile(join(store.directory, HEADLESS_SECRETS_FILE), "utf8")).not.toContain(old_key);
     });
 
     it("adds a Bridge without moving the revision (D-069)", async () => {
@@ -264,7 +290,7 @@ describe("add, replace and remove", () => {
         const gauge = store.add_gauge("gauge-1");
         const hub = store.hub_record();
         expect(hub.device_id_hex).toBe(store.document.hub_device_id_hex);
-        store.record_provisioned(hub, store.revision);
+        store.record_provisioned(hub, store.revision, store.roster_fingerprint());
         expect(store.needs_provisioning(hub)).toBe(false);
         gauge.factory_mac_hex = "020000000001";
         expect(store.needs_provisioning(hub)).toBe(true);

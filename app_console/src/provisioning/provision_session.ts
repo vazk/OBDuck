@@ -361,14 +361,21 @@ export class ProvisionSession {
         let reconnects = 0;
         let resumed = false;
         let commit_sent = false;
+        // The revision the device ran before this transaction, from the first Hello of it.
+        let first_revision = this.#connected ? this.#client.device?.project_revision ?? null : null;
 
         for (;;) {
             try {
                 if (!this.#connected) {
                     const device = await this.connect();
+                    first_revision ??= device.project_revision;
                     // docs/17 step 6: after any gap the device's own report decides, not an
-                    // answer that may or may not have got here.
-                    if (commit_sent && this.#device_holds_plan(device, plan) && device.pending_transaction_id.length === 0) {
+                    // answer that may or may not have got here. It decides only when the
+                    // revision advanced (D-086 (6)): a device already at the plan's revision
+                    // says the same whether or not this commit activated, so the transaction
+                    // runs again instead.
+                    if (commit_sent && first_revision !== null && first_revision < plan.manifest.project_revision &&
+                        this.#device_holds_plan(device, plan) && device.pending_transaction_id.length === 0) {
                         this.#options.report("commit confirmed by the reconnecting Hello");
                         return { device, resumed, reconnects, revision: device.project_revision };
                     }

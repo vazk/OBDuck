@@ -289,7 +289,10 @@ const run_replace = async (args: Arguments): Promise<void> => {
     const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
     const record = store.replace_gauge(string_flag(args, "name"));
     await store.save();
-    write_line(`replaced ${record.name}: new device ${record.device_id_hex}, logical address 0x${(record.logical_address ?? 0).toString(16)}`);
+    write_line(
+        `replaced ${record.name}: new device ${record.device_id_hex}, logical address 0x${(record.logical_address ?? 0).toString(16)}; ` +
+            "the broadcast key is rotated"
+    );
     report_needs(store);
 };
 

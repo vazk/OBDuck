@@ -63,6 +63,11 @@ interface FakeDeviceOptions {
     // The Hub on the bench: its TinyUSB ports vanish as it restarts after a commit, so the
     // reconnect can open the port just before it goes and then fail its first write.
     vanish_after_commit?: boolean;
+    /** The revision the device already runs, with this project's identity. */
+    initial_revision?: number;
+    /** The first commit drops staging without activating, and its answer never leaves: a
+     * storage failure, then the restart (docs/17 step 6). */
+    lose_unactivated_commit?: boolean;
 }
 
 const OK: ResponseStatus = { status: STATUS_CODE.OK, detail_code: 0, human_detail: "" };
@@ -84,7 +89,7 @@ class FakeDevice implements DeviceLink {
     replace_seen = false;
     chunk_offsets: number[] = [];
 
-    #project_revision = 0;
+    #project_revision: number;
     #pending: Uint8Array | null;
     #pending_size = 0;
     #dropped = false;
@@ -94,6 +99,7 @@ class FakeDevice implements DeviceLink {
 
     constructor(options: FakeDeviceOptions = {}) {
         this.#options = options;
+        this.#project_revision = options.initial_revision ?? 0;
         this.#pending = options.pending_id ?? null;
     }
 
@@ -296,6 +302,13 @@ class FakeDevice implements DeviceLink {
                     );
                     return;
                 }
+                if (this.#options.lose_unactivated_commit === true && !this.#swallowed) {
+                    this.#swallowed = true;
+                    this.#pending = null;
+                    this.staged = new Uint8Array(0);
+                    this.#drop();
+                    return;
+                }
                 if (!this.#commit_processed) {
                     this.commits += 1;
                     this.#commit_processed = true;
@@ -452,6 +465,23 @@ describe("ProvisionSession", () => {
         const result = await session.provision(plan_for(bundle));
         expect(result.revision).toBe(3);
         expect(device.commits).toBe(1);
+    });
+
+    it("does not take a same-revision Hello for a commit whose answer was lost, and commits again (D-086)", async () => {
+        // The device already runs revision 3. The commit fails to activate and its answer is
+        // lost; the reconnecting Hello still says revision 3 with nothing pending, which proves
+        // nothing about this commit.
+        const device = new FakeDevice({ initial_revision: 3, lose_unactivated_commit: true });
+        const lines: string[] = [];
+        const session = new ProvisionSession(device, { ...OPTIONS, report: (line: string) => lines.push(line) });
+        const bundle = bundle_of(100);
+        await session.connect();
+        const result = await session.provision(plan_for(bundle));
+        expect(lines).not.toContain("commit confirmed by the reconnecting Hello");
+        expect(device.begun).toBe(2);
+        expect(device.commits).toBe(1);
+        expect(device.staged).toEqual(bundle);
+        expect(result.revision).toBe(3);
     });
 
     it("refuses a device's pending transaction that is not this one unless confirmed", async () => {

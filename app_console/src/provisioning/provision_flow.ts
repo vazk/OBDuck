@@ -22,7 +22,7 @@ import type { HelloResponse } from "../protocol/messages";
 import { DEVICE_ROLE } from "../protocol/usb_constants";
 import { build_bridge_bundle, build_gauge_bundle, build_hub_bundle, build_manifest } from "./bundle_builder";
 import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
-import { bytes_of_hex, hex_of, RecordConflictError } from "./project_store";
+import { bytes_of_hex, hex_of, RecordConflictError, roster_fingerprint_of } from "./project_store";
 import type { DeviceRecord, DeviceRoleName, ProjectStore } from "./project_store";
 import { DeviceRefusedError } from "./provision_session";
 import type { ProvisionPlan, ProvisionResult, ProvisionSession } from "./provision_session";
@@ -121,6 +121,16 @@ const record_for_device = (store: ProjectStore, hello: HelloResponse, role: Devi
         );
     }
 
+    // D-086 (7): one MAC, one record. A second record under it would put two entries with one
+    // MAC in the Hub's roster, and the Hub's peer table would keep only the second's LMK.
+    const mac_holder = store.document.devices.find((device) => device !== target && device.factory_mac_hex === observed_mac);
+    if (mac_holder !== undefined) {
+        throw new DeviceIdentityError(
+            `the unit with MAC ${observed_mac} is already ${mac_holder.name} in this project (MAC_CONFLICT); ` +
+                `replace or remove ${mac_holder.name} to use it as ${role === "hub" ? "the Hub" : name}`
+        );
+    }
+
     if (role === "hub") {
         return store.hub_record();
     }
@@ -130,9 +140,14 @@ const record_for_device = (store: ProjectStore, hello: HelloResponse, role: Devi
 export interface PreparedProvision {
     record: DeviceRecord;
     plan: ProvisionPlan;
+    /** The Hub's only: the fingerprint of the roster this bundle carries, null for any other. */
+    roster_fingerprint: string | null;
 }
 
-/** Chooses the record, builds the bundle, and writes down the transaction before Begin. */
+/**
+ * Chooses the record, builds the bundle, and writes down the transaction before Begin. A Gauge's
+ * MAC seen for the first time bumps the revision before the bundle is built (D-086 (6)).
+ */
 export const prepare_provision = async (
     store: ProjectStore,
     hello: HelloResponse,
@@ -141,14 +156,23 @@ export const prepare_provision = async (
 ): Promise<PreparedProvision> => {
     const record = record_for_device(store, hello, request.role, request.name);
     record.hardware = hello.hardware_revision;
-    record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
+    store.record_factory_mac(record, hex_of(hello.factory_wifi_mac));
 
     const material = project_material(store, dictionary);
     let bundle: Uint8Array;
+    let roster_fingerprint: string | null = null;
     if (request.role === "gauge") {
         bundle = build_gauge_bundle(material, gauge_record_for(store, record, hello.factory_wifi_mac), hello.hardware_revision);
     } else if (request.role === "hub") {
-        bundle = build_hub_bundle(material, hub_roster(store), hello.hardware_revision);
+        // The fingerprint is of these entries, the ones this bundle carries. Another port's
+        // provisioning can change the project's roster before this transaction finishes.
+        const roster = hub_roster(store);
+        bundle = build_hub_bundle(material, roster, hello.hardware_revision);
+        roster_fingerprint = roster_fingerprint_of(roster.map((entry) => ({
+            device_id_hex: hex_of(entry.device_id),
+            factory_mac_hex: hex_of(entry.factory_mac),
+            logical_address: entry.logical_address
+        })));
     } else {
         bundle = build_bridge_bundle(material, { device_id: bytes_of_hex(record.device_id_hex) }, hello.hardware_revision);
     }
@@ -163,7 +187,7 @@ export const prepare_provision = async (
     record.pending_transaction = { transaction_id_hex: hex_of(transaction_id), manifest_sha256_hex: manifest_hex };
     await store.save();
 
-    return { record, plan: { bundle, manifest, transaction_id, replace_pending: request.replace_pending } };
+    return { record, plan: { bundle, manifest, transaction_id, replace_pending: request.replace_pending }, roster_fingerprint };
 };
 
 /** Runs the transaction and records what the device's reconnecting Hello confirmed. */
@@ -183,7 +207,7 @@ export const run_provision = async (
         }
         throw error;
     }
-    store.record_provisioned(prepared.record, result.revision);
+    store.record_provisioned(prepared.record, result.revision, prepared.roster_fingerprint);
     await store.save();
     return result;
 };

@@ -18,7 +18,8 @@
 //
 // D-084's address rules, the same at the desk as at commit: a Gauge's bundle carries its own
 // `logical_address`, 0x20 to 0x3F; a Hub's bundle carries 0 and every roster entry carries one
-// in 0x20 to 0x3F, unique within the roster; a Bridge's bundle carries 0.
+// in 0x20 to 0x3F, unique within the roster; a Bridge's bundle carries 0. No two roster entries
+// share a factory MAC (D-086 (7), `MAC_CONFLICT`).
 
 import { createHash } from "node:crypto";
 
@@ -201,6 +202,13 @@ export const build_hub_bundle = (
             if (previous !== undefined && previous.logical_address === gauge.logical_address) {
                 throw new RangeError(
                     `roster[${String(index)}] repeats roster[${String(earlier)}]'s logical address: ADDRESS_CONFLICT`
+                );
+            }
+            // D-086 (7): the Hub's peer table is keyed by MAC, so a second entry would replace
+            // the first Gauge's LMK with its own.
+            if (previous !== undefined && same(previous.factory_mac, gauge.factory_mac)) {
+                throw new RangeError(
+                    `roster[${String(index)}] repeats roster[${String(earlier)}]'s factory MAC: MAC_CONFLICT`
                 );
             }
         }

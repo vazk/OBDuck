@@ -156,6 +156,14 @@ describe("the builder refuses at the desk what the device would refuse at commit
         ).toThrow(/names the Hub/u);
     });
 
+    it("refuses two roster entries with one factory MAC, at the second (D-086)", () => {
+        // The Hub's peer table is keyed by MAC: a second entry would replace the first Gauge's LMK.
+        const { project, roster, hardware } = hub_inputs();
+        const [first, second] = roster as [GaugeRecord, GaugeRecord];
+        expect(() => build_hub_bundle(project, [first, { ...second, factory_mac: Uint8Array.from(first.factory_mac) }], hardware))
+            .toThrow(/roster\[1\] repeats roster\[0\]'s factory MAC: MAC_CONFLICT/u);
+    });
+
     it("refuses a group MAC in the roster", () => {
         const { project, roster, hardware } = hub_inputs();
         const first = roster[0] as GaugeRecord;

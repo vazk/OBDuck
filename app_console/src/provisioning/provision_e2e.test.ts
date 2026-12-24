@@ -207,15 +207,16 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
 
             const done = await run_cli(provision_args(project, "gauge", "gauge-1", gauge_port));
             expect(done.code, done.output).toBe(0);
-            expect(done.output).toContain("confirmed: the device reports revision 2");
-            expect(done.output).toContain("provisioned gauge-1: revision 2");
+            // Added at 2; recording its MAC, which the Hub's roster carries, moved it to 3 (D-086 (6)).
+            expect(done.output).toContain("confirmed: the device reports revision 3");
+            expect(done.output).toContain("provisioned gauge-1: revision 3");
             // The device really restarted into it.
-            await gauge.wait_for(/^RESTART revision 2/u);
+            await gauge.wait_for(/^RESTART revision 3/u);
 
             const after = await run_cli(["status", "--port", gauge_port]);
             expect(after.code, after.output).toBe(0);
             expect(after.output).toContain("state=provisioned");
-            expect(after.output).toContain("revision=2");
+            expect(after.output).toContain("revision=3");
 
             for (const form of await secret_forms(project)) {
                 expect(done.output).not.toContain(form);
@@ -235,7 +236,7 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
         try {
             const done = await run_cli(provision_args(project, "hub", "hub", hub_port));
             expect(done.code, done.output).toBe(0);
-            expect(done.output).toContain("provisioned hub: revision 2");
+            expect(done.output).toContain("provisioned hub: revision 3");
             const document = JSON.parse(await readFile(join(project, "project.json"), "utf8")) as {
                 hub_device_id_hex: string;
             };
@@ -257,7 +258,7 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
             expect(done.code, done.output).toBe(0);
             expect(done.output).toContain("link lost");
             expect(done.output).toContain("resuming at offset 1024");
-            expect(done.output).toContain("provisioned gauge-1: revision 2");
+            expect(done.output).toContain("provisioned gauge-1: revision 3");
             await device.wait_for(/^CUT disconnect/u);
         } finally {
             await device.stop();
@@ -276,7 +277,7 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
             expect(done.output).toContain("resuming at offset 1024");
             await device.wait_for(/^CUT reboot/u);
             await device.wait_for(/^BOOT 2/u);
-            await device.wait_for(/^RESTART revision 2/u);
+            await device.wait_for(/^RESTART revision 3/u);
         } finally {
             await device.stop();
         }
@@ -296,9 +297,9 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
             expect(done.output).not.toContain("commit accepted");
             expect(done.output).toContain("link lost (");
             expect(done.output).toContain("commit confirmed by the reconnecting Hello");
-            expect(done.output).toContain("provisioned gauge-1: revision 2");
+            expect(done.output).toContain("provisioned gauge-1: revision 3");
             // The device really restarted, so the confirming Hello came from its next boot.
-            await device.wait_for(/^RESTART revision 2/u);
+            await device.wait_for(/^RESTART revision 3/u);
             await device.wait_for(/^BOOT 2/u);
         } finally {
             await device.stop();

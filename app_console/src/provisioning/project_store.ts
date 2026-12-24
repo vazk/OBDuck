@@ -23,12 +23,17 @@
 //   logical_address     D-084 (1): a Gauge's one-byte radio address, 0x20 upward, assigned
 //                       here, never shared by two Gauges in the project.
 //   project_revision    bumped by every add, replace and remove that changes what another
-//                       device holds (MVP step 6). Adding a Bridge changes nothing any other
-//                       device holds and does not bump it (D-069).
+//                       device holds (MVP step 6), and by recording a Gauge's factory MAC,
+//                       which changes the Hub's roster (D-086 (6)). Adding a Bridge changes
+//                       nothing any other device holds and does not bump it (D-069).
 //   required_revision   per device: the revision at which its own bundle last changed. A
 //                       device whose provisioned revision is below it needs provisioning.
-//   roster_fingerprint  the Hub's: which roster it was provisioned with, so a Gauge first
-//                       provisioned after the Hub still shows the Hub as needing it.
+//   roster_fingerprint  the Hub's: which roster its bundle carried, computed from the entries
+//                       that bundle was built from, so a Gauge whose MAC entered the roster
+//                       while the Hub's transaction ran still shows the Hub as needing it.
+//
+// Removing or replacing a unit rotates the broadcast key (D-084 (3), D-086 (1)): the outgoing
+// unit still holds the old one, and the rotation is what keeps it from joining a later revision.
 //
 // Format 1, the step-5 bench project, is read and upgraded in memory; the first save writes
 // format 2 and keeps the original as `project.v1.json`. Upgrading assigns addresses to the
@@ -151,6 +156,15 @@ const random_hex = (length: number): string => randomBytes(length).toString("hex
 const pair_root_ref_for = (device_id_hex: string): string => `pair_root:${device_id_hex}`;
 
 const broadcast_ref_for = (revision: number): string => `broadcast:${String(revision)}`;
+
+/** What a roster fingerprint covers of one entry: public data only, never a pair root. */
+export type RosterIdentity = Pick<DeviceRecord, "device_id_hex" | "factory_mac_hex" | "logical_address">;
+
+/** Identifies a roster, in its order, as a Hub's bundle carries it. */
+export const roster_fingerprint_of = (entries: readonly RosterIdentity[]): string => {
+    const fields = entries.map((entry) => [entry.device_id_hex, entry.factory_mac_hex, entry.logical_address]);
+    return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
+};
 
 /**
  * Refuses a directory inside any git work tree. Project files belong outside repositories,
@@ -570,10 +584,9 @@ export class ProjectStore {
         return this.gauges().filter((gauge) => gauge.factory_mac_hex !== null);
     }
 
-    /** Identifies the roster as the Hub's bundle would carry it. Public data only, no key. */
+    /** Identifies the roster as the Hub's next bundle would carry it. Public data only, no key. */
     roster_fingerprint(): string {
-        const entries = this.hub_roster().map((gauge) => [gauge.device_id_hex, gauge.factory_mac_hex, gauge.logical_address]);
-        return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
+        return roster_fingerprint_of(this.hub_roster());
     }
 
     /** True while the device does not hold what the project now says it should. */
@@ -587,12 +600,35 @@ export class ProjectStore {
         return record.provisioned_revision < record.required_revision;
     }
 
-    /** Records a confirmed provisioning at `revision`, and clears the transaction it ran. */
-    record_provisioned(record: DeviceRecord, revision: number): void {
+    /**
+     * Records a confirmed provisioning at `revision`, and clears the transaction it ran. A Hub's
+     * `roster_fingerprint` is the roster its bundle carried, which the caller computed when it
+     * built that bundle: the project's roster may have moved on since.
+     */
+    record_provisioned(record: DeviceRecord, revision: number, roster_fingerprint: string | null = null): void {
+        if (record.role === "hub" && roster_fingerprint === null) {
+            throw new Error("a Hub's provisioning is recorded with the fingerprint of the roster its bundle carried");
+        }
         record.provisioned_revision = revision;
         record.pending_transaction = null;
         if (record.role === "hub") {
-            record.roster_fingerprint = this.roster_fingerprint();
+            record.roster_fingerprint = roster_fingerprint;
+        }
+    }
+
+    /**
+     * Records the factory MAC a device's Hello reported. A Gauge's MAC is in the Hub's roster, so
+     * a new one changes what the Hub's bundle holds and bumps the revision (D-086 (6)); the
+     * Gauge's own bundle is then built at that revision. A Hub's or a Bridge's MAC is in no
+     * bundle and moves nothing.
+     */
+    record_factory_mac(record: DeviceRecord, factory_mac_hex: string): void {
+        if (record.factory_mac_hex === factory_mac_hex) {
+            return;
+        }
+        record.factory_mac_hex = factory_mac_hex;
+        if (record.role === "gauge") {
+            record.required_revision = this.#bump_revision();
         }
     }
 
@@ -632,7 +668,9 @@ export class ProjectStore {
     /**
      * Replaces a Gauge with a new unit under the same name: a new stable ID, a new pair root (no
      * root is reused across edges) and a new address, never the outgoing unit's. The outgoing
-     * unit's root leaves the store at the next save. The revision moves.
+     * unit's root leaves the store at the next save. The outgoing unit still holds the broadcast
+     * key, so, as for a removal, a new one is drawn and every device needs provisioning (D-086
+     * (1)). The revision moves.
      */
     replace_gauge(name: string): DeviceRecord {
         const record = this.#require_role(name, "gauge");
@@ -649,7 +687,7 @@ export class ProjectStore {
         record.hardware = null;
         record.provisioned_revision = null;
         record.pending_transaction = null;
-        record.required_revision = this.#bump_revision();
+        this.#rotate_broadcast_key(this.#bump_revision());
         return record;
     }
 
@@ -671,15 +709,7 @@ export class ProjectStore {
             this.#keys.delete(record.pair_root_ref);
             this.#unsaved.delete(record.pair_root_ref);
         }
-        const revision = this.#bump_revision();
-        const old_reference = this.#document.broadcast_key_ref;
-        this.#keys.delete(old_reference);
-        this.#unsaved.delete(old_reference);
-        this.#document.broadcast_key_ref = broadcast_ref_for(revision);
-        this.#set_key(this.#document.broadcast_key_ref, SecretValue.from_bytes(randomBytes(KEY_BYTES)));
-        for (const device of this.#document.devices) {
-            device.required_revision = revision;
-        }
+        this.#rotate_broadcast_key(this.#bump_revision());
     }
 
     /**
@@ -783,6 +813,18 @@ export class ProjectStore {
             PROJECT_FILE_MODE
         );
         await this.#secrets.remove_all_except(new Set(ProjectStore.#references_of(this.#document)));
+    }
+
+    /** A new broadcast key at `revision`, the old one gone at the next save; every device needs it. */
+    #rotate_broadcast_key(revision: number): void {
+        const old_reference = this.#document.broadcast_key_ref;
+        this.#keys.delete(old_reference);
+        this.#unsaved.delete(old_reference);
+        this.#document.broadcast_key_ref = broadcast_ref_for(revision);
+        this.#set_key(this.#document.broadcast_key_ref, SecretValue.from_bytes(randomBytes(KEY_BYTES)));
+        for (const device of this.#document.devices) {
+            device.required_revision = revision;
+        }
     }
 
     #bump_revision(): number {
