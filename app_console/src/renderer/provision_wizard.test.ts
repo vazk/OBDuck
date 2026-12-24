@@ -172,13 +172,29 @@ describe("which attached unit may be provisioned onto a record", () => {
         const for_right = by_record.get("gauge:right");
         expect(for_right?.get("own")).toMatchObject({ eligible: false, reason: "It is left in this project, not right." });
         expect(for_right?.get("fresh")).toMatchObject({ eligible: true });
-        expect(for_right?.get("fresh")?.reason).toContain("you will be asked");
+        // D-088: a transaction the record does not name is discarded unasked, and the note says so.
+        expect(for_right?.get("fresh")?.reason).toContain("discards it and starts over");
+        expect(for_right?.get("fresh")?.reason).not.toContain("asked");
         expect(for_right?.get("foreign")?.reason).toContain("prov_a, prov_b, prov_stage");
         expect(for_right?.get("busy")?.reason).toContain("Busy");
         expect(for_right?.get("old")?.reason).toContain("another product-protocol major");
         // Only units of the step's kind are offered at all.
         expect(for_right?.has("hub")).toBe(false);
         expect(by_record.get("hub")?.get("hub")?.eligible).toBe(true);
+    });
+});
+
+describe("a unit holding an unfinished transaction", () => {
+    it("says the record's own is resumed, and any other is discarded without asking (D-088)", () => {
+        const mine = "ab".repeat(16);
+        const left = record("left", "gauge", { pending_transaction_id_hex: mine });
+        const right = record("right", "gauge");
+        const discovered = [attached("fresh", "gauge", {}, { pending_transaction_id_hex: mine })];
+        const wizard = build_wizard(project([left, right]), discovered);
+        const reason_for = (key: string): string | null | undefined =>
+            wizard.steps.find((step) => step.key === key)?.candidates[0]?.reason;
+        expect(reason_for("gauge:left")).toContain("resumes it");
+        expect(reason_for("gauge:right")).toContain("discards it and starts over");
     });
 });
 

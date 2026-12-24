@@ -40,8 +40,9 @@ store's health, attached serial devices):
   when it has no stable USB serial number. The wizard provisions Gauges first, then Bridges,
   then the Hub, which it refuses while a Gauge still needs provisioning or none is in its
   roster; a Gauge provisioned before its Hub shows "Waiting for vehicle unit". Each step offers
-  only the units that may go onto that record and says why others are refused, asks before
-  replacing another pending transaction, and shows the `provision_progress` lines.
+  only the units that may go onto that record and says why others are refused, says whether a
+  unit's unfinished transaction is resumed or discarded, and shows the `provision_progress`
+  lines.
 - **Live telemetry and the Hub.** A live view of the Hub or a Bridge: its phase from
   `live_state` with reconnects counted, the project's dictionary and the hash each event proved,
   and the device's and the Console's coalescing per event and in total. An event or subscribe
@@ -58,6 +59,15 @@ Every IPC error code has words in the window, with the main process's own messag
 beside them. The renderer reaches devices and projects only through the typed IPC contract the
 main process serves. The same project and provisioning code runs headless in the bench tool,
 `provision_cli`.
+
+One Console at a time (D-088). The application runs as a single instance: a second launch brings
+the first window forward and exits. The main process and `provision_cli` (for `provision`,
+`replace` and `remove`) each hold an exclusive lock on the project they have open,
+`console.lock` in the project directory, naming the holder's PID and host; a project held
+elsewhere is refused with `PROJECT_LOCKED`, or exit code 4 from the tool. The lock is taken
+atomically (the record is written whole, then hard-linked to the lock's name) and released on
+close; one left by a crash is reclaimed once its PID is no longer alive on the same host. A lock
+from another host is never reclaimed automatically.
 
 | Path | What it is |
 |---|---|
@@ -106,8 +116,10 @@ backpressure stays visible. Two W0 channels, `list-usb-devices` and `secret-stor
 remain beside the contract for the window's adapter checks.
 
 Provisioning over IPC runs the same `prepare_provision`/`run_provision` and `ProvisionSession`
-as the bench tool, so resume, the operator-confirmed replace of another pending transaction,
-confirm-by-Hello and D-085's spent transaction ID are one implementation.
+as the bench tool, so resume, confirm-by-Hello and D-085's spent transaction ID are one
+implementation. A pending transaction on the device that the record names is resumed; any other
+was left by a crash or a lost record, and is aborted and replaced without asking the operator
+(D-088).
 
 ## Commands
 

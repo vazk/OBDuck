@@ -16,9 +16,9 @@
 //   - A disconnect at any point is normal. Within one run the session reconnects and resumes
 //     from `GetProvisionStatus`; across runs, the caller persists the transaction identity
 //     so it can do the same (see `PendingStore`).
-//   - A pending transaction that is not this tool's is not this tool's to discard. It refuses
-//     unless the operator explicitly asked to replace it (docs/17: an "explicitly confirmed"
-//     replacing BeginProvision).
+//   - A pending transaction that is not this tool's is left by a crash or a lost record, since
+//     only one Console has the project open (D-088). It is aborted by its own ID and this
+//     tool's transaction begun, without asking (docs/17 step 4).
 //
 // Timing comes from the injected clock-free loop below: real timers in production, short ones
 // in tests. The transport-level "never first send Hello into an unidentified port" rule is
@@ -127,21 +127,10 @@ export class VersionMismatchError extends Error {
 /** The port answered as the SLCAN interface. The operator named the wrong one. */
 export class NotProductPortError extends Error {}
 
-/** A different transaction is pending on the device and nobody confirmed replacing it. */
-export class PendingTransactionError extends Error {
-    readonly pending_transaction_id_hex: string;
-    constructor(message: string, pending_transaction_id_hex: string) {
-        super(message);
-        this.pending_transaction_id_hex = pending_transaction_id_hex;
-    }
-}
-
 export interface ProvisionPlan {
     bundle: Uint8Array;
     manifest: BundleManifest;
     transaction_id: Uint8Array;
-    /** The operator confirmed replacing a pending transaction that is not this one. */
-    replace_pending: boolean;
 }
 
 export interface ProvisionResult {
@@ -443,17 +432,11 @@ export class ProvisionSession {
             return true;
         }
 
-        let replace = false;
         if (pending.length !== 0) {
-            if (!plan.replace_pending) {
-                const pending_hex = hex(pending);
-                throw new PendingTransactionError(
-                    `the device holds a different pending transaction, ${pending_hex}. ` +
-                        "Re-run with --replace-pending to discard it, or finish it first.",
-                    pending_hex
-                );
-            }
-            replace = true;
+            // docs/17 step 4 and D-088: a transaction this Console's record does not name was
+            // left by a crash or a lost record. It is aborted and this one begun, unasked.
+            this.#options.report(`aborting the device's unknown pending transaction ${hex(pending)}`);
+            await this.abort(pending);
         }
 
         const begin = await this.#exchange(
@@ -461,7 +444,7 @@ export class ProvisionSession {
             encode_begin_provision_request({
                 transaction_id: plan.transaction_id,
                 manifest: plan.manifest,
-                replace_pending: replace
+                replace_pending: false
             }),
             "BeginProvision"
         );

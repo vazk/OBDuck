@@ -30,12 +30,12 @@ import {
     RecordConflictError,
     SecretBackendUnavailableError
 } from "../provisioning/project_store";
+import { ProjectLockedError } from "../provisioning/project_lock";
 import { DeviceIdentityError, WrongDeviceKindError } from "../provisioning/provision_flow";
 import {
     DeviceRefusedError,
     LinkLostError,
     NotProductPortError,
-    PendingTransactionError,
     VersionMismatchError
 } from "../provisioning/provision_session";
 import { SecretsFileFormatError } from "../secret_store/headless_file_secrets";
@@ -160,8 +160,7 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
         return service.provision({
             device_handle: string_of(fields, "device_handle", 64),
             role,
-            name: role === "hub" ? "hub" : string_of(fields, "name", 64),
-            replace_pending: boolean_of(fields, "replace_pending")
+            name: role === "hub" ? "hub" : string_of(fields, "name", 64)
         });
     },
     live_start: (service, raw) => {
@@ -205,13 +204,6 @@ export const to_ipc_error = (error: unknown): IpcError => {
             }
         };
     }
-    if (error instanceof PendingTransactionError) {
-        return {
-            code: "PENDING_TRANSACTION",
-            message: error.message.replace("Re-run with --replace-pending", "Confirm replacing it"),
-            detail: { kind: "pending_transaction", pending_transaction_id_hex: error.pending_transaction_id_hex }
-        };
-    }
     if (error instanceof VersionMismatchError) {
         return {
             code: "VERSION_MISMATCH",
@@ -226,6 +218,7 @@ export const to_ipc_error = (error: unknown): IpcError => {
         [DeviceIdentityError, "DEVICE_IDENTITY"],
         [ProjectExistsError, "PROJECT_EXISTS"],
         [ProjectNotFoundError, "PROJECT_NOT_FOUND"],
+        [ProjectLockedError, "PROJECT_LOCKED"],
         [ProjectFormatError, "PROJECT_INVALID"],
         [InsideRepositoryError, "INSIDE_REPOSITORY"],
         [RecordConflictError, "RECORD_CONFLICT"],

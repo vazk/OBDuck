@@ -16,10 +16,6 @@
 // Every answer in the corpus also goes through the session's own readers, the same functions
 // its flow uses, under every status a placeholder allows. The protocol client's half is
 // `../protocol/usb_exchanges.test.ts`.
-//
-// Where the session departs from a step's role and docs/17 does not forbid the departure, the
-// departure is declared below with its reason and the runner checks what the session does
-// instead. Each is a specification gap, not a pass.
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -62,7 +58,6 @@ import { build_manifest } from "./bundle_builder";
 import {
     DeviceRefusedError,
     LinkLostError,
-    PendingTransactionError,
     ProvisionSession,
     read_abort_answer,
     read_begin_answer,
@@ -100,10 +95,6 @@ interface RunSetup {
     lose_answer_of: string | null;
     /** This step is answered with another step's answer: a step name, or `scenario/step`. */
     answer_with: Map<string, string>;
-    /** Declared departures: steps the session is known not to send, and fields of a step it
-     * fills otherwise, as field-number paths. */
-    skip: Set<string>;
-    extra_mask: Map<string, (readonly number[])[]>;
 }
 
 const setup_for = (scenario: ExchangeScenario, mode: RunSetup["mode"], changes: Partial<RunSetup> = {}): RunSetup => ({
@@ -114,8 +105,6 @@ const setup_for = (scenario: ExchangeScenario, mode: RunSetup["mode"], changes: 
     alternate: false,
     lose_answer_of: null,
     answer_with: new Map(),
-    skip: new Set(),
-    extra_mask: new Map(),
     ...changes
 });
 
@@ -292,7 +281,7 @@ class PlayedDevice implements DeviceLink {
     // Matching.
 
     #in_run(step: RequestStep): boolean {
-        if (this.setup.skip.has(step.name) || step.role === "setup") {
+        if (step.role === "setup") {
             return false;
         }
         if (step.driven_with !== null) {
@@ -315,7 +304,7 @@ class PlayedDevice implements DeviceLink {
         if (this.#forced_for === step.name && header.request_id !== step.request_id) {
             out.push(`request id ${String(header.request_id)} where ${String(step.request_id)} was drawn`);
         }
-        const paths = [...unfixed_paths(step), ...(this.setup.extra_mask.get(step.name) ?? [])];
+        const paths = [...unfixed_paths(step)];
         if (step.role === "runner_built" && step.message_type === MESSAGE_TYPE.HELLO) {
             // A runner-built Hello driven through connect() carries the session's own
             // console_version, which every `sends` Hello leaves unfixed.
@@ -480,22 +469,22 @@ const session_for = (device: PlayedDevice, reports: string[]): ProvisionSession 
         random_request_id: device.draw
     });
 
-/** The in-run steps a session must send, in order: every `sends` step not declared skipped. */
+/** The in-run steps a session must send, in order: every `sends` step. */
 const sends_steps = (setup: RunSetup): string[] =>
     request_steps(setup.scenario)
-        .filter((step) => step.role === "sends" && !setup.skip.has(step.name) &&
+        .filter((step) => step.role === "sends" &&
             (step.driven_with === null || setup.driven === step))
         .map((step) => step.name);
 
 // --- provisioning runs ---------------------------------------------------------
 
-const plan_for = (bundle_name: string, transaction: string, replace_pending: boolean): ProvisionPlan => {
+const plan_for = (bundle_name: string, transaction: string): ProvisionPlan => {
     const bundle = fixture_bundle(bundle_name);
     // The manifest as provision_cli builds it, from the bundle the Console holds.
     const contents = ProvisioningBundle.decode(bundle.bytes);
     const manifest = build_manifest(bundle.bytes, contents.device_id, contents.hardware, contents.project_id, contents.project_revision);
     expect(hex(manifest.sha256)).toBe(hex(bundle.sha256));
-    return { bundle: bundle.bytes, manifest, transaction_id: fixture_transaction(transaction), replace_pending };
+    return { bundle: bundle.bytes, manifest, transaction_id: fixture_transaction(transaction) };
 };
 
 interface ProvisionOutcome {
@@ -507,7 +496,7 @@ interface ProvisionOutcome {
     played_at_result: string[];
 }
 
-const run_provision = async (setup: RunSetup, bundle: string, transaction: string, replace_pending: boolean): Promise<ProvisionOutcome> => {
+const run_provision = async (setup: RunSetup, bundle: string, transaction: string): Promise<ProvisionOutcome> => {
     const device = new PlayedDevice(setup);
     const reports: string[] = [];
     const session = session_for(device, reports);
@@ -515,7 +504,7 @@ const run_provision = async (setup: RunSetup, bundle: string, transaction: strin
     let error: unknown = null;
     let played_at_result: string[] = [];
     try {
-        result = await session.provision(plan_for(bundle, transaction, replace_pending));
+        result = await session.provision(plan_for(bundle, transaction));
         played_at_result = [...device.played];
     } catch (failure: unknown) {
         error = failure;
@@ -529,7 +518,6 @@ type ProvisionExpectation =
     | { kind: "ends_at_retry"; step: string }
     | { kind: "refused_here"; reason: RegExp }
     | { kind: "device_refused"; step: string }
-    | { kind: "pending_elsewhere"; transaction: string }
     | { kind: "fails"; reason: RegExp };
 
 interface ProvisionCase {
@@ -537,41 +525,27 @@ interface ProvisionCase {
     scenario: string;
     bundle: string;
     transaction: string;
-    replace_pending: boolean;
     driven: string | null;
     changes: Partial<RunSetup>;
     expect: ProvisionExpectation;
 }
 
-/**
- * The session's departures from the corpus that docs/17 does not settle. Reported as gaps.
- *
- * console_finds_another_transaction_pending wants the Console, finding a pending transaction
- * that is not its own, to send AbortProvision for it and then BeginProvision (docs/17 step 4:
- * "otherwise it aborts and begins a new one"). The session instead refuses until the operator
- * confirms replacing it, because docs/17 also makes replacing a different pending transaction
- * "an explicitly confirmed" operation, and once confirmed it replaces through
- * BeginProvision.replace_pending rather than AbortProvision. Step 4 speaks of "its
- * transaction"; whether it covers a Console that never had one is not said.
- */
-const FOREIGN_PENDING_UNSENT = ["abort_other", "begin", "chunk_0", "chunk_1024", "chunk_2048", "commit", "hello_after_commit"];
-
 const PROVISION_CASES: ProvisionCase[] = [
     {
         title: "provision_begin_chunk_status_commit",
-        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1", replace_pending: false,
+        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1",
         driven: null, changes: {},
         expect: { kind: "resolves", revision: 8, resumed: false, reconnects: 0 }
     },
     {
         title: "provision_begin_chunk_status_commit, the commit's answer lost in the restart",
-        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1", replace_pending: false,
+        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1",
         driven: null, changes: { lose_answer_of: "commit" },
         expect: { kind: "resolves", revision: 8, resumed: false, reconnects: 1 }
     },
     {
         title: "provision_begin_chunk_status_commit, the reconnecting Hello still at revision 7",
-        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1", replace_pending: false,
+        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1",
         driven: null, changes: { answer_with: new Map([["hello_after_commit", "hello"]]) },
         expect: { kind: "fails", reason: /after the commit the device reports revision 7/u }
     },
@@ -580,43 +554,39 @@ const PROVISION_CASES: ProvisionCase[] = [
         // abort or query that transaction. The refusal is bad_sha256's, whose status is a
         // placeholder, so it is played under every other non-OK status too.
         title: "provision_begin_chunk_status_commit, the commit refused (D-085)",
-        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1", replace_pending: false,
+        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1",
         driven: null, changes: { answer_with: new Map([["commit", "bad_sha256/commit_manifest_digest"]]) },
         expect: { kind: "device_refused", step: "commit" }
     },
     {
         title: "duplicate_chunk_and_conflicting_overlap",
-        scenario: "duplicate_chunk_and_conflicting_overlap", bundle: "B8", transaction: "T2", replace_pending: false,
+        scenario: "duplicate_chunk_and_conflicting_overlap", bundle: "B8", transaction: "T2",
         driven: null, changes: {},
         expect: { kind: "ends_at_retry", step: "chunk_0_retry" }
     },
     {
         title: "resume_after_cable_removal",
-        scenario: "resume_after_cable_removal", bundle: "B8", transaction: "T3", replace_pending: false,
+        scenario: "resume_after_cable_removal", bundle: "B8", transaction: "T3",
         driven: null, changes: {},
         expect: { kind: "resolves", revision: 8, resumed: true, reconnects: 1 }
     },
     {
         title: "power_loss_before_commit",
-        scenario: "power_loss_before_commit", bundle: "B8", transaction: "T4", replace_pending: false,
+        scenario: "power_loss_before_commit", bundle: "B8", transaction: "T4",
         driven: null, changes: {},
         expect: { kind: "resolves", revision: 8, resumed: true, reconnects: 1 }
     },
     {
-        title: "console_finds_another_transaction_pending (declared departure: it refuses unconfirmed)",
-        scenario: "console_finds_another_transaction_pending", bundle: "B8", transaction: "T17", replace_pending: false,
-        driven: null, changes: { skip: new Set(FOREIGN_PENDING_UNSENT) },
-        expect: { kind: "pending_elsewhere", transaction: "T16" }
-    },
-    {
-        title: "console_finds_another_transaction_pending, replacement confirmed (declared departure: replace_pending, no abort)",
-        scenario: "console_finds_another_transaction_pending", bundle: "B8", transaction: "T17", replace_pending: true,
-        driven: null, changes: { skip: new Set(["abort_other"]), extra_mask: new Map([["begin", [[3]]]]) },
+        // D-088: a pending transaction this Console's record does not name is aborted and
+        // replaced without asking.
+        title: "console_finds_another_transaction_pending",
+        scenario: "console_finds_another_transaction_pending", bundle: "B8", transaction: "T17",
+        driven: null, changes: {},
         expect: { kind: "resolves", revision: 8, resumed: false, reconnects: 0 }
     },
     {
         title: "console_respects_the_advertised_bundle_limit",
-        scenario: "console_respects_the_advertised_bundle_limit", bundle: "B8", transaction: "T18", replace_pending: false,
+        scenario: "console_respects_the_advertised_bundle_limit", bundle: "B8", transaction: "T18",
         driven: null, changes: {},
         expect: {
             kind: "refused_here",
@@ -626,13 +596,13 @@ const PROVISION_CASES: ProvisionCase[] = [
     },
     {
         title: "refusals_before_any_byte, driven with B8_WRONG_TARGET",
-        scenario: "refusals_before_any_byte", bundle: "B8_WRONG_TARGET", transaction: "T5", replace_pending: false,
+        scenario: "refusals_before_any_byte", bundle: "B8_WRONG_TARGET", transaction: "T5",
         driven: "begin_wrong_target", changes: {},
         expect: { kind: "refused_here", reason: /targets device f3f95835d70cce7ad508d316a43a11ea/u }
     },
     {
         title: "refusals_before_any_byte, driven with B6",
-        scenario: "refusals_before_any_byte", bundle: "B6", transaction: "T6", replace_pending: false,
+        scenario: "refusals_before_any_byte", bundle: "B6", transaction: "T6",
         driven: "begin_rollback", changes: {},
         expect: { kind: "device_refused", step: "begin_rollback" }
     }
@@ -705,15 +675,6 @@ const check_provision = (entry: ProvisionCase, setup: RunSetup, outcome: Provisi
             const before = due.filter((name) => step_named(setup.scenario, name).index < step.index);
             expect(device.played, entry.title).toStrictEqual([...before, step.name]);
             expect(device.requests, entry.title).toHaveLength(device.played.length);
-            return;
-        }
-        case "pending_elsewhere": {
-            expect(error, entry.title).toBeInstanceOf(PendingTransactionError);
-            if (error instanceof PendingTransactionError) {
-                expect(error.pending_transaction_id_hex).toBe(hex(fixture_transaction(expectation.transaction)));
-            }
-            expect(device.played, entry.title).toStrictEqual(["hello"]);
-            expect(device.requests, entry.title).toHaveLength(1);
             return;
         }
         case "fails": {
@@ -985,7 +946,7 @@ describe("usb_exchanges_v1.json through ProvisionSession", () => {
             const scenario = scenario_named(entry.scenario);
             const driven = entry.driven === null ? null : step_named(scenario, entry.driven);
             const setup = setup_for(scenario, "session", { driven, ...entry.changes });
-            const outcome = await run_provision(setup, entry.bundle, entry.transaction, entry.replace_pending);
+            const outcome = await run_provision(setup, entry.bundle, entry.transaction);
             check_provision(entry, setup, outcome);
             if (entry.changes.lose_answer_of === "commit") {
                 expect(outcome.reports).toContain("commit confirmed by the reconnecting Hello");
@@ -999,7 +960,7 @@ describe("usb_exchanges_v1.json through ProvisionSession", () => {
                         ...entry.changes,
                         status_override: new Map([[step.name, status]])
                     });
-                    check_provision(entry, variant, await run_provision(variant, entry.bundle, entry.transaction, entry.replace_pending));
+                    check_provision(entry, variant, await run_provision(variant, entry.bundle, entry.transaction));
                 }
             }
         });

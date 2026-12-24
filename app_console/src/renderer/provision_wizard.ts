@@ -121,7 +121,8 @@ const candidate_for = (
     role: DeviceRoleName,
     record_name: string,
     target_device_id_hex: string | null,
-    target_mac_hex: string | null
+    target_mac_hex: string | null,
+    record_pending_hex: string | null
 ): WizardCandidate | null => {
     const hello = device.hello;
     if (device.identification !== "product" || hello === null || hello.role !== role) {
@@ -156,8 +157,13 @@ const candidate_for = (
     if (device.relation === "faulted") {
         notes.push(`${CONFIGURATION_FAULT}: its stored configuration failed validation at boot, so it runs nothing.`);
     }
-    if (hello.pending_transaction_id_hex !== "") {
-        notes.push(`It holds an unfinished transaction ${short_hex(hello.pending_transaction_id_hex)}; you will be asked before it is replaced.`);
+    // D-088: only this Console has the project open, so a transaction its record does not name
+    // was left by a crash or a lost record, and provisioning discards it without asking.
+    const pending = hello.pending_transaction_id_hex;
+    if (pending !== "" && pending === record_pending_hex) {
+        notes.push(`It holds this record's unfinished transaction ${short_hex(pending)}; provisioning resumes it if the bundle is unchanged.`);
+    } else if (pending !== "") {
+        notes.push(`It holds an unfinished transaction ${short_hex(pending)} this project did not write down; provisioning discards it and starts over. Its active configuration is not touched.`);
     }
     return { device_handle: device.device_handle, label, eligible: true, reason: notes.length === 0 ? null : notes.join(" ") };
 };
@@ -167,10 +173,11 @@ const candidates_for = (
     role: DeviceRoleName,
     record_name: string,
     target_device_id_hex: string | null,
-    target_mac_hex: string | null
+    target_mac_hex: string | null,
+    record_pending_hex: string | null
 ): WizardCandidate[] =>
     devices.flatMap((device) => {
-        const candidate = candidate_for(device, role, record_name, target_device_id_hex, target_mac_hex);
+        const candidate = candidate_for(device, role, record_name, target_device_id_hex, target_mac_hex, record_pending_hex);
         return candidate === null ? [] : [candidate];
     });
 
@@ -192,7 +199,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
             status_label,
             blocked_reason: null,
             logical_address: gauge.logical_address,
-            candidates: candidates_for(devices, "gauge", gauge.name, gauge.device_id_hex, gauge.factory_mac_hex)
+            candidates: candidates_for(devices, "gauge", gauge.name, gauge.device_id_hex, gauge.factory_mac_hex, gauge.pending_transaction_id_hex)
         });
     }
     for (const bridge of project.devices.filter((device) => device.role === "bridge")) {
@@ -206,7 +213,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
             status_label,
             blocked_reason: null,
             logical_address: null,
-            candidates: candidates_for(devices, "bridge", bridge.name, bridge.device_id_hex, bridge.factory_mac_hex)
+            candidates: candidates_for(devices, "bridge", bridge.name, bridge.device_id_hex, bridge.factory_mac_hex, bridge.pending_transaction_id_hex)
         });
     }
     const blocked = hub_blocked_reason(project);
@@ -220,7 +227,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
         status_label: hub_label,
         blocked_reason: blocked,
         logical_address: null,
-        candidates: candidates_for(devices, "hub", HUB_RECORD_NAME, project.hub_device_id_hex, null)
+        candidates: candidates_for(devices, "hub", HUB_RECORD_NAME, project.hub_device_id_hex, null, hub?.pending_transaction_id_hex ?? null)
     });
 
     const todo = steps.filter((step) => step.status === "needs_provisioning" || step.status === "not_yet_provisioned");

@@ -15,6 +15,7 @@ import { IPC_METHODS, ipc_channel_of } from "../ipc/console_ipc";
 import type { ConsoleEvent, IpcMethod, IpcMethodResult, IpcRequest, IpcResponse } from "../ipc/console_ipc";
 import { ProvisioningBundle } from "../protocol/generated/provisioning";
 import { STATUS_CODE } from "../protocol/usb_constants";
+import { ProjectLock, ProjectLockedError } from "../provisioning/project_lock";
 import { ProjectStore } from "../provisioning/project_store";
 import { SimulatedDevice } from "../provisioning/simulated_device";
 import type { SimulatedDeviceOptions } from "../provisioning/simulated_device";
@@ -187,7 +188,7 @@ describe("the IPC contract", () => {
     it("answers a malformed request INVALID_REQUEST instead of acting on it", async () => {
         expect(await error_code("project_create", null)).toBe("INVALID_REQUEST");
         expect(await error_code("project_create", { directory: "/x", name: "x", espnow_channel: 12 })).toBe("INVALID_REQUEST");
-        expect(await error_code("device_provision", { device_handle: "usb-1", role: "ecu", name: "x", replace_pending: false })).toBe(
+        expect(await error_code("device_provision", { device_handle: "usb-1", role: "ecu", name: "x" })).toBe(
             "INVALID_REQUEST"
         );
         expect(await error_code("live_start", { device_handle: "usb-1", requested_hz: "fast" })).toBe("INVALID_REQUEST");
@@ -209,6 +210,42 @@ describe("projects", () => {
         const reopened = await ok("project_open", { directory });
         expect(reopened.project_id_hex).toBe(created?.project_id_hex);
         expect(await error_code("project_create", { directory, name: "again", espnow_channel: 6 })).toBe("PROJECT_EXISTS");
+    });
+
+    it("holds the project's lock while it is open, refuses one held elsewhere, and releases on close (D-088)", async () => {
+        const directory = await create_project();
+        // Created is opened: provision_cli cannot take it now.
+        await expect(ProjectLock.acquire(directory, { tool: "provision_cli" })).rejects.toBeInstanceOf(ProjectLockedError);
+        await ok("project_close", {});
+
+        const cli = await ProjectLock.acquire(directory, { tool: "provision_cli" });
+        const refused = await call("project_open", { directory });
+        expect(refused.ok).toBe(false);
+        if (!refused.ok) {
+            expect(refused.error.code).toBe("PROJECT_LOCKED");
+            expect(refused.error.message).toContain(`provision_cli (process ${String(process.pid)}`);
+        }
+        expect(await ok("project_get", {})).toBeNull();
+        expect(await error_code("project_migrate", { directory })).toBe("PROJECT_LOCKED");
+        await cli.release();
+
+        await ok("project_open", { directory });
+        await expect(ProjectLock.acquire(directory, { tool: "provision_cli" })).rejects.toBeInstanceOf(ProjectLockedError);
+        await ok("project_close", {});
+        const after = await ProjectLock.acquire(directory, { tool: "provision_cli" });
+        await after.release();
+    });
+
+    it("releases the lock of a project it could not open", async () => {
+        const directory = join(scratch, "bench-copy");
+        await ProjectStore.create(
+            directory,
+            { espnow_channel: 6, name: "bench", secret_store: "headless-file" },
+            { os_protected: null, allow_headless_file: true }
+        );
+        expect(await error_code("project_open", { directory })).toBe("NEEDS_MIGRATION");
+        const lock = await ProjectLock.acquire(directory, { tool: "provision_cli" });
+        await lock.release();
     });
 
     it("refuses to make or open a project when the OS will not protect keys", async () => {
@@ -296,14 +333,13 @@ describe("provisioning through IPC", () => {
         const answers: unknown[] = [];
 
         // Before the Gauge exists, the Hub has no roster to carry.
-        expect(await error_code("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub", replace_pending: false })).toBe(
+        expect(await error_code("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub" })).toBe(
             "RECORD_CONFLICT"
         );
         const provisioned_gauge = await ok("device_provision", {
             device_handle: await handle_of("gauge"),
             role: "gauge",
-            name: "gauge-1",
-            replace_pending: false
+            name: "gauge-1"
         });
         answers.push(provisioned_gauge);
         // Added at 2; recording its MAC, which the Hub's roster will carry, moved it to 3 (D-086 (6)).
@@ -313,7 +349,7 @@ describe("provisioning through IPC", () => {
         // The Hub still needs its roster.
         expect(provisioned_gauge.project.devices.find((device) => device.role === "hub")).toBeUndefined();
 
-        const provisioned_hub = await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub", replace_pending: false });
+        const provisioned_hub = await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub" });
         answers.push(provisioned_hub);
         const hub_bundle = ProvisioningBundle.decode(hub?.active_bundle ?? new Uint8Array(0));
         expect(hub_bundle.logical_address).toBe(0);
@@ -335,14 +371,14 @@ describe("provisioning through IPC", () => {
         await create_project();
         attach("hub", [{ path: "/dev/hub", device: { role: "hub" } }]);
         expect(
-            await error_code("device_provision", { device_handle: await handle_of("hub"), role: "gauge", name: "gauge-1", replace_pending: false })
+            await error_code("device_provision", { device_handle: await handle_of("hub"), role: "gauge", name: "gauge-1" })
         ).toBe("WRONG_DEVICE_KIND");
         const project = await ok("project_get", {});
         expect(project?.devices).toEqual([]);
         expect(project?.project_revision).toBe(1);
     });
 
-    it("reports another Console's pending transaction, and replaces it only when told to", async () => {
+    it("aborts a pending transaction its record does not name, without asking, and begins its own (D-088)", async () => {
         await create_project();
         const [gauge] = attach("gauge", [{ path: "/dev/gauge", device: { role: "gauge" } }]);
         if (gauge === undefined) {
@@ -351,16 +387,11 @@ describe("provisioning through IPC", () => {
         gauge.pending = { id: new Uint8Array(16).fill(0xee), sha256: new Uint8Array(32), size: 10, staged: new Uint8Array(0) };
         const handle = await handle_of("gauge");
 
-        const refused = await call("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: false });
-        expect(refused.ok).toBe(false);
-        if (!refused.ok) {
-            expect(refused.error.code).toBe("PENDING_TRANSACTION");
-            expect(refused.error.detail).toEqual({ kind: "pending_transaction", pending_transaction_id_hex: "ee".repeat(16) });
-        }
-        expect(gauge.begins).toEqual([]);
-
-        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: true });
-        expect(gauge.begins.map((begin) => begin.replace_pending)).toEqual([true]);
+        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" });
+        expect(gauge.aborts.map((id) => Buffer.from(id).toString("hex"))).toEqual(["ee".repeat(16)]);
+        expect(gauge.begins.map((begin) => begin.replace_pending)).toEqual([false]);
+        expect(gauge.pending).toBeNull();
+        expect(gauge.commits).toBe(1);
     });
 
     it("draws a new transaction ID after a refused commit (D-085)", async () => {
@@ -369,7 +400,7 @@ describe("provisioning through IPC", () => {
         const [gauge] = attach("gauge", [{ path: "/dev/gauge", device: { role: "gauge", refuse_next_commit: refusal } }]);
         const handle = await handle_of("gauge");
 
-        const refused = await call("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: false });
+        const refused = await call("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" });
         expect(refused.ok).toBe(false);
         if (!refused.ok) {
             expect(refused.error.detail).toMatchObject({ kind: "device_refused", stage: "CommitProvision", human_detail: "CHANNEL_INVALID" });
@@ -379,7 +410,7 @@ describe("provisioning through IPC", () => {
         };
         expect(on_disk.devices[0]?.pending_transaction).toBeNull();
 
-        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: false });
+        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" });
         const [first, second] = gauge?.begins ?? [];
         expect(first?.transaction_id).toBeDefined();
         expect(Buffer.from(second?.transaction_id ?? []).equals(Buffer.from(first?.transaction_id ?? []))).toBe(false);
@@ -391,7 +422,7 @@ describe("live telemetry", () => {
         await create_project();
         const [device] = attach("gauge", [{ path: "/dev/gauge", device: { role: "gauge" } }]);
         const handle = await handle_of("gauge");
-        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: false });
+        await ok("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" });
         if (device === undefined) {
             throw new Error("no device");
         }
@@ -405,7 +436,7 @@ describe("live telemetry", () => {
         const { device, handle } = await provisioned_gauge();
         const { live_id } = await ok("live_start", { device_handle: handle, requested_hz: 10 });
         expect(states()).toEqual(["connecting", "live"]);
-        expect(await error_code("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1", replace_pending: false })).toBe(
+        expect(await error_code("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" })).toBe(
             "DEVICE_BUSY"
         );
 
@@ -497,7 +528,7 @@ describe("live telemetry", () => {
         expect(device.subscriptions).toBe(0);
 
         // Provisioning it again within its project is how it recovers.
-        await ok("device_provision", { device_handle: found?.device_handle ?? handle, role: "gauge", name: "gauge-1", replace_pending: false });
+        await ok("device_provision", { device_handle: found?.device_handle ?? handle, role: "gauge", name: "gauge-1" });
         expect((await ok("devices_discover", { include_unknown_vendors: false })).find((entry) => entry.usb.device_key === "gauge")?.relation).toBe(
             "this_project"
         );

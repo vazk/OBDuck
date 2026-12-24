@@ -16,6 +16,10 @@
 // This is the headless path, and plain Node has no OS-protected store, so its projects keep
 // their keys in the 0600 file (`../secret_store/headless_file_secrets.ts`). A project the
 // Console has migrated into the OS store is refused here with that reason.
+//
+// D-088: one Console at a time. `provision`, `replace` and `remove` take the project's lock, as
+// the Console does, and a project held open elsewhere is refused with exit code 4. A device's
+// pending transaction that the project's record does not name is aborted and replaced unasked.
 
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -26,6 +30,7 @@ import type {
     SubscribeTelemetryResponse
 } from "../protocol/messages";
 import { DETAIL_CODE, DEVICE_ROLE, PROVISIONING_STATE } from "../protocol/usb_constants";
+import { ProjectLock, ProjectLockedError } from "./project_lock";
 import { hex_of, ProjectStore } from "./project_store";
 import type { DeviceRoleName, SecretBackends } from "./project_store";
 import { prepare_provision, run_provision as run_transaction } from "./provision_flow";
@@ -33,7 +38,6 @@ import {
     DeviceRefusedError,
     LinkLostError,
     NotProductPortError,
-    PendingTransactionError,
     ProvisionSession
 } from "./provision_session";
 import type { DeviceLink, SessionOptions } from "./provision_session";
@@ -246,8 +250,19 @@ const run_watch = async (args: Arguments, link: DeviceLink): Promise<number> => 
     }
 };
 
-const run_provision = async (args: Arguments, make_link: (path: string) => DeviceLink): Promise<void> => {
-    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
+/** D-088: a command that opens the project holds its lock for as long as it runs, so it never
+ * writes a project the Console or another run has open. */
+const with_project = async (args: Arguments, work: (store: ProjectStore) => Promise<void>): Promise<void> => {
+    const directory = string_flag(args, "project");
+    const lock = await ProjectLock.acquire(directory, { tool: "provision_cli" });
+    try {
+        await work(await ProjectStore.open(directory, HEADLESS));
+    } finally {
+        await lock.release();
+    }
+};
+
+const run_provision = (args: Arguments, make_link: (path: string) => DeviceLink): Promise<void> => with_project(args, async (store) => {
     const role = string_flag(args, "role");
     if (role !== "hub" && role !== "gauge" && role !== "bridge") {
         throw new Error(`--role must be hub, gauge or bridge, not ${role}`);
@@ -265,7 +280,7 @@ const run_provision = async (args: Arguments, make_link: (path: string) => Devic
         const prepared = await prepare_provision(
             store,
             hello,
-            { role: role as DeviceRoleName, name, replace_pending: args.flags.has("replace-pending") },
+            { role: role as DeviceRoleName, name },
             dictionary
         );
         const address = prepared.record.logical_address;
@@ -281,7 +296,7 @@ const run_provision = async (args: Arguments, make_link: (path: string) => Devic
     } finally {
         await session.close();
     }
-};
+});
 
 /** Which devices the project now says need provisioning, after an add, replace or remove. */
 const report_needs = (store: ProjectStore): void => {
@@ -291,8 +306,7 @@ const report_needs = (store: ProjectStore): void => {
     }
 };
 
-const run_replace = async (args: Arguments): Promise<void> => {
-    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
+const run_replace = (args: Arguments): Promise<void> => with_project(args, async (store) => {
     const record = store.replace_gauge(string_flag(args, "name"));
     await store.save();
     write_line(
@@ -300,21 +314,20 @@ const run_replace = async (args: Arguments): Promise<void> => {
             "the broadcast key is rotated"
     );
     report_needs(store);
-};
+});
 
-const run_remove = async (args: Arguments): Promise<void> => {
-    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
+const run_remove = (args: Arguments): Promise<void> => with_project(args, async (store) => {
     const name = string_flag(args, "name");
     store.remove_device(name);
     await store.save();
     write_line(`removed ${name}; the broadcast key is rotated`);
     report_needs(store);
-};
+});
 
 const usage = (): void => {
     write_line("usage:");
     write_line("  provision_cli init --project <dir> [--channel 6] [--name <project-name>]");
-    write_line("  provision_cli provision --project <dir> --role hub|gauge|bridge [--name <device-name>] --port <path> [--replace-pending] [--dictionary <path>]");
+    write_line("  provision_cli provision --project <dir> --role hub|gauge|bridge [--name <device-name>] --port <path> [--dictionary <path>]");
     write_line("  provision_cli replace --project <dir> --name <gauge-name>");
     write_line("  provision_cli remove --project <dir> --name <device-name>");
     write_line("  provision_cli status --port <path>");
@@ -359,7 +372,7 @@ export const run_cli = async (argv: readonly string[], make_link: (path: string)
         if (error instanceof NotProductPortError) {
             return 3;
         }
-        if (error instanceof PendingTransactionError) {
+        if (error instanceof ProjectLockedError) {
             return 4;
         }
         if (error instanceof LinkLostError) {

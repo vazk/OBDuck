@@ -45,7 +45,7 @@ const provision = async (store: ProjectStore, link: DeviceLink, role: DeviceRole
     const session = new ProvisionSession(link, OPTIONS);
     try {
         const hello = await session.connect();
-        const prepared = await prepare_provision(store, hello, { role, name, replace_pending: false }, await dictionary());
+        const prepared = await prepare_provision(store, hello, { role, name }, await dictionary());
         await run_provision(store, session, prepared);
     } finally {
         await session.close();
@@ -130,7 +130,7 @@ describe("a Gauge's factory MAC (D-086)", () => {
         const twin = new SimulatedDevice({ role: "gauge", factory_mac: mac(1) });
         const session = new ProvisionSession(twin, OPTIONS);
         const hello = await session.connect();
-        const refused = await prepare_provision(store, hello, { role: "gauge", name: "gauge-2", replace_pending: false }, await dictionary())
+        const refused = await prepare_provision(store, hello, { role: "gauge", name: "gauge-2" }, await dictionary())
             .catch((error: unknown) => error);
         await session.close();
         expect(refused).toBeInstanceOf(DeviceIdentityError);
@@ -153,7 +153,7 @@ describe("a Gauge's factory MAC (D-086)", () => {
         const hub = new SimulatedDevice({ role: "hub", factory_mac: mac(9) });
         const session = new ProvisionSession(hub, OPTIONS);
         const hello = await session.connect();
-        await expect(prepare_provision(store, hello, { role: "hub", name: "hub", replace_pending: false }, await dictionary()))
+        await expect(prepare_provision(store, hello, { role: "hub", name: "hub" }, await dictionary()))
             .rejects.toThrow(/MAC_CONFLICT/u);
         await session.close();
         expect(hub.begins).toEqual([]);
@@ -171,7 +171,7 @@ describe("two ports provisioned at once", () => {
         const held = new HeldCommitLink(hub);
         const hub_session = new ProvisionSession(held, OPTIONS);
         const hub_hello = await hub_session.connect();
-        const hub_prepared = await prepare_provision(store, hub_hello, { role: "hub", name: "hub", replace_pending: false }, await dictionary());
+        const hub_prepared = await prepare_provision(store, hub_hello, { role: "hub", name: "hub" }, await dictionary());
         const hub_run = run_provision(store, hub_session, hub_prepared);
         await held.commit_reached;
 

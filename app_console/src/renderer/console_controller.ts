@@ -12,7 +12,9 @@
 //     earlier one is refused here, before any call, with the same words the main process would
 //     use; a new discovery replaces every handle the renderer holds.
 //   - Gauges first, Hub last: the Hub is refused while `hub_blocked_reason` says so.
-//   - `PENDING_TRANSACTION` asks the operator, and only a yes resends with `replace_pending`.
+//   - Provisioning asks nothing about a pending transaction on the device. The main process
+//     resumes the record's own and aborts any other, since only one Console has the project
+//     open (D-088).
 //   - `NEEDS_MIGRATION` asks the operator, and only a yes calls `project_migrate`.
 //   - Every failure becomes a notice in words with the main process's message beside it. None
 //     is swallowed.
@@ -321,39 +323,24 @@ export class ConsoleController {
         const title = role === "hub" ? "the Hub" : name;
         return this.#exclusive(`Provisioning ${title}`, async () => {
             this.#set({ provisioning: { device_handle, role, name, lines: [], phase: "running" } });
-            let replace_pending = false;
-            for (;;) {
-                const result = await this.#call("device_provision", { device_handle, role, name, replace_pending });
-                if (result.ok) {
-                    this.#finish_provisioning("done");
-                    const value = result.value;
-                    this.#set({ project: value.project });
-                    this.#notice("success", `Provisioned ${display_name(value.device)}`,
-                        `It holds revision ${String(value.revision)}` +
-                            (value.resumed ? ", resumed from an earlier transfer" : "") +
-                            (value.reconnects > 0 ? `, after ${String(value.reconnects)} reconnect(s)` : "") + ".");
-                    // Its identity changed, so the last discovery's description of it is stale.
-                    await this.#discover();
-                    return true;
-                }
-                const error = result.error;
-                if (error.code === "PENDING_TRANSACTION" && !replace_pending) {
-                    const pending = error.detail?.kind === "pending_transaction" ? error.detail.pending_transaction_id_hex : "unknown";
-                    replace_pending = await this.#confirm(
-                        `The device holds another unfinished provisioning transaction (${pending}), perhaps from another Console. ` +
-                            "Discard it and provision from this project? Its active configuration is not touched."
-                    );
-                    if (replace_pending) {
-                        this.#progress(device_handle, "Operator confirmed replacing the other pending transaction.");
-                        continue;
-                    }
-                }
-                this.#finish_provisioning("failed");
-                this.#error(error);
-                // A refusal can change what the project wrote down (a spent transaction ID).
-                await this.#refresh_project();
-                return false;
+            const result = await this.#call("device_provision", { device_handle, role, name });
+            if (result.ok) {
+                this.#finish_provisioning("done");
+                const value = result.value;
+                this.#set({ project: value.project });
+                this.#notice("success", `Provisioned ${display_name(value.device)}`,
+                    `It holds revision ${String(value.revision)}` +
+                        (value.resumed ? ", resumed from an earlier transfer" : "") +
+                        (value.reconnects > 0 ? `, after ${String(value.reconnects)} reconnect(s)` : "") + ".");
+                // Its identity changed, so the last discovery's description of it is stale.
+                await this.#discover();
+                return true;
             }
+            this.#finish_provisioning("failed");
+            this.#error(result.error);
+            // A refusal can change what the project wrote down (a spent transaction ID).
+            await this.#refresh_project();
+            return false;
         });
     }
 

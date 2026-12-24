@@ -13,10 +13,12 @@ import { createHash } from "node:crypto";
 import { encode_record, make_header, RecordReader } from "../protocol/framing";
 import { ProvisioningBundle } from "../protocol/generated/provisioning";
 import {
+    decode_abort_provision_request,
     decode_begin_provision_request,
     decode_commit_provision_request,
     decode_subscribe_telemetry_request,
     decode_write_provision_chunk_request,
+    encode_abort_provision_response,
     encode_begin_provision_response,
     encode_commit_provision_response,
     encode_get_provision_status_response,
@@ -89,6 +91,8 @@ export class SimulatedDevice implements DeviceLink {
     /** Reports FAULTED (D-087): its stored configuration failed validation at boot. A commit clears it. */
     faulted = false;
     begins: { transaction_id: Uint8Array; replace_pending: boolean }[] = [];
+    /** AbortProvision requests received, by the transaction each named. */
+    aborts: Uint8Array[] = [];
 
     constructor(options: Partial<SimulatedDeviceOptions> = {}) {
         this.options = {
@@ -262,6 +266,20 @@ export class SimulatedDevice implements DeviceLink {
                     max_chunk_bytes: 1024,
                     resumed: resuming
                 }));
+                return;
+            }
+            case MESSAGE_TYPE.ABORT_PROVISION: {
+                const abort = decode_abort_provision_request(payload);
+                if (abort === null) {
+                    return;
+                }
+                this.aborts.push(abort.transaction_id);
+                const cleared = this.pending !== null && same(this.pending.id, abort.transaction_id);
+                if (cleared) {
+                    this.pending = null;
+                    this.#adopting = null;
+                }
+                this.#reply(message_type, request_id, encode_abort_provision_response({ status: OK, staging_cleared: cleared }));
                 return;
             }
             case MESSAGE_TYPE.WRITE_PROVISION_CHUNK: {

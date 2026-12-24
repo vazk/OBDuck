@@ -58,6 +58,7 @@ import { wildcard_boot_nonce } from "../protocol/commands";
 import type { Command, ExecuteCommandResponse } from "../protocol/commands";
 import type { HelloResponse, StatusReport } from "../protocol/messages";
 import { DEVICE_ROLE, PROTOCOL_MAJOR, PROTOCOL_MINOR, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
+import { ProjectLock } from "../provisioning/project_lock";
 import { hex_of, ProjectStore } from "../provisioning/project_store";
 import type { DeviceRecord, SecretBackends } from "../provisioning/project_store";
 import { prepare_provision, role_of_kind, run_provision } from "../provisioning/provision_flow";
@@ -202,6 +203,8 @@ const refusal_of = (answer: ExecuteCommandResponse): Refused | null => {
 export class ConsoleService {
     readonly #deps: ConsoleServiceDependencies;
     #store: ProjectStore | null = null;
+    /** Held for as long as `#store` is open (D-088). */
+    #lock: ProjectLock | null = null;
     #labels: DictionaryLabels | null = null;
     #handles = new Map<string, HandleEntry>();
     #last_discovery = new Map<string, DiscoveredDevice>();
@@ -226,27 +229,49 @@ export class ConsoleService {
     async create_project(directory: string, name: string, espnow_channel: number): Promise<ProjectSummary> {
         this.#require_secret_store();
         await this.close_project();
-        this.#store = await ProjectStore.create(
+        // A new project's directory may not exist until it is made, so its lock follows.
+        const store = await ProjectStore.create(
             directory,
             { espnow_channel, name, secret_store: "os-protected" },
             this.#backends()
         );
+        this.#lock = await ProjectLock.acquire(store.directory, { tool: "console" });
+        this.#store = store;
         return this.#summary();
     }
 
     async open_project(directory: string): Promise<ProjectSummary> {
         this.#require_secret_store();
         await this.close_project();
-        this.#store = await ProjectStore.open(directory, this.#backends());
+        this.#store = await this.#locked(directory, () => ProjectStore.open(directory, this.#backends()));
         return this.#summary();
     }
 
     async migrate_project(directory: string): Promise<ProjectMigrateResponse> {
         this.#require_secret_store();
         await this.close_project();
-        const report = await ProjectStore.migrate_to_os_protected(directory, this.#deps.secret_store);
-        this.#store = await ProjectStore.open(directory, this.#backends());
-        return { keys_moved: report.keys_moved, from_version: report.from_version, project: await this.#summary() };
+        let from_version = 0;
+        let keys_moved = 0;
+        this.#store = await this.#locked(directory, async () => {
+            const report = await ProjectStore.migrate_to_os_protected(directory, this.#deps.secret_store);
+            from_version = report.from_version;
+            keys_moved = report.keys_moved;
+            return ProjectStore.open(directory, this.#backends());
+        });
+        return { keys_moved, from_version, project: await this.#summary() };
+    }
+
+    /** D-088: takes the project's lock before touching it, and lets it go if opening fails. */
+    async #locked(directory: string, open: () => Promise<ProjectStore>): Promise<ProjectStore> {
+        const lock = await ProjectLock.acquire(directory, { tool: "console" });
+        try {
+            const store = await open();
+            this.#lock = lock;
+            return store;
+        } catch (error: unknown) {
+            await lock.release();
+            throw error;
+        }
     }
 
     async close_project(): Promise<null> {
@@ -260,7 +285,18 @@ export class ConsoleService {
         }
         this.#connections.clear();
         this.#store = null;
+        const lock = this.#lock;
+        this.#lock = null;
+        await lock?.release();
         return null;
+    }
+
+    /** For the process quitting: lets the project's lock go without waiting for the ports. A
+     * process that dies without this leaves a lock the next taker reclaims (D-088). */
+    release_project_lock_now(): void {
+        const lock = this.#lock;
+        this.#lock = null;
+        lock?.release_now();
     }
 
     async get_project(): Promise<ProjectSummary | null> {

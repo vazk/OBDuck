@@ -86,6 +86,12 @@ const choose_directory = async (purpose: "create" | "open"): Promise<string | nu
 };
 
 let registered = false;
+let console_service: ConsoleService | null = null;
+
+/** D-088: as the process quits, the open project's lock goes with it. */
+export const release_project_lock_now = (): void => {
+    console_service?.release_project_lock_now();
+};
 
 export const register_ipc_handlers = (): void => {
     if (registered) {
@@ -115,6 +121,7 @@ export const register_ipc_handlers = (): void => {
         live_flush_interval_ms: LIVE_FLUSH_INTERVAL_MS,
         live_reconnect_delay_ms: LIVE_RECONNECT_DELAY_MS
     });
+    console_service = service;
 
     ipcMain.handle(IPC_LIST_USB_DEVICES, async () => list_usb_devices());
     ipcMain.handle(IPC_SECRET_STORE_STATUS, async () => read_secret_store_status(secret_store, backend, loaded));

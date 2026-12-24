@@ -186,7 +186,7 @@ describe("device handles", () => {
 
         expect(await controller.provision("usb-2", "gauge", "left")).toBe(true);
         expect(bridge.calls.find((call) => call.method === "device_provision")?.request)
-            .toEqual({ device_handle: "usb-2", role: "gauge", name: "left", replace_pending: false });
+            .toEqual({ device_handle: "usb-2", role: "gauge", name: "left" });
     });
 });
 
@@ -202,40 +202,26 @@ describe("the wizard's order", () => {
 });
 
 describe("provisioning", () => {
-    const pending = fail("PENDING_TRANSACTION", "another transaction is pending; Confirm replacing it",
-        { kind: "pending_transaction", pending_transaction_id_hex: "ee".repeat(16) });
-
-    it("asks before replacing another pending transaction, and resends with replace_pending only after a yes", async () => {
+    it("provisions a unit holding another pending transaction in one call, asking nothing (D-088)", async () => {
         const done = summary([record("left", "gauge", { needs_provisioning: false, in_hub_roster: true })]);
+        const unit = attached("usb-1", "gauge");
+        const pending_unit: DiscoveredDevice = unit.hello === null ? unit : {
+            ...unit,
+            hello: { ...unit.hello, provisioning_state: "pending-transaction", pending_transaction_id_hex: "ee".repeat(16) }
+        };
         const { bridge, controller, questions } = await started({
-            devices_discover: () => ok([attached("usb-1", "gauge")]),
-            device_provision: (request) => (request.replace_pending ? provisioned(done, "left") : pending)
+            devices_discover: () => ok([pending_unit]),
+            device_provision: () => provisioned(done, "left")
         });
         await controller.discover();
         expect(await controller.provision("usb-1", "gauge", "left")).toBe(true);
-        expect(questions[0]).toContain("ee".repeat(16));
-        expect(bridge.calls.filter((call) => call.method === "device_provision").map((call) => (call.request as { replace_pending: boolean }).replace_pending))
-            .toEqual([false, true]);
+        expect(questions).toStrictEqual([]);
+        expect(bridge.calls.filter((call) => call.method === "device_provision").map((call) => call.request))
+            .toStrictEqual([{ device_handle: "usb-1", role: "gauge", name: "left" }]);
         expect(controller.state.project).toBe(done);
         expect(controller.state.provisioning?.phase).toBe("done");
         // The device's identity changed, so the Console scans again.
         expect(methods(bridge).filter((method) => method === "devices_discover")).toHaveLength(2);
-    });
-
-    it("leaves the other transaction alone on a no, and shows the refusal", async () => {
-        const { bridge, controller } = await started(
-            { devices_discover: () => ok([attached("usb-1", "gauge")]), device_provision: () => pending },
-            () => false
-        );
-        await controller.discover();
-        expect(await controller.provision("usb-1", "gauge", "left")).toBe(false);
-        expect(methods(bridge).filter((method) => method === "device_provision")).toHaveLength(1);
-        expect(controller.state.provisioning?.phase).toBe("failed");
-        expect(controller.state.notices[0]?.error).toMatchObject({
-            code: "PENDING_TRANSACTION",
-            message: "another transaction is pending; Confirm replacing it",
-            detail: `Pending transaction ${"ee".repeat(16)}`
-        });
     });
 
     it("shows the progress lines of the running provisioning only", async () => {

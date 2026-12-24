@@ -8,9 +8,9 @@ import { describe_ipc_error, IPC_ERROR_WORDING, rejected_call_error } from "./er
 
 /** Every code `console_ipc.ts` declares, written out so a code dropped from the wording is caught. */
 const CONTRACT_CODES: IpcErrorCode[] = [
-    "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "PROJECT_INVALID", "INSIDE_REPOSITORY",
+    "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "PROJECT_LOCKED", "PROJECT_INVALID", "INSIDE_REPOSITORY",
     "NEEDS_MIGRATION", "SECRET_STORE_UNAVAILABLE", "RECORD_CONFLICT", "UNKNOWN_DEVICE_HANDLE", "DEVICE_BUSY",
-    "NOT_PRODUCT_PORT", "LINK_LOST", "VERSION_MISMATCH", "WRONG_DEVICE_KIND", "DEVICE_IDENTITY", "PENDING_TRANSACTION",
+    "NOT_PRODUCT_PORT", "LINK_LOST", "VERSION_MISMATCH", "WRONG_DEVICE_KIND", "DEVICE_IDENTITY",
     "DEVICE_REFUSED", "BUNDLE_INVALID", "NOT_IN_PROJECT", "HUB_STATE_CHANGED", "NEEDS_STORAGE", "REQUEST_ID_CONFLICT",
     "COMMAND_UNANSWERED", "INTERNAL"
 ];
@@ -57,11 +57,6 @@ describe("IPC errors in words", () => {
             message: "CommitProvision refused",
             detail: { kind: "device_refused", stage: "CommitProvision", status: 3, detail_code: 23, human_detail: "CHANNEL_INVALID" }
         }).detail).toBe("Refused at CommitProvision, status 3, detail 23: CHANNEL_INVALID");
-        expect(describe_ipc_error({
-            code: "PENDING_TRANSACTION",
-            message: "another transaction is pending",
-            detail: { kind: "pending_transaction", pending_transaction_id_hex: "ee".repeat(16) }
-        }).detail).toBe(`Pending transaction ${"ee".repeat(16)}`);
         expect(describe_ipc_error({
             code: "VERSION_MISMATCH",
             message: "major 2",

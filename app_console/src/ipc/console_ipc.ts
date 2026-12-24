@@ -44,6 +44,8 @@ export type IpcErrorCode =
     | "NO_PROJECT_OPEN"
     | "PROJECT_EXISTS"
     | "PROJECT_NOT_FOUND"
+    /** Another Console or `provision_cli` holds this project open (D-088). */
+    | "PROJECT_LOCKED"
     /** The project file is not one this Console reads. */
     | "PROJECT_INVALID"
     /** Project directories may not be inside a git work tree. */
@@ -70,9 +72,6 @@ export type IpcErrorCode =
      * another record's unit). It is recovered by erasing its provisioning partitions
      * (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch. */
     | "DEVICE_IDENTITY"
-    /** Another transaction is pending on the device. Repeat with `replace_pending: true` only
-     * after the operator confirms discarding it (docs/17). */
-    | "PENDING_TRANSACTION"
     /** The device answered, and the answer is no. */
     | "DEVICE_REFUSED"
     /** The bundle builder refused at the desk what the device would refuse at commit. */
@@ -94,7 +93,6 @@ export type IpcErrorCode =
 
 export type IpcErrorDetail =
     | { kind: "device_refused"; stage: string; status: number; detail_code: number; human_detail: string }
-    | { kind: "pending_transaction"; pending_transaction_id_hex: string }
     | { kind: "version_mismatch"; device_major: number; device_minor: number }
     | {
           kind: "hub_command";
@@ -281,8 +279,6 @@ export interface ProvisionRequest {
     /** The record's name; ignored for the Hub, whose record is bound to the reserved ID. A
      * factory Gauge or Bridge under a new name becomes a new record. */
     name: string;
-    /** Only after the operator confirmed discarding another pending transaction. */
-    replace_pending: boolean;
 }
 
 export interface ProvisionResponse {
@@ -397,6 +393,7 @@ export interface IpcMethods {
         errors:
             | "INVALID_REQUEST"
             | "PROJECT_EXISTS"
+            | "PROJECT_LOCKED"
             | "INSIDE_REPOSITORY"
             | "SECRET_STORE_UNAVAILABLE"
             | "INTERNAL";
@@ -407,6 +404,7 @@ export interface IpcMethods {
         errors:
             | "INVALID_REQUEST"
             | "PROJECT_NOT_FOUND"
+            | "PROJECT_LOCKED"
             | "PROJECT_INVALID"
             | "INSIDE_REPOSITORY"
             | "NEEDS_MIGRATION"
@@ -417,7 +415,14 @@ export interface IpcMethods {
     project_migrate: {
         request: ProjectMigrateRequest;
         response: ProjectMigrateResponse;
-        errors: "INVALID_REQUEST" | "PROJECT_NOT_FOUND" | "PROJECT_INVALID" | "INSIDE_REPOSITORY" | "SECRET_STORE_UNAVAILABLE" | "INTERNAL";
+        errors:
+            | "INVALID_REQUEST"
+            | "PROJECT_NOT_FOUND"
+            | "PROJECT_LOCKED"
+            | "PROJECT_INVALID"
+            | "INSIDE_REPOSITORY"
+            | "SECRET_STORE_UNAVAILABLE"
+            | "INTERNAL";
     };
     project_close: { request: EmptyRequest; response: null; errors: "INVALID_REQUEST" | "INTERNAL" };
     /** The open project, or null. */
@@ -445,7 +450,6 @@ export interface IpcMethods {
             | "VERSION_MISMATCH"
             | "WRONG_DEVICE_KIND"
             | "DEVICE_IDENTITY"
-            | "PENDING_TRANSACTION"
             | "DEVICE_REFUSED"
             | "BUNDLE_INVALID"
             | "RECORD_CONFLICT"

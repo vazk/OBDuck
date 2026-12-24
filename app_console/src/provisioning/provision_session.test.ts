@@ -12,16 +12,17 @@ import {
     DeviceRefusedError,
     LinkLostError,
     NotProductPortError,
-    PendingTransactionError,
     ProvisionSession
 } from "./provision_session";
 import type { DeviceLink, LinkHandlers, ProvisionPlan } from "./provision_session";
 import { DETAIL_CODE } from "../protocol/usb_constants";
 import { encode_record, make_header, RecordReader } from "../protocol/framing";
 import {
+    decode_abort_provision_request,
     decode_begin_provision_request,
     decode_commit_provision_request,
     decode_write_provision_chunk_request,
+    encode_abort_provision_response,
     encode_begin_provision_response,
     encode_commit_provision_response,
     encode_get_provision_status_response,
@@ -87,6 +88,8 @@ class FakeDevice implements DeviceLink {
     slcan_queries = 0;
     begun = 0;
     replace_seen = false;
+    aborted: Uint8Array[] = [];
+    requests: number[] = [];
     chunk_offsets: number[] = [];
 
     #project_revision: number;
@@ -207,7 +210,22 @@ class FakeDevice implements DeviceLink {
     }
 
     #handle_record(message_type: number, request_id: number, payload: Uint8Array): void {
+        this.requests.push(message_type);
         switch (message_type) {
+            case MESSAGE_TYPE.ABORT_PROVISION: {
+                const abort = decode_abort_provision_request(payload);
+                if (abort === null) {
+                    return;
+                }
+                this.aborted.push(abort.transaction_id);
+                const cleared = this.#pending !== null && same(this.#pending, abort.transaction_id);
+                if (cleared) {
+                    this.#pending = null;
+                    this.staged = new Uint8Array(0);
+                }
+                this.#reply(message_type, request_id, encode_abort_provision_response({ status: OK, staging_cleared: cleared }));
+                break;
+            }
             case MESSAGE_TYPE.HELLO: {
                 this.hello_count += 1;
                 this.#reply(message_type, request_id, encode_hello_response(this.#hello_response()));
@@ -399,8 +417,7 @@ const plan_for = (bundle: Uint8Array): ProvisionPlan => ({
         decoded_size_limit: bundle.length,
         sha256: SHA256_OF(bundle)
     },
-    transaction_id: Uint8Array.from({ length: 16 }, (_, index) => 0x40 + index),
-    replace_pending: false
+    transaction_id: Uint8Array.from({ length: 16 }, (_, index) => 0x40 + index)
 });
 
 const bundle_of = (length: number): Uint8Array => Uint8Array.from({ length }, (_, index) => index & 0xff);
@@ -484,19 +501,19 @@ describe("ProvisionSession", () => {
         expect(result.revision).toBe(3);
     });
 
-    it("refuses a device's pending transaction that is not this one unless confirmed", async () => {
-        const device = new FakeDevice({ pending_id: Uint8Array.from({ length: 16 }, () => 0x77) });
+    it("aborts a pending transaction that is not this one, unasked, then begins its own (D-088)", async () => {
+        const unknown = Uint8Array.from({ length: 16 }, () => 0x77);
+        const device = new FakeDevice({ pending_id: unknown });
         const session = new ProvisionSession(device, OPTIONS);
-        const plan = plan_for(bundle_of(100));
+        const bundle = bundle_of(100);
         await session.connect();
-        await expect(session.provision(plan)).rejects.toBeInstanceOf(PendingTransactionError);
-        expect(device.begun).toBe(0);
-
-        const replacing = new FakeDevice({ pending_id: Uint8Array.from({ length: 16 }, () => 0x77) });
-        const confirmed = new ProvisionSession(replacing, OPTIONS);
-        await confirmed.connect();
-        await confirmed.provision({ ...plan, replace_pending: true });
-        expect(replacing.replace_seen).toBe(true);
+        await session.provision(plan_for(bundle));
+        expect(device.aborted).toEqual([unknown]);
+        expect(device.replace_seen).toBe(false);
+        const abort_at = device.requests.indexOf(MESSAGE_TYPE.ABORT_PROVISION);
+        expect(abort_at).toBeGreaterThan(-1);
+        expect(device.requests.indexOf(MESSAGE_TYPE.BEGIN_PROVISION)).toBeGreaterThan(abort_at);
+        expect(device.staged).toEqual(bundle);
     });
 
     it("carries the device's reason when it refuses", async () => {

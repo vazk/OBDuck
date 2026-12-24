@@ -155,7 +155,7 @@ export interface PreparedProvision {
 export const prepare_provision = async (
     store: ProjectStore,
     hello: HelloResponse,
-    request: { role: DeviceRoleName; name: string; replace_pending: boolean },
+    request: { role: DeviceRoleName; name: string },
     dictionary: Uint8Array
 ): Promise<PreparedProvision> => {
     const record = record_for_device(store, hello, request.role, request.name);
@@ -191,7 +191,7 @@ export const prepare_provision = async (
     record.pending_transaction = { transaction_id_hex: hex_of(transaction_id), manifest_sha256_hex: manifest_hex };
     await store.save();
 
-    return { record, plan: { bundle, manifest, transaction_id, replace_pending: request.replace_pending }, roster_fingerprint };
+    return { record, plan: { bundle, manifest, transaction_id }, roster_fingerprint };
 };
 
 /** Runs the transaction and records what the device's reconnecting Hello confirmed. */

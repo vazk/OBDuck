@@ -170,8 +170,8 @@ const provisioned_fleet = async (): Promise<{ hub: SimulatedHub; handle: string;
     await ok("project_add_gauge", { name: "gauge-1" });
     attach("gauge", new SimulatedDevice({ role: "gauge" }));
     const hub = attach("hub", new SimulatedHub({ factory_mac: Uint8Array.of(2, 9, 9, 9, 9, 9) }));
-    await ok("device_provision", { device_handle: await handle_of("gauge"), role: "gauge", name: "gauge-1", replace_pending: false });
-    await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub", replace_pending: false });
+    await ok("device_provision", { device_handle: await handle_of("gauge"), role: "gauge", name: "gauge-1" });
+    await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub" });
     return { hub, handle: await handle_of("hub"), console_id_hex: project.console_id_hex, directory };
 };
 
@@ -400,7 +400,7 @@ describe("a command and a live view on the same Hub", () => {
         expect(stopped.hub_status?.streaming).toBe(false);
         expect(hub.device.subscribed).toBe(true);
         expect(events.flatMap((event) => (event.type === "live_state" ? [event.state] : []))).toEqual(["connecting", "live"]);
-        expect((await refused("device_provision", { device_handle: handle, role: "hub", name: "hub", replace_pending: false })).code)
+        expect((await refused("device_provision", { device_handle: handle, role: "hub", name: "hub" })).code)
             .toBe("DEVICE_BUSY");
 
         hub.device.send_telemetry({
@@ -426,11 +426,11 @@ describe("which Gauges the Hub's provisioned roster admits", () => {
 
         await ok("project_add_gauge", { name: "gauge-2" });
         attach("gauge-2", new SimulatedDevice({ role: "gauge", factory_mac: Uint8Array.of(2, 7, 7, 7, 7, 7) }));
-        await ok("device_provision", { device_handle: await handle_of("gauge-2"), role: "gauge", name: "gauge-2", replace_pending: false });
+        await ok("device_provision", { device_handle: await handle_of("gauge-2"), role: "gauge", name: "gauge-2" });
         // gauge-2 waits for the vehicle unit; gauge-1 is still admitted by the Hub's configuration.
         expect(await admitted()).toEqual({ "gauge-1": true, "gauge-2": false });
 
-        await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub", replace_pending: false });
+        await ok("device_provision", { device_handle: await handle_of("hub"), role: "hub", name: "hub" });
         expect(await admitted()).toEqual({ "gauge-1": true, "gauge-2": true });
 
         // A removal rotates the broadcast key: the Hub's configuration admits nobody as it is now.

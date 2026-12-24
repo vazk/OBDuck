@@ -3,7 +3,7 @@
 // Every code the contract declares has words here; the `Record` makes a new code without words
 // a compile error. The main process's own message is kept beside the words, never replaced by
 // them: it names the rule that failed, and dropping it would swallow the one detail that says
-// what to do. Detail objects (a device refusal, a pending transaction, another protocol major)
+// what to do. Detail objects (a device refusal, another protocol major, a Hub command)
 // are spelled out too.
 //
 // Nothing here touches the DOM, so it is tested without a window.
@@ -44,6 +44,10 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     PROJECT_NOT_FOUND: {
         title: "No project was found in that folder",
         advice: "Choose the folder that holds project.json, or create a new project."
+    },
+    PROJECT_LOCKED: {
+        title: "Another Console or provision_cli has this project open",
+        advice: "One Console at a time. Close the project there first. The message below names the process and host holding it, and the lock file to remove if that process is gone."
     },
     PROJECT_INVALID: {
         title: "This Console cannot read the project",
@@ -94,10 +98,6 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         title: "The device holds an identity this project cannot provision over",
         advice: "It belongs to another project or to another record. To recover it, erase its provisioning partitions (prov_a, prov_b, prov_stage) with esptool, never all of flash: NVS holds the radio epoch."
     },
-    PENDING_TRANSACTION: {
-        title: "The device holds another unfinished provisioning transaction",
-        advice: "Replacing it discards the other transaction's staged bytes. The device's active configuration is not touched."
-    },
     DEVICE_REFUSED: {
         title: "The device refused",
         advice: "The device answered, and the answer is no. Its active configuration was left as it was."
@@ -142,9 +142,6 @@ export const describe_error_detail = (detail: IpcErrorDetail | null): string | n
     if (detail.kind === "device_refused") {
         const human = detail.human_detail === "" ? "" : `: ${detail.human_detail}`;
         return `Refused at ${detail.stage}, status ${String(detail.status)}, detail ${String(detail.detail_code)}${human}`;
-    }
-    if (detail.kind === "pending_transaction") {
-        return `Pending transaction ${detail.pending_transaction_id_hex}`;
     }
     if (detail.kind === "hub_command") {
         const human = detail.human_detail === "" ? "" : `: ${detail.human_detail}`;
