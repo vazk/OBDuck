@@ -444,9 +444,19 @@ OBDUCK_TEST(a_mutation_composed_against_another_revision_changes_nothing) {
     request.project_revision = PROJECT_REVISION + 1;
     const Exchange answer = hub.send(request);
     OBDUCK_CHECK_EQ(status_of(answer), WRONG_STATE);
+    OBDUCK_CHECK_EQ(answer.response.status.detail_code, static_cast<uint32_t>(DetailCode::NONE));
     OBDUCK_CHECK(answer.response.status.human_detail.equals("PROJECT_REVISION"));
+    OBDUCK_CHECK_EQ(answer.response.result.state_revision, 0u);
     OBDUCK_CHECK(hub.executor.calls.empty());
     OBDUCK_CHECK_EQ(hub.dispatcher->device().state_revision, 0u);
+    // Nothing includes the result cache: only a command that ran is recorded (D-083), so the
+    // same request ID composed against the active revision runs rather than conflicting.
+    OBDUCK_CHECK_EQ(hub.target.cached_entry_count(), std::size_t{0});
+    hub.executor.next.changed = true;
+    const Exchange corrected = hub.send(set_streaming(false, 0x119));
+    OBDUCK_CHECK_EQ(status_of(corrected), OK);
+    OBDUCK_CHECK_EQ(corrected.response.result.state_revision, 1u);
+    OBDUCK_CHECK_EQ(hub.executor.calls.size(), std::size_t{1});
 
     // GetStatus is the bootstrap: a Console that does not know the revision yet may ask.
     CommandRequest status = command(CommandKind::GET_STATUS, 0x11a, ZERO_NONCE);
@@ -491,6 +501,8 @@ OBDUCK_TEST(a_retry_returns_the_recorded_result_byte_for_byte_without_running_ag
 }
 
 OBDUCK_TEST(a_refusal_is_recorded_too_and_replayed_with_its_reason) {
+    // The executor's refusal: the command ran, and step 6 records what it answered. A refusal at
+    // steps 1 to 5, before anything ran, is not recorded (D-083).
     Hub hub;
     // A change first, so the Hub has a revision a refusal could wrongly report.
     hub.executor.next.changed = true;

@@ -52,6 +52,24 @@ refuses the command captured before it.
 
 ## Tests
 
+`command_authority_vector_test` is the firmware runner for wire-format class 9,
+[`command_authority_v1.json`](../../../schema/testvectors/command_authority_v1.json): every step of
+every scenario, `local_usb` steps through the real USB dispatcher into `HubCommands` and radio steps
+through `ctl_dispatch`, sharing one `CommandTarget` that each boot begins again. It compares every
+response field but `human_detail`, replays byte for byte, and the Hub's streaming flag, logging flag
+and state revision after each step. The Hub does not answer ctl yet (WP4), so the radio's
+`StatusProvider` is the test's, reporting what the USB `GetStatus` reports.
+
+`hub_command_fuzz_test` fuzzes every command payload through the same three doors, the Console and a
+Gauge over USB and a Gauge over the radio (docs/17 § *Step 7 — commands*). It seeds from valid
+encodings of all seven commands, mutates them by field and by byte with a seeded xorshift64*, and
+checks docs/17's check order against what each request decodes to: only a request that reaches
+step 6 is answered OK or changes anything, nothing allocates, a Gauge changes nothing, no radio
+mutation is answered OK, and a request refused at steps 1 to 5 leaves no record. That last check
+sends a valid request under the refused one's sender and request ID, which must run rather than
+draw `REQUEST_ID_CONFLICT`. Both tests share `test/hub_command_rig.hpp`, and both pass under
+`-fsanitize=address,undefined`. That build is manual, not a CTest target.
+
 `hub_telemetry_test` drives the Hub's real publisher over `link_loopback` with the plan and layout
 read from the committed dictionary: the values the radio carried with the Hub's time and ages,
 the dictionary's group numbering where the plan's differs, a held group going stale and blank

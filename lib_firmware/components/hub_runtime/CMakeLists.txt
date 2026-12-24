@@ -31,3 +31,20 @@ obduck_add_host_test(hub_commands_test
     SOURCES test/hub_commands_test.cpp
     LIBRARIES obduck_product_stack_plan obduck_hub_runtime obduck_link_loopback obduck_vectors
 )
+
+# Wire-format class 9, command_authority_v1.json: every step through the Hub's real USB
+# dispatcher and HubCommands, and its radio steps through ctl_dispatch, sharing one
+# CommandTarget (docs/17 § Step 7 — commands).
+obduck_add_host_test(command_authority_vector_test
+    SOURCES test/command_authority_vector_test.cpp
+    LIBRARIES obduck_product_stack_plan obduck_hub_runtime obduck_ctl_dispatch
+              obduck_link_loopback obduck_vectors
+)
+
+# Every command payload fuzzed through the same three doors: no state mutation, no record and
+# no allocation from malformed or unauthorized input (docs/17 § Step 7 — commands).
+obduck_add_host_test(hub_command_fuzz_test
+    SOURCES test/hub_command_fuzz_test.cpp
+    LIBRARIES obduck_product_stack_plan obduck_hub_runtime obduck_ctl_dispatch
+              obduck_link_loopback obduck_vectors
+)

@@ -71,9 +71,10 @@ the consumer's own operation, because the producer keeps publishing across the r
   authority, the payload, then the boot nonce and the result cache through
   `boot_identity::CommandTarget`, then the project revision. Only then does an injected
   `CommandExecutor` run the command, and its result is recorded in that boot-scoped cache, never
-  in the dispatcher's per-connection one (D-082). The recorded result carries a fingerprint of
-  the request, so a reused request ID with another payload is still `REQUEST_ID_CONFLICT`, and a
-  replay is rebuilt byte for byte. A dispatcher given no target and executor answers
+  in the dispatcher's per-connection one (D-082). Only a command that ran is recorded: a refusal
+  before it runs, the project revision's included, is not (D-083). The recorded result carries a
+  fingerprint of the request, so a reused request ID with another payload is still
+  `REQUEST_ID_CONFLICT`, and a replay is rebuilt byte for byte. A dispatcher given no target and executor answers
   `ExecuteCommand` as not implemented, as a Gauge's and a Bridge's do.
 - **Logs (step 8).** Their type numbers are in the registry and the
   dispatcher answers `UNSUPPORTED` for them, which is the fail-closed behaviour: a receiver

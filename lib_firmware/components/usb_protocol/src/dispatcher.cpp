@@ -1127,14 +1127,17 @@ Dispatcher::Reply Dispatcher::handle_execute_command(const ValidationResult& val
                              0, &report);
     }
 
-    // 5 and 6. The project revision the Console composed this against, then the command.
-    CommandOutcome outcome;
+    // 5. The project revision the Console composed this against. A refusal like those before
+    //    it: it changes nothing, the result cache included, so the same request ID composed
+    //    against the active revision still runs. Only a command that ran is recorded (D-083).
     if (command.project_revision != device_.project_revision) {
-        outcome.status = StatusCode::WRONG_STATE;
-        outcome.reason = "PROJECT_REVISION";
-    } else {
-        outcome = command_executor_->execute(command, device_.state_revision + 1);
+        const char* reason = "PROJECT_REVISION";
+        return command_reply(request_id, StatusCode::WRONG_STATE, none, 0, reason,
+                             reason_length(reason, UNRECORDED_REASON_CHARS), nullptr);
     }
+
+    // 6. The command runs and its result is recorded.
+    const CommandOutcome outcome = command_executor_->execute(command, device_.state_revision + 1);
     if (outcome.changed) {
         ++device_.state_revision;
     }
