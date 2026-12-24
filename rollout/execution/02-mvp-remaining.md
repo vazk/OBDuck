@@ -225,7 +225,7 @@ Needs the third Gauge.
 
 MVP acceptance needs it, and `MVP-PLAN.md` does not schedule it.
 
-- [ ] **Decide where it sits in `MVP-PLAN.md`.** Recommendation: a step 7b after step 7, using
+- [x] **Decide where it sits in `MVP-PLAN.md`.** D-089: step 7b. Recommendation: a step 7b after step 7, using
   USB only. Radio delivery is V1 ([`03-v1-bridge-courier.md`](03-v1-bridge-courier.md),
   V1-B5).
 - [ ] Gauge UX phase 6 ([`../../GAUGE-UX-plan.md`](../../GAUGE-UX-plan.md)): a `D-nnn` freezing

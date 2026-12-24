@@ -87,7 +87,11 @@ Date of this record: 2026-12-24. `main` is at `212b036` or later, and nothing is
 - **D-087:** a faulted device reports `FAULTED` in Hello and a faulted Hub refuses mutations;
   the Console live view's silence limit scales with the granted rate.
 
-**The next decision is D-088.**
+- **D-088:** one Console at a time: a single instance, an exclusive project lock, and an unknown
+  pending transaction aborted and replaced without asking.
+- **D-089:** installing a layout is step 7b, over USB.
+
+**The next decision is D-090.**
 
 ## Nothing is in flight
 

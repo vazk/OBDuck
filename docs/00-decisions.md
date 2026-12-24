@@ -2507,3 +2507,33 @@ decision. The owner chose both as recommended on 2026-12-24.
 MVP firmware has no factory-reset gesture: a unit held by another project or record is
 recovered by erasing its provisioning partitions, never all of flash, because NVS holds the
 radio epoch (D-045). The handover says how.
+
+## D-088 — One Console at a time
+
+A fleet is managed by one Console at a time. In MVP that rests on physical possession, not on
+cryptography. Provisioning is direct USB, and a device's product port talks to one host process
+at a time. D-086 already has a provisioned device refuse another project's bundle. What is left is
+a second Console process on the same machine, and that is closed by the Console itself. The owner
+chose this on 2026-12-24.
+
+**The Console runs as a single instance and holds an exclusive lock on the project it has open,
+and `provision_cli` takes the same lock. A pending provisioning transaction the Console does not
+know is its own, left by a crash or a lost record: it is aborted and replaced without asking
+the operator.**
+
+- **What it removes.** The operator-confirmed replace of "another Console's" pending transaction,
+  its `PENDING_TRANSACTION` error and `replace_pending` request, and the case of two writers
+  pruning each other's keys.
+- **What it does not guarantee.** A second laptop holding a copy of the project files is outside
+  anything MVP can detect. Physical USB possession is the only MVP authority. V1's administrator
+  key and PAKE are what make a Console's authority cryptographic.
+- **The Console ID (D-084) stays.** It names the sender in the Hub's result cache, which stays
+  correct whatever the number of Consoles.
+
+## D-089 — Installing a layout is step 7b, over USB
+
+MVP acceptance needs a Gauge to show a layout made in the Console, and no step scheduled it. The
+owner chose on 2026-12-24 to make it **step 7b, after step 7: a layout bundle is installed on a
+directly attached Gauge over its product USB port, from Display Studio, with staging,
+verification, atomic activation and rollback.** Radio delivery stays V1 (V1-B5, D-032). The
+bundle's wire format is frozen by its own decision before it is implemented (D-067).

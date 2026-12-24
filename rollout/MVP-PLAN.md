@@ -635,6 +635,26 @@ against a scripted Hub. Not met, all on boards:
 
 ---
 
+## Step 7b — Installing a layout on a Gauge over USB
+
+*Entry: step 7 (D-089).*
+
+A layout made in Display Studio is compiled into a display bundle and installed on a directly
+attached Gauge over its product USB port. The Gauge stages it, verifies its length and SHA-256,
+validates it against the bounded layout model (D-067), activates it atomically, and keeps the
+previous bundle to roll back to. Radio delivery is V1 (V1-B5).
+
+**Exit**
+
+- The bundle's wire format is frozen by a decision, with golden vectors that the TypeScript
+  encoder and the C++ decoder both pass, and malformed inputs and fuzzing on both sides.
+- One Console edit is compiled, transferred, activated, rebooted and rendered on each supported
+  board geometry.
+- An interrupted, corrupt or refused transfer leaves the previous layout active.
+- A display is identified, and its layout is assigned by its stable device ID, never by port.
+
+---
+
 ## Step 8 — Explicit start/stop logging and retrieval over USB
 
 *Entry: step 7. Confirms open question 4.*
