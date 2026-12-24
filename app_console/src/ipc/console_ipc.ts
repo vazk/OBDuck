@@ -546,6 +546,9 @@ export interface LiveGroup {
     name: string;
     /** The Hub's age, ms; null when the group was never heard. */
     age_ms: number | null;
+    /** The smallest `max_age_ms` the group's members declare (D-084 (2)); null when the dictionary
+     * names no such group. The window ages the group from `age_ms` and blanks it past this. */
+    max_age_ms: number | null;
     stale: boolean;
     signals: { slot: number; name: string; unit: string; valid: boolean; value: number | null }[];
 }
@@ -583,9 +586,6 @@ export type ConsoleEvent =
           message: string | null;
           /** The dictionary values are named by (invariant 1): the project's. */
           dictionary: { name: string; sha256_hex: string };
-          /** The largest `max_age_ms` that dictionary declares. The window hides every value once no
-           * event has arrived for this long, or for its own floor if that is longer (invariant 2). */
-          largest_max_age_ms: number;
           granted_hz: number | null;
       }
     | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry };

@@ -331,8 +331,8 @@ describe("the live view", () => {
         const { bridge, controller } = await started({
             devices_discover: () => ok([attached("usb-1", "hub", { relation: "this_project", record_name: "hub" })]),
             live_start: () => {
-                emit({ type: "live_state", live_id: "live-9", state: "connecting", message: null, dictionary, largest_max_age_ms: 200, granted_hz: null });
-                emit({ type: "live_state", live_id: "live-9", state: "live", message: null, dictionary, largest_max_age_ms: 200, granted_hz: 10 });
+                emit({ type: "live_state", live_id: "live-9", state: "connecting", message: null, dictionary, granted_hz: null });
+                emit({ type: "live_state", live_id: "live-9", state: "live", message: null, dictionary, granted_hz: 10 });
                 return ok({ live_id: "live-9" });
             },
             live_stop: () => ok(null)
@@ -342,7 +342,7 @@ describe("the live view", () => {
         expect(await controller.start_live("usb-1", 10)).toBe(true);
         expect(controller.state.live).toMatchObject({ live_id: "live-9", phase: "live", granted_hz: 10, dictionary, device_label: "Hub hub" });
 
-        bridge.emit({ type: "live_state", live_id: "live-1", state: "failed", message: "old view", dictionary, largest_max_age_ms: 200, granted_hz: null });
+        bridge.emit({ type: "live_state", live_id: "live-1", state: "failed", message: "old view", dictionary, granted_hz: null });
         bridge.emit({
             type: "live_telemetry",
             live_id: "live-9",

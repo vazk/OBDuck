@@ -34,8 +34,9 @@ export interface DictionaryLabels {
     groups: string[];
     /** Active slots only. A retired slot is a tombstone and never named. */
     slots: Map<number, SlotLabel>;
-    /** The largest `max_age_ms` an active slot declares; 0 when none does. */
-    largest_max_age_ms: number;
+    /** Each group's max age by index: the smallest `max_age_ms` its active members declare
+     * (D-084 (2)), or null when none declares one. */
+    group_max_age_ms: (number | null)[];
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -60,21 +61,24 @@ export const read_dictionary_labels = (text: Uint8Array): DictionaryLabels => {
         }
     }
     const slots = new Map<number, SlotLabel>();
-    let largest_max_age_ms = 0;
+    const group_max_age_ms: (number | null)[] = groups.map(() => null);
     for (const [key, value] of values) {
         const slot = /^slot\.(\d{3})\.status$/u.exec(key);
         if (slot?.[1] === undefined || value !== "active") {
             continue;
         }
         const prefix = `slot.${slot[1]}`;
+        const group = groups.indexOf(values.get(`${prefix}.group`) ?? "");
         slots.set(Number(slot[1]), {
             name: values.get(`${prefix}.name`) ?? `slot ${slot[1]}`,
             unit: values.get(`${prefix}.unit`) ?? "",
-            group: groups.indexOf(values.get(`${prefix}.group`) ?? "")
+            group
         });
+        // D-084 (2): a group is as strict as its strictest member.
         const max_age_ms = Number(values.get(`${prefix}.max_age_ms`));
-        if (Number.isFinite(max_age_ms) && max_age_ms > largest_max_age_ms) {
-            largest_max_age_ms = max_age_ms;
+        const strictest = group_max_age_ms[group] ?? null;
+        if (group >= 0 && Number.isFinite(max_age_ms) && (strictest === null || max_age_ms < strictest)) {
+            group_max_age_ms[group] = max_age_ms;
         }
     }
     return {
@@ -82,7 +86,7 @@ export const read_dictionary_labels = (text: Uint8Array): DictionaryLabels => {
         identity: Uint8Array.from(createHash("sha256").update(text).digest()),
         groups,
         slots,
-        largest_max_age_ms
+        group_max_age_ms
     };
 };
 

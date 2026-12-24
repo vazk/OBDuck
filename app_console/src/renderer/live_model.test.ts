@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConsoleEvent, LiveGroup, LiveState, LiveTelemetry } from "../ipc/console_ipc";
-import { apply_live_event, begin_live, LIVE_SILENCE_FLOOR_MS, live_display, NO_DATA, silence_bound_ms } from "./live_model";
+import { apply_live_event, begin_live, LIVE_SILENCE_FLOOR_MS, live_display, NO_DATA, values_expire_at_ms } from "./live_model";
 import type { LiveViewState } from "./live_model";
 
 const DICTIONARY = { name: "obduck/sigdict-canonical/v1", sha256_hex: "5a".repeat(32) };
@@ -11,20 +11,20 @@ const DICTIONARY = { name: "obduck/sigdict-canonical/v1", sha256_hex: "5a".repea
 /** The renderer's clock when the test's events arrive. */
 const T0 = 10_000;
 
-const state_event = (live_id: string, state: LiveState, message: string | null = null, largest_max_age_ms = 200): ConsoleEvent => ({
+const state_event = (live_id: string, state: LiveState, message: string | null = null): ConsoleEvent => ({
     type: "live_state",
     live_id,
     state,
     message,
     dictionary: DICTIONARY,
-    largest_max_age_ms,
     granted_hz: state === "live" ? 10 : null
 });
 
-const group = (name: string, index: number, stale: boolean, value: number | null, valid = true): LiveGroup => ({
+const group = (name: string, index: number, stale: boolean, value: number | null, valid = true, max_age_ms = 2000): LiveGroup => ({
     group_index: index,
     name,
     age_ms: stale ? 1800 : 20,
+    max_age_ms,
     stale,
     signals: [{ slot: index, name: `${name}_signal`, unit: "rpm", valid, value }]
 });
@@ -43,10 +43,10 @@ const telemetry_event = (live_id: string, telemetry: Partial<LiveTelemetry>): Co
     }
 });
 
-const running = (largest_max_age_ms = 200): LiveViewState => {
+const running = (): LiveViewState => {
     const started = { ...begin_live("usb-1", "Hub", 10), live_id: "live-1" };
-    const connecting = apply_live_event(started, state_event("live-1", "connecting", null, largest_max_age_ms), T0);
-    return apply_live_event(connecting, state_event("live-1", "live", null, largest_max_age_ms), T0);
+    const connecting = apply_live_event(started, state_event("live-1", "connecting"), T0);
+    return apply_live_event(connecting, state_event("live-1", "live"), T0);
 };
 
 const values = (state: LiveViewState, now_ms = T0): string[] =>
@@ -101,26 +101,39 @@ describe("live values", () => {
         expect(values(state, T0 + 5)).toEqual(["3000"]);
     });
 
-    it("hides every value once no event has come within the silence bound, and shows the next one", () => {
+    it("ages every group from the last event, and blanks a group past its max age while a slower one still shows", () => {
+        // D-084: a group's max age is its strictest member's. engine_rpm's group allows 200 ms;
+        // the event said it was 20 ms old, so 250 ms later it is 270 ms old.
+        const state = apply_live_event(running(), telemetry_event("live-1", {
+            groups: [group("passive_engine", 0, false, 3000, true, 200), group("polled_obd", 1, false, 91, true, 2000)]
+        }), T0);
+        expect(values(state, T0 + 180)).toEqual(["3000", "91"]);
+
+        const later = live_display(state, T0 + 250);
+        const [engine, polled] = later.groups;
+        expect(engine).toMatchObject({ stale: true, freshness: "stale, 270 ms old" });
+        expect(engine?.signals[0]).toMatchObject({ value_text: NO_DATA, no_data: true });
+        expect(polled).toMatchObject({ stale: false, freshness: "270 ms old" });
+        expect(polled?.signals[0]).toMatchObject({ value_text: "91", no_data: false });
+        // The window draws again when the 200 ms group goes stale: 180 ms after the event.
+        expect(values_expire_at_ms(state, T0)).toBe(T0 + 180);
+    });
+
+    it("hides every value after 500 ms with no event, whatever the dictionary allows, and shows the next one", () => {
         expect(LIVE_SILENCE_FLOOR_MS).toBe(500);
-        let state = apply_live_event(running(), telemetry_event("live-1", { groups: [group("fast_can", 0, false, 3000)] }), T0);
-        expect(silence_bound_ms(state)).toBe(500);
-        expect(values(state, T0 + 500)).toEqual(["3000"]);
+        let state = apply_live_event(running(), telemetry_event("live-1", {
+            groups: [group("polled_obd", 1, false, 91, true, 5000)]
+        }), T0);
+        expect(values(state, T0 + 499)).toEqual(["91"]);
+        expect(values_expire_at_ms(state, T0)).toBe(T0 + 500);
 
         const silent = live_display(state, T0 + 501);
         expect(silent.showing_values).toBe(false);
         expect(silent.explanation).toContain("No event for more than 500 ms");
         expect(silent.groups.flatMap((row) => row.signals.map((signal) => signal.value_text))).toEqual([NO_DATA]);
 
-        state = apply_live_event(state, telemetry_event("live-1", { sequence: 2, groups: [group("fast_can", 0, false, 3050)] }), T0 + 900);
-        expect(values(state, T0 + 900)).toEqual(["3050"]);
-    });
-
-    it("waits for the dictionary's largest max_age_ms when that is longer than the floor", () => {
-        const state = apply_live_event(running(5000), telemetry_event("live-1", { groups: [group("polled_obd", 2, false, 91)] }), T0);
-        expect(silence_bound_ms(state)).toBe(5000);
-        expect(values(state, T0 + 4999)).toEqual(["91"]);
-        expect(values(state, T0 + 5001)).toEqual([NO_DATA]);
+        state = apply_live_event(state, telemetry_event("live-1", { sequence: 2, groups: [group("polled_obd", 1, false, 92, true, 5000)] }), T0 + 900);
+        expect(values(state, T0 + 900)).toEqual(["92"]);
     });
 });
 

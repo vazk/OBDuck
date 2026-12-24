@@ -179,11 +179,19 @@ describe("the dictionary a live view accepts values under (invariant 1)", () => 
         expect(session.released).toBe(true);
     });
 
-    it("names the dictionary's largest max_age_ms in every state, for the window's silence bound", async () => {
-        const { labels, view, events } = await setup();
+    it("gives each group its strictest member's max age, for the window to age it by (D-084 (2))", async () => {
+        const { labels, session, view, events } = await setup();
         await view.start();
-        expect(labels.largest_max_age_ms).toBe(5000);
-        expect(events.every((event) => event.type !== "live_state" || event.largest_max_age_ms === 5000)).toBe(true);
+        // passive_engine and passive_vehicle allow 200 ms; polled_obd's strictest member 1500 ms.
+        expect(labels.group_max_age_ms).toEqual([200, 200, 1500]);
+        session.telemetry?.({
+            ...event_under(labels.identity, 1),
+            ages: [{ acquisition_group: 0, age_ms: 20, stale: false }, { acquisition_group: 2, age_ms: 300, stale: false }]
+        });
+        await wait_for(() => events.some((event) => event.type === "live_telemetry"), "telemetry");
+        const forwarded = events.find((event) => event.type === "live_telemetry");
+        const groups = forwarded?.type === "live_telemetry" ? forwarded.telemetry.groups : [];
+        expect(groups.map((group) => [group.name, group.max_age_ms])).toEqual([["passive_engine", 200], ["polled_obd", 1500]]);
     });
 });
 

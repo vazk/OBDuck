@@ -45,6 +45,7 @@ export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabel
             group_index: age.acquisition_group,
             name: labels.groups[age.acquisition_group] ?? `group ${String(age.acquisition_group)}`,
             age_ms: never_heard ? null : age.age_ms,
+            max_age_ms: labels.group_max_age_ms[age.acquisition_group] ?? null,
             stale,
             signals: event.signals
                 .filter((signal) => signal.acquisition_group === age.acquisition_group)
@@ -279,7 +280,6 @@ export class LiveView {
             state,
             message,
             dictionary: { name: this.#options.labels.name, sha256_hex: hex_of(this.#options.labels.identity) },
-            largest_max_age_ms: this.#options.labels.largest_max_age_ms,
             granted_hz: state === "live" ? this.#granted_hz : null
         });
     }
