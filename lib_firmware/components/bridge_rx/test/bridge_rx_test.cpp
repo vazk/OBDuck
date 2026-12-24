@@ -355,14 +355,32 @@ OBDUCK_TEST(a_held_group_shows_no_data_while_the_others_keep_updating) {
     rig.start(start);
     rig.run(start, start + 10000, 5);
 
-    // 1.6 s into the hold: map_kpa (max age 1500) has gone, coolant (2000) has not yet, and
-    // the group is reported stale on its strictest member.
+    // 1.6 s into the hold: map_kpa (max age 1500) has gone, and so has every other member of
+    // its group, coolant (2000) and the MIL (5000) included. A group is one acquisition event,
+    // so it is never shown half fresh (D-084).
     rig.run(start + 10005, start + 11600, 5);
     TelemetryEvent early = rig.event(start + 11600);
     OBDUCK_CHECK(age_for(early, POLLED_OBD)->stale);
-    OBDUCK_CHECK(!signal_for(early, 5)->valid);
-    OBDUCK_CHECK(signal_for(early, 3)->valid);
+    for (uint32_t slot = 3; slot <= 7; slot = slot + 1) {
+        OBDUCK_CHECK(!signal_for(early, slot)->valid);
+        OBDUCK_CHECK(signal_for(early, slot)->value == 0.0f);
+    }
     OBDUCK_CHECK(!age_for(early, PASSIVE_ENGINE)->stale);
+    for (uint32_t slot = 0; slot <= 2; slot = slot + 1) {
+        OBDUCK_CHECK(signal_for(early, slot)->valid);
+    }
+
+    // 1.2 s into the hold the group is still inside its strictest member's age, and every
+    // member shows its value. Checked on a second rig, the same run stopped earlier.
+    Rig before;
+    before.set_hold(hold);
+    before.start(start);
+    before.run(start, start + 11200, 5);
+    TelemetryEvent inside = before.event(start + 11200);
+    OBDUCK_CHECK(!age_for(inside, POLLED_OBD)->stale);
+    for (uint32_t slot = 3; slot <= 7; slot = slot + 1) {
+        OBDUCK_CHECK(signal_for(inside, slot)->valid);
+    }
 
     // 6 s in: every member of the held group shows no data, and no last value either.
     rig.run(start + 11605, start + 16000, 5);

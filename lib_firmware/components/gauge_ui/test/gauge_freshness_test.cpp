@@ -170,11 +170,12 @@ OBDUCK_TEST(a_held_group_is_still_fresh_before_its_own_max_age_expires) {
     SignalSnapshot snapshot;
     run_feed(source, snapshot, dictionary, 0, 1000, 10);
     source.set_group_enabled(group_index_of(dictionary, "coolant_c"), false);
-    run_feed(source, snapshot, dictionary, 1010, 2500, 10);
+    run_feed(source, snapshot, dictionary, 1010, 2400, 10);
 
     RenderPlan plan;
-    interpreter.evaluate(snapshot, 2500, plan);
-    // Last coolant sample was at or before 1000 ms; max_age_ms is 2000.
+    interpreter.evaluate(snapshot, 2400, plan);
+    // Last coolant sample was at or before 1000 ms. coolant_c declares 2000, but its group's
+    // strictest member, map_kpa, declares 1500, and that is the group's age (D-084).
     OBDUCK_CHECK(plan.widgets[2].state == WidgetState::VALUE);
 
     interpreter.evaluate(snapshot, 3200, plan);
@@ -541,4 +542,82 @@ OBDUCK_TEST(a_stale_group_that_starts_updating_again_recovers) {
     interpreter.evaluate(snapshot, 4000, plan);
     OBDUCK_CHECK(plan.widgets[2].state == WidgetState::VALUE);
     OBDUCK_CHECK(!std::isnan(plan.widgets[2].value));
+}
+
+// --- D-084: a stale group blanks every member together ------------------------------------
+
+OBDUCK_TEST(a_groups_maximum_age_is_the_smallest_its_members_declare) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+    // polled_obd: coolant 2000, intake air 2000, MAP 1500, voltage 2000, MIL 5000.
+    OBDUCK_CHECK_EQ(dictionary.group_max_age_ms(group_index_of(dictionary, "coolant_c")),
+                    uint16_t{1500});
+    OBDUCK_CHECK_EQ(dictionary.group_max_age_ms(group_index_of(dictionary, "engine_rpm")),
+                    uint16_t{200});
+    OBDUCK_CHECK_EQ(dictionary.group_max_age_ms(obduck::gauge_ui::GROUP_INVALID), uint16_t{0});
+}
+
+OBDUCK_TEST(a_member_with_a_longer_age_blanks_with_its_group_at_the_strictest_members_age) {
+    // The half-stale group D-084 closes: MAP (1500) gone while coolant (2000) still showed.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    SimulatedSource source;
+    source.attach(dictionary);
+
+    View view;
+    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));
+    view.add(make_widget("map_kpa", WidgetKind::NUMBER, 0.0f, 260.0f));
+    view.add(make_widget("mil_on", WidgetKind::LAMP, 0.0f, 1.0f));
+    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    run_feed(source, snapshot, dictionary, 0, 1000, 10);
+    source.set_group_enabled(group_index_of(dictionary, "coolant_c"), false);
+    // 1.8 s past the last poll: inside coolant's own 2000 and MIL's 5000, past MAP's 1500.
+    run_feed(source, snapshot, dictionary, 1010, 2800, 10);
+
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 2800, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(plan.widgets[1].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(plan.widgets[2].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+    OBDUCK_CHECK(std::isnan(plan.widgets[2].value));
+    // The other group keeps updating, and frames keep arriving.
+    OBDUCK_CHECK(plan.widgets[3].state == WidgetState::VALUE);
+    OBDUCK_CHECK(plan.screen != ScreenState::NO_SIGNAL);
+
+    const uint8_t coolant = dictionary.slot_for_name("coolant_c");
+    OBDUCK_CHECK(!snapshot.slot_is_fresh(dictionary, coolant, 2800));
+    OBDUCK_CHECK(snapshot.has_value_for_slot(coolant));
+}
+
+OBDUCK_TEST(a_silent_sender_blanks_every_group_once_the_silence_limit_passes) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    SimulatedSource source;
+    source.attach(dictionary);
+
+    SignalSnapshot snapshot;
+    snapshot.set_silence_limit_ms(500);
+    run_feed(source, snapshot, dictionary, 0, 1000, 10);
+    const uint8_t mil = dictionary.slot_for_name("mil_on");
+    const uint8_t polled = group_index_of(dictionary, "mil_on");
+    OBDUCK_CHECK(snapshot.slot_is_fresh(dictionary, mil, 1000));
+
+    // Nothing arrives. The polled group's own age (1500) has not passed at 1400, but the
+    // silence limit has passed by 1501.
+    OBDUCK_CHECK(!snapshot.group_is_stale(dictionary, polled, 1400));
+    OBDUCK_CHECK(!snapshot.group_is_stale(dictionary, polled, 1500));
+    OBDUCK_CHECK(snapshot.group_is_stale(dictionary, polled, 1501));
+    OBDUCK_CHECK(!snapshot.slot_is_fresh(dictionary, mil, 1501));
+
+    // Without a limit, the same snapshot ages by the groups alone.
+    snapshot.set_silence_limit_ms(0);
+    OBDUCK_CHECK(!snapshot.group_is_stale(dictionary, polled, 1501));
 }

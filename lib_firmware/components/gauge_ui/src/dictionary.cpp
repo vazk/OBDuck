@@ -611,9 +611,31 @@ ParseStatus SignalDictionary::parse(const uint8_t* canonical_text, std::size_t l
         return ParseStatus::MALFORMED;
     }
 
+    // D-084: a group is stale once its age exceeds the smallest max_age_ms its active members
+    // declare, and then every member is invalid together. A group with no active member keeps
+    // 0, so it is never fresh.
+    for (std::size_t index = 0; index < signal_count_; index++) {
+        const SignalDescriptor& signal = signals_[index];
+        if (signal.status != SignalStatus::ACTIVE || signal.group_index >= group_count_) {
+            continue;
+        }
+        AcquisitionGroup& group = groups_[signal.group_index];
+        if (!group.has_active_member || signal.max_age_ms < group.max_age_ms) {
+            group.max_age_ms = signal.max_age_ms;
+        }
+        group.has_active_member = true;
+    }
+
     crypto::sha256(canonical_text, length, identity_);
     parsed_ = true;
     return ParseStatus::OK;
+}
+
+uint16_t SignalDictionary::group_max_age_ms(uint8_t group_index) const {
+    if (!parsed_ || group_index >= group_count_) {
+        return 0;
+    }
+    return groups_[group_index].max_age_ms;
 }
 
 }  // namespace gauge_ui

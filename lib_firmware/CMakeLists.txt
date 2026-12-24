@@ -98,6 +98,10 @@ add_subdirectory(components/hub_runtime)
 # Only product_stack's host-buildable half: the Hub's RT plan from its dictionary, through the
 # parser provisioning already injects. The rest of product_stack is device-only.
 add_subdirectory(components/product_stack)
+
+# A receiver's view of the Hub's RT, shared by the Bridge and the Gauge: binding and freshness
+# by D-084's rule. Then the Bridge's TelemetryEvent over it.
+add_subdirectory(components/rt_receiver)
 add_subdirectory(components/bridge_rx)
 
 # The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host

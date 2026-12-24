@@ -16,7 +16,8 @@
 //                is UNAVAILABLE for the same reason at widget scale.
 //
 //   Invariant 2  Freshness is asked of the SNAPSHOT, per acquisition group, against the
-//                signal's own declared max_age_ms. A stale widget is NO_DATA with value
+//                smallest max_age_ms the group's members declare, so a stale group blanks
+//                every member together (D-084). A stale widget is NO_DATA with value
 //                NaN. The screen-level frame timeout is a separate, additional badge and
 //                is deliberately not what makes a widget stale.
 //

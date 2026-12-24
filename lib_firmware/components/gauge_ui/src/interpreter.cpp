@@ -271,14 +271,12 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
                     const uint16_t age =
                         snapshot.effective_age_ms(descriptor->group_index, now_ms);
 
-                    // INVARIANT 2. Per acquisition group, against this signal's own
-                    // declared max_age_ms. Not per frame.
-                    const bool stale = snapshot.group_is_stale(descriptor->group_index,
-                                                               descriptor->max_age_ms, now_ms);
-                    const bool have_value = snapshot.has_value_for_slot(slot);
+                    // INVARIANT 2. Per acquisition group, against the smallest max_age_ms
+                    // its members declare, so a stale group blanks every member together
+                    // (D-084). Not per frame.
                     const float value = snapshot.value_for_slot(slot);
 
-                    if (stale || !have_value || std::isnan(value)) {
+                    if (!snapshot.slot_is_fresh(*dictionary_, slot, now_ms)) {
                         write_no_value(render, WidgetState::NO_DATA, age);
                     } else {
                         render.state = WidgetState::VALUE;

@@ -115,9 +115,31 @@ public:
     // AGE_MS_STALE_UNKNOWN.
     uint16_t effective_age_ms(uint8_t group_index, uint32_t now_ms) const;
 
-    // True when this group's effective age exceeds the signal's declared max_age_ms, or
-    // when the group has never been heard from.
+    // True when this group's effective age exceeds `max_age_ms`, or when the group has never
+    // been heard from. The primitive; what a receiver renders by is the overload below.
     bool group_is_stale(uint8_t group_index, uint16_t max_age_ms, uint32_t now_ms) const;
+
+    // THE RULE A RECEIVER RENDERS BY (invariant 2, D-084). A group is stale once its effective
+    // age exceeds the smallest max_age_ms its members declare, the dictionary's
+    // group_max_age_ms(), and then every member is invalid together. It is stale too while the
+    // sender has been silent for longer than the silence limit, when one is set.
+    bool group_is_stale(const SignalDictionary& dictionary, uint8_t group_index,
+                        uint32_t now_ms) const;
+
+    // A slot's value may be shown: an active slot of the dictionary, with a value that arrived
+    // and is not the NaN "acquisition failed" sentinel, whose group is not stale by the rule
+    // above. The one test a Gauge's interpreter and a Bridge's event both apply.
+    bool slot_is_fresh(const SignalDictionary& dictionary, uint8_t slot, uint32_t now_ms) const;
+
+    // A sender silent for longer than this makes every group stale at once, whatever the
+    // groups' own ages (step 4b's exit: a switched-off Hub shows no data within 500 ms). Zero,
+    // the default, sets no limit. Counted from note_frame(), so it applies once a frame was
+    // seen; before that every group is stale anyway, as never heard.
+    void set_silence_limit_ms(uint32_t limit_ms) {
+        silence_limit_ms_ = limit_ms;
+    }
+
+    bool sender_silent(uint32_t now_ms) const;
 
     bool has_value_for_slot(uint8_t slot) const;
 
@@ -129,6 +151,7 @@ public:
 private:
     bool frame_seen_ = false;
     uint32_t last_frame_ms_ = 0;
+    uint32_t silence_limit_ms_ = 0;
     GroupState groups_[MAX_ACQUISITION_GROUPS];
     GroupState invalid_group_;
     bool slot_has_value_[MAX_SLOTS_PER_TOPIC] = {};

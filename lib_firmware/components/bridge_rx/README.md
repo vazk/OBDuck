@@ -1,14 +1,14 @@
 # `bridge_rx` — the receive-only Bridge's view of the Hub's RT
 
-MVP step 4b (D-069). A `radio_session::Receiver`: the session has already authenticated every
-frame under the provisioned broadcast key, refused replays and decoded the body. This decides
-which frames count, keeps the latest value and per-group freshness, and builds the Console's
-`TelemetryEvent`. It has no send path.
+MVP step 4b (D-069). The session has already authenticated every frame under the provisioned
+broadcast key, refused replays and decoded the body. `rt_receiver::HubReceiver`, which the Gauge
+shares, decides which frames count and keeps the latest value and per-group freshness; this
+component adds the Console's `TelemetryEvent`. It has no send path.
 
 | Rule | How |
 |---|---|
 | Invariant 1 | The Bridge's own provisioned dictionary binds only when the Hub's `ProjectBeacon` names its SHA-256 (with the fixed MVP `dict_id`). A beacon naming another dictionary unbinds it and shows nothing |
-| Invariant 2 | `gauge_ui::SignalSnapshot`, the rules a Gauge renders by, D-063 included. A signal carries a value only while its group's age is within its own `max_age_ms`; an invalid signal carries zero, never its last value. A group is reported stale on its strictest member |
+| Invariant 2 | `gauge_ui::SignalSnapshot`, the rules a Gauge renders by, D-063 included. A group is stale once its age exceeds the smallest `max_age_ms` its members declare, and then every member is invalid together (D-084); an invalid signal carries zero, never its last value |
 | A silent Hub | No RT frame for `HUB_SILENCE_MS` (500 ms, step 4b's exit) makes everything stale at once, because a slow group's declared age can be longer |
 | The Hub's clock | `monotonic_us` is the newest frame's `t_us`; a group's `age_ms` is the Hub's reported age plus the gap between its frame and the newest one, both on the Hub's clock. The Bridge's clock decides staleness only |
 | Latest value wins | A frame older than the newest from the same Hub boot is dropped. A new epoch is a Hub restart, and everything it said before is forgotten |

@@ -111,6 +111,10 @@ struct SignalDescriptor {
 struct AcquisitionGroup {
     char name[MAX_GROUP_NAME_BYTES] = {};
     float rate_hz = 0.0f;
+    // The smallest max_age_ms the group's active members declare (D-084): the age past which
+    // the whole group is stale. Zero, and so never fresh, for a group with no active member.
+    uint16_t max_age_ms = 0;
+    bool has_active_member = false;
 };
 
 class SignalDictionary {
@@ -178,6 +182,11 @@ public:
     }
 
     const AcquisitionGroup* group_at(std::size_t index) const;
+
+    // D-084: the age past which this group is stale, which is the smallest max_age_ms its active
+    // members declare. A group is one acquisition event, so its members are all as old as each
+    // other and are never shown half fresh. 0 for an unknown group.
+    uint16_t group_max_age_ms(uint8_t group_index) const;
 
     // Resolve a layout's signal name to a slot. This is the indirection invariant 8 exists
     // for: a name the running dictionary carries resolves whether or not the firmware was

@@ -1,5 +1,7 @@
 #include "obduck/gauge_ui/snapshot.hpp"
 
+#include <cmath>
+
 namespace obduck {
 namespace gauge_ui {
 
@@ -82,6 +84,30 @@ bool SignalSnapshot::group_is_stale(uint8_t group_index, uint16_t max_age_ms,
         return true;
     }
     return age > max_age_ms;
+}
+
+bool SignalSnapshot::sender_silent(uint32_t now_ms) const {
+    return silence_limit_ms_ != 0 && frame_seen_ && (now_ms - last_frame_ms_) > silence_limit_ms_;
+}
+
+bool SignalSnapshot::group_is_stale(const SignalDictionary& dictionary, uint8_t group_index,
+                                    uint32_t now_ms) const {
+    if (sender_silent(now_ms)) {
+        return true;
+    }
+    return group_is_stale(group_index, dictionary.group_max_age_ms(group_index), now_ms);
+}
+
+bool SignalSnapshot::slot_is_fresh(const SignalDictionary& dictionary, uint8_t slot,
+                                   uint32_t now_ms) const {
+    const SignalDescriptor* descriptor = dictionary.descriptor_for_slot(slot);
+    if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE) {
+        return false;
+    }
+    if (!has_value_for_slot(slot) || std::isnan(value_for_slot(slot))) {
+        return false;
+    }
+    return !group_is_stale(dictionary, descriptor->group_index, now_ms);
 }
 
 bool SignalSnapshot::has_value_for_slot(uint8_t slot) const {
