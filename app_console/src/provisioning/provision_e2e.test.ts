@@ -20,12 +20,15 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { build } from "esbuild";
+import type { Plugin } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const exec_file = promisify(execFile);
 
 const REPO_ROOT = resolve(__dirname, "../../..");
 const CONSOLE_ROOT = resolve(__dirname, "../..");
+const CLI_SOURCE = join(CONSOLE_ROOT, "src", "provisioning", "provision_cli.ts");
+const LOST_REPLY_LINK_SOURCE = join(CONSOLE_ROOT, "src", "provisioning", "lost_commit_reply_link.ts");
 const HOST_BUILD = join(REPO_ROOT, "build", "host");
 const SIM_BINARY = join(HOST_BUILD, "components", "provisioning", "provision_device_sim");
 const DICTIONARY = join(REPO_ROOT, "schema", "generated", "sigdict_canonical_v1.txt");
@@ -91,10 +94,41 @@ class Simulator {
 
 let work_directory = "";
 let cli_path = "";
+let lost_reply_cli_path = "";
 
-const run_cli = (args: readonly string[]): Promise<Finished> => {
+// The same tool with `./serial_link` resolved to lost_commit_reply_link.ts, for provision_cli.ts
+// alone. An entry of its own that imports `run_cli` would not do: bundled, provision_cli.ts's
+// `require.main === module` guard is true too, and the tool would run twice.
+const losing_commit_reply = (substituted: string[]): Plugin => ({
+    name: "losing-commit-reply",
+    setup: (builder) => {
+        // No `u` flag: esbuild compiles this as a Go regular expression, which refuses it.
+        builder.onResolve({ filter: /^\.\/serial_link$/ }, (args) => {
+            if (args.importer !== CLI_SOURCE) {
+                return undefined;
+            }
+            substituted.push(args.importer);
+            return { path: LOST_REPLY_LINK_SOURCE };
+        });
+    }
+});
+
+const bundle_cli = async (outfile: string, plugins: Plugin[]): Promise<void> => {
+    await build({
+        entryPoints: [CLI_SOURCE],
+        bundle: true,
+        platform: "node",
+        format: "cjs",
+        external: ["serialport"],
+        outfile,
+        logLevel: "error",
+        plugins
+    });
+};
+
+const run_cli = (args: readonly string[], tool: string = cli_path): Promise<Finished> => {
     return new Promise((done, fail) => {
-        const child = spawn(process.execPath, [cli_path, ...args], {
+        const child = spawn(process.execPath, [tool, ...args], {
             env: { ...process.env, NODE_PATH: join(CONSOLE_ROOT, "node_modules") },
             stdio: ["ignore", "pipe", "pipe"]
         });
@@ -119,15 +153,12 @@ const run_cli = (args: readonly string[]): Promise<Finished> => {
 beforeAll(async () => {
     work_directory = await mkdtemp(join(tmpdir(), "obduck-e2e-"));
     cli_path = join(work_directory, "provision_cli.cjs");
-    await build({
-        entryPoints: [join(CONSOLE_ROOT, "src", "provisioning", "provision_cli.ts")],
-        bundle: true,
-        platform: "node",
-        format: "cjs",
-        external: ["serialport"],
-        outfile: cli_path,
-        logLevel: "error"
-    });
+    await bundle_cli(cli_path, []);
+    lost_reply_cli_path = join(work_directory, "provision_cli_lost_reply.cjs");
+    const substituted: string[] = [];
+    await bundle_cli(lost_reply_cli_path, [losing_commit_reply(substituted)]);
+    // Without the substitution the lost-reply test would quietly go back to racing.
+    expect(substituted).toEqual([CLI_SOURCE]);
     if (!existsSync(SIM_BINARY)) {
         // Normally `make host-test` has built it. Not there means this checkout has not, and
         // a Console-only CI job should still run this test rather than skip it silently.
@@ -254,12 +285,21 @@ describe("provision_cli against the firmware over a pseudo-terminal", () => {
     it("confirms by Hello when the restart outruns the commit's reply", { timeout: 60000 }, async () => {
         const project = await fresh_project("lost-reply");
         const port = join(work_directory, "lost-reply-port");
+        // The device restarts the moment the reply is queued, and the tool never sees the reply
+        // (lost_commit_reply_link.ts). With --settle-ms 0 alone, a tool that read the reply in
+        // the microseconds before the restart confirmed the ordinary way, after "commit accepted".
         const device = new Simulator(port, ["--settle-ms", "0"]);
         await device.wait_for(/^READY /u);
         try {
-            const done = await run_cli(provision_args(project, "gauge", "gauge-1", port));
+            const done = await run_cli(provision_args(project, "gauge", "gauge-1", port), lost_reply_cli_path);
             expect(done.code, done.output).toBe(0);
+            expect(done.output).not.toContain("commit accepted");
+            expect(done.output).toContain("link lost (");
             expect(done.output).toContain("commit confirmed by the reconnecting Hello");
+            expect(done.output).toContain("provisioned gauge-1: revision 2");
+            // The device really restarted, so the confirming Hello came from its next boot.
+            await device.wait_for(/^RESTART revision 2/u);
+            await device.wait_for(/^BOOT 2/u);
         } finally {
             await device.stop();
         }
