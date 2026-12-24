@@ -250,8 +250,16 @@ const command_response_corpus = (): Uint8Array[] => {
     const seen = new Set<string>();
     for (const scenario of as_array(field_of(load_vector("command_authority_v1.json"), "scenarios"))) {
         for (const step of as_array(field_of(scenario, "steps"))) {
-            if (string_field(step, "op") === "request" && string_field(step, "origin") === "local_usb") {
-                seen.add(string_field(field_of(step, "expect"), "response_hex"));
+            if (string_field(step, "op") !== "request" || string_field(step, "origin") !== "local_usb") {
+                continue;
+            }
+            // A step that accepts either the recorded or a fresh answer lists both under one_of.
+            const expect = field_of(step, "expect");
+            const either = typeof expect === "object" && expect !== null && !Array.isArray(expect) &&
+                "one_of" in expect;
+            const answers = either ? as_array(field_of(expect, "one_of")) : [expect];
+            for (const answer of answers) {
+                seen.add(string_field(answer, "response_hex"));
             }
         }
     }
