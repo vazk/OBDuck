@@ -2870,9 +2870,8 @@ fixed them in parallel.
     water;
   - `gauge_link`'s missing tests, with `FakeNative`'s peer limit.
 
-  A faulted device's Hello then reported PROVISIONED, which Hello cannot qualify with a fault, so D-087 added a
-  `FAULTED` state. One whose bundle
-  does not decode keeps no project.
+  A faulted device's Hello then reported PROVISIONED, which Hello cannot qualify with a fault,
+  so D-087 added a `FAULTED` state. One whose bundle does not decode keeps no project.
 - **Console:**
   - the live view ages each group from its last event against its smallest `max_age_ms`, shows
     nothing after 500 ms of silence, and forgets values on reconnect. The first version used the
