@@ -16,9 +16,12 @@
 // A receive-only Bridge's bundle (D-069) is built from its stable ID alone: no Hub ID, no pair
 // root and no roster can reach it, because it has no pairwise relationship with anything.
 
+import { createHash } from "node:crypto";
+
 import { DeviceRole } from "../protocol/generated/control";
 import { ProvisioningBundle } from "../protocol/generated/provisioning";
 import type { RosterEntry } from "../protocol/generated/provisioning";
+import type { BundleManifest } from "../protocol/messages";
 
 export const BUNDLE_FORMAT_VERSION = 1;
 export const STABLE_ID_BYTES = 16;
@@ -203,3 +206,24 @@ export const build_bridge_bundle = (
         roster: []
     }).finish();
 };
+
+/**
+ * The manifest `BeginProvision` carries for one built bundle: its target, its project, and the
+ * length and SHA-256 of the exact bytes that will be transferred (docs/17).
+ */
+export const build_manifest = (
+    bundle: Uint8Array,
+    target_device_id: Uint8Array,
+    hardware: string,
+    project_id: Uint8Array,
+    revision: number
+): BundleManifest => ({
+    bundle_format_version: BUNDLE_FORMAT_VERSION,
+    target_device_id,
+    target_hardware: hardware,
+    project_id,
+    project_revision: revision,
+    encoded_size: bundle.length,
+    decoded_size_limit: bundle.length,
+    sha256: Uint8Array.from(createHash("sha256").update(bundle).digest())
+});

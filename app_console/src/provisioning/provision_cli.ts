@@ -11,22 +11,21 @@
 // into the bundle, and the device's `human_detail` names a rule, never a value. D-060: the
 // keys are real and random, generated here, and the repository holds nothing they derive from.
 
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type {
-    BundleManifest,
     GetStatusResponse,
     HelloResponse,
     SubscribeTelemetryResponse
 } from "../protocol/messages";
 import { DETAIL_CODE, DEVICE_ROLE, PROVISIONING_STATE } from "../protocol/usb_constants";
 import {
-    BUNDLE_FORMAT_VERSION,
     build_bridge_bundle,
     build_gauge_bundle,
-    build_hub_bundle
+    build_hub_bundle,
+    build_manifest
 } from "./bundle_builder";
 import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
 import { bytes_of_hex, hex_of, ProjectStore } from "./project_store";
@@ -120,23 +119,6 @@ const describe_hello = (hello: HelloResponse): string => {
         `revision=${String(hello.project_revision)}`
     ].join(" ");
 };
-
-const build_manifest = (
-    bundle: Uint8Array,
-    target_device_id: Uint8Array,
-    hardware: string,
-    project_id: Uint8Array,
-    revision: number
-): BundleManifest => ({
-    bundle_format_version: BUNDLE_FORMAT_VERSION,
-    target_device_id,
-    target_hardware: hardware,
-    project_id,
-    project_revision: revision,
-    encoded_size: bundle.length,
-    decoded_size_limit: bundle.length,
-    sha256: Uint8Array.from(createHash("sha256").update(bundle).digest())
-});
 
 /** Everything a device's bundle is built from; the keys are read out of `store` here only. */
 const project_material = (store: ProjectStore, dictionary: Uint8Array): ProjectMaterial => ({

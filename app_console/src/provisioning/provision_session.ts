@@ -27,6 +27,7 @@
 import { UsbClient } from "../protocol/usb_client";
 import type { ResponseArrival } from "../protocol/usb_client";
 import {
+    decode_abort_provision_response,
     decode_begin_provision_response,
     decode_commit_provision_response,
     decode_get_provision_status_response,
@@ -46,13 +47,18 @@ import {
     encode_write_provision_chunk_request
 } from "../protocol/messages";
 import type {
+    AbortProvisionResponse,
+    BeginProvisionResponse,
     BundleManifest,
+    CommitProvisionResponse,
     GetProvisionStatusResponse,
     GetStatusResponse,
     HelloResponse,
     ResponseStatus,
     SubscribeTelemetryResponse,
-    TelemetryEvent
+    TelemetryEvent,
+    UnsubscribeTelemetryResponse,
+    WriteProvisionChunkResponse
 } from "../protocol/messages";
 import {
     DELIMITER,
@@ -134,6 +140,9 @@ export interface SessionOptions {
     reconnect_delay_ms: number;
     /** How long a probe waits for the SLCAN version reply before concluding silence. */
     slcan_probe_ms: number;
+    /** The request-id source. Null means the client's own, the platform CSPRNG (D-064); a test
+     * injects one so that a played exchange's ids can be forced. */
+    random_request_id: (() => number) | null;
 }
 
 const DEFAULT_OPTIONS: SessionOptions = {
@@ -141,7 +150,8 @@ const DEFAULT_OPTIONS: SessionOptions = {
     request_timeout_ms: 8000,
     reconnect_attempts: 40,
     reconnect_delay_ms: 500,
-    slcan_probe_ms: 300
+    slcan_probe_ms: 300,
+    random_request_id: null
 };
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -168,7 +178,12 @@ export class ProvisionSession {
     constructor(link: DeviceLink, options: Partial<SessionOptions> = {}) {
         this.#link = link;
         this.#options = { ...DEFAULT_OPTIONS, ...options };
-        this.#client = new UsbClient({ request_timeout_ms: this.#options.request_timeout_ms });
+        const random_request_id = this.#options.random_request_id;
+        this.#client = new UsbClient(
+            random_request_id === null
+                ? { request_timeout_ms: this.#options.request_timeout_ms }
+                : { request_timeout_ms: this.#options.request_timeout_ms, random_request_id }
+        );
         this.#link.set_handlers({
             data: (chunk) => this.#on_data(chunk),
             lost: () => this.#on_lost()
@@ -265,16 +280,7 @@ export class ProvisionSession {
             }),
             "Hello"
         );
-        const hello = decode_hello_response(arrival.payload);
-        if (hello === null) {
-            throw new DeviceRefusedError("Hello", {
-                status: STATUS_CODE.INTERNAL_ERROR,
-                detail_code: 0,
-                human_detail: "undecodable Hello response"
-            });
-        }
-        require_ok("Hello", hello.status);
-        return hello;
+        return read_hello_answer(arrival.payload);
     }
 
     async #exchange(message_type: number, payload: Uint8Array, what: string): Promise<ResponseArrival> {
@@ -367,12 +373,38 @@ export class ProvisionSession {
             throw new LinkLostError("no negotiated device");
         }
 
+        // docs/17 step 1: Hello confirms target identity and capacity. A bundle for another
+        // device, or one larger than the staging slot the device advertises, is not begun. A
+        // device with no stable ID yet is assigned the manifest's, so there is nothing to match.
+        if (device.device_id.length !== 0 && !same(device.device_id, plan.manifest.target_device_id)) {
+            throw new Error(
+                `the bundle targets device ${hex(plan.manifest.target_device_id)}, ` +
+                    `but this device is ${hex(device.device_id)}`
+            );
+        }
+        if (device.limits !== null && plan.bundle.length > device.limits.max_bundle_bytes) {
+            throw new Error(
+                `the bundle is ${String(plan.bundle.length)} bytes and the device advertises ` +
+                    `max_bundle_bytes ${String(device.limits.max_bundle_bytes)}`
+            );
+        }
+
         const pending = device.provisioning_state === PROVISIONING_STATE.PENDING_TRANSACTION
             ? device.pending_transaction_id
             : new Uint8Array(0);
 
+        if (pending.length !== 0 && same(pending, plan.transaction_id)) {
+            // docs/17 step 4: after a disconnect or reboot the Console resumes only if the
+            // device's status matches its transaction, so the status is read before anything
+            // else is sent, and the chunks go on from the device's own next_offset.
+            const offset = await this.#resume_offset(plan);
+            this.#options.report(`resuming at offset ${String(offset)} of ${String(plan.bundle.length)}`);
+            await this.#send_chunks(plan, offset);
+            return true;
+        }
+
         let replace = false;
-        if (pending.length !== 0 && !same(pending, plan.transaction_id)) {
+        if (pending.length !== 0) {
             if (!plan.replace_pending) {
                 const pending_hex = hex(pending);
                 throw new PendingTransactionError(
@@ -393,28 +425,33 @@ export class ProvisionSession {
             }),
             "BeginProvision"
         );
-        const began = decode_begin_provision_response(begin.payload);
-        if (began === null) {
-            throw new Error("BeginProvision: undecodable response");
-        }
-        require_ok("BeginProvision", began.status);
+        const began = read_begin_answer(begin.payload);
 
         let offset = began.next_offset;
         if (began.resumed) {
-            // docs/17 step 4: the device's status must match this transaction, or nothing
-            // here is safe to continue.
-            const status = await this.#get_status(plan.transaction_id);
-            if (!status.transaction_active ||
-                !same(status.transaction_id, plan.transaction_id) ||
-                !same(status.manifest_sha256, plan.manifest.sha256)) {
-                throw new Error("the pending transaction does not match this bundle; aborting it and starting over would need an explicit replace");
-            }
-            offset = status.next_offset;
+            offset = await this.#resume_offset(plan);
             this.#options.report(`resuming at offset ${String(offset)} of ${String(plan.bundle.length)}`);
         } else {
             this.#options.report(`begin ok, ${String(plan.bundle.length)} bytes to send`);
         }
+        await this.#send_chunks(plan, offset);
+        return began.resumed;
+    }
 
+    /** docs/17 step 4: the device's status must match this transaction, or nothing here is
+     * safe to continue. Returns the offset the device needs next. */
+    async #resume_offset(plan: ProvisionPlan): Promise<number> {
+        const status = await this.#get_status(plan.transaction_id);
+        if (!status.transaction_active ||
+            !same(status.transaction_id, plan.transaction_id) ||
+            !same(status.manifest_sha256, plan.manifest.sha256)) {
+            throw new Error("the pending transaction does not match this bundle; aborting it and starting over would need an explicit replace");
+        }
+        return status.next_offset;
+    }
+
+    async #send_chunks(plan: ProvisionPlan, start: number): Promise<void> {
+        let offset = start;
         while (offset < plan.bundle.length) {
             const end = Math.min(offset + MAX_PROVISION_CHUNK_BYTES, plan.bundle.length);
             const arrival = await this.#exchange(
@@ -426,15 +463,9 @@ export class ProvisionSession {
                 }),
                 `chunk at offset ${String(offset)}`
             );
-            const written = decode_write_provision_chunk_response(arrival.payload);
-            if (written === null) {
-                throw new Error("WriteProvisionChunk: undecodable response");
-            }
-            require_ok(`chunk at offset ${String(offset)}`, written.status);
-            offset = written.next_offset;
+            offset = read_chunk_answer(arrival.payload, offset).next_offset;
             this.#options.report(`sent ${String(offset)} of ${String(plan.bundle.length)}`);
         }
-        return began.resumed;
     }
 
     async #get_status(transaction_id: Uint8Array): Promise<GetProvisionStatusResponse> {
@@ -443,12 +474,7 @@ export class ProvisionSession {
             encode_get_provision_status_request({ transaction_id }),
             "GetProvisionStatus"
         );
-        const status = decode_get_provision_status_response(arrival.payload);
-        if (status === null) {
-            throw new Error("GetProvisionStatus: undecodable response");
-        }
-        require_ok("GetProvisionStatus", status.status);
-        return status;
+        return read_provision_status_answer(arrival.payload);
     }
 
     async #commit(plan: ProvisionPlan): Promise<void> {
@@ -461,11 +487,7 @@ export class ProvisionSession {
             }),
             "CommitProvision"
         );
-        const committed = decode_commit_provision_response(arrival.payload);
-        if (committed === null) {
-            throw new Error("CommitProvision: undecodable response");
-        }
-        require_ok("CommitProvision", committed.status);
+        const committed = read_commit_answer(arrival.payload);
         this.#options.report(`commit accepted, revision ${String(committed.activated_project_revision)}`);
     }
 
@@ -510,8 +532,7 @@ export class ProvisionSession {
             encode_abort_provision_request({ transaction_id }),
             "AbortProvision"
         );
-        const status = decode_response_status(arrival);
-        require_ok("AbortProvision", status);
+        read_abort_answer(arrival.payload);
     }
 
     // --- status and live telemetry, for `provision_cli watch` (MVP step 4b) ---------------
@@ -524,12 +545,7 @@ export class ProvisionSession {
 
     async get_status(): Promise<GetStatusResponse> {
         const arrival = await this.#exchange(MESSAGE_TYPE.GET_STATUS, encode_get_status_request(), "GetStatus");
-        const status = decode_get_status_response(arrival.payload);
-        if (status === null) {
-            throw new Error("GetStatus: undecodable response");
-        }
-        require_ok("GetStatus", status.status);
-        return status;
+        return read_get_status_answer(arrival.payload);
     }
 
     /** Subscribes, naming the dictionary this Console decodes with; a device holding another
@@ -540,12 +556,7 @@ export class ProvisionSession {
             encode_subscribe_telemetry_request({ requested_hz, expected_dictionary_sha256 }),
             "SubscribeTelemetry"
         );
-        const response = decode_subscribe_telemetry_response(arrival.payload);
-        if (response === null) {
-            throw new Error("SubscribeTelemetry: undecodable response");
-        }
-        require_ok("SubscribeTelemetry", response.status);
-        return response;
+        return read_subscribe_answer(arrival.payload);
     }
 
     async unsubscribe_telemetry(): Promise<void> {
@@ -554,11 +565,7 @@ export class ProvisionSession {
             encode_unsubscribe_telemetry_request(),
             "UnsubscribeTelemetry"
         );
-        const response = decode_unsubscribe_telemetry_response(arrival.payload);
-        if (response === null) {
-            throw new Error("UnsubscribeTelemetry: undecodable response");
-        }
-        require_ok("UnsubscribeTelemetry", response.status);
+        read_unsubscribe_answer(arrival.payload);
     }
 
     async close(): Promise<void> {
@@ -566,15 +573,59 @@ export class ProvisionSession {
     }
 }
 
-const decode_response_status = (arrival: ResponseArrival): ResponseStatus => {
-    if (arrival.status === null) {
-        throw new Error("a response carried no status");
-    }
-    return arrival.status;
-};
-
 const require_ok = (what: string, status: ResponseStatus): void => {
     if (status.status !== STATUS_CODE.OK) {
         throw new DeviceRefusedError(what, status);
     }
 };
+
+// How the session reads each answer. The decoded preamble decides (D-083): any status but OK
+// is a refusal, whatever it is, and an answer that does not decode is a failure, never a
+// success. Exported so the exchange corpus can put every played answer through the session's
+// own judgement, including answers to requests only a test runner builds.
+
+const accept = <T extends { status: ResponseStatus }>(what: string, decoded: T | null): T => {
+    if (decoded === null) {
+        throw new Error(`${what}: undecodable response`);
+    }
+    require_ok(what, decoded.status);
+    return decoded;
+};
+
+export const read_hello_answer = (payload: Uint8Array): HelloResponse => {
+    const hello = decode_hello_response(payload);
+    if (hello === null) {
+        throw new DeviceRefusedError("Hello", {
+            status: STATUS_CODE.INTERNAL_ERROR,
+            detail_code: 0,
+            human_detail: "undecodable Hello response"
+        });
+    }
+    return accept("Hello", hello);
+};
+
+export const read_get_status_answer = (payload: Uint8Array): GetStatusResponse =>
+    accept("GetStatus", decode_get_status_response(payload));
+
+export const read_begin_answer = (payload: Uint8Array): BeginProvisionResponse =>
+    accept("BeginProvision", decode_begin_provision_response(payload));
+
+/** A chunk's answer. An accepted chunk, `duplicate_accepted` included, gives the offset the
+ * device needs next. */
+export const read_chunk_answer = (payload: Uint8Array, offset: number): WriteProvisionChunkResponse =>
+    accept(`chunk at offset ${String(offset)}`, decode_write_provision_chunk_response(payload));
+
+export const read_provision_status_answer = (payload: Uint8Array): GetProvisionStatusResponse =>
+    accept("GetProvisionStatus", decode_get_provision_status_response(payload));
+
+export const read_commit_answer = (payload: Uint8Array): CommitProvisionResponse =>
+    accept("CommitProvision", decode_commit_provision_response(payload));
+
+export const read_abort_answer = (payload: Uint8Array): AbortProvisionResponse =>
+    accept("AbortProvision", decode_abort_provision_response(payload));
+
+export const read_subscribe_answer = (payload: Uint8Array): SubscribeTelemetryResponse =>
+    accept("SubscribeTelemetry", decode_subscribe_telemetry_response(payload));
+
+export const read_unsubscribe_answer = (payload: Uint8Array): UnsubscribeTelemetryResponse =>
+    accept("UnsubscribeTelemetry", decode_unsubscribe_telemetry_response(payload));

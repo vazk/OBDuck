@@ -23,6 +23,7 @@ shared vector only one side executes does not close a gate.
 | `telemetry_sink.ts` | The Console's end of backpressure: one slot, latest wins |
 | `usb_client.ts` | Request identity, the `Hello` gate, routing of responses and events, and `begin_execute_command()` |
 | `vector_corpus.ts` | Test support: reading the committed vector files |
+| `exchange_corpus.ts` | Test support: reading `usb_exchanges_v1.json`, framing what a runner plays, and masking, re-encoding and comparing fields with a wire walker of its own |
 
 ## It owns no I/O
 
@@ -111,6 +112,7 @@ npm test
 | `commands.test.ts` | Wire-format class 9 (`command_authority_v1.json`): every local-USB command built to protoc's bytes or refused for its one fault, every answer decoded and re-encoded exactly, the boot nonce learned and forgotten scenario by scenario; the radio steps are left to the firmware with a count |
 | `authority.test.ts` | The shared registry and authority corpus, the outbound guard, and what this build implements |
 | `usb_client.test.ts` | Negotiation, request identity and retry, unsolicited-response rejection, version-mismatch reporting, telemetry coalescing, and `ExecuteCommand`'s id, sender, nonce and retry |
+| `usb_exchanges.test.ts` | G2 items 4 to 6 (`usb_exchanges_v1.json`): every 1.0 request step built by the client to the corpus's bytes under its forced request ID, both retries returned as the same bytes, every answer decoded into its expected status, detail and fields, and again under every status a placeholder allows; the negotiation gate after every Hello. `../provisioning/usb_exchanges_session.test.ts` plays the same corpus to the provisioning session |
 | `fuzz.test.ts` | 20 000 hostile streams with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made; 40 000 payloads up to 2048 bytes, mutated from `usb_messages_v1.json` or noise, across all 19 G2 decoders, each of which returns a message within every bound or null, never throws, and takes both paths; 40 000 mutated `ExecuteCommandResponse`s that decode within every bound or throw `CommandDecodeError` |
 | `vector_corpus.test.ts` | The corpus is present and large enough that the loops above are not vacuous |
 
