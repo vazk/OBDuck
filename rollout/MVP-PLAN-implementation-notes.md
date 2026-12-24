@@ -2845,6 +2845,62 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The final review and its fix round, D-086 — 2026-12-24
+
+An extra-high-effort review of `02b8132..ec0f1db`, with five read-only sub-reviewers and about
+70 injected defects, confirmed every claimed gate count. It found three high-severity problems:
+- a dictionary binding outliving a Hub restart, so RT rendered under the old dictionary;
+- the Console's live view showing old readings as current after a reconnect;
+- leftover source-directory `sdkconfig` files beating `sdkconfig.defaults`, so the built Hub
+  allowed 7 encrypted peers and the Gauge kept Wi-Fi out of PSRAM.
+
+It also found about ten medium ones, eleven tests that could not fail, and status claims that
+overreached. The owner decided seven open questions, recorded as D-086. Three high-effort agents
+fixed them in parallel.
+- **Firmware:**
+  - the binding is scoped to the Hub's epoch;
+  - every product builds from its own `build/<app>/sdkconfig`, with a `static_assert` and an
+    `#error` guarding the two values;
+  - re-homing is refused on the device, keeping a faulted device's identities, through the new
+    internal error `WRONG_PROJECT`, reported as `WRONG_TARGET`;
+  - `MAC_CONFLICT`;
+  - the Hub's TelemetryEvent blanks a stale group whole;
+  - the Gauge reads its clock inside the radio lock;
+  - the display allocates before Wi-Fi, logging the largest DMA block and both stacks' high
+    water;
+  - `gauge_link`'s missing tests, with `FakeNative`'s peer limit.
+
+  A faulted device's Hello now reports PROVISIONED with `configuration_fault`. One whose bundle
+  does not decode keeps no project.
+- **Console:**
+  - the live view ages each group from its last event against its smallest `max_age_ms`, shows
+    nothing after 500 ms of silence, and forgets values on reconnect. The first version used the
+    dictionary's largest age, 5 s, and was sent back;
+  - events and subscribe answers are checked against the project's dictionary;
+  - replace rotates the key;
+  - a recorded MAC bumps the revision, and the Hub's fingerprint comes from the roster actually
+    built;
+  - "confirmed by Hello" only when the revision advanced;
+  - `MAC_CONFLICT`, limited to Gauges because the host simulator gives every role one MAC;
+  - no key text in parse errors, and temp files unlinked;
+  - no resend or resubscribe after close or stop;
+  - the resubscribe is now tested.
+- **Tests and vectors:**
+  - class 9 pins D-083's radio order with double faults, the step-6 recorded refusal, real
+    eviction, and the nonce rule through each answer's `decided_at`;
+  - its radio reports come from production `RadioStatus`;
+  - the exchange model knows D-084 and D-086;
+  - new content-refusal and D-085 edge scenarios, with R1 retired;
+  - `roster_naming_one_mac_twice`.
+
+  It exposed one more defect: in the boot that committed, a repeat commit was taken as already
+  active on its transaction ID alone. It is now known by the active bundle's SHA-256 and size in
+  every boot.
+- **At merge:** the response fuzz read `response_hex` from steps that now list `one_of`, and was
+  fixed. The full `make ci` then passed: 56 host programs, plain and under sanitizers; 312 schema
+  tests; 904 Console tests; six firmware builds; the key search. Only D-084's intended warning
+  was printed.
+
 ## Phases 2 and 3: the renderer, the command surface, the sanitizer pass — 2026-12-24
 
 - **The renderer** (high, `a8a09e2`). Vanilla TypeScript with no new dependency, in three tabs.

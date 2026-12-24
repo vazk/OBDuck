@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `6c1a5db` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at the final-review fix round's last commit or later, and nothing is in flight.
 
 ## Start here
 
@@ -114,8 +114,8 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Gate | Result |
 |---|---|
 | Host C++ tests | 56 programs, and the same 56 under ASan and UBSan (`make host-sanitize`) |
-| Schema and tool tests | 305. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 697 |
+| Schema and tool tests | 312. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
+| Console tests | 904 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -296,9 +296,10 @@ Read this before reporting anything as working.
 - **A migrated project** cannot be opened by `provision_cli`, because plain Node has no OS
   store. Keep the bench project at `~/.obduck/bench` headless while the CLI drives it.
 - **Class 9** runs on the host only.
-- **Since the final review's fix round** (D-086), see the notes for what each fix proves. Still
-  unproven by any test: the sdkconfig actually in a flashed image (checked only from the
-  generated header), and the Console against real devices.
+- **The final review's fix round** (D-086): see the notes for what each fix proves. The built
+  images' sdkconfig is checked from the generated headers (the Hub's 9 encrypted peers, the
+  Gauge's Wi-Fi in PSRAM) and guarded at compile time, but no flashed image has been read back.
+  The Console has not run against real devices.
 - **The bench's ctl roles** are host-tested against a model of ESP-NOW's native peer table, not
   against ESP-NOW. On a board, nothing has yet shown the runner's wakeups, `set_pmk()`, the
   window of 4 against the driver's queue, the runner's stack, or the heap left for Wi-Fi.
