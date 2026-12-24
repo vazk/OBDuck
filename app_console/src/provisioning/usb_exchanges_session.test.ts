@@ -617,7 +617,11 @@ const PROVISION_CASES: ProvisionCase[] = [
         title: "console_respects_the_advertised_bundle_limit",
         scenario: "console_respects_the_advertised_bundle_limit", bundle: "B8", transaction: "T18", replace_pending: false,
         driven: null, changes: {},
-        expect: { kind: "refused_here", reason: /advertises max_bundle_bytes 2069/u }
+        expect: {
+            kind: "refused_here",
+            // The scenario advertises one byte less than B8 holds.
+            reason: new RegExp(`advertises max_bundle_bytes ${String(fixture_bundle("B8").bytes.length - 1)}`, "u")
+        }
     },
     {
         title: "refusals_before_any_byte, driven with B8_WRONG_TARGET",
