@@ -23,3 +23,8 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # TinyUSB takes the native USB PHY, so the USB-Serial-JTAG port the S3 enables as a
 # secondary console by default no longer exists. Log output goes to the log CDC instead.
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# Encrypted ESP-NOW peers: eight Gauges, the MVP roster's maximum, and one for a future Bridge
+# courier. ESP-IDF 5.5.5's own default is 7 (esp_now.h still says 6), and an eighth Gauge's
+# native peer would then be refused (rollout/execution/02-mvp-remaining.md, WP4).
+CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=9

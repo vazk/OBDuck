@@ -1,13 +1,14 @@
-// Gauge (device C) application entry point - MVP-PLAN.md step 3, bring-up with simulated
-// values.
+// Gauge (device C) application entry point - MVP-PLAN.md step 5: the Hub's RT, under the keys
+// provisioned over USB, rendered from the provisioned dictionary.
 //
 // WHAT IS AND IS NOT IN THIS FILE
 //
 // Nothing here decides what a gauge shows. The runtime dictionary, the layout interpreter,
-// freshness, the burn-in policy and the simulated source all live in
-// lib_firmware/components/gauge_ui and are covered by its host tests. This file wires them
-// together, hands the resulting RenderPlan to the display layer, and does the one job that
-// genuinely needs a board.
+// freshness and the burn-in policy live in lib_firmware/components/gauge_ui; what counts on the
+// radio and when a group is stale (D-084) in rt_receiver; the configuration and the join in
+// gauge_link. All are host-tested. gauge_radio.cpp is the radio's device glue. This file builds
+// the layout, hands each RenderPlan to the display layer, and does the one job that genuinely
+// needs a board.
 //
 // THE DISPLAY LAYER IS COMPILED EVERY TIME AND RUNS ONLY AFTER THE OWNER SIGNS OFF.
 //
@@ -15,43 +16,31 @@
 // panel or touch GPIO is configured, no QSPI or I2C bus is started and LVGL is never
 // initialised. The pipeline below still runs and reports its plan on the console.
 //
-// PROVISIONING IS HERE, AND IT DOES NOT TOUCH THE DISPLAY.
+// PROVISIONING COMES FIRST, AND IT DOES NOT TOUCH THE DISPLAY.
 //
 // app_main starts the Console product protocol over USB (gauge_usb.cpp) and the provisioning
-// stores (lib_firmware/components/product_stack) before anything else, and on the signed and
-// the unsigned path alike. The bundle it persists is not what the renderer below reads: this
-// pass makes a Gauge provisionable. Rendering from the provisioned dictionary is step 5, and
-// this file's demo pipeline stays on the embedded one until then.
+// stores (lib_firmware/components/product_stack) before anything else, on the signed and the
+// unsigned path alike. The active bundle is handed to gauge_radio, which copies its keys and
+// parses its dictionary.
 //
-// THE DICTIONARY IS LOADED AT RUNTIME, NOT COMPILED IN.
+// THE DICTIONARY IS THE PROVISIONED ONE, AND ONLY THE HUB'S BEACON BINDS IT.
 //
-// The canonical text of schema/generated/sigdict_canonical_v1.txt is EMBEDDED as bytes and
-// PARSED at boot. It is not #included as C structs. That is not a stylistic choice: invariant
-// 8 and docs/09-versioning.md require a Gauge to render a signal that did not exist when its
-// firmware was built, and it can only do that if the dictionary is data it reads rather than
-// code it was compiled from. In step 5 the same bytes arrive over `ctl` instead, and the only
-// line that changes is where the pointer comes from.
-//
-// The demo view below deliberately names one signal the embedded dictionary does NOT carry
-// (`oil_pressure_kpa`). On a board that widget shows unavailable while the rest of the screen
-// keeps working, which is docs/09-versioning.md's "degrade per widget, not per screen" in
-// front of you. The positive half of the same proof - the same layout rendering that signal
-// once a dictionary carrying it arrives - is
-// gauge_layout_test.a_layout_renders_a_signal_that_did_not_exist_when_the_firmware_was_built,
-// because that half has to be testable without a board.
+// Invariant 1. There is no embedded dictionary and no simulated source: an unprovisioned Gauge
+// renders nothing and says it waits for provisioning, and a provisioned one renders nothing
+// until the Hub's group-authenticated ProjectBeacon names the same SHA-256. The foot of the
+// screen shows the provisioned dictionary's hash (gauge_radio::notice()). The layout below
+// still names signals, never slots (invariant 8), and one of them (`oil_pressure_kpa`) is not in
+// the placeholder dictionary, so that widget shows unavailable while the rest of the view
+// works: docs/09-versioning.md's "degrade per widget, not per screen".
 //
 // NO VEHICLE CONSTANTS IN SHARED FIRMWARE. The ranges below are an application's demo
-// configuration, supplied BY NAME through the dictionary. lib_firmware knows none of them.
+// configuration, supplied BY NAME. lib_firmware knows none of them.
 
 #include "obduck/gauge_ui/burn_in.hpp"
-#include "obduck/gauge_ui/dictionary.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
-#include "obduck/gauge_ui/rt_adapter.hpp"
-#include "obduck/gauge_ui/sim_source.hpp"
-#include "obduck/gauge_ui/snapshot.hpp"
-#include "obduck/wire/rt.hpp"
 
+#include "gauge_radio.hpp"
 #include "gauge_usb.hpp"
 #include "obduck/product_stack/product_stack.hpp"
 #include "obduck/usb_protocol/messages.hpp"
@@ -77,28 +66,9 @@ const char* TAG = "gauge";
 
 using namespace obduck::gauge_ui;
 
-// The dictionary, embedded by EMBED_TXTFILES in CMakeLists.txt. These symbols are the
-// canonical TEXT, which is also the artifact its SHA-256 identity is taken over - "the bytes
-// stored are the bytes hashed" (docs/14-wire-format.md), so parsing and verifying it here
-// needs nothing else.
-extern "C" const uint8_t SIGDICT_CANONICAL_START[] asm("_binary_sigdict_canonical_v1_txt_start");
-extern "C" const uint8_t SIGDICT_CANONICAL_END[] asm("_binary_sigdict_canonical_v1_txt_end");
-
-constexpr uint8_t DEMO_DICT_ID = 1;
-constexpr uint8_t DEMO_TOPIC_ID = 1;
-
 // 50 Hz render tick. The RT plane is 20-60 Hz (PROJECT.md), and the interpreter's dirty
 // flags mean a tick that changed nothing costs no pixels.
 constexpr uint32_t TICK_PERIOD_MS = 20;
-
-// Step 3's exit needs one acquisition group held stale while the others keep publishing, on
-// the panel, and repeating so it can be watched without a button. coolant_c's group is held
-// for the last 10 s of every 30 s; its max_age_ms is 2000, so its widget shows NO DATA for
-// about 8 s of each cycle while RPM and speed keep moving. Named by signal, through the
-// dictionary, for the same reason everything else is.
-const char* const STALE_HOLD_SIGNAL = "coolant_c";
-constexpr uint32_t STALE_HOLD_PERIOD_MS = 30000;
-constexpr uint32_t STALE_HOLD_DURATION_MS = 10000;
 
 // The shipping cadence is every three minutes. Step 3 needs the shift to be seen, so the
 // bring-up demo runs it faster. The policy and its default stay in gauge_ui.
@@ -107,9 +77,6 @@ constexpr uint32_t BRINGUP_PIXEL_SHIFT_PERIOD_MS = 30000;
 constexpr uint32_t STATUS_PERIOD_MS = 5000;
 constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
-SignalDictionary g_dictionary;
-SignalSnapshot g_snapshot;
-SimulatedSource g_source;
 LayoutInterpreter g_interpreter;
 PixelShift g_pixel_shift;
 DisplayLayout g_layout;
@@ -125,11 +92,6 @@ const volatile bool g_pins_signed_off = obduck_gauge::board::PINS_VERIFIED;
 // after app_main's bring-up is behind this.
 bool g_display_ready = false;
 
-// What became of the embedded dictionary, repeated in every status line. Boot messages go out
-// before a host has the log open, so a refusal reported only once is easily never seen.
-const char* g_dictionary_status = "not loaded";
-uint8_t g_stale_hold_group = GROUP_INVALID;
-bool g_stale_hold_engaged = false;
 
 constexpr uint32_t DEMO_ORANGE_RGB = 0xFF8C1Au;
 constexpr uint32_t DEMO_ORANGE_DIM_RGB = 0xD97A1Fu;
@@ -244,78 +206,6 @@ void build_demo_layout(DisplayProfileId profile) {
     g_layout.add_view(engine);
 }
 
-// Demo waveforms, configured BY NAME. A signal the dictionary does not carry simply cannot
-// be configured, which is why these calls are checked rather than fired and forgotten.
-void configure_demo_waveforms() {
-    SimSlotConfig rpm;
-    rpm.min = 750.0f;
-    rpm.max = 6800.0f;
-    rpm.period_ms = 7000;
-    rpm.waveform = Waveform::SINE;
-    if (!g_source.configure_signal("engine_rpm", rpm)) {
-        ESP_LOGW(TAG, "engine_rpm is not in this dictionary; leaving its default waveform");
-    }
-
-    SimSlotConfig coolant;
-    coolant.min = 60.0f;
-    coolant.max = 104.0f;
-    coolant.period_ms = 60000;
-    coolant.waveform = Waveform::TRIANGLE;
-    if (!g_source.configure_signal("coolant_c", coolant)) {
-        ESP_LOGW(TAG, "coolant_c is not in this dictionary; leaving its default waveform");
-    }
-
-    SimSlotConfig speed;
-    speed.min = 0.0f;
-    speed.max = 180.0f;
-    speed.period_ms = 23000;
-    speed.waveform = Waveform::TRIANGLE;
-    if (!g_source.configure_signal("vehicle_speed", speed)) {
-        ESP_LOGW(TAG, "vehicle_speed is not in this dictionary; leaving its default waveform");
-    }
-}
-
-// Parses and binds the embedded dictionary.
-//
-// In step 5 the bytes and the expected identity both arrive over authenticated `ctl`, and
-// bind_to() is handed the identity from the JoinAccept. Here there is no radio, so the
-// dictionary is bound to the identity it computes for itself. THAT IS THE ONE THING IN THIS
-// FILE THAT IS NOT PRODUCTION SHAPED, and it is called out rather than hidden, because
-// "bound to whatever it happened to hash to" is exactly the check invariant 1 exists to
-// make impossible.
-bool load_embedded_dictionary() {
-    const std::size_t length =
-        static_cast<std::size_t>(SIGDICT_CANONICAL_END - SIGDICT_CANONICAL_START);
-    const ParseStatus status = g_dictionary.parse(SIGDICT_CANONICAL_START, length);
-    if (status != ParseStatus::OK) {
-        g_dictionary_status = parse_status_name(status);
-        ESP_LOGE(TAG, "embedded dictionary refused: %s", g_dictionary_status);
-        return false;
-    }
-    if (!g_dictionary.bind_to(g_dictionary.identity(), DEMO_DICT_ID)) {
-        g_dictionary_status = "failed to bind";
-        ESP_LOGE(TAG, "embedded dictionary failed to bind");
-        return false;
-    }
-    g_dictionary_status = "bound";
-
-    char identity_hex[(2 * obduck::crypto::SHA256_DIGEST_BYTES) + 1];
-    static const char DIGITS[] = "0123456789abcdef";
-    for (std::size_t index = 0; index < obduck::crypto::SHA256_DIGEST_BYTES; index++) {
-        identity_hex[index * 2] = DIGITS[(g_dictionary.identity()[index] >> 4) & 0x0Fu];
-        identity_hex[(index * 2) + 1] = DIGITS[g_dictionary.identity()[index] & 0x0Fu];
-    }
-    identity_hex[sizeof(identity_hex) - 1] = '\0';
-
-    ESP_LOGI(TAG, "dictionary '%s' rev %u: %u signals, %u groups, provisional=%d",
-             g_dictionary.name(), static_cast<unsigned>(g_dictionary.revision()),
-             static_cast<unsigned>(g_dictionary.signal_count()),
-             static_cast<unsigned>(g_dictionary.group_count()),
-             g_dictionary.is_provisional() ? 1 : 0);
-    ESP_LOGI(TAG, "dictionary identity %s", identity_hex);
-    return true;
-}
-
 void handle_display_action() {
     obduck_gauge::display::DisplayAction action;
     if (!obduck_gauge::display::lvgl_take_action(action)) {
@@ -372,41 +262,16 @@ void log_display_failed_notice() {
                   "this log, or reset the board to see it again.");
 }
 
-void find_stale_hold_group() {
-    const SignalDescriptor* descriptor =
-        g_dictionary.descriptor_for_slot(g_dictionary.slot_for_name(STALE_HOLD_SIGNAL));
-    if (descriptor == nullptr) {
-        ESP_LOGW(TAG, "%s is not in this dictionary: the stale-group demo is off",
-                 STALE_HOLD_SIGNAL);
-        return;
-    }
-    g_stale_hold_group = descriptor->group_index;
-}
-
-// Holds one group stale by not publishing it. The frames keep flowing and simply stop
-// mentioning it, which is the case a frame-level timeout cannot see (invariant 2).
-void drive_stale_hold(uint32_t now) {
-    if (g_stale_hold_group == GROUP_INVALID) {
-        return;
-    }
-    const bool hold = hold_window_active(now, STALE_HOLD_PERIOD_MS, STALE_HOLD_DURATION_MS);
-    if (hold == g_stale_hold_engaged) {
-        return;
-    }
-    g_stale_hold_engaged = hold;
-    g_source.set_group_enabled(g_stale_hold_group, !hold);
-    ESP_LOGI(TAG, "stale-group demo: %s %s's acquisition group", hold ? "holding" : "releasing",
-             STALE_HOLD_SIGNAL);
-}
-
 void report_status() {
-    ESP_LOGI(TAG, "status: dictionary %s; internal RAM free %u B (lowest %u B, largest DMA block "
-                  "%u B), stack free %u B",
-             g_dictionary_status,
+    // Repeated, because boot messages go out before a host has the log open.
+    obduck_gauge::radio::log_status();
+    ESP_LOGI(TAG, "status: internal RAM free %u B (lowest %u B, largest DMA block %u B), PSRAM "
+                  "free %u B, stack free %u B",
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(
                  heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
 
     if (!g_display_ready) {
@@ -434,46 +299,10 @@ void report_status() {
              static_cast<unsigned>(touch.read_errors));
 }
 
-// One pass of the pipeline: simulate, encode, decode, apply, evaluate.
-//
-// The encode/decode round trip is not ceremony. It means the bring-up exercises the same RT
-// body a real Hub will publish, so step 5 replaces one function - where the bytes come from
-// - rather than discovering that the display path never saw a wire format.
+// One pass: the radio's snapshot through the interpreter, then the display. The radio task
+// fills the snapshot; evaluating takes its lock for the moment it reads, so a frame is never
+// applied half-way through a plan.
 void tick(uint32_t now) {
-    drive_stale_hold(now);
-
-    SampleGroup samples[MAX_ACQUISITION_GROUPS];
-    const std::size_t count = g_source.sample(now, samples, MAX_ACQUISITION_GROUPS);
-
-    if (count > 0) {
-        obduck::wire::RtGroup groups[MAX_ACQUISITION_GROUPS];
-        for (std::size_t index = 0; index < count; index++) {
-            groups[index] = to_rt_group(samples[index]);
-        }
-
-        obduck::wire::RtBodyHeader header;
-        header.dict_id = DEMO_DICT_ID;
-        header.topic_id = DEMO_TOPIC_ID;
-        header.t_us = static_cast<uint64_t>(now) * 1000u;
-        header.group_count = static_cast<uint8_t>(count);
-
-        uint8_t body[256];
-        std::size_t body_length = 0;
-        if (obduck::wire::encode_rt_body(header, groups, count, body, sizeof(body),
-                                         body_length) == obduck::wire::RtEncodeStatus::OK) {
-            obduck::wire::RtReader reader;
-            if (reader.parse(body, body_length) == obduck::wire::RtDecodeStatus::OK) {
-                g_snapshot.note_frame(now);
-                for (std::size_t index = 0; index < reader.group_count(); index++) {
-                    obduck::wire::RtGroup decoded;
-                    if (reader.group_at(index, decoded)) {
-                        apply_rt_group(g_snapshot, g_dictionary, reader.header(), decoded, now);
-                    }
-                }
-            }
-        }
-    }
-
     if (g_pixel_shift.advance(now)) {
         g_interpreter.set_pixel_shift(g_pixel_shift.shift_x(), g_pixel_shift.shift_y());
         ESP_LOGI(TAG, "burn-in shift to (%d, %d)", static_cast<int>(g_pixel_shift.shift_x()),
@@ -481,9 +310,12 @@ void tick(uint32_t now) {
     }
 
     RenderPlan plan;
-    g_interpreter.evaluate(g_snapshot, now, plan);
+    obduck_gauge::radio::evaluate(g_interpreter, now, plan);
 
+    char notice[48];
+    obduck_gauge::radio::notice(notice, sizeof(notice));
     if (g_display_ready) {
+        obduck_gauge::display::lvgl_set_notice(notice);
         obduck_gauge::display::lvgl_apply(plan);
         obduck_gauge::display::lvgl_tick();
         handle_display_action();
@@ -493,7 +325,7 @@ void tick(uint32_t now) {
         static uint32_t last_report_ms = 0;
         if (now - last_report_ms >= 1000) {
             last_report_ms = now;
-            ESP_LOGI(TAG, "screen %s, %u/%u widgets dirty", screen_state_name(plan.screen),
+            ESP_LOGI(TAG, "screen %s (%s), %u/%u widgets dirty", screen_state_name(plan.screen), notice,
                      static_cast<unsigned>(plan.dirty_count()),
                      static_cast<unsigned>(plan.widget_count));
             for (std::size_t index = 0; index < plan.widget_count; index++) {
@@ -535,7 +367,7 @@ void tick(uint32_t now) {
 const char* const GAUGE_HARDWARE_STRING = "waveshare-amoled-143";
 
 extern "C" void app_main(void) {
-    ESP_LOGI(TAG, "OBDuck Gauge - step 3 bring-up, simulated values, no radio");
+    ESP_LOGI(TAG, "OBDuck Gauge - the Hub's RT over the radio, from the provisioned dictionary");
 
     // The product stack first, so a Gauge whose display never comes up can still be
     // provisioned. Nothing in this path touches the display, and no GPIO of the panel or
@@ -546,6 +378,7 @@ extern "C" void app_main(void) {
     product.hardware = GAUGE_HARDWARE_STRING;
     product.task_name = "gauge_product";
     product.output = &obduck_gauge::usb::product_output();
+    product.on_configuration = &obduck_gauge::radio::on_configuration;
     if (!obduck::product_stack::start(product)) {
         ESP_LOGE(TAG, "product protocol did not start");
     }
@@ -554,11 +387,10 @@ extern "C" void app_main(void) {
         ESP_LOGE(TAG, "USB did not start; no Console product interface");
     }
 
-    if (!load_embedded_dictionary()) {
-        // Invariant 1. A Gauge with no dictionary it can prove it understands does not fall
-        // back to something plausible; it renders nothing and says why.
-        ESP_LOGE(TAG, "no renderable dictionary: rendering nothing (invariant 1)");
-    }
+    // Invariant 1. A Gauge with no dictionary it can prove it understands does not fall back to
+    // something plausible; it renders nothing and says why. The radio never waits for the
+    // display, so it starts first.
+    obduck_gauge::radio::start();
 
     // The sign-off. Everything in display/ is behind this branch: until the owner has signed
     // off, not one panel or touch GPIO is configured and no bus is started.
@@ -582,21 +414,17 @@ extern "C" void app_main(void) {
     }
 
     build_demo_layout(profile);
-    g_source.attach(g_dictionary);
-    configure_demo_waveforms();
-    find_stale_hold_group();
 
     const LayoutValidationResult layout_status = g_interpreter.set_layout(g_layout);
     if (!layout_status.ok()) {
         ESP_LOGE(TAG, "demo layout refused: %s", layout_validation_error_name(layout_status.error));
         return;
     }
-    g_interpreter.set_dictionary(&g_dictionary);
     g_pixel_shift.configure(DEFAULT_PIXEL_SHIFT_RADIUS, BRINGUP_PIXEL_SHIFT_PERIOD_MS);
     g_pixel_shift.advance(now_ms());
 
-    ESP_LOGI(TAG, "%u of %u widgets resolved through the dictionary",
-             static_cast<unsigned>(g_interpreter.resolved_widget_count()),
+    ESP_LOGI(TAG, "%u widgets in the first view; they resolve once the Hub's beacon binds the "
+                  "dictionary",
              static_cast<unsigned>(g_interpreter.current_view().widget_count));
 
     if (g_display_ready) {

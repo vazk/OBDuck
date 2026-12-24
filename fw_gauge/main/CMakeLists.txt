@@ -2,16 +2,13 @@
 #
 # `main` REQUIRES gauge_ui, which is what makes the shared component actually compile for
 # esp32s3: fw_gauge sets `COMPONENTS main crypto`, so ESP-IDF builds main's dependency
-# closure and nothing else. gauge_ui pulls in `wire` and `crypto` behind it, so this is also
-# the first product application that compiles `wire` for the target.
+# closure and nothing else.
 #
-# EMBED_FILES puts the canonical dictionary in the image as BYTES, to be parsed at boot. Not
-# EMBED_TXTFILES: that appends a NUL the canonical text does not contain, the length then
-# counts it, and the parser rightly refuses a dictionary that does not end in a newline.
-# It is deliberately not #included as generated C structs: a Gauge that resolved layouts
-# through compile-time structs could only ever render the signals that existed when it was
-# built, which is what invariant 8 forbids. Only the file's content is read here; nothing
-# under schema/ is generated or modified by this build.
+# The radio (gauge_radio.cpp, MVP-PLAN.md step 5): rt_receiver decides what counts on the air
+# and when a group is stale, gauge_link reads the configuration and joins the Hub, radio_runner
+# owns the radio, and link_espnow is the only layer that knows ESP-NOW exists. The dictionary is
+# the provisioned one: no dictionary is embedded in the image, so there is nothing to fall back
+# to (invariant 1).
 #
 # product_stack brings the provisioning stores and the product-protocol task; gauge_usb.cpp gives
 # it the S3's built-in USB-Serial-JTAG port (D-070). Both work on the unsigned path: nothing in them touches
@@ -24,6 +21,7 @@
 idf_component_register(
     SRCS
         "gauge_main.cpp"
+        "gauge_radio.cpp"
         "gauge_usb.cpp"
         "display/panel.cpp"
         "display/touch_ft3168.cpp"
@@ -32,6 +30,16 @@ idf_component_register(
     REQUIRES
         link
         gauge_ui
+        gauge_link
+        rt_receiver
+        radio_session
+        radio_runner
+        ctl_transport
+        ctl_dispatch
+        link_espnow
+        epoch_store
+        epoch_store_nvs
+        wire
         product_stack
         usb_protocol
         usb_transport
@@ -42,6 +50,7 @@ idf_component_register(
         esp_driver_i2c
         esp_driver_gpio
         heap
+        nvs_flash
+        esp_wifi
         esp_driver_usb_serial_jtag
-    EMBED_FILES "${CMAKE_CURRENT_LIST_DIR}/../../schema/generated/sigdict_canonical_v1.txt"
 )

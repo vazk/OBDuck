@@ -34,5 +34,7 @@ idf_component_register(
         link_espnow
         rt_publisher
         hub_runtime
+        rt_receiver
         bridge_rx
+        gauge_link
 )

@@ -46,16 +46,34 @@ Everything that decides **what** to draw is in
 runtime dictionary, the layout interpreter, per-acquisition-group freshness, the burn-in policy
 and the simulated signal source. This directory holds only the parts that need a board.
 
-`main/gauge_main.cpp` is the wiring. It **embeds the canonical dictionary text as bytes and
-parses it at boot** — it does not `#include` the generated C structs. That is invariant 8: a
-Gauge that resolved layouts through compile-time structs could only ever render the signals
-that existed when it was built. In step 5 the same bytes arrive over `ctl` and the only line
-that changes is where the pointer comes from.
+`main/gauge_main.cpp` is the wiring, and `main/gauge_radio.cpp` the radio's device glue.
+The dictionary is **the provisioned one, parsed at boot from the active bundle** — never the
+generated C structs (invariant 8), and since step 5 never an embedded copy either. What counts on
+the radio and when a group is stale is
+[`rt_receiver`](../lib_firmware/components/rt_receiver), shared with the Bridge; the
+configuration and the join are [`gauge_link`](../lib_firmware/components/gauge_link).
+
+## The radio (step 5)
+
+| Step | What happens |
+|---|---|
+| Boot | `product_stack` hands the active bundle to `gauge_radio`, which copies the channel, the project, the Gauge's own ID and logical address (D-084), the broadcast key, the Hub's ID, the pair root, and parses the dictionary. Not bound |
+| Not provisioned | Wi-Fi never starts, nothing is shown, and the foot of the screen says `WAITING FOR PROVISIONING`. There is no demo dictionary to fall back to |
+| Radio | `link_espnow` with no delivery task of its own; one task owns the radio (`radio_runner`), woken by each received frame and every 10 ms. The epoch is persisted in NVS, namespace `obduck_gauge`, before the first ctl frame (D-045) |
+| Beacon | The Hub's `ProjectBeacon` is judged by `evaluate_project_beacon`: project, Hub ID, a revision not lower than the Gauge's own (D-084), dictionary, channel. A candidate binds the dictionary, so RT renders |
+| Join | The candidate's MAC is installed as the session's peer at 0x01 and ESP-NOW's native peer with its LMK (`install_peer`), then a pairwise `GetStatus` must name the provisioned Hub before the binding is committed |
+| Render | The 50 Hz loop evaluates the layout against the receiver's snapshot under the radio's lock. A stale group blanks every member (D-084); 500 ms without RT blanks everything |
+| Foot of the screen | `DICT` and the first 8 bytes of the provisioned dictionary's SHA-256; `OUT OF SYNC` when the Hub's beacon names another. The status line logs the full hash |
+
+Wi-Fi and lwIP allocate from PSRAM first (`sdkconfig.defaults`): with the radio linked about
+86 KB of internal RAM is left after the static image, and the display's partial buffers take
+74.5 KB of it. Delete `sdkconfig` after pulling this change.
 
 ## What the demo shows
 
-The bring-up view is built to make each of step 3's exit criteria visible on the panel. The
-pipeline runs at 50 Hz from a simulated source through the real RT encoding.
+The view was built for step 3's exit criteria. Since step 5 it shows the Hub's RT, so its
+simulated values, and the stale group the Hub's simulated source holds, come from the Hub
+(`fw_hub/README.md`, *Radio*); the table below is step 3's record.
 
 | On the panel | Why it is there |
 |---|---|
@@ -165,8 +183,8 @@ To provision a board on the bench, flash the default build and follow
 [`fw_hub/README.md`](../fw_hub/README.md#provisioning): one command per device, Gauges before the
 Hub, on the Gauge's one port. The Gauge's hardware string is `waveshare-amoled-143` and it
 reports its factory Wi-Fi MAC in `Hello`. Provisioning persists the bundle and survives a
-reboot; the renderer still draws from the embedded dictionary until step 5 wires the provisioned
-one in. A diagnostics image cannot be provisioned.
+reboot, and the renderer draws from that dictionary once the Hub's beacon names it. A
+diagnostics image cannot be provisioned.
 
 ### 3. What you should see
 

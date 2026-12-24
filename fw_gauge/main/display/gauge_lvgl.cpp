@@ -58,6 +58,9 @@ SemaphoreHandle_t g_flush_done = nullptr;
 lv_obj_t* g_root = nullptr;
 lv_obj_t* g_status_label = nullptr;
 const char* g_shown_status = nullptr;
+// One line at the foot of the screen: the provisioned dictionary's hash, or why there is none.
+lv_obj_t* g_notice_label = nullptr;
+char g_notice_text[64] = {};
 int8_t g_shown_shift_x = 0;
 int8_t g_shown_shift_y = 0;
 
@@ -401,6 +404,7 @@ esp_err_t lvgl_build_view(const View& view) {
     g_widget_count = 0;
     g_status_label = nullptr;
     g_shown_status = nullptr;
+    g_notice_label = nullptr;
 
     // True black background. Free on OLED, and it costs no power (docs/10-display-ui.md's
     // burn-in list).
@@ -494,8 +498,29 @@ esp_err_t lvgl_build_view(const View& view) {
     lv_obj_set_clickable(g_status_label, false);
     lv_obj_set_hidden(g_status_label, true);
 
+    // The default 14 px font, in the muted bottom band, so it reads as information and not as a
+    // value. The text survives a rebuild.
+    g_notice_label = lv_label_create(g_root);
+    lv_obj_align(g_notice_label, LV_ALIGN_BOTTOM_MID, 0, -24);
+    lv_obj_set_style_text_color(g_notice_label, lv_color_make(0xA0, 0xA0, 0xA0), LV_PART_MAIN);
+    lv_obj_set_clickable(g_notice_label, false);
+    lv_label_set_text(g_notice_label, g_notice_text);
+
     ESP_LOGI(TAG, "view built: %u widgets", static_cast<unsigned>(g_widget_count));
     return ESP_OK;
+}
+
+void lvgl_set_notice(const char* text) {
+    if (text == nullptr) {
+        text = "";
+    }
+    if (std::strncmp(text, g_notice_text, sizeof(g_notice_text)) == 0) {
+        return;
+    }
+    std::snprintf(g_notice_text, sizeof(g_notice_text), "%s", text);
+    if (g_notice_label != nullptr) {
+        lv_label_set_text(g_notice_label, g_notice_text);
+    }
 }
 
 void lvgl_apply(const RenderPlan& plan) {

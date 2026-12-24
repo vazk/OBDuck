@@ -47,8 +47,7 @@ telemetry* below). And step 7's USB half: `ExecuteCommand` (see *Commands* below
   `UNSUPPORTED` in this build, and nothing in the product path reaches `can`.
 
 Not yet: the `TX_ENABLE` gate and modes 1 and 2, and any decoding (step 2). The radio
-publishes simulated values, not the bus: the runtime telemetry plan is step 2's, and the
-Gauges' fan-out, join and pairwise ctl are step 5's.
+publishes simulated values, not the bus: the runtime telemetry plan is step 2's.
 
 ## Layout
 
@@ -196,8 +195,20 @@ step of `app_main`, after CAN is up listen-only (D-049):
 Everything comes from the bundle: the channel, the project and stable IDs, the key and the
 dictionary. The bench's test keys are not in this image (D-060). The epoch is persisted in
 NVS, namespace `obduck_hub`, before the first frame (D-045); the NVS partition is never erased
-by the firmware, because a lost epoch would repeat nonces under the provisioned key. The
-roster's pair roots are stored but unused: pairwise ctl is step 5's.
+by the firmware, because a lost epoch would repeat nonces under the provisioned key.
+
+**The roster (step 5).** Every Gauge in the bundle becomes a pairwise peer at the logical
+address the Console assigned it (D-084): the session's peer, keyed from the pair root, and
+ESP-NOW's native peer at its factory MAC with the derived LMK (`hub_runtime::Roster`,
+`radio_runner::install_peer`). The boot log names each peer installed or refused. A Gauge's
+pairwise `GetStatus` is answered through `ctl_dispatch` by `hub_runtime::RadioStatus`, with what
+the USB `GetStatus` reports; every radio mutation is refused (D-048).
+`CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` is 9: eight Gauges and a future Bridge courier.
+ESP-IDF 5.5.5's default is 7; delete `sdkconfig` after pulling this change.
+
+**One task owns the radio** (`radio_runner`): received frames, then RT when due, then ctl, so
+ctl never delays RT (invariant 4). It wakes on a received frame and on the 5 ms timer that was
+the publisher's.
 
 `dict_id` is fixed at 1. `docs/14-wire-format.md` binds it to the dictionary hash in the
 `JoinAccept`, and MVP has no join yet; receivers bind it to the hash in the `ProjectBeacon`,

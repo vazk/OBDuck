@@ -8,6 +8,6 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES link can slcan can_twai product_stack usb_protocol usb_transport nanopb
              rt_publisher hub_runtime radio_session link_espnow epoch_store epoch_store_nvs
-             wire beacon
+             wire beacon radio_runner ctl_transport ctl_dispatch boot_identity
     PRIV_REQUIRES esp_driver_gpio esp_hw_support esp_timer nvs_flash esp_wifi
 )

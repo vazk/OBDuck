@@ -61,6 +61,10 @@ esp_err_t lvgl_init();
 // activates; the previous tree is deleted whole, never patched.
 esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view);
 
+// One line of text at the foot of the screen: the provisioned dictionary's hash, or that the
+// Gauge waits for provisioning. Repainted only when the text changes. Decides nothing.
+void lvgl_set_notice(const char* text);
+
 // Applies a plan. Only widgets whose `dirty` flag is set are touched.
 void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan);
 

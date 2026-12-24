@@ -44,3 +44,11 @@ CONFIG_LV_DEF_REFR_PERIOD=20
 
 # The demo's value labels. See display/gauge_lvgl.cpp for why the default size is not enough.
 CONFIG_LV_FONT_MONTSERRAT_24=y
+
+# The radio (step 5). With the radio linked, about 86 KB of internal RAM is left after the static
+# image, and the display's two partial buffers take 74.5 KB of it at boot (display/gauge_lvgl.hpp),
+# which leaves Wi-Fi's own buffers nowhere to go. Wi-Fi and lwIP therefore allocate from PSRAM
+# first and fall back to internal RAM. RT is at most 60 frames a second of 250 bytes, which PSRAM's
+# bandwidth carries easily; the display's buffers, which it would not, stay internal. The boot
+# record's heap figures on a board are what confirm this is enough.
+CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
