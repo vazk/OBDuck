@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `d2f7255` or later.
+Date of this record: 2026-12-23. `main` is at `a9e0856` or later.
 
 ## Start here
 
@@ -27,7 +27,7 @@ Date of this record: 2026-12-23. `main` is at `d2f7255` or later.
 
 ## Where the work stands
 
-**WP1, the ctl transport, is code-complete except for the bench's firmware roles.**
+**WP1, the ctl transport, is code-complete. What remains is the board run and its record.**
 
 | WP1 section | State | Commit |
 |---|---|---|
@@ -37,7 +37,7 @@ Date of this record: 2026-12-23. `main` is at `d2f7255` or later.
 | §1.4 D-080 receive lanes, radio runner, transactional peer install | Done | `4bb6bce`, `8cd86b8` |
 | §1.5 ctl dispatcher | Done (agent) | `740b4f3` |
 | §1.6 Bench, host side: `ctl` commands, six ctl gates, class 13 on the boards | Done | `be8a7f0` |
-| §1.6 Bench, firmware roles | **In flight** (agent), see below | |
+| §1.6 Bench, firmware roles: the ctl driver, both roles on the runner, peers, keys, health | Done (agent) | `874fb38`, `a9e0856` |
 | §1.7 Board run | Not started. Needs the owner at the bench | |
 | §1.8 Record | Not started | |
 
@@ -69,14 +69,13 @@ The in-flight Hub agent was assigned **D-081** (`TelemetryEvent.signals` bounded
 
 ## In flight when this was written
 
-Two agents were working in their own git worktrees under `.claude/worktrees/`. Each was told to
+One agent was still working, in its own git worktree under `.claude/worktrees/`. Each was told to
 commit on its own branch, add no attribution line, and leave `rollout/` untouched. The main
 session merges a branch, runs `make ci` and updates the status documents.
 
 | Branch | Task | Files it may touch |
 |---|---|---|
 | `worktree-agent-a804ae0afdd7708c5` | Commit 1: D-081, then the Hub serving `SubscribeTelemetry`/`TelemetryEvent` from its own RT. Commit 2: D-082, then Hub `ExecuteCommand` over USB: GetStatus; SetStreaming for the current boot, with a publisher stop and restart and a truthful streaming flag; SelectTelemetryPlan; the log commands answering `WRONG_STATE`. Asked to report whether wire-format class 9 exists, not to invent it | `usb_protocol`, `boot_identity` (extend only), `product_stack`, `rt_publisher`, `fw_hub/main/hub_usb.cpp`, schema `usb.options`, docs/17, docs/00 |
-| `worktree-agent-a5a8f0165fc07f3cc` | §1.6 firmware: a host-tested `CtlDriver` in `bench_core` that emits `ctl_open`/`ctl_end` records; role A answering as the Hub with `CtlDispatcher(CommandTarget, StatusProvider)`; role B echo-only; both roles on the radio runner, the link with `own_delivery_task=false`; receive-side `ctl drop`; peers through `install_peer`; `ctl lmk`/`pmk`/`unpeer`, with an `EspNowLink::set_pmk()`; health counters in stat records | `tools/protocol_bench/**`, `tools/tests/test_protocol_bench.py`, `link_espnow` |
 
 **If a branch has commits and is not on `main`:**
 
@@ -99,13 +98,13 @@ this work's. Leave it.
 . /Users/vazkus/esp/esp-idf-v5.5.5/export.sh && nvm use 22 && make ci
 ```
 
-Expected at `d2f7255`, all passing with no compiler warnings and no skipped check:
+Expected at `a9e0856`, all passing with no compiler warnings and no skipped check:
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 47 programs |
-| Schema and tool tests | 267 |
-| Console tests | 327 (one run in six once showed a failure whose test was not captured) |
+| Host C++ tests | 48 programs |
+| Schema and tool tests | 269 |
+| Console tests | 327. One is intermittent: `provision_e2e.test.ts` › *confirms by Hello when the restart outruns the commit's reply* failed once on 2026-12-23 and passed on a rerun. It drives the firmware over a pseudo-terminal and races a restart against the commit reply. `make` stops at the first failure, so after it fails, rerun `make console-test` and then `make firmware-build` |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5 |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -132,17 +131,33 @@ are on hand; only one has run.
 
 The task breakdown is in [`execution/`](execution/README.md). Each package's boxes say what is done.
 
-1. **Land the two in-flight branches** (above).
+1. **Land the in-flight branch** (above), if it has not landed.
 2. **WP1 §1.7, the board run.** It needs the owner:
    - put the Gauge back on USB;
    - confirm which board is on which port.
 
    Then flash role A to the Hub's Nano and role B to the Gauge by MAC with `tools/flash_board.py`.
-   Run vector classes 1 to 8 and 13 on both. Then run the ctl session: status on a clean link,
-   echo at every size both ways, mutate, `ctl drop`, and `lmk bad`/`unpeer`/`pmk bad`. Capture
-   both boards on a timetable, as step 4 was run, and report every gate as PASS, FAIL or NOT
-   MEASURED. Record what a different PMK does as a new `D-nnn` (D-079 rule 7). Flash `fw_hub`
-   back to the Hub afterwards.
+
+   **First, check the boot record:** `heap_free` and `radio=`. The bench images leave about 90 KB
+   of internal RAM, and whether Wi-Fi's heap fits shows only on a board. Wait for both `peer`
+   records. Role B learns A's MAC from A's ProjectBeacon, and A learns B's from B's
+   once-a-second hello, an empty RT frame on topic `0xF1`.
+
+   **Then run, all from role B:**
+   - vector classes 1 to 8 and 13 on both boards;
+   - `ctl status` on a clean link;
+   - `ctl echo` at 0, 64, 200, 211, 212, 600 and 1024 bytes;
+   - `ctl mutate`;
+   - `ctl drop`;
+   - `ctl lmk bad`, `ctl unpeer` and `ctl pmk bad`, each followed by `good`.
+
+   `ctl status` and `ctl mutate` draw `UNSUPPORTED` if run on A. Echo also has to run from role A
+   for the "both ways" gate. A receiver-only `unpeer` needs a capture of its own; the
+   bench README says why.
+
+   Capture both boards on a timetable, as step 4 was run, and report every gate as PASS, FAIL
+   or NOT MEASURED. Record what a different PMK does as a new `D-nnn` (D-079 rule 7). Flash
+   `fw_hub` back to the Hub afterwards.
 3. **WP1 §1.8:**
    - record the costs: RAM per stream slot (about 2.2 KB) and per pool, code size, latency, send
      failures, heap, lane drops;
@@ -177,6 +192,8 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    - the Gauge's touch controller fails an I2C read about every 4 s; the FT5x06 driver's
      tuning-register writes at init are the first suspect;
    - pixel shift is seen in the log, not yet watched on the panel;
+   - the intermittent Console test above: make its restart race deterministic, or give it a
+     bounded retry with a stated reason;
    - record the choices built without a `D-nnn` (the open decisions below);
    - a git remote.
 
@@ -225,8 +242,11 @@ Read this before reporting anything as working.
 - **The ctl stack has never run on a board.** That covers the transport, the dispatcher, the
   runner, D-080's lanes and the peer install. It is proven on the host only: two sessions on
   `link_loopback`, ASan and UBSan, injected defects. `link_espnow`'s lanes, critical sections and
-  task-notification wakeups are device-only and have no test at all. No firmware uses the runner
-  yet.
+  task-notification wakeups are device-only and have no test at all. No product image uses the
+  runner yet; the bench images do.
+- **The bench's ctl roles** are host-tested against a model of ESP-NOW's native peer table, not
+  against ESP-NOW. On a board, nothing has yet shown the runner's wakeups, `set_pmk()`, the
+  window of 4 against the driver's queue, the runner's stack, or the heap left for Wi-Fi.
 - **The fixes proven against fakes only:**
   - the bench report tool was proven against a fake board;
   - `flash_board.py`'s verified-then-reset fix was proven against a fake esptool;

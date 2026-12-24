@@ -2845,6 +2845,31 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The bench's ctl roles — 2026-12-23
+
+Built by an agent in its own worktree; WP1 is code-complete with it, short of the board run.
+
+- **MAC discovery.** Neither board knew the other's MAC before ctl. Role B gets A's from A's
+  ProjectBeacon. A has no way to hear B before it holds B as a peer, so B now broadcasts a hello
+  once a second, an empty RT frame on topic `0xF1`. The first MAC heard installs the peer; a
+  different one later replaces it.
+- **Role B's receiver.** It passes each ctl frame to the validator before the transport, so the
+  validator's counter-gap tracking does not count A's ctl frames as lost RT.
+- **The record contract** is pinned by committed transcripts (`bench_core/test/ctl_records_a.txt`,
+  `_b.txt`). The C++ test must print them exactly, and the Python tests feed the same files
+  through `bench.py`, where all six ctl gates pass. A change to the transport's timing fails the
+  C++ test until the transcripts are regenerated; its message says how.
+- **Costs.** The bench images are 834 and 838 KB, under the 1 MB partition. Static internal RAM is
+  73 % (role A) and 74 % (role B), about 90 KB left, an estimated 32 and 38 KB more than before.
+  Whether Wi-Fi's heap still fits shows only on a board, in the boot record's `heap_free`.
+- **Not proven without a board:**
+  - the runner's wakeups;
+  - `take()` standing in for the delivery task;
+  - what ESP-NOW does with a wrong LMK, no native peer or another PMK; the host models only CCMP;
+  - `set_pmk()`;
+  - whether a window of 4 suits the driver;
+  - the runner's stack high-water mark.
+
 ## The ctl dispatcher — 2026-12-23
 
 `ctl_dispatch`, built by an agent in its own worktree and merged after §1.4, which it predated.

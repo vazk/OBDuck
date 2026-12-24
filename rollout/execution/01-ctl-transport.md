@@ -238,20 +238,20 @@ ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
 
 ## 1.6 Bench roles and gates
 
-- [ ] `session_config()` adds the other role as a pairwise peer, keyed from the committed
+- [x] `session_config()` adds the other role as a pairwise peer, keyed from the committed
   pair-root vector. The bench is test equipment keyed from public vectors, as it is today.
-- [ ] Both roles run on §1.4's runner. Role A answers ctl while it publishes RT at 60 Hz; its
+- [x] Both roles run on §1.4's runner. Role A answers ctl while it publishes RT at 60 Hz; its
   `StatusProvider` reports bench state.
-- [ ] New `bench_core` commands:
+- [x] New `bench_core` commands:
   - `ctl status <count> <hz>`: GetStatus requests;
   - `ctl echo <bytes> <count>`, in either direction;
   - `ctl mutate`: GetStatus for the nonce, then a well-formed `SetStreaming`;
   - `ctl lmk good|bad`, `ctl pmk good|bad` and `ctl unpeer`: re-add the peer with a wrong key,
     or remove the receiver's encrypted peer;
   - `ctl drop <ppm>`: receive-side loss, to exercise retransmission on the air.
-- [ ] Records: one when a stream opens and one when it ends, each with peer and stream ID, kind,
+- [x] Records: one when a stream opens and one when it ends, each with peer and stream ID, kind,
   bytes, close code, latency and retransmissions. `bench.py` parses them.
-- [ ] **`gate_ctl()` on a clean link:**
+- [x] **`gate_ctl()` on a clean link:**
   - every GetStatus `COMPLETE`, with a decoded `StatusReport` naming the right Hub and its
     current boot nonce, each within 500 ms; p50, p95, p99 and max reported;
   - every mutation answered exactly `PERMISSION_DENIED`, with streaming and `state_revision`
@@ -260,8 +260,8 @@ ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
     1024 bytes, both ways;
   - after the capture ends, a wait past the longest deadline, then every opened stream has
     exactly one end record.
-- [ ] **Under `ctl drop`:** every stream ends explicitly within its bound.
-- [ ] **Radio health while ctl runs beside RT:**
+- [x] **Under `ctl drop`:** every stream ends explicitly within its bound.
+- [x] **Radio health while ctl runs beside RT:**
   - RT inter-arrival at p50, p95, p99 and max, and the longest gap, holding step 4's gate;
   - ctl latency and retransmission distributions;
   - transport send failures;
@@ -269,14 +269,14 @@ ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
     window of 4 suits the driver;
   - receive drops by plane;
   - free heap over the run, and stack high-water marks.
-- [ ] **Keys (D-076, D-079):**
+- [x] **Keys (D-076, D-079):**
   - matching LMKs deliver;
   - a different LMK delivers nothing;
   - no encrypted peer on the receiver delivers nothing;
   - with only the PMKs different, whatever happens is recorded, not judged;
   - broadcast keeps arriving throughout.
 - [x] Add class 13 to the bench's `BENCH_VECTOR_FILES`, so both boards run it.
-- [ ] Host tests for the new commands, records and gates.
+- [x] Host tests for the new commands, records and gates.
 
 **Host side, committed first:**
 
@@ -286,6 +286,35 @@ ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
 - The vectors gate requires class 13 from each board.
 
 The firmware roles, records and key commands wait for §1.5's dispatcher.
+
+**Firmware roles,** built by an agent and merged as `874fb38` and `a9e0856`:
+
+- **The driver.** A host-tested `CtlDriver` in `bench_core` runs one stream at a time, so a
+  commanded rate is a ceiling. A mutate is GetStatus, then SetStreaming asking for the opposite
+  of the reported flag, then GetStatus again.
+- **Role A** answers as the Hub: `CtlDispatcher(CommandTarget, BenchStatus)`, with the boot
+  nonce the StatusBeacon carries. **Role B** answers Echo only.
+- **The runner.** Both roles run on it, the link with no delivery task of its own, woken by the
+  receive notification, role A's RT timer and a 5 ms tick. Role B's receiver hands each ctl
+  frame to the validator first, so A's ctl frames are not counted as RT gaps; B then polls
+  after each cycle.
+- **MACs.** Role B learns A's MAC from A's ProjectBeacon. A learns B's from a hello B broadcasts
+  every second: an empty RT frame on topic `0xF1`. The first MAC heard installs the peer through
+  `install_peer`.
+- **Keys and health.** `ctl lmk`/`pmk`/`unpeer` re-install only the native peer;
+  `EspNowLink::set_pmk()` is new. The stat records gain the transport, driver, link, lane and
+  runner counters.
+- **Tests.** 18 tests over two boards on `link_loopback`, with a model of ESP-NOW's native peer
+  table, all failing first against stubs. The record contract is pinned by committed
+  transcripts, which the Python tests feed through `bench.py`, where all six ctl gates pass.
+
+Limits:
+
+- `ctl status` and `ctl mutate` belong on role B; on A they draw `UNSUPPORTED`.
+- A receiver-only `unpeer` cannot be labelled by the asking board, so it runs in a capture of
+  its own.
+- Static internal RAM is 73–74 % on the bench images, about 90 KB left; whether Wi-Fi's heap
+  fits shows in the boot record's `heap_free`.
 
 **Commit:** *Give the protocol bench its ctl roles and gates.*
 
