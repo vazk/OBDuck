@@ -32,7 +32,9 @@ store's health, attached serial devices):
 - **Project & provisioning.** Create, open and close a project; a `headless-file` project asks
   before `project_migrate` moves its keys. The project's name, revision, IDs, key store,
   dictionary and every device record with its status; Add Gauge, Add Bridge, replace and
-  remove, each saying how the revision moved and which devices then need provisioning. A Scan
+  remove, each saying how the revision moved and which devices then need provisioning. Replace
+  and remove both rotate the broadcast key, and recording a Gauge's factory MAC bumps the
+  revision, so the Hub is provisioned again for it (D-086). A Scan
   discovers attached units by `Hello` and shows each one's identity, protocol compatibility
   (and why an incompatible one is refused), relation to the project, busy state, and a warning
   when it has no stable USB serial number. The wizard provisions Gauges first, then Bridges,
@@ -40,10 +42,14 @@ store's health, attached serial devices):
   roster; a Gauge provisioned before its Hub shows "Waiting for vehicle unit". Each step offers
   only the units that may go onto that record and says why others are refused, asks before
   replacing another pending transaction, and shows the `provision_progress` lines.
-- **Live telemetry.** A live view of the Hub or a Bridge: its phase from `live_state` with
-  reconnects counted, the dictionary by its full hash, and the device's and the Console's
-  coalescing per event and in total. A stale group's members, an invalid signal, and every
-  value while the view is not live show as no data.
+- **Live telemetry and the Hub.** A live view of the Hub or a Bridge: its phase from
+  `live_state` with reconnects counted, the project's dictionary and the hash each event proved,
+  and the device's and the Console's coalescing per event and in total. An event or subscribe
+  answer naming another dictionary ends the view. Each group ages from its last event against
+  the smallest `max_age_ms` its members declare, and shows no data once that passes; after
+  500 ms with no event at all, nothing shows a value; a reconnect forgets every value. The Hub
+  pane reads the Hub's status and sends the MVP commands, each with its in-flight, done or
+  refused state.
 - **Display Studio.** Exact round and portrait AMOLED canvases, gauge/style/view editing,
   simulated states, local draft persistence, and editable JSON import/export. Installing a
   compiled display bundle on physical hardware remains a later phase; Save draft is local only.
