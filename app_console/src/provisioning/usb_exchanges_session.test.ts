@@ -72,7 +72,8 @@ import {
     read_hello_answer,
     read_provision_status_answer,
     read_subscribe_answer,
-    read_unsubscribe_answer
+    read_unsubscribe_answer,
+    VersionMismatchError
 } from "./provision_session";
 import type { DeviceLink, LinkHandlers, ProvisionPlan, ProvisionResult } from "./provision_session";
 import { format_event, read_dictionary_labels } from "./telemetry_view";
@@ -854,9 +855,10 @@ const check_driven_step = (setup: RunSetup, run: DriverRun, step: RequestStep): 
         return;
     }
     if (step.response.header !== null && step.response.header.major !== 1) {
-        // An answer under another major never reaches the session as an answer.
-        expect(outcome.error, label).toBeInstanceOf(LinkLostError);
-        expect(String(outcome.error), label).toMatch(/timed out/u);
+        // An answer under another major never reaches the session as an answer. The session
+        // reports the device's major instead of waiting for a timeout, so discovery can show it.
+        expect(outcome.error, label).toBeInstanceOf(VersionMismatchError);
+        expect((outcome.error as VersionMismatchError).device_major, label).toBe(step.response.header.major);
         return;
     }
     const status = played_status(step, setup);

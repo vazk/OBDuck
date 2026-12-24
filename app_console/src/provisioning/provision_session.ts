@@ -92,6 +92,8 @@ export class LinkLostError extends Error {}
 
 /** The device answered, and the answer is no. Carries the machine-readable status. */
 export class DeviceRefusedError extends Error {
+    /** Which request was refused, e.g. `CommitProvision`. */
+    readonly what: string;
     readonly status: number;
     readonly detail_code: number;
     readonly human_detail: string;
@@ -99,9 +101,26 @@ export class DeviceRefusedError extends Error {
     constructor(what: string, status: ResponseStatus) {
         const human = status.human_detail === "" ? "" : `: ${status.human_detail}`;
         super(`${what} refused by the device, status ${String(status.status)}, detail ${String(status.detail_code)}${human}`);
+        this.what = what;
         this.status = status.status;
         this.detail_code = status.detail_code;
         this.human_detail = status.human_detail;
+    }
+}
+
+/** The device speaks a product-protocol major this Console does not implement. Reported, not
+ * retried: a reconnect cannot change the device's firmware. */
+export class VersionMismatchError extends Error {
+    readonly device_major: number;
+    readonly device_minor: number;
+
+    constructor(device_major: number, device_minor: number) {
+        super(
+            `the device speaks product protocol ${String(device_major)}.${String(device_minor)}; ` +
+                `this Console speaks ${String(PROTOCOL_MAJOR)}.${String(PROTOCOL_MINOR)}`
+        );
+        this.device_major = device_major;
+        this.device_minor = device_minor;
     }
 }
 
@@ -143,6 +162,9 @@ export interface SessionOptions {
     /** The request-id source. Null means the client's own, the platform CSPRNG (D-064); a test
      * injects one so that a played exchange's ids can be forced. */
     random_request_id: (() => number) | null;
+    /** D-084: the project's Console ID, the `sender_id` of every `ExecuteCommand`. Null when
+     * no project is open, as for `provision_cli status`. */
+    sender_id: Uint8Array | null;
 }
 
 const DEFAULT_OPTIONS: SessionOptions = {
@@ -151,7 +173,8 @@ const DEFAULT_OPTIONS: SessionOptions = {
     reconnect_attempts: 40,
     reconnect_delay_ms: 500,
     slcan_probe_ms: 300,
-    random_request_id: null
+    random_request_id: null,
+    sender_id: null
 };
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -174,15 +197,17 @@ export class ProvisionSession {
     #probe_bytes: number[] | null = null;
     #connected = false;
     #telemetry_handler: ((event: TelemetryEvent) => void) | null = null;
+    #lost_handler: (() => void) | null = null;
 
     constructor(link: DeviceLink, options: Partial<SessionOptions> = {}) {
         this.#link = link;
         this.#options = { ...DEFAULT_OPTIONS, ...options };
         const random_request_id = this.#options.random_request_id;
+        const sender_id = this.#options.sender_id;
         this.#client = new UsbClient(
             random_request_id === null
-                ? { request_timeout_ms: this.#options.request_timeout_ms }
-                : { request_timeout_ms: this.#options.request_timeout_ms, random_request_id }
+                ? { request_timeout_ms: this.#options.request_timeout_ms, sender_id }
+                : { request_timeout_ms: this.#options.request_timeout_ms, random_request_id, sender_id }
         );
         this.#link.set_handlers({
             data: (chunk) => this.#on_data(chunk),
@@ -204,12 +229,20 @@ export class ProvisionSession {
             } else if (arrival.kind === "event" && arrival.telemetry !== null &&
                 this.#telemetry_handler !== null) {
                 this.#telemetry_handler(arrival.telemetry);
+            } else if (arrival.kind === "version_mismatch" && this.#waiter !== null) {
+                const waiter = this.#waiter;
+                this.#waiter = null;
+                waiter.reject(new VersionMismatchError(arrival.device_major, arrival.device_minor));
             }
         }
     }
 
     #on_lost(): void {
+        const was_connected = this.#connected;
         this.#connected = false;
+        if (was_connected && this.#lost_handler !== null) {
+            this.#lost_handler();
+        }
         if (this.#waiter !== null) {
             const waiter = this.#waiter;
             this.#waiter = null;
@@ -541,6 +574,21 @@ export class ProvisionSession {
      * the next one is current state (docs/17). */
     on_telemetry(handler: ((event: TelemetryEvent) => void) | null): void {
         this.#telemetry_handler = handler;
+    }
+
+    /** Called when a connected link dies other than by close(): the live view's reconnect cue. */
+    on_link_lost(handler: (() => void) | null): void {
+        this.#lost_handler = handler;
+    }
+
+    /** The device the last Hello negotiated with, or null before one. */
+    get device(): HelloResponse | null {
+        return this.#client.device;
+    }
+
+    /** The session's Console ID, null when none was given. */
+    get sender_id(): Uint8Array | null {
+        return this.#options.sender_id;
     }
 
     async get_status(): Promise<GetStatusResponse> {

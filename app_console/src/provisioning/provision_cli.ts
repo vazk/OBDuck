@@ -4,14 +4,19 @@
 //   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role gauge --name gauge-1 --port /dev/cu.usbmodem2101
 //   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role hub --port /dev/cu.usbmodem101
 //   node dist/provisioning/provision_cli.js provision --project ~/.obduck/bench --role bridge --name bridge-1 --port /dev/cu.usbmodem3101
+//   node dist/provisioning/provision_cli.js replace --project ~/.obduck/bench --name gauge-1
+//   node dist/provisioning/provision_cli.js remove --project ~/.obduck/bench --name gauge-2
 //   node dist/provisioning/provision_cli.js status --port /dev/cu.usbmodem101
 //   node dist/provisioning/provision_cli.js watch --port /dev/cu.usbmodem3101
 //
 // Everything printed is non-secret by construction: keys never leave `ProjectStore` except
 // into the bundle, and the device's `human_detail` names a rule, never a value. D-060: the
 // keys are real and random, generated here, and the repository holds nothing they derive from.
+//
+// This is the headless path, and plain Node has no OS-protected store, so its projects keep
+// their keys in the 0600 file (`../secret_store/headless_file_secrets.ts`). A project the
+// Console has migrated into the OS store is refused here with that reason.
 
-import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -21,15 +26,9 @@ import type {
     SubscribeTelemetryResponse
 } from "../protocol/messages";
 import { DETAIL_CODE, DEVICE_ROLE, PROVISIONING_STATE } from "../protocol/usb_constants";
-import {
-    build_bridge_bundle,
-    build_gauge_bundle,
-    build_hub_bundle,
-    build_manifest
-} from "./bundle_builder";
-import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
-import { bytes_of_hex, hex_of, ProjectStore } from "./project_store";
-import type { DeviceRecord } from "./project_store";
+import { hex_of, ProjectStore } from "./project_store";
+import type { DeviceRoleName, SecretBackends } from "./project_store";
+import { prepare_provision, run_provision as run_transaction } from "./provision_flow";
 import {
     DeviceRefusedError,
     LinkLostError,
@@ -37,7 +36,7 @@ import {
     PendingTransactionError,
     ProvisionSession
 } from "./provision_session";
-import type { DeviceLink, ProvisionPlan, SessionOptions } from "./provision_session";
+import type { DeviceLink, SessionOptions } from "./provision_session";
 import { SerialLink } from "./serial_link";
 import { format_event, read_dictionary_labels } from "./telemetry_view";
 
@@ -45,6 +44,9 @@ export const DEFAULT_DICTIONARY_PATH = resolve(
     __dirname,
     "../../../schema/generated/sigdict_canonical_v1.txt"
 );
+
+/** The bench tool's only adapter: the 0600 file. It has no OS-protected store to reach. */
+const HEADLESS: SecretBackends = { os_protected: null, allow_headless_file: true };
 
 const write_line = (line: string): void => {
     process.stdout.write(`${line}\n`);
@@ -120,55 +122,30 @@ const describe_hello = (hello: HelloResponse): string => {
     ].join(" ");
 };
 
-/** Everything a device's bundle is built from; the keys are read out of `store` here only. */
-const project_material = (store: ProjectStore, dictionary: Uint8Array): ProjectMaterial => ({
-    project_id: store.project_id,
-    project_revision: store.revision,
-    espnow_channel: store.document.espnow_channel,
-    broadcast_key: Uint8Array.from(store.broadcast_key.expose()),
-    signal_dictionary: dictionary,
-    hub_device_id: store.hub_device_id
-});
-
-const gauge_record_for = (store: ProjectStore, record: DeviceRecord, mac: Uint8Array): GaugeRecord => ({
-    device_id: bytes_of_hex(record.device_id_hex),
-    factory_mac: mac,
-    pair_root: Uint8Array.from(store.pair_root_of(record).expose())
-});
-
-const hub_roster = (store: ProjectStore): GaugeRecord[] => {
-    const entries: GaugeRecord[] = [];
-    for (const gauge of store.gauges()) {
-        if (gauge.factory_mac_hex !== null) {
-            entries.push(gauge_record_for(store, gauge, bytes_of_hex(gauge.factory_mac_hex)));
-        }
-    }
-    if (entries.length === 0) {
-        throw new Error("provision the Gauges first: a Hub's roster must hold at least one Gauge (docs/17)");
-    }
-    return entries;
-};
-
 const load_dictionary = async (args: Arguments): Promise<Uint8Array> => {
     const path = string_flag(args, "dictionary", DEFAULT_DICTIONARY_PATH);
     return Uint8Array.from(await readFile(path));
 };
 
 /** `--request-timeout-ms` exists for the end-to-end test, whose simulated commit is instant. */
-const session_options = (args: Arguments): Partial<SessionOptions> => {
+const session_options = (args: Arguments, sender_id: Uint8Array | null = null): Partial<SessionOptions> => {
     const timeout = args.flags.get("request-timeout-ms");
     return typeof timeout === "string"
-        ? { report: write_line, request_timeout_ms: Number(timeout) }
-        : { report: write_line };
+        ? { report: write_line, request_timeout_ms: Number(timeout), sender_id }
+        : { report: write_line, sender_id };
 };
 
 const run_init = async (args: Arguments): Promise<void> => {
     const directory = string_flag(args, "project");
     const channel = Number(string_flag(args, "channel", "6"));
-    const store = await ProjectStore.create(directory, channel);
+    const store = await ProjectStore.create(
+        directory,
+        { espnow_channel: channel, name: string_flag(args, "name", "bench"), secret_store: "headless-file" },
+        HEADLESS
+    );
     write_line(`created project ${store.document.project_id_hex}`);
     write_line(`hub reserved as ${store.document.hub_device_id_hex}`);
-    write_line(`keys and public description under ${directory}; keys are in the 0600 file there`);
+    write_line(`keys and public description under ${directory}; keys are in the 0600 file there, not OS-protected`);
 };
 
 const run_status = async (args: Arguments, link: DeviceLink): Promise<void> => {
@@ -264,96 +241,73 @@ const run_watch = async (args: Arguments, link: DeviceLink): Promise<number> => 
 };
 
 const run_provision = async (args: Arguments, make_link: (path: string) => DeviceLink): Promise<void> => {
-    const store = await ProjectStore.open(string_flag(args, "project"));
+    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
     const role = string_flag(args, "role");
-    const port = string_flag(args, "port");
-    const replace_pending = args.flags.has("replace-pending");
-
-    const link = make_link(port);
-    const session = new ProvisionSession(link, session_options(args));
-    const hello = await session.connect();
-    write_line(`found: ${describe_hello(hello)}`);
-
-    let record: DeviceRecord;
-    let bundle: Uint8Array;
-    const dictionary = await load_dictionary(args);
-    if (role === "gauge") {
-        if (hello.device_kind !== DEVICE_ROLE.GAUGE) {
-            throw new Error(`the device on ${port} is a ${role_name(hello.device_kind)}, not a Gauge`);
-        }
-        record = store.gauge(string_flag(args, "name"));
-        record.hardware = hello.hardware_revision;
-        record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
-        bundle = build_gauge_bundle(
-            project_material(store, dictionary),
-            gauge_record_for(store, record, hello.factory_wifi_mac),
-            hello.hardware_revision
-        );
-    } else if (role === "hub") {
-        if (hello.device_kind !== DEVICE_ROLE.HUB) {
-            throw new Error(`the device on ${port} is a ${role_name(hello.device_kind)}, not a Hub`);
-        }
-        record = store.hub_record();
-        record.hardware = hello.hardware_revision;
-        record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
-        bundle = build_hub_bundle(project_material(store, dictionary), hub_roster(store), hello.hardware_revision);
-    } else if (role === "bridge") {
-        // D-069: the receive-only Bridge. Not in the Hub's roster, so adding one bumps no
-        // revision and needs no Hub re-provisioning; it is provisioned at the current one.
-        if (hello.device_kind !== DEVICE_ROLE.BRIDGE) {
-            throw new Error(`the device on ${port} is a ${role_name(hello.device_kind)}, not a Bridge`);
-        }
-        record = store.bridge(string_flag(args, "name"));
-        record.hardware = hello.hardware_revision;
-        record.factory_mac_hex = hex_of(hello.factory_wifi_mac);
-        bundle = build_bridge_bundle(
-            project_material(store, dictionary),
-            { device_id: bytes_of_hex(record.device_id_hex) },
-            hello.hardware_revision
-        );
-    } else {
+    if (role !== "hub" && role !== "gauge" && role !== "bridge") {
         throw new Error(`--role must be hub, gauge or bridge, not ${role}`);
     }
-    await store.save();
+    const name = role === "hub" ? "hub" : string_flag(args, "name");
+    const port = string_flag(args, "port");
+    const dictionary = await load_dictionary(args);
 
-    const manifest = build_manifest(
-        bundle,
-        bytes_of_hex(record.device_id_hex),
-        hello.hardware_revision,
-        store.project_id,
-        store.revision
-    );
-    const manifest_hex = hex_of(manifest.sha256);
-
-    // Resume the transaction a previous run left pending, if it is this bundle's; otherwise
-    // a fresh random id. Written down before Begin, so a crash right after it is resumable.
-    const earlier = record.pending_transaction;
-    const transaction_id =
-        earlier !== null && earlier.manifest_sha256_hex === manifest_hex
-            ? bytes_of_hex(earlier.transaction_id_hex)
-            : Uint8Array.from(randomBytes(16));
-    record.pending_transaction = {
-        transaction_id_hex: hex_of(transaction_id),
-        manifest_sha256_hex: manifest_hex
-    };
-    await store.save();
-
-    const plan: ProvisionPlan = { bundle, manifest, transaction_id, replace_pending };
+    // D-084: the project's Console ID is this run's sender_id.
+    const session = new ProvisionSession(make_link(port), session_options(args, store.console_id));
     try {
-        const result = await session.provision(plan);
-        write_line(`provisioned ${record.name}: revision ${String(result.revision)}, ${result.resumed ? "resumed, " : ""}${String(result.reconnects)} reconnect(s)`);
-        record.provisioned_revision = result.revision;
-        record.pending_transaction = null;
-        await store.save();
+        const hello = await session.connect();
+        write_line(`found: ${describe_hello(hello)}`);
+        // Adding a Bridge bumps no revision (D-069): it is not in the Hub's roster.
+        const prepared = await prepare_provision(
+            store,
+            hello,
+            { role: role as DeviceRoleName, name, replace_pending: args.flags.has("replace-pending") },
+            dictionary
+        );
+        const address = prepared.record.logical_address;
+        if (address !== null) {
+            write_line(`${prepared.record.name} has logical address 0x${address.toString(16)}`);
+        }
+        const result = await run_transaction(store, session, prepared);
+        write_line(
+            `provisioned ${prepared.record.name}: revision ${String(result.revision)}, ` +
+                `${result.resumed ? "resumed, " : ""}${String(result.reconnects)} reconnect(s)`
+        );
+        report_needs(store);
     } finally {
         await session.close();
     }
 };
 
+/** Which devices the project now says need provisioning, after an add, replace or remove. */
+const report_needs = (store: ProjectStore): void => {
+    const waiting = store.document.devices.filter((record) => store.needs_provisioning(record)).map((record) => record.name);
+    if (waiting.length > 0) {
+        write_line(`at revision ${String(store.revision)}, still to provision: ${waiting.join(", ")}`);
+    }
+};
+
+const run_replace = async (args: Arguments): Promise<void> => {
+    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
+    const record = store.replace_gauge(string_flag(args, "name"));
+    await store.save();
+    write_line(`replaced ${record.name}: new device ${record.device_id_hex}, logical address 0x${(record.logical_address ?? 0).toString(16)}`);
+    report_needs(store);
+};
+
+const run_remove = async (args: Arguments): Promise<void> => {
+    const store = await ProjectStore.open(string_flag(args, "project"), HEADLESS);
+    const name = string_flag(args, "name");
+    store.remove_device(name);
+    await store.save();
+    write_line(`removed ${name}; the broadcast key is rotated`);
+    report_needs(store);
+};
+
 const usage = (): void => {
     write_line("usage:");
-    write_line("  provision_cli init --project <dir> [--channel 6]");
+    write_line("  provision_cli init --project <dir> [--channel 6] [--name <project-name>]");
     write_line("  provision_cli provision --project <dir> --role hub|gauge|bridge [--name <device-name>] --port <path> [--replace-pending] [--dictionary <path>]");
+    write_line("  provision_cli replace --project <dir> --name <gauge-name>");
+    write_line("  provision_cli remove --project <dir> --name <device-name>");
     write_line("  provision_cli status --port <path>");
     write_line("  provision_cli watch --port <path> [--hz 5] [--seconds N] [--dictionary <path>]");
 };
@@ -377,6 +331,12 @@ export const run_cli = async (argv: readonly string[], make_link: (path: string)
                 return 0;
             case "provision":
                 await run_provision(args, make_link);
+                return 0;
+            case "replace":
+                await run_replace(args);
+                return 0;
+            case "remove":
+                await run_remove(args);
                 return 0;
             case "watch":
                 return await run_watch(args, make_link(string_flag(args, "port")));
