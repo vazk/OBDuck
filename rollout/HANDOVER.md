@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at `ea9caa5` or later, and nothing is in flight.
+Date of this record: 2026-12-23. `main` is at `86c7135` or later, and nothing is in flight.
 
 ## Start here
 
@@ -111,9 +111,9 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 53 programs |
-| Schema and tool tests | 288 |
-| Console tests | 548 |
+| Host C++ tests | 54 programs |
+| Schema and tool tests | 299 |
+| Console tests | 614 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -199,21 +199,25 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs
    the layout install, but `MVP-PLAN.md` does not schedule it.
 
-   **G2's exit.** An audit on 2026-12-23 listed what was missing. Its round closed every item
-   but one (`ea9caa5`, `4bd4561`):
-   - **Left: the Console's runner for the exchange corpus.** The firmware's runs every firmware
-     step (`provisioning/test/usb_exchange_vector_test.cpp`). The corpus,
-     `schema/testvectors/usb_exchanges_v1.json` (`5cd6858`), has 18 scenarios and 155 steps for
-     items 4 to 6, written from docs/17 and the schema alone, with real bundles and real SHA-256.
-     It leaves out every outcome docs/17 does not fix; the notes list them.
-   - **Settle docs/17's open provisioning outcomes**, as one decision, then add them to the
-     corpus. The status of almost every provisioning refusal is open (wrong target, rollback,
-     overlap, non-contiguous chunk, bad digest, size above the limit, busy), as are most detail
-     codes and the per-connection cache's size and rules. The firmware already answers each one
-     some way; the decision would pick what both endpoints are held to.
-   - **No sanitizer build in CI.** The round's fuzz found undefined behaviour, an enum read out
-     of range, only in a manual ASan and UBSan build. A host sanitizer target in `make
-     host-test` would keep that class of bug found.
+   **G2 is met on the host** (2026-12-23). Every case of docs/17's G2 list runs in both
+   endpoints. The shared exchange corpus `usb_exchanges_v1.json` is run by
+   `provisioning/test/usb_exchange_vector_test.cpp` and by the Console's `usb_exchanges` suites.
+   Every G2 payload is fuzzed on both sides, and item 7 is proven on `ctl_dispatch`. What is
+   left is precision, not coverage:
+   - **docs/17's open provisioning outcomes,** to settle as one decision and then add to the
+     corpus: the status of almost every provisioning refusal, most detail codes, and the
+     per-connection cache's size and rules. The corpus accepts any non-OK status there today.
+   - **Console gaps the runner found,** none of which a G2 case pins:
+     - another Console's pending transaction: the session waits for the operator to confirm,
+       where the corpus expected an unprompted abort and begin. That needs a decision;
+     - nothing resubscribes after a reconnect, because step 6 is not built;
+     - the session always sends 1024-byte chunks, ignoring a smaller advertised limit;
+     - after a timeout in a live-view call, the session can send nothing more on that
+       connection;
+     - a missing major version shows as a timeout;
+     - `format_event` prints a valid value inside a stale group, against D-084;
+     - `provision_cli` reuses a transaction ID after a refused commit.
+   - **No sanitizer build in CI.** The audit round's undefined behaviour showed only under one.
 
    Step 7's Hub and Console USB halves are built, and class 9 passes in both (D-082, D-083).
    What it still needs:

@@ -2845,6 +2845,46 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The Console runs G2's exchange corpus; G2 met on the host — 2026-12-23
+
+Two suites run `usb_exchanges_v1.json` in the Console. `protocol/usb_exchanges.test.ts` sends
+every step through `UsbClient`. `provisioning/usb_exchanges_session.test.ts` plays the device's
+answers to `ProvisionSession` through a fake link. Shared support is in
+`protocol/exchange_corpus.ts`, which has its own protobuf walker so the Console's codec does not
+check itself. That is 66 tests:
+- 125 requests built byte for byte under forced request IDs;
+- 2 retries that come back as identical bytes;
+- every placeholder answer decoded again under every other status.
+
+Three injected defects were each caught: a duplicate-chunk acceptance treated as an error,
+success reported without the reconnecting Hello, `REQUEST_ID_CONFLICT` read as success. The
+suites ran unchanged against the corpus regenerated for D-085.
+
+**Two Console behaviours docs/17 forbids, fixed.**
+- **The target check.** The session sent `BeginProvision` without checking the target or
+  capacity that Hello reports. It now refuses before sending a byte when Hello's device ID is not
+  the bundle's target, or the bundle is larger than `max_bundle_bytes`.
+- **The resume.** On resuming its own transaction, the session began again and read the status
+  afterwards. Step 4 resumes "only if these match". It now reads the status first and goes on
+  from the device's `next_offset`.
+
+With both fixes undone, exactly the four steps that pin them fail. The fixes were written before
+the suite, so this is a rerun against the old behaviour rather than a failure seen first.
+
+**Gaps it found and left,** listed in the handover:
+- another Console's pending transaction, where the session waits for the operator;
+- no resubscribe after a reconnect;
+- a smaller advertised chunk size ignored;
+- a session stuck after a live-view timeout;
+- a version mismatch shown as a timeout;
+- `format_event` printing a value inside a stale group;
+- `provision_cli` reusing a transaction ID after a refused commit.
+
+The corpus's played Hello names hardware `rev-b` while its bundle says `esp32s3-hub-rev-b`, so the
+runner builds the manifest from the bundle's own field.
+
+With this, every case of docs/17's G2 list runs in both endpoints. G2 is met on the host.
+
 ## The firmware runs G2's exchange corpus, and D-085 — 2026-12-23
 
 `provisioning/test/usb_exchange_vector_test.cpp` runs all 15 firmware scenarios of

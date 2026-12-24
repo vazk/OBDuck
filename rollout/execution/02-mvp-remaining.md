@@ -135,13 +135,13 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 - [x] **Hub serves telemetry over USB.** `hub_runtime`, latest-wins. `SubscribeTelemetry` and `TelemetryEvent` from the
   Hub's own RT; nothing in `fw_hub` calls `product_stack::telemetry()` yet. Backpressure
   never blocks acquisition.
-- [ ] **G2 exit:** the remaining `17-mvp-usb-protocol.md` G2 corpus in C++ and TypeScript, host
+- [x] **G2 exit:** the remaining `17-mvp-usb-protocol.md` G2 corpus in C++ and TypeScript, host
   parser fuzzing, and dispatcher tests proving `SetCanMode` and `SetDiagnosticPoller`
   unreachable over the radio.
   An audit on 2026-12-23 found what is missing:
   - [x] Item 7 on `ctl_dispatch`: ctl types 65 and 66, and a `CommandRequest` oneof pinned to
     its seven commands, so adding a CAN-mode command fails a test.
-  - [ ] Shared exchange vectors for items 4 to 6, run by both endpoints. They cover newer-minor
+  - [x] Shared exchange vectors for items 4 to 6, run by both endpoints. They cover newer-minor
     Hello, a conflicting duplicate, every item-5 failure with real SHA-256, and subscribe and
     unsubscribe.
   - [x] Fuzz the nine unfuzzed G2 payloads on both sides, seeded from `usb_messages_v1.json`,

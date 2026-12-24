@@ -507,8 +507,10 @@ what was missing, and its round closed:
 - a dispatcher fuzz that can fail;
 - an enum of 2³¹ or more, read negative by the Console and through a C enum by the firmware.
 
-Not met: shared exchange vectors for items 4 to 6, and with them the Console's half of most of
-item 5's failures.
+Then the shared exchange corpus for items 4 to 6, `usb_exchanges_v1.json`, was written from docs/17
+alone and is run by both endpoints. **Met on the host.** Left as precision, not coverage: docs/17
+does not fix the status of most provisioning refusals, most detail codes, or the per-connection
+cache's rules. The corpus accepts any non-OK status there until a decision fixes them.
 
 ---
 
