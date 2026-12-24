@@ -155,8 +155,9 @@ Project
 5. On later add/replace/remove operations, increment `project_revision` and update A plus the
    affected devices. “A last” is the normal wizard flow, not a protocol limitation.
 
-The MVP keeps project secrets in the app's local protected store. Portable encrypted backup,
-restore, and full revocation/key rotation are V1 lifecycle features.
+The MVP keeps project secrets in the app's local protected store. Removing or replacing a
+Gauge rotates the broadcast key, so every remaining device is provisioned again (D-086).
+Portable encrypted backup, restore, and full revocation are V1 lifecycle features.
 
 Gauges learn the Hub's candidate radio MAC from ESP-NOW receive metadata on the fixed
 group-authenticated `ProjectBeacon`, then temporarily add it as an encrypted unicast peer

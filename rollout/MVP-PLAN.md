@@ -561,7 +561,7 @@ first and show `Waiting for vehicle unit`.
 **Status (2026-12-24).** The project model and the main process are built. Project keys live
 behind a named adapter: Electron's OS-protected store, or a 0600 file the headless CLI alone uses,
 with a migration from one to the other. The project carries the Console ID and Gauge addresses
-(D-084); add, replace and remove bump the revision, and remove rotates the broadcast key. The
+(D-084); add, replace and remove bump the revision, and replace and remove rotate the broadcast key (D-086). The
 main process serves projects, discovery by `Hello`, provisioning and live telemetry over one
 typed IPC contract. The renderer has three tabs: project and provisioning (discovery by
 `Hello`, the wizard with Gauges first and the Hub last, "Waiting for vehicle unit"), live telemetry

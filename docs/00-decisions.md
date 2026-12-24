@@ -2481,3 +2481,29 @@ answered in a way the code could not keep. The owner chose each as recommended o
 `17-mvp-usb-protocol.md` § *Bundle contents*, § *Transaction sequence* and § *Live telemetry and
 commands*, are rewritten to match. D-085's rule that a refused chunk leaves staging as it was is
 also written into § *Transaction sequence*, where it had not been carried.
+
+## D-087 — A faulted device says so in Hello, and the live view's silence limit follows its rate
+
+The extra-high review of D-086's fix round found two choices the fixes had made without a
+decision. The owner chose both as recommended on 2026-12-24.
+
+1. **`Hello` reports a new provisioning state, `PROVISIONING_STATE_FAULTED`,** appended to
+   `ProvisioningState` in `schema/usb.proto`, for a device whose stored configuration fails
+   validation at boot. D-086 had such a device keep its identities so it still refuses another
+   project, and that made it report `PROVISIONED`, which `usb.proto` defines as an active
+   project. Hello carries no fault field, so the Console showed a faulted unit as healthy.
+   `FAULTED` keeps the identities and the re-homing protection, and lets discovery and the wizard
+   ask for provisioning again. Reporting `FACTORY` again was rejected because it would drop that
+   protection. While faulted, a Hub refuses every state-changing command `WRONG_STATE`;
+   GetStatus still answers.
+2. **The Console live view's silence limit scales with the granted rate:** no value is shown
+   once `max(500, 2.5 × 1000 / granted_hz)` ms pass without an event. Each group still ages
+   from its last event against its own maximum age (D-084, D-086). A flat 500 ms blanked
+   everything between events below 2 Hz, a rate the window offers. The firmware's 500 ms rule
+   is about RT silence at the Hub's fixed rate, not an event rate the operator picks. Raising the
+   lowest rate to 5 Hz was the alternative.
+
+`17-mvp-usb-protocol.md` § *Version behavior* and § *Bundle contents* are rewritten to match.
+MVP firmware has no factory-reset gesture: a unit held by another project or record is
+recovered by erasing its provisioning partitions, never all of flash, because NVS holds the
+radio epoch (D-045). The handover says how.

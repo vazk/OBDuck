@@ -106,7 +106,9 @@ version mismatch.
 `Hello` is the first request after opening a port. Its response reports device kind, hardware
 revision, firmware version, supported product-protocol major/minor range, provisioning state,
 factory Wi-Fi MAC, stable device ID if assigned, active project ID/revision if assigned, and
-size/capability limits.
+size/capability limits. A device whose stored configuration fails validation at boot reports
+provisioning state `FAULTED`, with the project ID and revision it keeps, and needs provisioning
+again (D-087).
 
 - Unknown magic: discard silently.
 - Unsupported major: process no payload. If and only if the record is a structurally valid
@@ -268,7 +270,9 @@ own logical address and every roster entry's are from `0x20` to `0x3F`, unique w
 roster, and a Hub's or a Bridge's own address is 0; a fault is `ADDRESS_INVALID`, a repeated
 roster address `ADDRESS_CONFLICT` (D-084). Two roster entries may not share a factory MAC
 (`MAC_CONFLICT`). A device holding an active configuration refuses a bundle of another project,
-`WRONG_TARGET`, at `BeginProvision` and at commit: re-homing needs the recovery gesture. A stored
+`WRONG_TARGET`, at `BeginProvision` and at commit, and so does a `FAULTED` device for the
+project it keeps: re-homing needs the recovery step, which in MVP is erasing the provisioning
+partitions (D-087). A stored
 bundle that breaks these rules, such as one from before D-084, faults the device at boot until it
 is provisioned again (D-086).
 

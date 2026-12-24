@@ -276,8 +276,9 @@ pending/repairable and cannot silently become active.
 C devices may be prepared before A and show `Waiting for vehicle unit`. When A is connected
 over USB, Electron writes the full initial roster and admin material; each C then proves its
 join. Repair mode can reconcile the same device/current project. Moving C to another project
-requires a distinct factory-reset gesture. Removing a member deletes its pairwise records
-and rotates the broadcast key.
+requires a distinct factory-reset gesture; MVP firmware has none, and erasing the provisioning
+partitions stands in for it. Removing or replacing a member deletes its pairwise records and
+rotates the broadcast key (D-086).
 
 Device A remains USB provisioned by default. An optional wireless A flow needs both a
 physical button and a trusted per-unit code/QR because A has no display. The ECU-image key

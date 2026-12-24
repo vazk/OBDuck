@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-23. `main` is at the final-review fix round's last commit or later, and nothing is in flight.
+Date of this record: 2026-12-24. `main` is at the final-review fix round's last commit or later, and nothing is in flight.
 
 ## Start here
 
@@ -84,7 +84,10 @@ Date of this record: 2026-12-23. `main` is at the final-review fix round's last 
 
 - **D-086:** the final review's seven answers: replace rotates the broadcast key, a binding is scoped to the Hub's epoch, pre-D-084 bundles refused, the Hub's USB telemetry blanks a stale group, re-homing refused on the device, a MAC entering the roster bumps the revision, duplicate MACs refused.
 
-**The next decision is D-087.**
+- **D-087:** a faulted device reports `FAULTED` in Hello and a faulted Hub refuses mutations;
+  the Console live view's silence limit scales with the granted rate.
+
+**The next decision is D-088.**
 
 ## Nothing is in flight
 
@@ -271,8 +274,6 @@ The choices built without a `D-nnn`:
 - A Gauge renders RT once the beacon binds the dictionary, before the pairwise proof; the proof
   gates ctl only.
 - A verified Hub is never replaced by a new candidate until the Gauge restarts.
-- Removing a device rotates the broadcast key, so every remaining device needs provisioning.
-  `MVP.md` calls rotation V1; docs/12 and D-084 rely on removal rotating it.
 - `Hello.hardware_revision` carries the hardware string, capped at 24 characters.
 - A device restarts if the link drops while a commit reply is held.
 - The bench's secrets are a 0600 JSON file.
@@ -370,6 +371,21 @@ Places where a test can pass while the code is wrong.
 12. **A string's `max_size` in `schema/*.options`** is the character budget plus one, for nanopb's
     terminator.
 
+## Recovering a unit held by another project or record
+
+MVP firmware has no factory-reset gesture. A provisioned or faulted unit refuses another
+project's bundle (D-086, D-087), and a Nano moved between roles keeps its old ID. To free it,
+erase only its provisioning partitions, then provision it as new:
+
+```bash
+python -m esptool --port <port> erase_region <prov_a offset> <prov_a size>
+```
+
+Do the same for `prov_b` and `prov_stage`. The offsets and sizes are in that app's
+`partitions.csv`. **Never erase all of flash, and never `nvs`.** NVS holds the radio epoch, and a
+device reprovisioned into the same project with its epoch restarted repeats nonces under the same
+group key (D-045).
+
 ## Environment traps
 
 1. **ESP-IDF's `export.sh`** holds for the current shell only. `idf.py: command not found` means an
@@ -398,6 +414,14 @@ Places where a test can pass while the code is wrong.
     `main`, and each had to fast-forward before starting. Name the commit to start from in the
     brief, and tell the agent to fast-forward to it. Merging may still need a rebase or a
     cherry-pick with conflicts.
+11. **The repository was renamed** from `esp-obd2-ecosystem` to `OBDuck` on 2026-12-24. CMake
+    build directories record absolute paths, so every `build/` subdirectory but `vendor` was
+    deleted and rebuilt. The class 9 and exchange-corpus generators lived in the session's
+    scratchpad and were lost with it: the corpora are committed with each step's `protoc_text`,
+    and their Python self-checks re-encode every byte, but the next change to either needs a
+    generator written into `tools/`. The older `esp-obd2-ecosystem-r5` worktree still points at
+    the old path; `git worktree repair /Users/vazkus/workspace/esp-obd2-ecosystem-r5` reconnects
+    it.
 
 ## How the work was done
 
