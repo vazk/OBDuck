@@ -19,10 +19,10 @@
 // was sent with, plus the time since. A group's age keeps growing while it is not acquired,
 // which is how a held group goes stale here as it does on a Gauge.
 //
-// INVARIANT 2, AS THE BRIDGE REPORTS IT. A group is stale once it is older than its strictest
-// member's max_age_ms, or was never acquired. A signal carries a value only while its group
-// is within the signal's own max_age_ms; otherwise it is invalid and carries zero, never its
-// last value. That is bridge_rx's rule, so a Console reads the same event from either source.
+// INVARIANT 2, AS THE BRIDGE REPORTS IT (D-084). A group is stale once it is older than its
+// strictest member's max_age_ms, or was never acquired. A signal carries a value only while its
+// group is not stale, so every member of a stale group is invalid together, whatever age the
+// member itself declares; an invalid signal carries zero, never its last value. That is bridge_rx's rule, so a Console reads the same event from either source.
 // Groups and slots are numbered as the dictionary numbers them, not as the publisher's plan
 // does: a plan leaves out a group with no active member, and the Console names groups by the
 // dictionary's index.

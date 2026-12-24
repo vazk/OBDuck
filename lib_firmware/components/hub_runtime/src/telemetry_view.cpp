@@ -162,6 +162,7 @@ void HubTelemetry::build_event(uint64_t now_us, usb_protocol::TelemetryEvent& ou
     out.dictionary_sha256 = dictionary_sha256_;
     out.monotonic_us = now_us;
 
+    bool group_stale[MAX_GROUPS] = {};
     for (std::size_t group = 0; group < layout_.group_count; group = group + 1) {
         const uint8_t index = static_cast<uint8_t>(group);
         const uint16_t age = group_age_ms(index, now_us);
@@ -169,6 +170,7 @@ void HubTelemetry::build_event(uint64_t now_us, usb_protocol::TelemetryEvent& ou
         entry.acquisition_group = index;
         entry.age_ms = age;
         entry.stale = age == AGE_UNKNOWN_MS || age > group_max_age_ms(index);
+        group_stale[group] = entry.stale;
         out.age_count = out.age_count + 1;
     }
 
@@ -177,15 +179,14 @@ void HubTelemetry::build_event(uint64_t now_us, usb_protocol::TelemetryEvent& ou
             continue;
         }
         const uint8_t group = layout_.slot_group[slot];
-        const uint16_t age = group_age_ms(group, now_us);
         const float value = slot_value_[slot];
         usb_protocol::TelemetrySignal& signal = out.signals[out.signal_count];
         signal.slot = static_cast<uint32_t>(slot);
         signal.acquisition_group = group;
-        // Invariant 2: a value only while its own group is fresh for this signal. An invalid
-        // signal carries zero, never its last value.
-        signal.valid = slot_has_value_[slot] && !std::isnan(value) && age != AGE_UNKNOWN_MS &&
-                       age <= layout_.slot_max_age_ms[slot];
+        // Invariant 2 and D-084: a value only while its group is not stale, and every member of
+        // a stale group invalid together, whatever age the member itself declares. An invalid
+        // signal carries zero, never its last value. layout_is_valid() held the group in range.
+        signal.valid = slot_has_value_[slot] && !std::isnan(value) && !group_stale[group];
         signal.value = signal.valid ? value : 0.0f;
         out.signal_count = out.signal_count + 1;
     }

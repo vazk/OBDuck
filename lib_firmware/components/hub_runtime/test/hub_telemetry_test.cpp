@@ -422,11 +422,12 @@ OBDUCK_TEST(a_held_group_goes_stale_and_blank_while_the_others_stay_fresh) {
     OBDUCK_CHECK_EQ(event.monotonic_us, uint64_t{5700000});
     OBDUCK_CHECK(event.ages[2].stale);
     OBDUCK_CHECK_EQ(event.ages[2].age_ms, uint32_t{1900});
-    // Each member against its own max_age_ms, as the Bridge reports it.
-    const usb_protocol::TelemetrySignal* stale = signal_for(event, 5);
-    const usb_protocol::TelemetrySignal* fresh = signal_for(event, 3);
-    OBDUCK_CHECK(stale != nullptr && !stale->valid && stale->value == 0.0f);
-    OBDUCK_CHECK(fresh != nullptr && fresh->valid);
+    // D-084, as the Bridge reports it: the group is one acquisition event, so once it is stale
+    // every member is invalid together, coolant's longer 2000 ms included.
+    for (uint32_t slot = 3; slot < 8; slot = slot + 1) {
+        const usb_protocol::TelemetrySignal* signal = signal_for(event, slot);
+        OBDUCK_CHECK(signal != nullptr && !signal->valid && signal->value == 0.0f);
+    }
     // The other groups carry on.
     OBDUCK_CHECK(!event.ages[0].stale);
     OBDUCK_CHECK(!event.ages[1].stale);
@@ -567,7 +568,7 @@ OBDUCK_TEST(a_group_that_is_not_one_declared_groups_members_is_refused_whole) {
     }
 }
 
-OBDUCK_TEST(an_age_is_measured_from_the_acquisition_and_a_signal_against_its_own_bound) {
+OBDUCK_TEST(an_age_is_measured_from_the_acquisition_and_a_stale_group_blanks_every_member) {
     RecordingOutlet outlet;
     HubTelemetry view(outlet);
     OBDUCK_CHECK(view.attach(two_groups(), dictionary_hash()));
@@ -581,16 +582,19 @@ OBDUCK_TEST(an_age_is_measured_from_the_acquisition_and_a_signal_against_its_own
     OBDUCK_CHECK_EQ(event.monotonic_us, uint64_t{2050000});
     OBDUCK_CHECK_EQ(event.ages[0].age_ms, uint32_t{80});
     OBDUCK_CHECK(!event.ages[0].stale);
+    OBDUCK_CHECK(signal_for(event, 0)->valid);
+    OBDUCK_CHECK(signal_for(event, 1)->valid && signal_for(event, 1)->value == 6.0f);
 
     // At 150 ms the group is older than slot 0's 100 ms but not slot 1's 300 ms. The group is
-    // stale on its strictest member; slot 1 still carries its value.
+    // stale on its strictest member, and it is one acquisition event: both members are invalid
+    // together and carry zero (D-084).
     view.build_event(2120000, event);
     OBDUCK_CHECK_EQ(event.ages[0].age_ms, uint32_t{150});
     OBDUCK_CHECK(event.ages[0].stale);
     const usb_protocol::TelemetrySignal* strict = signal_for(event, 0);
     const usb_protocol::TelemetrySignal* lenient = signal_for(event, 1);
     OBDUCK_CHECK(strict != nullptr && !strict->valid && strict->value == 0.0f);
-    OBDUCK_CHECK(lenient != nullptr && lenient->valid && lenient->value == 6.0f);
+    OBDUCK_CHECK(lenient != nullptr && !lenient->valid && lenient->value == 0.0f);
 
     // An age that has run for longer than the field can say saturates one below "unknown".
     view.build_event(2000000u + 70000000u, event);
