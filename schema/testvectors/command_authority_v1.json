@@ -7,7 +7,10 @@
     "requests": "A local_usb request is an ExecuteCommand record whose header request ID is `header_request_id` and whose payload is `payload_hex`, from the peer named by `peer`. A radio request is `payload_hex` as the body of a non-critical CtlEnvelope of type 3, COMMAND_REQUEST, from an authenticated pairwise peer whose device ID is fixture.gauge_device_id.",
     "firmware": "Firmware C/C++ runs every step against its real dispatchers: local_usb steps through the USB product dispatcher and CommandTarget, radio steps through ctl_dispatch. It compares the response's fields, ignoring human_detail, and checks `state_after` against the Hub's streaming flag, logging flag and state revision. `same_response_as` means byte for byte the response recorded at that earlier step.",
     "console": "Console TypeScript runs the local_usb steps. Where `console_builds` is true, its command encoder must produce exactly payload_hex from `command`, with the header request ID equal to command.request_id. Where it is false and `command` is not null, its encoder must refuse to build that command. It must decode every response_hex into the step's status, detail_code, result and report.",
-    "reports": "`report` lists the StatusReport fields this corpus fixes. A firmware report carries others as well (project and device IDs, dictionary hash, uptime); they are not compared here."
+    "reports": "`report` lists the StatusReport fields this corpus fixes. A firmware report carries others as well (project and device IDs, dictionary hash, uptime); they are not compared here.",
+    "origins": "Each request names its own `origin`. A scenario may mix them: its local_usb and radio steps then reach the one Hub of that boot.",
+    "decided_at": "Every local_usb expectation names the step of docs/17's check order (§ Live telemetry and commands, 1 to 6) at which the answer is decided: 1 authority and Hello, 2 the payload, 3 the boot identity and nonce, 4 the result cache, 5 the project revision, 6 the command run. A Console reads from it what an answer says about the boot nonce it holds: only a WRONG_STATE decided at step 3 or 5 may mean that nonce is stale (D-083).",
+    "one_of": "`expect.one_of` lists two answers the documents both allow, `answered` replayed (byte for byte the response recorded at `same_response_as`) or executed (the command run again). The runner decides which it got by comparing bytes with the recorded response, then checks that answer. The scenario's `at_least_executed` names such steps and how many of them must have been executed."
   },
   "fixture": {
     "console_sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
@@ -73,6 +76,7 @@
               "streaming": true,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -117,6 +121,7 @@
               "streaming": true,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -162,6 +167,7 @@
               "streaming": true,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -201,6 +207,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -260,6 +267,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -301,6 +309,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -345,6 +354,7 @@
               "streaming": false,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -403,6 +413,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -457,6 +468,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -501,6 +513,7 @@
               "streaming": true,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -541,6 +554,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -599,6 +613,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -639,6 +654,7 @@
               "state_revision": 6
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -679,6 +695,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -738,6 +755,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -749,6 +767,43 @@
         },
         {
           "op": "reconnect"
+        },
+        {
+          "op": "request",
+          "name": "mutation_before_hello",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1580038937,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1580038937,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": true
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1580038937\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901099f6b5f105180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
+          "console_builds": true,
+          "note": "The new connection has not said Hello. WRONG_STATE, but decided at step 1, before the payload and its nonce are read: it says nothing about the nonce, which is still the boot's (D-083).",
+          "expect": {
+            "status": 3,
+            "status_name": "WRONG_STATE",
+            "detail_code": 5,
+            "detail_name": "HELLO_REQUIRED",
+            "result": null,
+            "report": null,
+            "decided_at": 1,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_WRONG_STATE detail_code: 5 }",
+            "response_hex": "0a0408031005"
+          }
         },
         {
           "op": "hello"
@@ -784,6 +839,7 @@
               "state_revision": 6
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -824,6 +880,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -883,6 +940,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -923,6 +981,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -963,6 +1022,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1022,6 +1082,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1062,6 +1123,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1102,6 +1164,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1142,6 +1205,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1201,6 +1265,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1255,6 +1320,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1268,7 +1334,7 @@
     },
     {
       "name": "a_cache_miss_executes_again_and_changes_nothing",
-      "description": "Sixteen recorded results evict the first entry from a sixteen-entry cache (D-082). Its retry executes again, and because every command is idempotent by domain state (D-064) nothing changes. Selecting the active plan is recorded and changes nothing, which makes it the filler.",
+      "description": "Seventeen results of selecting the active plan, which is recorded and changes nothing, at state revision 4; then two that move streaming, to revision 6. Nineteen results for a cache of sixteen (D-082). The cache holds recent results (docs/17 § Request, response, and event rules), so the second most recent is answered from it. It then holds at most fifteen of the seventeen fillers, whatever it evicts, so at least two filler retries miss: they execute again, change nothing (D-064), and report the current revision 6 where the record says 4. The documents do not say which entries go, so each filler retry may be either answer; at_least_executed counts the misses. A cache that never evicts answers every retry from its records, and one that stops recording when full misses the second most recent: both fail.",
       "steps": [
         {
           "op": "boot",
@@ -1281,6 +1347,703 @@
         },
         {
           "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_01",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1373675521,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1373675521,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1373675521\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901081c0828f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1373675521,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1373675521 state_revision: 4 }",
+            "response_hex": "0a0012080881c0828f052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_02",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1390518552,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1390518552,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1390518552\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901098c2869705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1390518552,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1390518552 state_revision: 4 }",
+            "response_hex": "0a0012080898c28697052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_03",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1407361583,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1407361583,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1407361583\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010afc48a9f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1407361583,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1407361583 state_revision: 4 }",
+            "response_hex": "0a00120808afc48a9f052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_04",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1424204614,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1424204614,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1424204614\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c6c68ea705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1424204614,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1424204614 state_revision: 4 }",
+            "response_hex": "0a00120808c6c68ea7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_05",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1441047645,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1441047645,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1441047645\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ddc892af05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1441047645,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1441047645 state_revision: 4 }",
+            "response_hex": "0a00120808ddc892af052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_06",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1457890676,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1457890676,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1457890676\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f4ca96b705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1457890676,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1457890676 state_revision: 4 }",
+            "response_hex": "0a00120808f4ca96b7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_07",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1474733707,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1474733707,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1474733707\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108bcd9abf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1474733707,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1474733707 state_revision: 4 }",
+            "response_hex": "0a001208088bcd9abf052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_08",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1491576738,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1491576738,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1491576738\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a2cf9ec705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1491576738,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1491576738 state_revision: 4 }",
+            "response_hex": "0a00120808a2cf9ec7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_09",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1508419769,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1508419769,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1508419769\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9d1a2cf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1508419769,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1508419769 state_revision: 4 }",
+            "response_hex": "0a00120808b9d1a2cf052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_10",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1525262800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1525262800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1525262800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d0d3a6d705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1525262800,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1525262800 state_revision: 4 }",
+            "response_hex": "0a00120808d0d3a6d7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_11",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1542105831,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1542105831,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1542105831\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e7d5aadf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1542105831,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1542105831 state_revision: 4 }",
+            "response_hex": "0a00120808e7d5aadf052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_12",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1558948862,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1558948862,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1558948862\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fed7aee705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1558948862,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1558948862 state_revision: 4 }",
+            "response_hex": "0a00120808fed7aee7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_13",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1575791893,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1575791893,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1575791893\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901095dab2ef05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1575791893,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1575791893 state_revision: 4 }",
+            "response_hex": "0a0012080895dab2ef052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_14",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1592634924,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1592634924,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1592634924\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010acdcb6f705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1592634924,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1592634924 state_revision: 4 }",
+            "response_hex": "0a00120808acdcb6f7052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_15",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1609477955,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1609477955,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1609477955\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c3debaff05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1609477955,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1609477955 state_revision: 4 }",
+            "response_hex": "0a00120808c3debaff052004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_16",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1626320986,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1626320986,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1626320986\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010dae0be8706180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1626320986,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1626320986 state_revision: 4 }",
+            "response_hex": "0a00120808dae0be87062004"
+          }
+        },
+        {
+          "op": "request",
+          "name": "select_active_plan_17",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1643164017,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1643164017,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1643164017\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f1e2c28f06180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 1643164017,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 1643164017 state_revision: 4 }",
+            "response_hex": "0a00120808f1e2c28f062004"
+          }
         },
         {
           "op": "request",
@@ -1313,6 +2076,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -1324,22 +2088,22 @@
         },
         {
           "op": "request",
-          "name": "select_active_plan_01",
+          "name": "start_streaming",
           "origin": "local_usb",
           "peer": "console",
-          "header_request_id": 1373675521,
+          "header_request_id": 2336743523,
           "command": {
             "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1373675521,
+            "request_id": 2336743523,
             "project_revision": 2,
             "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
+            "kind": "set_streaming",
             "args": {
-              "plan_id": 1
+              "enabled": true
             }
           },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1373675521\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901081c0828f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2336743523\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e3c09fda08180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
           "console_builds": true,
           "expect": {
             "status": 0,
@@ -1347,619 +2111,20 @@
             "detail_code": 0,
             "detail_name": "NONE",
             "result": {
-              "request_id": 1373675521,
+              "request_id": 2336743523,
               "status": 0,
               "detail_code": 0,
-              "state_revision": 5
+              "state_revision": 6
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
-              "streaming": false,
+              "streaming": true,
               "logging": false,
-              "state_revision": 5
+              "state_revision": 6
             },
-            "response_protoc_text": "status {}\nresult { request_id: 1373675521 state_revision: 5 }",
-            "response_hex": "0a0012080881c0828f052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_02",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1390518552,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1390518552,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1390518552\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901098c2869705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1390518552,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1390518552 state_revision: 5 }",
-            "response_hex": "0a0012080898c28697052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_03",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1407361583,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1407361583,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1407361583\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010afc48a9f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1407361583,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1407361583 state_revision: 5 }",
-            "response_hex": "0a00120808afc48a9f052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_04",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1424204614,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1424204614,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1424204614\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c6c68ea705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1424204614,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1424204614 state_revision: 5 }",
-            "response_hex": "0a00120808c6c68ea7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_05",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1441047645,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1441047645,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1441047645\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ddc892af05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1441047645,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1441047645 state_revision: 5 }",
-            "response_hex": "0a00120808ddc892af052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_06",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1457890676,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1457890676,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1457890676\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f4ca96b705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1457890676,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1457890676 state_revision: 5 }",
-            "response_hex": "0a00120808f4ca96b7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_07",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1474733707,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1474733707,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1474733707\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108bcd9abf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1474733707,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1474733707 state_revision: 5 }",
-            "response_hex": "0a001208088bcd9abf052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_08",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1491576738,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1491576738,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1491576738\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a2cf9ec705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1491576738,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1491576738 state_revision: 5 }",
-            "response_hex": "0a00120808a2cf9ec7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_09",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1508419769,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1508419769,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1508419769\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9d1a2cf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1508419769,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1508419769 state_revision: 5 }",
-            "response_hex": "0a00120808b9d1a2cf052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_10",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1525262800,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1525262800,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1525262800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d0d3a6d705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1525262800,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1525262800 state_revision: 5 }",
-            "response_hex": "0a00120808d0d3a6d7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_11",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1542105831,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1542105831,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1542105831\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e7d5aadf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1542105831,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1542105831 state_revision: 5 }",
-            "response_hex": "0a00120808e7d5aadf052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_12",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1558948862,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1558948862,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1558948862\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fed7aee705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1558948862,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1558948862 state_revision: 5 }",
-            "response_hex": "0a00120808fed7aee7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_13",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1575791893,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1575791893,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1575791893\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901095dab2ef05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1575791893,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1575791893 state_revision: 5 }",
-            "response_hex": "0a0012080895dab2ef052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_14",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1592634924,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1592634924,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1592634924\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010acdcb6f705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1592634924,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1592634924 state_revision: 5 }",
-            "response_hex": "0a00120808acdcb6f7052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_15",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1609477955,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1609477955,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1609477955\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c3debaff05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1609477955,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1609477955 state_revision: 5 }",
-            "response_hex": "0a00120808c3debaff052005"
-          }
-        },
-        {
-          "op": "request",
-          "name": "select_active_plan_16",
-          "origin": "local_usb",
-          "peer": "console",
-          "header_request_id": 1626320986,
-          "command": {
-            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
-            "request_id": 1626320986,
-            "project_revision": 2,
-            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
-            "kind": "select_telemetry_plan",
-            "args": {
-              "plan_id": 1
-            }
-          },
-          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1626320986\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
-          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010dae0be8706180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
-          "console_builds": true,
-          "expect": {
-            "status": 0,
-            "status_name": "OK",
-            "detail_code": 0,
-            "detail_name": "NONE",
-            "result": {
-              "request_id": 1626320986,
-              "status": 0,
-              "detail_code": 0,
-              "state_revision": 5
-            },
-            "report": null,
-            "state_after": {
-              "streaming": false,
-              "logging": false,
-              "state_revision": 5
-            },
-            "response_protoc_text": "status {}\nresult { request_id: 1626320986 state_revision: 5 }",
-            "response_hex": "0a00120808dae0be87062005"
+            "response_protoc_text": "status {}\nresult { request_id: 2336743523 state_revision: 6 }",
+            "response_hex": "0a00120808e3c09fda082006"
           }
         },
         {
@@ -1981,7 +2146,7 @@
           "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3072741288\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
           "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a89f99b90b180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
           "console_builds": true,
-          "note": "Whether the cache still held it or not, the answer and the state are the same.",
+          "note": "The second most recent of nineteen results. Executed again, it would stop RT and report revision 7.",
           "expect": {
             "status": 0,
             "status_name": "OK",
@@ -1994,16 +2159,1129 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 4,
             "state_after": {
-              "streaming": false,
+              "streaming": true,
               "logging": false,
-              "state_revision": 5
+              "state_revision": 6
             },
+            "same_response_as": "stop_streaming",
             "response_protoc_text": "status {}\nresult { request_id: 3072741288 state_revision: 5 }",
             "response_hex": "0a00120808a89f99b90b2005"
           }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_01",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1373675521,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1373675521,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1373675521\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901081c0828f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1373675521,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_01",
+                "response_protoc_text": "status {}\nresult { request_id: 1373675521 state_revision: 4 }",
+                "response_hex": "0a0012080881c0828f052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1373675521,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1373675521 state_revision: 6 }",
+                "response_hex": "0a0012080881c0828f052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_02",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1390518552,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1390518552,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1390518552\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901098c2869705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1390518552,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_02",
+                "response_protoc_text": "status {}\nresult { request_id: 1390518552 state_revision: 4 }",
+                "response_hex": "0a0012080898c28697052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1390518552,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1390518552 state_revision: 6 }",
+                "response_hex": "0a0012080898c28697052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_03",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1407361583,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1407361583,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1407361583\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010afc48a9f05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1407361583,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_03",
+                "response_protoc_text": "status {}\nresult { request_id: 1407361583 state_revision: 4 }",
+                "response_hex": "0a00120808afc48a9f052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1407361583,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1407361583 state_revision: 6 }",
+                "response_hex": "0a00120808afc48a9f052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_04",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1424204614,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1424204614,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1424204614\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c6c68ea705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1424204614,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_04",
+                "response_protoc_text": "status {}\nresult { request_id: 1424204614 state_revision: 4 }",
+                "response_hex": "0a00120808c6c68ea7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1424204614,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1424204614 state_revision: 6 }",
+                "response_hex": "0a00120808c6c68ea7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_05",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1441047645,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1441047645,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1441047645\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010ddc892af05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1441047645,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_05",
+                "response_protoc_text": "status {}\nresult { request_id: 1441047645 state_revision: 4 }",
+                "response_hex": "0a00120808ddc892af052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1441047645,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1441047645 state_revision: 6 }",
+                "response_hex": "0a00120808ddc892af052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_06",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1457890676,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1457890676,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1457890676\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f4ca96b705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1457890676,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_06",
+                "response_protoc_text": "status {}\nresult { request_id: 1457890676 state_revision: 4 }",
+                "response_hex": "0a00120808f4ca96b7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1457890676,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1457890676 state_revision: 6 }",
+                "response_hex": "0a00120808f4ca96b7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_07",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1474733707,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1474733707,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1474733707\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108bcd9abf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1474733707,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_07",
+                "response_protoc_text": "status {}\nresult { request_id: 1474733707 state_revision: 4 }",
+                "response_hex": "0a001208088bcd9abf052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1474733707,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1474733707 state_revision: 6 }",
+                "response_hex": "0a001208088bcd9abf052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_08",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1491576738,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1491576738,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1491576738\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a2cf9ec705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1491576738,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_08",
+                "response_protoc_text": "status {}\nresult { request_id: 1491576738 state_revision: 4 }",
+                "response_hex": "0a00120808a2cf9ec7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1491576738,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1491576738 state_revision: 6 }",
+                "response_hex": "0a00120808a2cf9ec7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_09",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1508419769,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1508419769,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1508419769\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010b9d1a2cf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1508419769,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_09",
+                "response_protoc_text": "status {}\nresult { request_id: 1508419769 state_revision: 4 }",
+                "response_hex": "0a00120808b9d1a2cf052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1508419769,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1508419769 state_revision: 6 }",
+                "response_hex": "0a00120808b9d1a2cf052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_10",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1525262800,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1525262800,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1525262800\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d0d3a6d705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1525262800,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_10",
+                "response_protoc_text": "status {}\nresult { request_id: 1525262800 state_revision: 4 }",
+                "response_hex": "0a00120808d0d3a6d7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1525262800,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1525262800 state_revision: 6 }",
+                "response_hex": "0a00120808d0d3a6d7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_11",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1542105831,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1542105831,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1542105831\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e7d5aadf05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1542105831,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_11",
+                "response_protoc_text": "status {}\nresult { request_id: 1542105831 state_revision: 4 }",
+                "response_hex": "0a00120808e7d5aadf052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1542105831,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1542105831 state_revision: 6 }",
+                "response_hex": "0a00120808e7d5aadf052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_12",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1558948862,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1558948862,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1558948862\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fed7aee705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1558948862,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_12",
+                "response_protoc_text": "status {}\nresult { request_id: 1558948862 state_revision: 4 }",
+                "response_hex": "0a00120808fed7aee7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1558948862,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1558948862 state_revision: 6 }",
+                "response_hex": "0a00120808fed7aee7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_13",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1575791893,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1575791893,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1575791893\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901095dab2ef05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1575791893,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_13",
+                "response_protoc_text": "status {}\nresult { request_id: 1575791893 state_revision: 4 }",
+                "response_hex": "0a0012080895dab2ef052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1575791893,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1575791893 state_revision: 6 }",
+                "response_hex": "0a0012080895dab2ef052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_14",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1592634924,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1592634924,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1592634924\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010acdcb6f705180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1592634924,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_14",
+                "response_protoc_text": "status {}\nresult { request_id: 1592634924 state_revision: 4 }",
+                "response_hex": "0a00120808acdcb6f7052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1592634924,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1592634924 state_revision: 6 }",
+                "response_hex": "0a00120808acdcb6f7052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_15",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1609477955,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1609477955,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1609477955\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c3debaff05180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1609477955,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_15",
+                "response_protoc_text": "status {}\nresult { request_id: 1609477955 state_revision: 4 }",
+                "response_hex": "0a00120808c3debaff052004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1609477955,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1609477955 state_revision: 6 }",
+                "response_hex": "0a00120808c3debaff052006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_16",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1626320986,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1626320986,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1626320986\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010dae0be8706180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1626320986,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_16",
+                "response_protoc_text": "status {}\nresult { request_id: 1626320986 state_revision: 4 }",
+                "response_hex": "0a00120808dae0be87062004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1626320986,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1626320986 state_revision: 6 }",
+                "response_hex": "0a00120808dae0be87062006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_active_plan_17",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 1643164017,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 1643164017,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 1643164017\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010f1e2c28f06180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "one_of": [
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1643164017,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 4
+                },
+                "report": null,
+                "decided_at": 4,
+                "same_response_as": "select_active_plan_17",
+                "response_protoc_text": "status {}\nresult { request_id: 1643164017 state_revision: 4 }",
+                "response_hex": "0a00120808f1e2c28f062004",
+                "answered": "replayed"
+              },
+              {
+                "status": 0,
+                "status_name": "OK",
+                "detail_code": 0,
+                "detail_name": "NONE",
+                "result": {
+                  "request_id": 1643164017,
+                  "status": 0,
+                  "detail_code": 0,
+                  "state_revision": 6
+                },
+                "report": null,
+                "decided_at": 6,
+                "response_protoc_text": "status {}\nresult { request_id: 1643164017 state_revision: 6 }",
+                "response_hex": "0a00120808f1e2c28f062006",
+                "answered": "executed"
+              }
+            ],
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
         }
-      ]
+      ],
+      "at_least_executed": {
+        "steps": [
+          "retry_select_active_plan_01",
+          "retry_select_active_plan_02",
+          "retry_select_active_plan_03",
+          "retry_select_active_plan_04",
+          "retry_select_active_plan_05",
+          "retry_select_active_plan_06",
+          "retry_select_active_plan_07",
+          "retry_select_active_plan_08",
+          "retry_select_active_plan_09",
+          "retry_select_active_plan_10",
+          "retry_select_active_plan_11",
+          "retry_select_active_plan_12",
+          "retry_select_active_plan_13",
+          "retry_select_active_plan_14",
+          "retry_select_active_plan_15",
+          "retry_select_active_plan_16",
+          "retry_select_active_plan_17"
+        ],
+        "count": 2,
+        "why": "Sixteen entries, one of them retry_stop_streaming's record, which was just answered from the cache and so is still held: at most fifteen fillers are, and a filler evicted before its retry stays evicted until that retry."
+      }
     },
     {
       "name": "a_stale_project_revision_is_refused_and_not_recorded",
@@ -2052,6 +3330,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 5,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2092,6 +3371,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 5,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2133,6 +3413,7 @@
               "state_revision": 5
             },
             "report": null,
+            "decided_at": 6,
             "state_after": {
               "streaming": false,
               "logging": false,
@@ -2191,6 +3472,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2231,6 +3513,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2272,6 +3555,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2310,6 +3594,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2350,6 +3635,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2388,6 +3674,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2438,6 +3725,7 @@
             "detail_name": "HELLO_REQUIRED",
             "result": null,
             "report": null,
+            "decided_at": 1,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2471,6 +3759,7 @@
             "detail_name": "HELLO_REQUIRED",
             "result": null,
             "report": null,
+            "decided_at": 1,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2508,6 +3797,7 @@
             "detail_name": "GAUGE_MAY_NOT_MUTATE",
             "result": null,
             "report": null,
+            "decided_at": 1,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2543,6 +3833,7 @@
             "detail_name": "GAUGE_MAY_NOT_MUTATE",
             "result": null,
             "report": null,
+            "decided_at": 1,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2592,6 +3883,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2623,6 +3915,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2654,6 +3947,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2695,6 +3989,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2734,6 +4029,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2772,6 +4068,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2813,6 +4110,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2854,6 +4152,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2893,6 +4192,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 2,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2937,6 +4237,7 @@
               "streaming": true,
               "logging": false
             },
+            "decided_at": 6,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -2994,6 +4295,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -3035,6 +4337,7 @@
               "state_revision": 0
             },
             "report": null,
+            "decided_at": 3,
             "state_after": {
               "streaming": true,
               "logging": false,
@@ -3600,6 +4903,1137 @@
               "logging": false,
               "state_revision": 4
             }
+          }
+        }
+      ]
+    },
+    {
+      "name": "radio_refusals_follow_d083s_order",
+      "description": "Every row of D-083's radio table, and a request with two faults for each pair of adjacent checks in its order: the sender, then the command, then the request ID, then the boot nonce. Each double fault is answered for the earlier check alone. Nothing changes.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "name": "no_command",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2050776577,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": null,
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2050776577\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001081bcf1d107180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+          "note": "An unset command is refused, never a no-op.",
+          "expect": {
+            "reply": "command_result",
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 22,
+            "detail_name": "UNKNOWN_MESSAGE_TYPE",
+            "result": {
+              "request_id": 2050776577,
+              "status": 2,
+              "detail_code": 22,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_sender_and_no_command",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2084528662,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": null,
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2084528662\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f901096c4fde107180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+          "note": "The sender before the command.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 2084528662,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_sender_and_get_log_status",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2118280747,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_log_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2118280747\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_log_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010abcc89f207180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5820100",
+          "note": "The sender before the command.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 2118280747,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_sender_and_a_zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9018022210000000000000000000000000000000005200",
+          "note": "The sender before the request ID.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "no_command_and_a_zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": null,
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a300180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+          "note": "The command before the request ID.",
+          "expect": {
+            "reply": "command_result",
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 22,
+            "detail_name": "UNKNOWN_MESSAGE_TYPE",
+            "result": {
+              "request_id": 0,
+              "status": 2,
+              "detail_code": 22,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_log_status_and_a_zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_log_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_log_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a300180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5820100",
+          "note": "The command before the request ID.",
+          "expect": {
+            "reply": "command_result",
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 0,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_mutation_and_a_zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a300180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "note": "The command before the request ID: a mutation is refused for what it is before anything it carries is weighed (D-083).",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_zero_request_id_and_another_boots_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a300180222109e8d7c6b5a49382716f5e4d3c2b1a0ff5200",
+          "note": "The request ID before the nonce.",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_zero_request_id_and_a_short_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001802220f3c1f8e2a9b4d7065c2e1f0a9b8c7d65200",
+          "note": "The request ID before the nonce.",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_mutation_and_another_boots_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2152032832,
+            "project_revision": 2,
+            "boot_nonce": "9e8d7c6b5a49382716f5e4d3c2b1a0ff",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2152032832\nproject_revision: 2\nboot_nonce: \"\\236\\215\\174\\153\\132\\111\\070\\047\\026\\365\\344\\323\\302\\261\\240\\377\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010c0d4958208180222109e8d7c6b5a49382716f5e4d3c2b1a0ff5a00",
+          "note": "The command before the nonce.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 2152032832,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_mutation_and_a_short_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2185784917,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6",
+            "kind": "stop_log",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2185784917\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\"\nstop_log {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010d5dca192081802220f3c1f8e2a9b4d7065c2e1f0a9b8c7d67200",
+          "note": "The command before the nonce: a malformed nonce cannot change why a mutation was refused (D-083).",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 2185784917,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_mutation_and_the_zero_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2219537002,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2219537002\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010eae4ada208180222100000000000000000000000000000000062020801",
+          "note": "The command before the nonce. Over USB the same zero nonce is WRONG_STATE.",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 2219537002,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "status_unchanged",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2253289087,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2253289087\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010ffecb9b208180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 4,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_radio_target_without_a_boot_identity",
+      "description": "The boot's random draw failed. Over the radio the Hub answers INTERNAL_ERROR once the request has passed the checks before it, GetStatus included; a nonce that is not 16 bytes is refused before the target is asked (D-083's row order), and so is everything the sender, command and request-ID rows refuse.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": null,
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          },
+          "note": "The boot's random draw fails; the runner makes it so."
+        },
+        {
+          "op": "request",
+          "name": "get_status_with_the_zero_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2287041172,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2287041172\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001094f5c5c20818022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "command_result",
+            "status": 11,
+            "status_name": "INTERNAL_ERROR",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2287041172,
+              "status": 11,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status_with_a_nonce_it_knew",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2320793257,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2320793257\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010a9fdd1d208180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "note": "boot_1's nonce, which this boot never drew. No boot identity comes before a nonce that is not the current one.",
+          "expect": {
+            "reply": "command_result",
+            "status": 11,
+            "status_name": "INTERNAL_ERROR",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2320793257,
+              "status": 11,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status_with_a_short_nonce",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2354545342,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2354545342\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010be85dee2081802220f3c1f8e2a9b4d7065c2e1f0a9b8c7d65200",
+          "note": "A nonce that is not 16 bytes comes before the target with no boot identity.",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 2354545342,
+              "status": 1,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_status_with_a_zero_request_id",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 0,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30018022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "command_result",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "detail_code": 6,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "a_mutation",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2388297427,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2388297427\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010d38deaf208180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 1,
+            "detail_name": "LOCAL_USB_ONLY",
+            "result": {
+              "request_id": 2388297427,
+              "status": 4,
+              "detail_code": 1,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "another_sender",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2422049512,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2422049512\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e895f6820918022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "command_result",
+            "status": 4,
+            "status_name": "PERMISSION_DENIED",
+            "detail_code": 21,
+            "detail_name": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 2422049512,
+              "status": 4,
+              "detail_code": 21,
+              "state_revision": 0
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a_radio_report_reads_the_hubs_live_state",
+      "description": "A Gauge's GetStatus over the radio reports what the Hub is doing now: the streaming flag and the state revision a Console's USB command just set, under the active project revision (docs/17: product GetStatus, ExecuteCommand's GetStatus and the radio give one report; D-077 rule 11, D-082).",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "stop_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2455801597,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2455801597,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": false
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2455801597\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: false }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fd9d829309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a00",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2455801597,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2455801597 state_revision: 5 }",
+            "response_hex": "0a00120808fd9d8293092005"
+          }
+        },
+        {
+          "op": "request",
+          "name": "radio_status_while_stopped",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2489553682,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2489553682\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a3001092a68ea30918022210000000000000000000000000000000005200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 5,
+              "streaming": false,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            }
+          }
+        },
+        {
+          "op": "request",
+          "name": "usb_status_while_stopped",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2523305767,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2523305767,
+            "project_revision": 2,
+            "boot_nonce": "00000000000000000000000000000000",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2523305767\nproject_revision: 2\nboot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\"\nget_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010a7ae9ab30918022210000000000000000000000000000000005200",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2523305767,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 5
+            },
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 5,
+              "streaming": false,
+              "logging": false
+            },
+            "decided_at": 6,
+            "state_after": {
+              "streaming": false,
+              "logging": false,
+              "state_revision": 5
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2523305767 state_revision: 5 }\nreport { boot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\" project_revision: 2 state_revision: 5 }",
+            "response_hex": "0a00120808a7ae9ab30920051a16180220052a103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5"
+          }
+        },
+        {
+          "op": "request",
+          "name": "start_streaming",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2557057852,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2557057852,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "set_streaming",
+            "args": {
+              "enabled": true
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2557057852\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nset_streaming { enabled: true }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010bcb6a6c309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55a020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2557057852,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 6
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2557057852 state_revision: 6 }",
+            "response_hex": "0a00120808bcb6a6c3092006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "radio_status_while_streaming",
+          "origin": "radio",
+          "peer": "gauge",
+          "command": {
+            "sender_id": "6b7c8d9e0f1a2b3c4d5e6f708192a300",
+            "request_id": 2590809937,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\153\\174\\215\\236\\017\\032\\053\\074\\115\\136\\157\\160\\201\\222\\243\\000\"\nrequest_id: 2590809937\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_status {}",
+          "payload_hex": "0a106b7c8d9e0f1a2b3c4d5e6f708192a30010d1beb2d309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e55200",
+          "expect": {
+            "reply": "status_report",
+            "report": {
+              "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+              "project_revision": 2,
+              "state_revision": 6,
+              "streaming": true,
+              "logging": false
+            },
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 6
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "selecting_another_plan_is_recorded",
+      "description": "In MVP the Hub holds one telemetry plan, and any other is NOT_FOUND (docs/17). That refusal is the command's own, at step 6: the command ran, so its result is recorded. A retry replays it byte for byte, and the same request ID with another payload is REQUEST_ID_CONFLICT, which a Hub that had not recorded it would instead execute. Nothing changes.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "select_another_plan",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2624562022,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2624562022,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 2
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2624562022\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 2 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e6c6bee309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020802",
+          "console_builds": true,
+          "note": "The detail code: docs/17 names NOT_FOUND and no detail. NONE is the registry's only code that names no other condition.",
+          "expect": {
+            "status": 6,
+            "status_name": "NOT_FOUND",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2624562022,
+              "status": 6,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_NOT_FOUND }\nresult { request_id: 2624562022 status: STATUS_CODE_NOT_FOUND }",
+            "response_hex": "0a020806120808e6c6bee3091006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_select_another_plan",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2624562022,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2624562022,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 2
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2624562022\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 2 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e6c6bee309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020802",
+          "console_builds": true,
+          "expect": {
+            "status": 6,
+            "status_name": "NOT_FOUND",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2624562022,
+              "status": 6,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 4,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "same_response_as": "select_another_plan",
+            "response_protoc_text": "status { status: STATUS_CODE_NOT_FOUND }\nresult { request_id: 2624562022 status: STATUS_CODE_NOT_FOUND }",
+            "response_hex": "0a020806120808e6c6bee3091006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "same_request_id_the_active_plan",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2624562022,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2624562022,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2624562022\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e6c6bee309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "note": "Executed, this would be OK: the active plan is selectable. It conflicts because the NOT_FOUND was recorded.",
+          "expect": {
+            "status": 9,
+            "status_name": "REQUEST_ID_CONFLICT",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2624562022,
+              "status": 9,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 4,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_REQUEST_ID_CONFLICT }\nresult { request_id: 2624562022 status: STATUS_CODE_REQUEST_ID_CONFLICT }",
+            "response_hex": "0a020809120808e6c6bee3091009"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_after_the_conflict",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2624562022,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2624562022,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 2
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2624562022\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 2 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010e6c6bee309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020802",
+          "console_builds": true,
+          "note": "A conflict never overwrites the record it collided with (D-082).",
+          "expect": {
+            "status": 6,
+            "status_name": "NOT_FOUND",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2624562022,
+              "status": 6,
+              "detail_code": 0,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 4,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "same_response_as": "select_another_plan",
+            "response_protoc_text": "status { status: STATUS_CODE_NOT_FOUND }\nresult { request_id: 2624562022 status: STATUS_CODE_NOT_FOUND }",
+            "response_hex": "0a020806120808e6c6bee3091006"
+          }
+        },
+        {
+          "op": "request",
+          "name": "the_active_plan_under_a_fresh_id",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 2658314107,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 2658314107,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "select_telemetry_plan",
+            "args": {
+              "plan_id": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 2658314107\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nselect_telemetry_plan { plan_id: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fbcecaf309180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e562020801",
+          "console_builds": true,
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "result": {
+              "request_id": 2658314107,
+              "status": 0,
+              "detail_code": 0,
+              "state_revision": 4
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status {}\nresult { request_id: 2658314107 state_revision: 4 }",
+            "response_hex": "0a00120808fbcecaf3092004"
           }
         }
       ]

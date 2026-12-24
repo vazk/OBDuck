@@ -300,8 +300,8 @@ const has_alternate = (scenario: ExchangeScenario): boolean =>
 describe("usb_exchanges_v1.json through UsbClient", () => {
     it("names only the roles and ops this runner knows", () => {
         // `exchange_corpus.ts` throws on an unknown role, op or unfixed field when it loads.
-        expect(SCENARIOS.length).toBe(18);
-        expect(CONSOLE_SCENARIOS.length).toBe(18);
+        expect(SCENARIOS.length).toBe(23);
+        expect(CONSOLE_SCENARIOS.length).toBe(23);
     });
 
     for (const scenario of CONSOLE_SCENARIOS) {

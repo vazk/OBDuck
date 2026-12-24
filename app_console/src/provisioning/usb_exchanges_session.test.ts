@@ -934,6 +934,14 @@ const DRIVER_CASES: DriverCase[] = [
     { scenario: "bad_sha256", ends_at: null },
     { scenario: "commit_refused_until_length_and_digest_match", ends_at: null },
     { scenario: "abort_and_replace", ends_at: null },
+    // Runner-built after Hello: bytes, requests or chunk sizes a session never sends. What is
+    // driven is their Hellos, status reads and aborts; every answer still goes through the
+    // session's readers below.
+    { scenario: "commit_refused_for_its_content", ends_at: null },
+    { scenario: "commit_refusals_that_leave_staging", ends_at: null },
+    { scenario: "chunk_refusals_that_leave_staging", ends_at: null },
+    { scenario: "a_chunk_past_the_declared_size", ends_at: null },
+    { scenario: "a_resume_under_another_digest_is_not_a_resume", ends_at: null },
     { scenario: "subscribe_and_unsubscribe", ends_at: null },
     { scenario: "telemetry_events", ends_at: null }
 ];

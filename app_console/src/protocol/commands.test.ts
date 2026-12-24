@@ -28,6 +28,7 @@ import {
 } from "./vector_corpus";
 import type { JsonValue } from "./vector_corpus";
 import {
+    BootNonceTracker,
     build_command_request,
     COMMAND_KINDS,
     COMMAND_REFUSAL,
@@ -307,11 +308,23 @@ describe("class 9: the command encoder", () => {
 
 // --- class 9: what the Console reads -------------------------------------------
 
+/**
+ * Every answer a step's expectation allows: its `one_of` (the record replayed, or the command
+ * run again), or the expectation itself.
+ */
+const answers_of = (step: JsonValue): JsonValue[] => {
+    const expectation = field_of(step, "expect");
+    return has_field(expectation, "one_of") ? as_array(field_of(expectation, "one_of")) : [expectation];
+};
+
+const local_answers = local_steps.flatMap((entry) =>
+    answers_of(entry.step).map((answer, index, all) =>
+        [all.length > 1 ? `${label_of(entry)} (${string_field(answer, "answered")})` : label_of(entry), answer] as const));
+
 describe("class 9: the response decoder", () => {
-    it.each(local_steps.map((entry) => [label_of(entry), entry.step] as const))(
+    it.each(local_answers)(
         "%s decodes into the corpus's answer",
-        (_label, step) => {
-            const expectation = field_of(step, "expect");
+        (_label, expectation) => {
             const bytes = hex_field(expectation, "response_hex");
             const decoded = decode_execute_command_response(bytes);
 
@@ -410,6 +423,25 @@ interface ScenarioTrace {
 }
 
 /**
+ * Whether an answer may mean the nonce the Console sent belongs to a boot that has ended, read
+ * from the corpus's `decided_at` rather than from the bytes a tracker sees. docs/17's check
+ * order weighs the nonce at step 3 and the project revision at step 5, and D-083 answers both
+ * with the same WRONG_STATE, so either may be a stale nonce. Every other answer was decided
+ * where the nonce plays no part: a WRONG_STATE at step 1 (HELLO_REQUIRED) before the payload was
+ * read, an INTERNAL_ERROR at step 3 because the Hub has no nonce to compare. A nonce the Console
+ * sent without holding it tells it nothing about the one it holds.
+ */
+const says_the_nonce_may_be_stale = (
+    expectation: JsonValue,
+    held: Uint8Array | null,
+    sent: Uint8Array
+): boolean =>
+    number_field(expectation, "status") === STATUS_CODE.WRONG_STATE &&
+    [3, 5].includes(number_field(expectation, "decided_at")) &&
+    held !== null &&
+    hex_from_bytes(held) === hex_from_bytes(sent);
+
+/**
  * Drives one UsbClient through a scenario's local_usb steps the Console builds.
  *
  * A Console builds a command other than GetStatus only with a nonce it has learned, so a
@@ -505,7 +537,10 @@ const run_scenario = (scenario: JsonValue): ScenarioTrace => {
         expect(sent.header.flags, label).toBe(FLAG_REQUEST);
         expect(hex_from_bytes(sent.payload), label).toBe(string_field(step, "payload_hex"));
 
-        const expectation = field_of(step, "expect");
+        // A one_of step allows a replay or a fresh execution. Neither is about the nonce (both
+        // are OK without a report), so the execution is played.
+        const answers = answers_of(step);
+        const expectation = answers[answers.length - 1] ?? field_of(step, "expect");
         const status = number_field(expectation, "status");
         const arrivals = client.consume(device_record(
             MESSAGE_TYPE.EXECUTE_COMMAND,
@@ -522,12 +557,7 @@ const run_scenario = (scenario: JsonValue): ScenarioTrace => {
         if (status === STATUS_CODE.OK && report !== null) {
             expect(hex_or_null(after), label).toBe(string_field(report, "boot_nonce"));
             trace.learned += 1;
-        } else if (
-            status === STATUS_CODE.WRONG_STATE &&
-            number_field(expectation, "detail_code") === 0 &&
-            before !== null &&
-            hex_from_bytes(before) === hex_from_bytes(request.boot_nonce)
-        ) {
+        } else if (says_the_nonce_may_be_stale(expectation, before, request.boot_nonce)) {
             expect(after, label).toBeNull();
             trace.forgotten += 1;
         } else {
@@ -578,6 +608,27 @@ const IMPLIED: Record<string, { supplied: number; after: Record<string, BootName
         supplied: 0,
         after: { mutation_before_hello: null, get_status_before_hello: null }
     },
+    // A reconnect is not a transition, and the new connection's HELLO_REQUIRED was decided before
+    // the nonce was read: the Console keeps its nonce through both.
+    a_retry_survives_a_reconnect: {
+        supplied: 1,
+        after: {
+            stop_streaming: "boot_1",
+            mutation_before_hello: "boot_1",
+            start_streaming: "boot_1",
+            retry_stop_streaming: "boot_1"
+        }
+    },
+    // NOT_FOUND and REQUEST_ID_CONFLICT are refusals, but not WRONG_STATE: neither says the
+    // nonce is stale.
+    selecting_another_plan_is_recorded: {
+        supplied: 1,
+        after: {
+            select_another_plan: "boot_1",
+            same_request_id_the_active_plan: "boot_1",
+            the_active_plan_under_a_fresh_id: "boot_1"
+        }
+    },
     // A refusal of a nonce the Console did not send from its own knowledge says nothing about
     // the one it holds, so it keeps it.
     the_nonce_is_checked_before_the_cache: {
@@ -625,9 +676,51 @@ describe("class 9: the client's boot nonce, scenario by scenario", () => {
         }), { learned: 0, forgotten: 0, refused_before_hello: 0 });
         expect(totals.learned).toBeGreaterThan(5);
         expect(totals.forgotten).toBeGreaterThan(2);
-        expect(totals.refused_before_hello).toBe(2);
+        expect(totals.refused_before_hello).toBe(3);
         expect(Object.keys(IMPLIED).every((name) =>
             local_scenarios.some((scenario) => string_field(scenario, "name") === name))).toBe(true);
+    });
+});
+
+// --- class 9: every answer, through the tracker ---------------------------------
+
+describe("class 9: what each answer tells the boot-nonce tracker", () => {
+    // The client never sends a command before Hello, so the scenarios above cannot play it a
+    // HELLO_REQUIRED. Here every local_usb answer the corpus gives to a command carrying a real
+    // nonce is played to a tracker holding that nonce, and the tracker must forget exactly when
+    // the corpus says the answer was decided where the nonce is weighed (docs/17 steps 3 and 5).
+    const cases = local_steps.flatMap((entry) => {
+        const command = field_of(entry.step, "command");
+        if (command === null) {
+            return [];
+        }
+        const nonce = hex_field(command, "boot_nonce");
+        if (nonce.length !== 16 || is_wildcard_nonce(nonce)) {
+            return [];
+        }
+        return answers_of(entry.step).map((answer) => [label_of(entry), nonce, answer] as const);
+    });
+
+    it.each(cases)("%s", (_label, nonce, answer) => {
+        const tracker = new BootNonceTracker();
+        tracker.on_status_report(empty_response_status(), report_with(nonce));
+        expect(tracker.known).toStrictEqual(nonce);
+        tracker.on_command_answer(nonce, {
+            status: number_field(answer, "status"),
+            detail_code: number_field(answer, "detail_code"),
+            human_detail: ""
+        });
+        if (says_the_nonce_may_be_stale(answer, nonce, nonce)) {
+            expect(tracker.known).toBeNull();
+        } else {
+            expect(tracker.known).toStrictEqual(nonce);
+        }
+    });
+
+    it("plays a WRONG_STATE that is about the nonce and one that is not", () => {
+        const wrong_state = cases.filter(([, , answer]) => number_field(answer, "status") === STATUS_CODE.WRONG_STATE);
+        const decided = new Set(wrong_state.map(([, , answer]) => number_field(answer, "decided_at")));
+        expect([...decided].sort()).toStrictEqual([1, 3, 5]);
     });
 });
 

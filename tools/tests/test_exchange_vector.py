@@ -408,8 +408,13 @@ class Device:
         manifest = payload.get("manifest", {})
         replace = payload.get("replace_pending", False)
         if self.staging is not None and self.staging["transaction"] == transaction:
-            if replace or self.staging["manifest"] != manifest:
-                raise NotFixed("the same transaction ID with another manifest or replace")
+            if replace:
+                raise NotFixed("replace_pending naming the pending transaction itself")
+            if self.staging["manifest"] != manifest:
+                # Not identical, so not a resume (usb.proto: resumed only when an identical
+                # transaction resumed), and replacing the pending one is never implicit: the
+                # one answer left is a refusal, and staging stays.
+                return self.refused()
             return self.ok({"transaction_id_hex": transaction,
                             "next_offset": len(self.staging["bytes"]), "resumed": True})
         if self.staging is not None and not replace:
@@ -435,20 +440,21 @@ class Device:
         offset = payload.get("offset", 0)
         data = bytes.fromhex(payload.get("data_hex", ""))
         staged = staging["bytes"]
+        # Two chunks are accepted and nothing else: the contiguous next one, and an identical
+        # rewrite of the previous one (docs/17 step 3). Every other chunk fails, and a refused
+        # chunk leaves staging as it was, the previous chunk included (D-085).
         if offset == len(staged):
             if len(staged) + len(data) > staging["manifest"]["encoded_size"]:
-                raise NotFixed("a chunk running past the declared size")
+                # Staging holds the declared size and no more (docs/17 steps 2 and 5).
+                return self.refused()
             staging["bytes"] = staged + data
             staging["previous"] = (offset, data)
             return self.ok({"next_offset": len(staging["bytes"]), "duplicate_accepted": False})
         previous = staging["previous"]
-        if previous is not None and offset == previous[0]:
-            if data == previous[1]:
-                return self.ok({"next_offset": len(staged), "duplicate_accepted": True})
-            if len(data) != len(previous[1]):
-                raise NotFixed("a different-length chunk at the previous offset")
-            return self.refused()        # overlap with different bytes fails (R1: no change)
-        return self.refused()            # contiguous chunks only (R1: no change)
+        if previous is not None and offset == previous[0] and data == previous[1]:
+            return self.ok({"next_offset": len(staged), "duplicate_accepted": True})
+        # At the previous offset with other bytes, or another length, or anywhere else.
+        return self.refused()
 
     def provision_status(self, payload):
         staging = self.staging
@@ -466,14 +472,21 @@ class Device:
         size = payload.get("encoded_size", 0)
         staging = self.staging
         if staging is None:
-            if transaction == self.active["transaction"] and digest == self.active["sha256"] \
-                    and size == self.active["length"]:
-                # Commit of the already-active transaction is idempotent.
-                return self.ok({"activated_project_revision": self.active["revision"],
-                                "already_active": True})
+            if transaction == self.active["transaction"]:
+                if digest == self.active["sha256"] and size == self.active["length"]:
+                    # Commit of the already-active transaction is idempotent.
+                    return self.ok({"activated_project_revision": self.active["revision"],
+                                    "already_active": True})
+                # Its ID with another digest or size is not that commit, and with nothing
+                # staged nothing else can commit (docs/17 step 5: exact length and SHA-256).
+                return self.refused()
             raise NotFixed("a commit with nothing staged")
         if staging["transaction"] != transaction:
-            raise NotFixed("a commit naming another transaction")
+            if transaction == self.active["transaction"]:
+                raise NotFixed("committing the active transaction while another is staged")
+            # D-085: a wrong request is not a wrong transfer. Refused before the staged bytes
+            # are examined, so staging stays.
+            return self.refused()
         manifest = staging["manifest"]
         staged = staging["bytes"]
         if len(staged) != manifest["encoded_size"] or size != manifest["encoded_size"] \
@@ -486,7 +499,10 @@ class Device:
             return self.refused()
         problem = self.content_problem(staged, manifest)
         if problem:
-            raise NotFixed("a content refusal: " + problem)
+            # docs/17 Bundle contents: a content refusal carries BUNDLE_CONTENT_INVALID; its
+            # status is not fixed. D-085: the bundle breaks a content rule, so staging goes.
+            self.staging = None
+            return self.refused(None, "BUNDLE_CONTENT_INVALID")
         self.active = {"revision": manifest["project_revision"], "transaction": transaction,
                        "sha256": manifest["sha256_hex"], "length": manifest["encoded_size"],
                        "dictionary": hashlib.sha256(
@@ -498,7 +514,8 @@ class Device:
                         "already_active": False})
 
     def content_problem(self, staged, manifest):
-        """D-068 and docs/17 section Bundle contents, for a Hub."""
+        """D-068 and docs/17 section Bundle contents, for a Hub, with D-084's addresses and
+        D-086's factory MACs. Empty when the bundle passes, else the first rule it breaks."""
         try:
             bundle = self.schema.decode("obduck.provisioning.ProvisioningBundle", staged)
         except DecodeError as error:
@@ -526,15 +543,34 @@ class Device:
             not bundle.get("hub_device_id_hex") and not bundle.get("hub_pair_root_hex"),
             bool(bundle.get("roster")),
         ]
-        seen = {self.target["device_id_hex"]}
-        for entry in bundle.get("roster", []):
-            checks += [nonzero(entry.get("device_id_hex", ""), 16),
-                       entry.get("device_id_hex") not in seen,
-                       unicast(entry.get("factory_mac_hex", "")),
-                       entry.get("role") == 3,
-                       nonzero(entry.get("pair_root_hex", ""), 32)]
-            seen.add(entry.get("device_id_hex"))
-        return "" if all(checks) else "a D-068 rule"
+        if not all(checks):
+            return "a D-068 rule"
+        # D-084: a Hub's own address is 0, and every roster entry's is 0x20 to 0x3F, unique
+        # within the roster; an entry without one is invalid (D-086 item 3).
+        if bundle.get("logical_address", 0) != 0:
+            return "ADDRESS_INVALID: the Hub's own address"
+        seen_ids = {self.target["device_id_hex"]}
+        seen_addresses = set()
+        seen_macs = set()
+        for index, entry in enumerate(bundle.get("roster", [])):
+            if not (nonzero(entry.get("device_id_hex", ""), 16)
+                    and entry.get("device_id_hex") not in seen_ids
+                    and unicast(entry.get("factory_mac_hex", ""))
+                    and entry.get("role") == 3
+                    and nonzero(entry.get("pair_root_hex", ""), 32)):
+                return "a D-068 rule at roster[{0}]".format(index)
+            address = entry.get("logical_address", 0)
+            if not 0x20 <= address <= 0x3F:
+                return "ADDRESS_INVALID at roster[{0}]".format(index)
+            if address in seen_addresses:
+                return "ADDRESS_CONFLICT at roster[{0}]".format(index)
+            # D-086 item 7: two entries with one factory MAC, named at the second.
+            if entry["factory_mac_hex"] in seen_macs:
+                return "MAC_CONFLICT at roster[{0}]".format(index)
+            seen_ids.add(entry.get("device_id_hex"))
+            seen_addresses.add(address)
+            seen_macs.add(entry["factory_mac_hex"])
+        return ""
 
     def abort(self, payload):
         transaction = payload.get("transaction_id_hex", "")
@@ -744,6 +780,7 @@ class ExchangeVectorTests(unittest.TestCase):
             ("BeginProvision", "refused", None, "ROLLBACK_REVISION"),
             ("BeginProvision", "refused", None, None),
             ("CommitProvision", "refused", None, None), "duplicate_commit", "resumed",
+            ("CommitProvision", "refused", None, "BUNDLE_CONTENT_INVALID"),
             "reboot", "reconnect", "reconnect_after_commit",
             ("SubscribeTelemetry", "ok", "OK", None), ("UnsubscribeTelemetry", "ok", "OK", None),
             "idempotent_unsubscribe", "event_with_a_ninth_age",
@@ -911,6 +948,23 @@ class ExchangeVectorTests(unittest.TestCase):
                 responses[step["name"]] = step["response"]["hex"]
 
     # The model ---------------------------------------------------------------------------
+
+    def test_the_model_holds_d084s_and_d086s_content_rules(self):
+        # Each content breaker fails for the one rule it breaks, so a model without that rule
+        # would commit it and disagree with the corpus; the bundles the corpus commits pass.
+        device = Device(self.fixture, self.bundles, self.schema, self.codes, self.details, set())
+        expected = {"B8_ADDRESS_TWICE": "ADDRESS_CONFLICT at roster[1]",
+                    "B8_ADDRESS_0X40": "ADDRESS_INVALID at roster[1]",
+                    "B8_NO_ADDRESS": "ADDRESS_INVALID at roster[1]",
+                    "B8_MAC_TWICE": "MAC_CONFLICT at roster[1]"}
+        for name, bundle in self.bundles.items():
+            manifest = {"project_id_hex": self.fixture["active_at_start"]["project_id_hex"],
+                        "project_revision": bundle["project_revision"]}
+            problem = device.content_problem(self.bundle_bytes(name), manifest)
+            if name in expected:
+                self.assertEqual(problem, expected[name], name)
+            elif name in ("B7", "B8", "B8_OTHER"):
+                self.assertEqual(problem, "", name)
 
     def test_every_scenario_replays_through_the_model(self):
         registry = set(self.types.values())

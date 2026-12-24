@@ -82,21 +82,27 @@ class HubModel:
 
     # Answers -----------------------------------------------------------------------------
 
+    # `at` is the step of docs/17's check order that decided a USB answer, the corpus's
+    # decided_at. A radio answer has none: D-083 orders the radio's checks on their own.
+
     def preamble_only(self, status, detail):
         return {"status": self.s[status], "detail_code": self.d[detail], "result": None,
-                "report": None}
+                "report": None, "decided_at": 1}
 
-    def refused(self, request_id, status, detail):
-        return {"status": self.s[status], "detail_code": self.d[detail],
-                "result": {"request_id": request_id, "status": self.s[status],
-                           "detail_code": self.d[detail], "state_revision": 0},
-                "report": None}
+    def refused(self, request_id, status, detail, at=None):
+        answer = {"status": self.s[status], "detail_code": self.d[detail],
+                  "result": {"request_id": request_id, "status": self.s[status],
+                             "detail_code": self.d[detail], "state_revision": 0},
+                  "report": None}
+        if at is not None:
+            answer["decided_at"] = at
+        return answer
 
     def ok(self, request_id, report=None):
         return {"status": 0, "detail_code": 0,
                 "result": {"request_id": request_id, "status": 0, "detail_code": 0,
                            "state_revision": self.revision},
-                "report": report}
+                "report": report, "decided_at": 6}
 
     # USB ---------------------------------------------------------------------------------
 
@@ -111,34 +117,34 @@ class HubModel:
         command = step["command"]
         # 2. The payload.
         if command is None or command["request_id"] != header_id:
-            return self.refused(header_id, "INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
+            return self.refused(header_id, "INVALID_ARGUMENT", "MALFORMED_PAYLOAD", 2)
         if command["kind"] is None:
-            return self.refused(header_id, "UNSUPPORTED", "UNKNOWN_MESSAGE_TYPE")
+            return self.refused(header_id, "UNSUPPORTED", "UNKNOWN_MESSAGE_TYPE", 2)
         if len(command["sender_id"]) != 32 or len(command["boot_nonce"]) != 32:
-            return self.refused(header_id, "INVALID_ARGUMENT", "INVALID_IDENTIFIER")
+            return self.refused(header_id, "INVALID_ARGUMENT", "INVALID_IDENTIFIER", 2)
 
         # 3. The boot identity.
         if self.nonce is None:
-            return self.refused(header_id, "INTERNAL_ERROR", "NONE")
+            return self.refused(header_id, "INTERNAL_ERROR", "NONE", 3)
         presented = command["boot_nonce"]
         if command["kind"] == "get_status":
             if presented != ZERO and presented != self.nonce:
-                return self.refused(header_id, "WRONG_STATE", "NONE")
+                return self.refused(header_id, "WRONG_STATE", "NONE", 3)
             return self.ok(header_id, self.report())
         if presented == ZERO or presented != self.nonce:
-            return self.refused(header_id, "WRONG_STATE", "NONE")
+            return self.refused(header_id, "WRONG_STATE", "NONE", 3)
 
         # 4. The result cache, keyed by sender, nonce and request ID.
         key = (command["sender_id"], presented, header_id)
         for entry_key, payload, answer in self.cache:
             if entry_key == key:
                 if payload == step["payload_hex"]:
-                    return dict(answer, replayed=True)
-                return self.refused(header_id, "REQUEST_ID_CONFLICT", "NONE")
+                    return dict(answer, replayed=True, decided_at=4)
+                return self.refused(header_id, "REQUEST_ID_CONFLICT", "NONE", 4)
 
         # 5. The project revision. A refusal, so not recorded.
         if command["project_revision"] != self.fixture["active_project_revision"]:
-            return self.refused(header_id, "WRONG_STATE", "NONE")
+            return self.refused(header_id, "WRONG_STATE", "NONE", 5)
 
         # 6. The command runs, and its result is recorded unless it is a query.
         answer = self.execute(header_id, command)
@@ -155,8 +161,13 @@ class HubModel:
                 self.streaming = args["enabled"]
                 self.revision += 1
             return self.ok(request_id)
-        if kind == "select_telemetry_plan" and args["plan_id"] == self.fixture["active_plan_id"]:
-            return self.ok(request_id)
+        if kind == "select_telemetry_plan":
+            # docs/17: the one plan is the dictionary's topic; selecting it changes nothing, and
+            # any other plan is NOT_FOUND. That refusal is the command's own, at step 6, so it
+            # is recorded. docs/17 names no detail for it; the corpus's NONE is noted there.
+            if args["plan_id"] == self.fixture["active_plan_id"]:
+                return self.ok(request_id)
+            return self.refused(request_id, "NOT_FOUND", "NONE", 6)
         raise NotFixed("{0} {1}".format(kind, args))
 
     # Radio -------------------------------------------------------------------------------
@@ -206,14 +217,74 @@ class CommandVectorTests(unittest.TestCase):
                 if step["op"] == "request":
                     yield scenario, step
 
+    @staticmethod
+    def alternatives(expect):
+        """Every answer an expectation allows: its one_of, or itself."""
+        return expect["one_of"] if "one_of" in expect else [expect]
+
     def test_names_agree_with_the_usb_registries(self):
         for scenario, step in self.requests():
-            expect = step["expect"]
-            if "status_name" not in expect:
-                continue
+            for expect in self.alternatives(step["expect"]):
+                if "status_name" not in expect:
+                    continue
+                label = scenario["name"] + "/" + step["name"]
+                self.assertEqual(self.codes[expect["status_name"]], expect["status"], label)
+                self.assertEqual(self.details[expect["detail_name"]], expect["detail_code"],
+                                 label)
+
+    def test_every_usb_answer_says_where_it_was_decided(self):
+        for scenario, step in self.requests():
             label = scenario["name"] + "/" + step["name"]
-            self.assertEqual(self.codes[expect["status_name"]], expect["status"], label)
-            self.assertEqual(self.details[expect["detail_name"]], expect["detail_code"], label)
+            for expect in self.alternatives(step["expect"]):
+                if step["origin"] == "local_usb":
+                    self.assertIn(expect["decided_at"], range(1, 7), label)
+                    # Steps 1 and 2 are refusals with a detail of their own; 3 to 5 carry NONE
+                    # (D-083); a replay is step 4.
+                    if expect["decided_at"] in (3, 4, 5):
+                        self.assertEqual(expect["detail_name"], "NONE", label)
+                    if "same_response_as" in expect:
+                        self.assertEqual(expect["decided_at"], 4, label)
+                    if expect["decided_at"] == 1:
+                        self.assertIsNone(expect["result"], label)
+                else:
+                    self.assertNotIn("decided_at", expect, label)
+
+    def test_every_row_of_d083s_radio_table_has_a_step(self):
+        rows = {("PERMISSION_DENIED", "INVALID_IDENTIFIER"), ("UNSUPPORTED", "UNKNOWN_MESSAGE_TYPE"),
+                ("UNSUPPORTED", "NOT_IMPLEMENTED_IN_THIS_BUILD"),
+                ("PERMISSION_DENIED", "LOCAL_USB_ONLY"), ("INVALID_ARGUMENT", "MALFORMED_PAYLOAD"),
+                ("INVALID_ARGUMENT", "INVALID_IDENTIFIER"), ("INTERNAL_ERROR", "NONE"),
+                ("WRONG_STATE", "NONE")}
+        seen = {(step["expect"]["status_name"], step["expect"]["detail_name"])
+                for _, step in self.requests()
+                if step["origin"] == "radio" and step["expect"]["reply"] == "command_result"}
+        self.assertEqual(rows - seen, set())
+
+    def test_one_of_offers_a_replay_and_an_execution_that_differ(self):
+        seen = 0
+        for scenario in self.document["scenarios"]:
+            names = {step["name"] for step in scenario["steps"] if step["op"] == "request"}
+            bound = scenario.get("at_least_executed")
+            either = [step["name"] for step in scenario["steps"]
+                      if step["op"] == "request" and "one_of" in step["expect"]]
+            if bound is None:
+                self.assertEqual(either, [], scenario["name"])
+                continue
+            self.assertEqual(sorted(bound["steps"]), sorted(either), scenario["name"])
+            self.assertTrue(set(bound["steps"]) <= names)
+            self.assertGreater(bound["count"], 0)
+            for step in scenario["steps"]:
+                if step["op"] != "request" or "one_of" not in step["expect"]:
+                    continue
+                replayed, executed = step["expect"]["one_of"]
+                self.assertEqual((replayed["answered"], executed["answered"]),
+                                 ("replayed", "executed"))
+                self.assertIn("same_response_as", replayed)
+                self.assertNotIn("same_response_as", executed)
+                # Told apart by their bytes, or a runner could not count the misses.
+                self.assertNotEqual(replayed["response_hex"], executed["response_hex"])
+                seen += 1
+        self.assertGreater(seen, 0)
 
     def test_the_fixture_matches_the_documents(self):
         self.assertEqual(self.fixture["result_cache_entries"], 16)  # D-082
@@ -236,9 +307,10 @@ class CommandVectorTests(unittest.TestCase):
                 if step["op"] != "request":
                     continue
                 self.assertNotIn(step["name"], names, scenario["name"])
-                target = step["expect"].get("same_response_as")
-                if target is not None:
-                    self.assertIn(target, names, scenario["name"] + "/" + step["name"])
+                for expect in self.alternatives(step["expect"]):
+                    target = expect.get("same_response_as")
+                    if target is not None:
+                        self.assertIn(target, names, scenario["name"] + "/" + step["name"])
                 names.append(step["name"])
 
     def test_the_console_builds_only_what_a_console_may_send(self):
@@ -267,16 +339,18 @@ class CommandVectorTests(unittest.TestCase):
                     step["payload_hex"], label)
             else:
                 self.assertTrue(step["payload_note"].strip(), label)
-            expect = step["expect"]
-            if "response_protoc_text" in expect:
-                self.assertEqual(
-                    protoc_encode("obduck.usb.ExecuteCommandResponse", "usb.proto",
-                                  expect["response_protoc_text"]),
-                    expect["response_hex"], label)
+            for expect in self.alternatives(step["expect"]):
+                if "response_protoc_text" in expect:
+                    self.assertEqual(
+                        protoc_encode("obduck.usb.ExecuteCommandResponse", "usb.proto",
+                                      expect["response_protoc_text"]),
+                        expect["response_hex"], label)
 
     def test_every_scenario_replays_through_the_model(self):
         for scenario in self.document["scenarios"]:
             hub = HubModel(self.fixture, self.codes, self.details)
+            executed = 0
+            bound = scenario.get("at_least_executed", {"steps": [], "count": 0})
             for step in scenario["steps"]:
                 if step["op"] == "boot":
                     hub.boot(step["boot"])
@@ -289,19 +363,28 @@ class CommandVectorTests(unittest.TestCase):
                     hub.reconnect()
                     continue
                 label = scenario["name"] + "/" + step["name"]
-                expect = step["expect"]
+                state_after = step["expect"]["state_after"]
                 if step["origin"] == "local_usb":
                     answer = hub.usb(step)
                     replayed = answer.pop("replayed", False)
+                    expect = step["expect"]
+                    if "one_of" in expect:
+                        # The model's cache is the simplest one docs/17 allows, oldest out
+                        # first; the corpus allows either answer, and the model must give one.
+                        expect = expect["one_of"][0 if replayed else 1]
+                        if not replayed and step["name"] in bound["steps"]:
+                            executed += 1
                     self.assertEqual("same_response_as" in expect, replayed, label)
-                    keys = ("status", "detail_code", "result", "report")
+                    keys = ("status", "detail_code", "result", "report", "decided_at")
                 else:
                     answer = hub.radio(step)
+                    expect = step["expect"]
                     keys = tuple(key for key in ("reply", "status", "detail_code", "result",
                                                  "report") if key in expect or key in answer)
                 for key in keys:
                     self.assertEqual(expect.get(key), answer.get(key), label + " " + key)
-                self.assertEqual(expect["state_after"], hub.state(), label)
+                self.assertEqual(state_after, hub.state(), label)
+            self.assertGreaterEqual(executed, bound["count"], scenario["name"])
 
     def test_a_replay_carries_the_bytes_it_replays(self):
         for scenario in self.document["scenarios"]:
@@ -309,10 +392,12 @@ class CommandVectorTests(unittest.TestCase):
             for step in scenario["steps"]:
                 if step["op"] != "request" or step["origin"] != "local_usb":
                     continue
-                target = step["expect"].get("same_response_as")
-                if target is not None:
-                    self.assertEqual(responses[target], step["expect"]["response_hex"])
-                responses[step["name"]] = step["expect"]["response_hex"]
+                for expect in self.alternatives(step["expect"]):
+                    target = expect.get("same_response_as")
+                    if target is not None:
+                        self.assertEqual(responses[target], expect["response_hex"])
+                if "one_of" not in step["expect"]:
+                    responses[step["name"]] = step["expect"]["response_hex"]
 
 
 if __name__ == "__main__":

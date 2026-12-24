@@ -1238,6 +1238,54 @@ OBDUCK_TEST(a_commit_naming_a_different_hash_than_the_manifest_is_refused) {
                     static_cast<uint64_t>(0));
 }
 
+// docs/17 step 5: a commit is accepted only when the exact length and SHA-256 match, and the
+// idempotent commit is of the already-active transaction/revision. Its transaction ID with
+// another digest or size names other bytes, and with nothing staged nothing else can commit.
+// usb_exchanges_v1.json's commit_refusals_that_leave_staging pins the same after a reboot; this
+// is the same boot, before the restart docs/17 step 6 allows, which a corpus step cannot reach.
+OBDUCK_TEST(the_idempotent_commit_checks_the_digest_and_the_size_in_the_boot_that_committed) {
+    Fixture fixture;
+    fixture.complete_hello();
+
+    const std::vector<uint8_t> bundle = bundle_bytes(300);
+    const TransactionId transaction = make_transaction_id(0x31);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 3);
+    stage_bundle(fixture, transaction, manifest, bundle);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(commit_bundle(fixture, transaction, manifest).status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(3));
+    const int activations = fixture.activator().calls;
+
+    const Answer another_digest = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 310,
+        encode_commit(transaction, manifest, true), console_peer());
+    OBDUCK_CHECK(another_digest.has_record);
+    OBDUCK_CHECK(another_digest.status != static_cast<uint32_t>(StatusCode::OK));
+
+    BundleManifest longer = manifest;
+    longer.encoded_size = manifest.encoded_size + 1;
+    const Answer another_size = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 311,
+        encode_commit(transaction, longer, false), console_peer());
+    OBDUCK_CHECK(another_size.has_record);
+    OBDUCK_CHECK(another_size.status != static_cast<uint32_t>(StatusCode::OK));
+
+    // Neither changed anything, and the commit that is the active one is still idempotent.
+    OBDUCK_CHECK_EQ(fixture.activator().calls, activations);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
+                    static_cast<uint64_t>(3));
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+    const Answer again = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 312,
+                                  encode_commit(transaction, manifest, false), console_peer());
+    CommitProvisionResponse again_response;
+    OBDUCK_CHECK(decode_commit_provision_response(again.payload.data(), again.payload.size(),
+                                                  again_response));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(again.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(again_response.already_active);
+}
+
 OBDUCK_TEST(an_incomplete_bundle_cannot_be_committed) {
     Fixture fixture;
     fixture.complete_hello();

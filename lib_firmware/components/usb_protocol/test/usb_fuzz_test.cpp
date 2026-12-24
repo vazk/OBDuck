@@ -1116,15 +1116,15 @@ OBDUCK_TEST(every_g2_payload_decoder_survives_mutations_of_the_committed_vectors
 }
 
 OBDUCK_TEST(fuzzed_requests_never_activate_a_configuration_or_change_the_active_one) {
-    // A device provisioned at revision 5, so a rollback, a wrong target and a change of
-    // project are all checks a commit could get wrong.
+    // A device provisioned at revision 5 into one project, so a rollback, a wrong target and
+    // another project (refused WRONG_TARGET on a provisioned device, D-086) are all checks a
+    // commit could get wrong. The manifest names the device's own project at a higher revision,
+    // so the transaction stages and the fuzz reaches the commit.
     uint8_t device_id[16];
     uint8_t project_id[16];
-    uint8_t next_project_id[16];
     for (std::size_t index = 0; index < 16; ++index) {
         device_id[index] = static_cast<uint8_t>(0x10 + index);
         project_id[index] = static_cast<uint8_t>(0xa0 + index);
-        next_project_id[index] = static_cast<uint8_t>(0xb0 + index);
     }
     uint8_t dictionary[32];
     for (std::size_t index = 0; index < 32; ++index) {
@@ -1166,7 +1166,7 @@ OBDUCK_TEST(fuzzed_requests_never_activate_a_configuration_or_change_the_active_
     manifest.bundle_format_version = SUPPORTED_BUNDLE_FORMAT_VERSION;
     manifest.target_device_id.assign(device_id, sizeof(device_id));
     manifest.target_hardware.assign("obduck-hub");
-    manifest.project_id.assign(next_project_id, sizeof(next_project_id));
+    manifest.project_id.assign(project_id, sizeof(project_id));
     manifest.project_revision = 6;
     manifest.encoded_size = FUZZ_BUNDLE_BYTES;
     manifest.decoded_size_limit = FUZZ_STAGING_CAPACITY;

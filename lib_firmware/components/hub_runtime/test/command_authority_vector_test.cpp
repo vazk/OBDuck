@@ -6,13 +6,16 @@
 // real Dispatcher, whose executor is the Hub's real HubCommands driving the real RT publisher on
 // link_loopback. A radio step is the payload as the body of a non-critical CtlEnvelope through
 // ctl_dispatch's real CtlDispatcher, from an authenticated peer whose device ID is the fixture's
-// Gauge. The two share the scenario's one boot_identity::CommandTarget, which every boot begins
-// again (hub_command_rig.hpp).
+// Gauge, answered from the Hub's production hub_runtime::RadioStatus. The two share the
+// scenario's one boot_identity::CommandTarget, which every boot begins again
+// (hub_command_rig.hpp).
 //
 // The expectations are the corpus's, written from the documents; nothing here restates one. Each
 // response is compared field by field, human_detail excepted, and the Hub's streaming flag,
-// logging flag and state revision are checked after every step. Every mismatch is reported with
-// its scenario and step and the run goes on, so one defect shows every step it reaches.
+// logging flag and state revision are checked after every step. A one_of step is the replay when
+// its bytes are the record's and the execution otherwise, and a scenario's at_least_executed
+// counts the executions. Every mismatch is reported with its scenario and step and the run goes
+// on, so one defect shows every step it reaches.
 
 #include "hub_command_rig.hpp"
 
@@ -28,6 +31,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -136,8 +140,8 @@ void check_state(StepCheck& check, const JsonValue& expected, const HubRig& hub)
     check.equal("state revision", hub.state_revision(), u32_at(expected, "state_revision"));
 }
 
-void run_usb_request(StepCheck& check, HubRig& hub, const JsonValue& step,
-                     std::vector<uint8_t>& answer_out) {
+// The answer to one local_usb step: the reply record as sent, empty when there was none.
+std::vector<uint8_t> send_usb_request(StepCheck& check, HubRig& hub, const JsonValue& step) {
     const std::string& peer_name = step.at("peer").as_string();
     usb_protocol::PeerRole role = usb_protocol::PeerRole::UNKNOWN;
     if (peer_name == "console") {
@@ -146,16 +150,19 @@ void run_usb_request(StepCheck& check, HubRig& hub, const JsonValue& step,
         role = usb_protocol::PeerRole::GAUGE;
     } else {
         check.fail("unknown peer " + peer_name);
-        return;
+        return std::vector<uint8_t>();
     }
-    const uint32_t header_request_id = u32_at(step, "header_request_id");
-    const JsonValue& expect = step.at("expect");
-
-    answer_out = hub_runtime::test_support::ask_usb(
+    return hub_runtime::test_support::ask_usb(
         hub.usb(), static_cast<uint16_t>(usb_protocol::MessageType::EXECUTE_COMMAND),
-        header_request_id, step.at("payload_hex").as_bytes_from_hex(), role);
+        u32_at(step, "header_request_id"), step.at("payload_hex").as_bytes_from_hex(), role);
+}
+
+// `answer` against one answer the corpus allows, field by field.
+void check_usb_answer(StepCheck& check, const JsonValue& step, const JsonValue& expect,
+                      const std::vector<uint8_t>& answer) {
+    const uint32_t header_request_id = u32_at(step, "header_request_id");
     UsbReply reply;
-    if (answer_out.empty() || !read_usb_reply(answer_out, reply)) {
+    if (answer.empty() || !read_usb_reply(answer, reply)) {
         check.fail("no reply record");
         return;
     }
@@ -273,8 +280,8 @@ void run_radio_request(StepCheck& check, HubRig& hub, const radio_session::Peer&
 }  // namespace
 
 OBDUCK_TEST(the_fixture_is_the_hub_this_build_runs) {
-    // The cache-miss scenario fills exactly the cache's entries, and the plan scenarios name the
-    // dictionary's topic: both only mean what they say against this build.
+    // The cache-miss scenario counts on a cache of this many entries, and the plan scenarios name
+    // the dictionary's topic: both only mean what they say against this build.
     const JsonValue corpus = load_vector("command_authority_v1.json");
     const JsonValue& fixture = corpus.at("fixture");
     const Dictionary dictionary;
@@ -316,6 +323,7 @@ OBDUCK_TEST(every_class_9_step_is_answered_as_the_documents_say) {
         boot_identity::CommandTarget target;
         std::unique_ptr<HubRig> hub;
         std::map<std::string, std::vector<uint8_t>> answers;
+        std::set<std::string> executed;
 
         for (std::size_t step_index = 0; step_index < steps.size(); step_index = step_index + 1) {
             const JsonValue& step = steps.at(step_index);
@@ -369,9 +377,22 @@ OBDUCK_TEST(every_class_9_step_is_answered_as_the_documents_say) {
                 check.fail("a second step of this name");
             }
             const std::string& origin = step.at("origin").as_string();
+            const JsonValue* chosen = &step.at("expect");
             std::vector<uint8_t> answer;
             if (origin == "local_usb") {
-                run_usb_request(check, *hub, step, answer);
+                answer = send_usb_request(check, *hub, step);
+                if (chosen->has("one_of")) {
+                    // Replayed when it is the record's bytes, else executed: the corpus makes
+                    // the two differ, so the bytes say which answer this was.
+                    const JsonValue& replayed = chosen->at("one_of").at(0);
+                    const std::string& earlier = replayed.at("same_response_as").as_string();
+                    const bool replay = answers.count(earlier) != 0 && answers[earlier] == answer;
+                    chosen = &chosen->at("one_of").at(replay ? 0 : 1);
+                    if (!replay) {
+                        executed.insert(name);
+                    }
+                }
+                check_usb_answer(check, step, *chosen, answer);
             } else if (origin == "radio") {
                 run_radio_request(check, *hub, gauge, step, answer);
             } else {
@@ -380,7 +401,7 @@ OBDUCK_TEST(every_class_9_step_is_answered_as_the_documents_say) {
             }
             requests_compared = requests_compared + 1;
 
-            const JsonValue& expect = step.at("expect");
+            const JsonValue& expect = *chosen;
             if (present(expect, "same_response_as")) {
                 const std::string& earlier = expect.at("same_response_as").as_string();
                 if (answers.count(earlier) == 0) {
@@ -392,7 +413,23 @@ OBDUCK_TEST(every_class_9_step_is_answered_as_the_documents_say) {
                 }
             }
             answers[name] = answer;
-            check_state(check, expect.at("state_after"), *hub);
+            check_state(check, step.at("expect").at("state_after"), *hub);
+        }
+
+        // A cache that never evicts answers every one_of step from its records.
+        if (scenario.has("at_least_executed")) {
+            const JsonValue& bound = scenario.at("at_least_executed");
+            const JsonValue& named = bound.at("steps");
+            std::size_t count = 0;
+            for (std::size_t index = 0; index < named.size(); index = index + 1) {
+                count = count + executed.count(named.at(index).as_string());
+            }
+            StepCheck check(scenario_name + " / at_least_executed");
+            if (count < bound.at("count").as_uint64()) {
+                check.fail(std::to_string(count) + " of " + std::to_string(named.size()) +
+                           " were executed, expected at least " +
+                           std::to_string(bound.at("count").as_uint64()));
+            }
         }
     }
 

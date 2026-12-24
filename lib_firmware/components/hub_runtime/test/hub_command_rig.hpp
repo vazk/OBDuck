@@ -9,14 +9,18 @@
 // the Hub's two dispatchers share one. The caller keeps the target across boots, so the clear at
 // boot is the only thing that can empty its cache.
 //
-// The Hub does not answer ctl yet (WP4), so the radio's StatusProvider is the rig's: it reports
-// what the USB dispatcher's GetStatus reports, read from the same state.
+// The radio's GetStatus is answered by the Hub's production StatusProvider,
+// hub_runtime::RadioStatus, wired as fw_hub's hub_radio.cpp wires it: its identity from the
+// active configuration's DeviceState, its live half from the same StatusSource the USB
+// dispatcher reads, and its state revision from the RT publisher. A wrong revision or an
+// inverted streaming flag there fails the radio steps of class 9.
 //
 // Test-support only. It uses std::vector and std::string, which firmware code must not. The keys
 // and the Hub's own identifiers are arbitrary test bytes; a Hub uses only the keys in its
 // provisioned bundle (D-060).
 
 #include "obduck/hub_runtime/commands.hpp"
+#include "obduck/hub_runtime/radio_peers.hpp"
 #include "obduck/hub_runtime/telemetry_view.hpp"
 
 #include "obduck/boot_identity/boot_identity.hpp"
@@ -122,7 +126,7 @@ struct Dictionary {
 // One Hub boot: `target` begun again with `nonce`, or with none when the draw failed; RT
 // started with logging stopped; `state_revision`; `project_revision` active with the
 // dictionary's plan; and a new USB connection that has not said Hello.
-class HubRig : public ctl_dispatch::StatusProvider {
+class HubRig {
 public:
     HubRig(boot_identity::CommandTarget& target, const Dictionary& dictionary,
            uint32_t project_revision, uint32_t state_revision, const uint8_t* nonce)
@@ -154,7 +158,9 @@ public:
         config_.command_target = &target_;
         config_.command_executor = &commands_;
         usb_.reset(new usb_protocol::Dispatcher(config_));
-        radio_.reset(new ctl_dispatch::CtlDispatcher(target_, *this));
+        // As hub_radio.cpp: the active configuration's identity, set once before the radio.
+        radio_status_.set_identity(hub_identity_from(usb_->device()));
+        radio_.reset(new ctl_dispatch::CtlDispatcher(target_, radio_status_));
 
         rt_publisher::HubIdentity identity;
         identity.project_id = session_.config().project_id;
@@ -164,20 +170,6 @@ public:
         std::memcpy(identity.boot_nonce.data(), boot_nonce.data(), identity.boot_nonce.size());
         publisher_.set_state_revision(state_revision);
         ready_ = dictionary.read && source_.attach(dictionary.plan) && publisher_.start(identity, 0);
-    }
-
-    // What the Hub's radio GetStatus reports: the state the USB dispatcher's GetStatus reads.
-    void fill_status(obduck_ctl_StatusReport& report) override {
-        const usb_protocol::DeviceState& device = usb_->device();
-        report.project_id.size = static_cast<pb_size_t>(device.project_id.length());
-        std::memcpy(report.project_id.bytes, device.project_id.data(), device.project_id.length());
-        report.hub_device_id.size = static_cast<pb_size_t>(device.device_id.length());
-        std::memcpy(report.hub_device_id.bytes, device.device_id.data(),
-                    device.device_id.length());
-        report.project_revision = device.project_revision;
-        report.state_revision = device.state_revision;
-        report.streaming = publisher_.streaming();
-        report.logging = device.logging;
     }
 
     // Booted as asked: the publisher started, and the target has the nonce it was given.
@@ -220,6 +212,7 @@ private:
     rt_publisher::HubPublisher publisher_{session_, source_};
     HubCommands commands_{publisher_};
     PublisherStatus status_{publisher_};
+    RadioStatus radio_status_{&status_, publisher_};
     usb_protocol::DispatcherConfig config_;
     std::unique_ptr<usb_protocol::Dispatcher> usb_;
     std::unique_ptr<ctl_dispatch::CtlDispatcher> radio_;
