@@ -116,9 +116,11 @@ OBDUCK_TEST(every_framing_case_decodes_back_to_its_header_and_payload) {
 
         RecordReceiver receiver;
         const auto fed = feed_stream(receiver, wire);
-        OBDUCK_CHECK_EQ(name + " records", name + " records");
-        OBDUCK_CHECK_EQ(fed.records.size(), static_cast<std::size_t>(1));
-        OBDUCK_CHECK_EQ(fed.outcomes.size(), static_cast<std::size_t>(1));
+        // The counts carry the case's name, so a failure says which case.
+        OBDUCK_CHECK_EQ(name + " records: " + std::to_string(fed.records.size()),
+                        name + " records: 1");
+        OBDUCK_CHECK_EQ(name + " outcomes: " + std::to_string(fed.outcomes.size()),
+                        name + " outcomes: 1");
 
         const ValidationResult& validation = fed.outcomes.at(0).validation;
         OBDUCK_CHECK_EQ(std::string(name) + ":" + error_name(validation.error),

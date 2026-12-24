@@ -44,8 +44,11 @@ TelemetryEvent make_event(uint32_t sequence, float value) {
 // One acquisition loop. `read_every` is how often the Console manages to collect; a large
 // value is a stalled reader and 1 is a reader that keeps up.
 struct LoopResult {
+    // Publishes the publisher took: counted, and left pending as the newest event.
     uint32_t acquisitions = 0;
     uint32_t delivered = 0;
+    // Reads that returned anything but the event published on the same tick.
+    uint32_t stale_reads = 0;
     uint32_t dropped = 0;
 };
 
@@ -53,12 +56,20 @@ LoopResult run_acquisition(TelemetryPublisher& publisher, uint32_t ticks, uint32
     LoopResult result;
     TelemetryEvent taken;
     for (uint32_t tick = 1; tick <= ticks; ++tick) {
-        // The acquisition side. It has no way to be told to wait: publish() returns void.
+        // The acquisition side. It has no way to be told to wait: publish() returns void. What
+        // it can see is whether the event was taken: counted, and pending for the reader.
+        const uint32_t published_before = publisher.published_total();
         publisher.publish(make_event(tick, static_cast<float>(tick)));
-        ++result.acquisitions;
+        if (publisher.published_total() == published_before + 1 && publisher.pending()) {
+            ++result.acquisitions;
+        }
         if (read_every != 0 && tick % read_every == 0) {
             if (publisher.take(taken)) {
                 ++result.delivered;
+                // The next event is current state: the one published on this very tick.
+                if (taken.sequence != tick) {
+                    ++result.stale_reads;
+                }
             }
         }
     }
@@ -79,6 +90,10 @@ OBDUCK_TEST(acquisition_runs_at_full_rate_whatever_the_console_reader_does) {
         TelemetryPublisher publisher;
         const LoopResult result = run_acquisition(publisher, ticks, period);
         OBDUCK_CHECK_EQ(result.acquisitions, ticks);
+        // Every read comes straight after a publish, so each finds an event, and it is that
+        // tick's: a reader is never handed the oldest of a backlog.
+        OBDUCK_CHECK_EQ(result.delivered, period == 0 ? 0u : ticks / period);
+        OBDUCK_CHECK_EQ(result.stale_reads, 0u);
         OBDUCK_CHECK_EQ(publisher.published_total(), ticks);
         OBDUCK_CHECK_EQ(publisher.delivered_total() + publisher.dropped_total() +
                             (publisher.pending() ? 1u : 0u),

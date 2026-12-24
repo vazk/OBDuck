@@ -109,9 +109,9 @@ make host-test
 | `usb_dispatcher_test` | The shared authority corpus; Hello negotiation across supported, newer-minor and unsupported-major; the full provisioning transaction including duplicate chunk, conflicting overlap, wrong target, rollback, bad digest, incomplete bundle, out of space, cable removal and duplicate commit |
 | `usb_command_test` | `ExecuteCommand` against a real `CommandTarget`: who may ask, malformed and mismatched requests, the zero-nonce `GetStatus`, zero and stale nonces refused before the cache, a captured command after a reboot, a target with no identity, the project revision, the state revision, byte-identical replays across a reconnect, `REQUEST_ID_CONFLICT`, eviction, and the dispatcher's own cache never answering one |
 | `usb_telemetry_test` | Acquisition runs at full rate whatever the reader does; the next event is current state; the publisher does not grow |
-| `usb_fuzz_test` | 200 000 hostile streams and 120 000 random payloads with zero allocations, bounded buffers, guaranteed resynchronisation, and no active-configuration mutation |
+| `usb_fuzz_test` | 200 000 hostile streams with bounded buffers and guaranteed resynchronisation; 60 000 mutations of the committed message vectors, all twenty G2 payloads up to the 2048-byte cap, each decoder accepting some, the 1024-byte chunk bound met from both sides; 8 000 mutated requests, re-framed with a valid CRC, into a dispatcher with staging, SHA-256 and a counting activator, which never activates and never changes the active configuration although commits reach the digest; zero allocations throughout |
 
-The fuzzer also builds clean under `-fsanitize=address,undefined`. That is a manual build, not
-a CTest target: see the G2 section of
+The fuzzer was last built under `-fsanitize=address,undefined` before its G2 payload and
+dispatcher fuzzes were rebuilt. That is a manual build, not a CTest target: see the G2 section of
 [`../../../rollout/MVP-PLAN-implementation-notes.md`](../../../rollout/MVP-PLAN-implementation-notes.md)
 for the exact command and for what a sanitizer job in CI would need.

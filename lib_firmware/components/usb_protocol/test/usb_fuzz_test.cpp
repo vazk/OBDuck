@@ -16,7 +16,13 @@
 //   3. The receiver's buffer never exceeds the frozen encoded limit.
 //   4. After any amount of garbage, a known-good record still parses. A parser that cannot
 //      resynchronise turns one corrupt byte into a dead link.
+//
+// The payload decoders are fuzzed from the committed message vectors, all twenty G2 payloads,
+// at lengths up to the 2048-byte payload cap. The dispatcher is fuzzed with mutated request
+// payloads re-framed with a valid CRC, so they reach the handlers, against a rig in which a
+// commit could activate: staging, SHA-256 and a counting activator are all present.
 
+#include "obduck/crypto/crypto.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_protocol/messages.hpp"
@@ -27,6 +33,7 @@
 
 #include <cstdlib>
 #include <cstddef>
+#include <cstring>
 #include <new>
 #include <string>
 #include <vector>
@@ -92,6 +99,11 @@ public:
 
     uint32_t below(uint32_t bound) {
         return static_cast<uint32_t>(next() % bound);
+    }
+
+    // A position in [0, bound). `bound` is never zero.
+    std::size_t index_below(std::size_t bound) {
+        return static_cast<std::size_t>(next() % bound);
     }
 
     uint8_t byte() {
@@ -200,6 +212,695 @@ std::vector<uint8_t> mutate(const std::vector<uint8_t>& input, Random& random) {
     }
     return output;
 }
+
+// --- payload mutation --------------------------------------------------------------------------
+
+// A payload under mutation. A fixed buffer, so mutating allocates nothing, and never longer
+// than one record carries.
+struct PayloadBuffer {
+    uint8_t bytes[MAX_PAYLOAD_SIZE] = {};
+    std::size_t length = 0;
+
+    void load(const std::vector<uint8_t>& source) {
+        length = source.size() < MAX_PAYLOAD_SIZE ? source.size() : MAX_PAYLOAD_SIZE;
+        if (length != 0) {
+            std::memcpy(bytes, source.data(), length);
+        }
+    }
+};
+
+// Bytes protobuf reads specially: field number zero, small varints, common keys, a lone
+// continuation bit, all bits set.
+const uint8_t INTERESTING_BYTES[] = {0x00, 0x01, 0x02, 0x08, 0x0a, 0x10, 0x12, 0x7f, 0x80, 0xff};
+
+// One mutation of `buffer`, chosen at random. `donor` is another seed, for the splice.
+void mutate_payload(PayloadBuffer& buffer, const std::vector<uint8_t>& donor, Random& random) {
+    uint8_t* const bytes = buffer.bytes;
+    std::size_t& length = buffer.length;
+    switch (random.below(10)) {
+        case 0: {  // flip one to eight bits
+            if (length == 0) {
+                break;
+            }
+            const uint32_t flips = 1 + random.below(8);
+            for (uint32_t index = 0; index < flips; ++index) {
+                const std::size_t position = random.index_below(length);
+                bytes[position] = static_cast<uint8_t>(bytes[position] ^ (1u << random.below(8)));
+            }
+            break;
+        }
+        case 1: {  // truncate
+            if (length != 0) {
+                length = random.index_below(length);
+            }
+            break;
+        }
+        case 2: {  // insert up to sixteen random bytes anywhere
+            std::size_t count = 1 + random.below(16);
+            if (count > MAX_PAYLOAD_SIZE - length) {
+                count = MAX_PAYLOAD_SIZE - length;
+            }
+            const std::size_t at = random.index_below(length + 1);
+            std::memmove(bytes + at + count, bytes + at, length - at);
+            for (std::size_t index = 0; index < count; ++index) {
+                bytes[at + index] = random.byte();
+            }
+            length = length + count;
+            break;
+        }
+        case 3: {  // delete a run
+            if (length == 0) {
+                break;
+            }
+            const std::size_t at = random.index_below(length);
+            const std::size_t count = 1 + random.index_below(length - at);
+            std::memmove(bytes + at, bytes + at + count, length - at - count);
+            length = length - count;
+            break;
+        }
+        case 4: {  // one byte protobuf reads specially
+            if (length != 0) {
+                bytes[random.index_below(length)] =
+                    INTERESTING_BYTES[random.index_below(sizeof(INTERESTING_BYTES))];
+            }
+            break;
+        }
+        case 5: {  // a run of itself again at the end: a field sent twice, a repeated field grown
+            if (length == 0) {
+                break;
+            }
+            const std::size_t at = random.index_below(length);
+            std::size_t count = 1 + random.index_below(length - at);
+            if (count > MAX_PAYLOAD_SIZE - length) {
+                count = MAX_PAYLOAD_SIZE - length;
+            }
+            std::memcpy(bytes + length, bytes + at, count);
+            length = length + count;
+            break;
+        }
+        case 6: {  // this payload's head and another's tail
+            const std::size_t keep = random.index_below(length + 1);
+            const std::size_t from = donor.empty() ? 0 : random.index_below(donor.size());
+            std::size_t count = donor.size() - from;
+            if (count > MAX_PAYLOAD_SIZE - keep) {
+                count = MAX_PAYLOAD_SIZE - keep;
+            }
+            if (count != 0) {
+                std::memcpy(bytes + keep, donor.data() + from, count);
+            }
+            length = keep + count;
+            break;
+        }
+        case 7: {  // noise appended, to any length up to the payload cap
+            const std::size_t target = length + random.index_below(MAX_PAYLOAD_SIZE - length + 1);
+            for (std::size_t index = length; index < target; ++index) {
+                bytes[index] = random.byte();
+            }
+            length = target;
+            break;
+        }
+        case 8: {  // a length or a value that lies by one to three
+            if (length == 0) {
+                break;
+            }
+            const std::size_t at = random.index_below(length);
+            const uint32_t delta = 1 + random.below(3);
+            bytes[at] = static_cast<uint8_t>(random.below(2) == 0 ? bytes[at] + delta
+                                                                  : bytes[at] - delta);
+            break;
+        }
+        default: {  // noise, of any length up to the payload cap
+            length = random.index_below(MAX_PAYLOAD_SIZE + 1);
+            for (std::size_t index = 0; index < length; ++index) {
+                bytes[index] = random.byte();
+            }
+            break;
+        }
+    }
+}
+
+// --- the G2 payloads ---------------------------------------------------------------------------
+
+// The nineteen G2 messages and the preamble every response begins with.
+enum class G2Payload : uint8_t {
+    HELLO_REQUEST,
+    HELLO_RESPONSE,
+    GET_STATUS_REQUEST,
+    GET_STATUS_RESPONSE,
+    BEGIN_PROVISION_REQUEST,
+    BEGIN_PROVISION_RESPONSE,
+    WRITE_PROVISION_CHUNK_REQUEST,
+    WRITE_PROVISION_CHUNK_RESPONSE,
+    GET_PROVISION_STATUS_REQUEST,
+    GET_PROVISION_STATUS_RESPONSE,
+    COMMIT_PROVISION_REQUEST,
+    COMMIT_PROVISION_RESPONSE,
+    ABORT_PROVISION_REQUEST,
+    ABORT_PROVISION_RESPONSE,
+    SUBSCRIBE_TELEMETRY_REQUEST,
+    SUBSCRIBE_TELEMETRY_RESPONSE,
+    UNSUBSCRIBE_TELEMETRY_REQUEST,
+    UNSUBSCRIBE_TELEMETRY_RESPONSE,
+    TELEMETRY_EVENT,
+    RESPONSE_PREAMBLE
+};
+
+constexpr std::size_t G2_PAYLOAD_COUNT = 20;
+
+// Indexed by G2Payload; the names are the vectors' `message` field.
+const char* const G2_PAYLOAD_NAMES[G2_PAYLOAD_COUNT] = {
+    "obduck.usb.HelloRequest",
+    "obduck.usb.HelloResponse",
+    "obduck.usb.GetStatusRequest",
+    "obduck.usb.GetStatusResponse",
+    "obduck.usb.BeginProvisionRequest",
+    "obduck.usb.BeginProvisionResponse",
+    "obduck.usb.WriteProvisionChunkRequest",
+    "obduck.usb.WriteProvisionChunkResponse",
+    "obduck.usb.GetProvisionStatusRequest",
+    "obduck.usb.GetProvisionStatusResponse",
+    "obduck.usb.CommitProvisionRequest",
+    "obduck.usb.CommitProvisionResponse",
+    "obduck.usb.AbortProvisionRequest",
+    "obduck.usb.AbortProvisionResponse",
+    "obduck.usb.SubscribeTelemetryRequest",
+    "obduck.usb.SubscribeTelemetryResponse",
+    "obduck.usb.UnsubscribeTelemetryRequest",
+    "obduck.usb.UnsubscribeTelemetryResponse",
+    "obduck.usb.TelemetryEvent",
+    "obduck.usb.ResponsePreamble",
+};
+
+std::size_t index_of(G2Payload payload) {
+    return static_cast<std::size_t>(payload);
+}
+
+struct PayloadSeed {
+    G2Payload payload = G2Payload::HELLO_REQUEST;
+    std::vector<uint8_t> bytes;
+    // A WriteProvisionChunk whose data is one byte over the 1024-byte bound.
+    bool over_chunk_bound = false;
+};
+
+bool payload_named(const std::string& message, G2Payload& payload_out) {
+    for (std::size_t index = 0; index < G2_PAYLOAD_COUNT; ++index) {
+        if (message == G2_PAYLOAD_NAMES[index]) {
+            payload_out = static_cast<G2Payload>(index);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool is_response(G2Payload payload) {
+    const std::string name = G2_PAYLOAD_NAMES[index_of(payload)];
+    const std::string suffix = "Response";
+    return name.size() > suffix.size() &&
+           name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+const uint8_t TRANSACTION_BYTES[16] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+                                       0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f};
+
+template <typename Message>
+std::vector<uint8_t> encoded(const Message& message,
+                             bool (*encoder)(const Message&, uint8_t*, std::size_t,
+                                             std::size_t&)) {
+    std::vector<uint8_t> out(MAX_PAYLOAD_SIZE, 0);
+    std::size_t length = 0;
+    if (!encoder(message, out.data(), out.size(), length)) {
+        std::abort();
+    }
+    out.resize(length);
+    return out;
+}
+
+void append_varint(std::vector<uint8_t>& out, uint64_t value) {
+    while (value >= 0x80) {
+        out.push_back(static_cast<uint8_t>(value | 0x80));
+        value = value >> 7;
+    }
+    out.push_back(static_cast<uint8_t>(value));
+}
+
+// Every case in usb_messages_v1.json, accepted, tolerated and rejected, under the message it
+// names. Any response is also a preamble: field 1 of every response is its status. And the
+// three the vectors lack: GetProvisionStatusRequest, UnsubscribeTelemetryRequest, and a
+// chunk one byte over its bound.
+std::vector<PayloadSeed> g2_payload_seeds() {
+    std::vector<PayloadSeed> seeds;
+    const JsonValue vectors = load_vector("usb_messages_v1.json");
+    const char* const groups[] = {"cases", "tolerated", "rejected"};
+    for (const char* group : groups) {
+        const JsonValue& cases = vectors.at(group);
+        for (std::size_t index = 0; index < cases.size(); ++index) {
+            const std::string message = cases.at(index).at("message").as_string();
+            const std::vector<uint8_t> bytes = hex_bytes(cases.at(index).at("encoded_hex"));
+            PayloadSeed seed;
+            seed.bytes = bytes;
+            if (message == "obduck.usb.ResponseStatus") {
+                // A status on its own: as field 1 of a response it is a preamble.
+                seed.payload = G2Payload::RESPONSE_PREAMBLE;
+                seed.bytes.assign(1, 0x0a);
+                append_varint(seed.bytes, bytes.size());
+                seed.bytes.insert(seed.bytes.end(), bytes.begin(), bytes.end());
+                seeds.push_back(seed);
+                continue;
+            }
+            if (!payload_named(message, seed.payload)) {
+                std::abort();
+            }
+            seeds.push_back(seed);
+            if (is_response(seed.payload)) {
+                seed.payload = G2Payload::RESPONSE_PREAMBLE;
+                seeds.push_back(seed);
+            }
+        }
+    }
+
+    GetProvisionStatusRequest status_request;
+    status_request.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    PayloadSeed status_seed;
+    status_seed.payload = G2Payload::GET_PROVISION_STATUS_REQUEST;
+    status_seed.bytes = encoded(status_request, encode_get_provision_status_request);
+    seeds.push_back(status_seed);
+
+    PayloadSeed unsubscribe_seed;
+    unsubscribe_seed.payload = G2Payload::UNSUBSCRIBE_TELEMETRY_REQUEST;
+    unsubscribe_seed.bytes = encoded(UnsubscribeTelemetryRequest(),
+                                     encode_unsubscribe_telemetry_request);
+    seeds.push_back(unsubscribe_seed);
+
+    // Field 3, data, 1025 bytes long, after a valid transaction ID and offset.
+    WriteProvisionChunkRequest chunk;
+    chunk.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    chunk.offset = 1024;
+    PayloadSeed over_bound;
+    over_bound.payload = G2Payload::WRITE_PROVISION_CHUNK_REQUEST;
+    over_bound.over_chunk_bound = true;
+    over_bound.bytes = encoded(chunk, encode_write_provision_chunk_request);
+    over_bound.bytes.push_back(0x1a);
+    append_varint(over_bound.bytes, MAX_PROVISION_CHUNK_BYTES + 1);
+    for (std::size_t index = 0; index <= MAX_PROVISION_CHUNK_BYTES; ++index) {
+        over_bound.bytes.push_back(static_cast<uint8_t>(index * 13 + 1));
+    }
+    seeds.push_back(over_bound);
+    return seeds;
+}
+
+struct DecodeCheck {
+    bool decoded = false;
+    bool bounds_held = true;
+    // A decoded chunk's data length.
+    std::size_t chunk_bytes = 0;
+};
+
+// The bounds are schema/usb.options' (a string's max_size less its terminator).
+bool status_within(const ResponseStatus& status) {
+    return status.human_detail.length() <= 96;
+}
+
+bool report_within(const StatusReport& report) {
+    return report.project_id.length() <= 16 && report.hub_device_id.length() <= 16 &&
+           report.boot_nonce.length() <= 16 && report.dictionary_sha256.length() <= 32 &&
+           report.fw_version.length() <= 32;
+}
+
+// Decodes `data` as `payload` and checks every bounded field of what it decoded.
+DecodeCheck decode_checked(G2Payload payload, const uint8_t* data, std::size_t length) {
+    DecodeCheck check;
+    switch (payload) {
+        case G2Payload::HELLO_REQUEST: {
+            HelloRequest message;
+            check.decoded = decode_hello_request(data, length, message);
+            check.bounds_held = message.console_version.length() <= 32;
+            break;
+        }
+        case G2Payload::HELLO_RESPONSE: {
+            HelloResponse message;
+            check.decoded = decode_hello_response(data, length, message);
+            check.bounds_held = status_within(message.status) &&
+                                message.hardware_revision.length() <= 24 &&
+                                message.firmware_version.length() <= 32 &&
+                                message.factory_wifi_mac.length() <= 6 &&
+                                message.device_id.length() <= 16 &&
+                                message.project_id.length() <= 16 &&
+                                message.pending_transaction_id.length() <= 16;
+            break;
+        }
+        case G2Payload::GET_STATUS_REQUEST: {
+            GetStatusRequest message;
+            check.decoded = decode_get_status_request(data, length, message);
+            break;
+        }
+        case G2Payload::GET_STATUS_RESPONSE: {
+            GetStatusResponse message;
+            check.decoded = decode_get_status_response(data, length, message);
+            check.bounds_held = status_within(message.status) && report_within(message.report) &&
+                                message.pending_transaction_id.length() <= 16;
+            break;
+        }
+        case G2Payload::BEGIN_PROVISION_REQUEST: {
+            BeginProvisionRequest message;
+            check.decoded = decode_begin_provision_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16 &&
+                                message.manifest.target_device_id.length() <= 16 &&
+                                message.manifest.target_hardware.length() <= 32 &&
+                                message.manifest.project_id.length() <= 16 &&
+                                message.manifest.sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::BEGIN_PROVISION_RESPONSE: {
+            BeginProvisionResponse message;
+            check.decoded = decode_begin_provision_response(data, length, message);
+            check.bounds_held =
+                status_within(message.status) && message.transaction_id.length() <= 16;
+            break;
+        }
+        case G2Payload::WRITE_PROVISION_CHUNK_REQUEST: {
+            WriteProvisionChunkRequest message;
+            check.decoded = decode_write_provision_chunk_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16 &&
+                                message.data.length() <= MAX_PROVISION_CHUNK_BYTES;
+            check.chunk_bytes = message.data.length();
+            break;
+        }
+        case G2Payload::WRITE_PROVISION_CHUNK_RESPONSE: {
+            WriteProvisionChunkResponse message;
+            check.decoded = decode_write_provision_chunk_response(data, length, message);
+            check.bounds_held = status_within(message.status);
+            break;
+        }
+        case G2Payload::GET_PROVISION_STATUS_REQUEST: {
+            GetProvisionStatusRequest message;
+            check.decoded = decode_get_provision_status_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16;
+            break;
+        }
+        case G2Payload::GET_PROVISION_STATUS_RESPONSE: {
+            GetProvisionStatusResponse message;
+            check.decoded = decode_get_provision_status_response(data, length, message);
+            check.bounds_held = status_within(message.status) &&
+                                message.transaction_id.length() <= 16 &&
+                                message.manifest_sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::COMMIT_PROVISION_REQUEST: {
+            CommitProvisionRequest message;
+            check.decoded = decode_commit_provision_request(data, length, message);
+            check.bounds_held =
+                message.transaction_id.length() <= 16 && message.sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::COMMIT_PROVISION_RESPONSE: {
+            CommitProvisionResponse message;
+            check.decoded = decode_commit_provision_response(data, length, message);
+            check.bounds_held = status_within(message.status);
+            break;
+        }
+        case G2Payload::ABORT_PROVISION_REQUEST: {
+            AbortProvisionRequest message;
+            check.decoded = decode_abort_provision_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16;
+            break;
+        }
+        case G2Payload::ABORT_PROVISION_RESPONSE: {
+            AbortProvisionResponse message;
+            check.decoded = decode_abort_provision_response(data, length, message);
+            check.bounds_held = status_within(message.status);
+            break;
+        }
+        case G2Payload::SUBSCRIBE_TELEMETRY_REQUEST: {
+            SubscribeTelemetryRequest message;
+            check.decoded = decode_subscribe_telemetry_request(data, length, message);
+            check.bounds_held = message.expected_dictionary_sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::SUBSCRIBE_TELEMETRY_RESPONSE: {
+            SubscribeTelemetryResponse message;
+            check.decoded = decode_subscribe_telemetry_response(data, length, message);
+            check.bounds_held =
+                status_within(message.status) && message.dictionary_sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::UNSUBSCRIBE_TELEMETRY_REQUEST: {
+            UnsubscribeTelemetryRequest message;
+            check.decoded = decode_unsubscribe_telemetry_request(data, length, message);
+            break;
+        }
+        case G2Payload::UNSUBSCRIBE_TELEMETRY_RESPONSE: {
+            UnsubscribeTelemetryResponse message;
+            check.decoded = decode_unsubscribe_telemetry_response(data, length, message);
+            check.bounds_held = status_within(message.status);
+            break;
+        }
+        case G2Payload::TELEMETRY_EVENT: {
+            TelemetryEvent message;
+            check.decoded = decode_telemetry_event(data, length, message);
+            check.bounds_held = message.signal_count <= MAX_TELEMETRY_SIGNALS &&
+                                message.age_count <= MAX_ACQUISITION_GROUPS &&
+                                message.dictionary_sha256.length() <= 32;
+            break;
+        }
+        case G2Payload::RESPONSE_PREAMBLE: {
+            ResponseStatus message;
+            check.decoded = decode_response_preamble(data, length, message);
+            check.bounds_held = status_within(message);
+            break;
+        }
+    }
+    return check;
+}
+
+// --- a dispatcher in which a commit could activate ----------------------------------------------
+
+constexpr std::size_t FUZZ_STAGING_CAPACITY = 4096;
+// Two chunks: one at the 1024-byte cap and a 76-byte tail. Small, because every byte of a
+// record is two CRC passes and the fuzz has a second to run in.
+constexpr std::size_t FUZZ_BUNDLE_BYTES = 1100;
+
+// A staging slot that records an access past its capacity, which MemoryStagingStore would
+// refuse without saying so.
+class WatchedStagingStore : public StagingStore {
+public:
+    std::size_t capacity() const override {
+        return FUZZ_STAGING_CAPACITY;
+    }
+
+    bool clear() override {
+        std::memset(bytes_, 0, sizeof(bytes_));
+        return true;
+    }
+
+    bool write(std::size_t offset, const uint8_t* data, std::size_t length) override {
+        if (!within(offset, length)) {
+            return false;
+        }
+        if (length != 0) {
+            std::memcpy(bytes_ + offset, data, length);
+        }
+        return true;
+    }
+
+    bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (!within(offset, length)) {
+            return false;
+        }
+        if (length != 0) {
+            std::memcpy(out, bytes_ + offset, length);
+        }
+        return true;
+    }
+
+    bool accessed_out_of_bounds() const {
+        return out_of_bounds_;
+    }
+
+private:
+    bool within(std::size_t offset, std::size_t length) const {
+        if (offset > FUZZ_STAGING_CAPACITY || length > FUZZ_STAGING_CAPACITY - offset) {
+            out_of_bounds_ = true;
+            return false;
+        }
+        return true;
+    }
+
+    uint8_t bytes_[FUZZ_STAGING_CAPACITY] = {};
+    mutable bool out_of_bounds_ = false;
+};
+
+// SHA-256, as production computes it, of what the dispatcher reads back from staging. The
+// dispatcher feeds blocks and crypto::sha256 is one-shot, so the bytes are held here.
+class StagedSha256 : public Digest {
+public:
+    void reset() override {
+        length_ = 0;
+    }
+
+    void update(const uint8_t* data, std::size_t length) override {
+        if (length > sizeof(buffer_) - length_) {
+            overflowed_ = true;
+            return;
+        }
+        std::memcpy(buffer_ + length_, data, length);
+        length_ = length_ + length;
+    }
+
+    void finish(uint8_t* out_32) override {
+        finishes_ = finishes_ + 1;
+        obduck::crypto::Sha256Digest digest = {};
+        obduck::crypto::sha256(buffer_, length_, digest);
+        std::memcpy(out_32, digest.data(), digest.size());
+    }
+
+    // How many commits got as far as the digest, the last check before the activator.
+    uint32_t finishes() const {
+        return finishes_;
+    }
+
+    bool overflowed() const {
+        return overflowed_;
+    }
+
+private:
+    uint8_t buffer_[FUZZ_STAGING_CAPACITY] = {};
+    std::size_t length_ = 0;
+    uint32_t finishes_ = 0;
+    bool overflowed_ = false;
+};
+
+// Accepts every activation, so one the fuzz should never reach changes the device as a real
+// one would, and counts them. Also counts the ones handed exactly the valid bundle, which is
+// what a fully valid commit would stage.
+class CountingActivator : public ConfigurationActivator {
+public:
+    explicit CountingActivator(const std::vector<uint8_t>& valid_bundle)
+        : valid_bundle_(valid_bundle) {
+    }
+
+    ActivationResult activate(const StagingStore& staging, std::size_t length,
+                              const BundleManifest& manifest) override {
+        (void)manifest;
+        calls = calls + 1;
+        if (length == valid_bundle_.size() && length <= sizeof(staged_) &&
+            staging.read(0, staged_, length) &&
+            std::memcmp(staged_, valid_bundle_.data(), length) == 0) {
+            calls_with_valid_bundle = calls_with_valid_bundle + 1;
+        }
+        ActivationResult result;
+        result.activated = true;
+        return result;
+    }
+
+    uint32_t calls = 0;
+    uint32_t calls_with_valid_bundle = 0;
+
+private:
+    const std::vector<uint8_t>& valid_bundle_;
+    uint8_t staged_[FUZZ_STAGING_CAPACITY] = {};
+};
+
+struct RequestSeed {
+    MessageType type = MessageType::HELLO;
+    std::vector<uint8_t> payload;
+};
+
+const MessageType G2_REQUESTS[] = {
+    MessageType::HELLO,
+    MessageType::GET_STATUS,
+    MessageType::BEGIN_PROVISION,
+    MessageType::WRITE_PROVISION_CHUNK,
+    MessageType::GET_PROVISION_STATUS,
+    MessageType::COMMIT_PROVISION,
+    MessageType::ABORT_PROVISION,
+    MessageType::SUBSCRIBE_TELEMETRY,
+    MessageType::UNSUBSCRIBE_TELEMETRY,
+};
+
+constexpr std::size_t G2_REQUEST_COUNT = sizeof(G2_REQUESTS) / sizeof(G2_REQUESTS[0]);
+
+// The type a G2 request payload travels under; false for a response, an event or the preamble.
+bool request_type_of(G2Payload payload, MessageType& type_out) {
+    switch (payload) {
+        case G2Payload::HELLO_REQUEST:
+            type_out = MessageType::HELLO;
+            return true;
+        case G2Payload::GET_STATUS_REQUEST:
+            type_out = MessageType::GET_STATUS;
+            return true;
+        case G2Payload::BEGIN_PROVISION_REQUEST:
+            type_out = MessageType::BEGIN_PROVISION;
+            return true;
+        case G2Payload::WRITE_PROVISION_CHUNK_REQUEST:
+            type_out = MessageType::WRITE_PROVISION_CHUNK;
+            return true;
+        case G2Payload::GET_PROVISION_STATUS_REQUEST:
+            type_out = MessageType::GET_PROVISION_STATUS;
+            return true;
+        case G2Payload::COMMIT_PROVISION_REQUEST:
+            type_out = MessageType::COMMIT_PROVISION;
+            return true;
+        case G2Payload::ABORT_PROVISION_REQUEST:
+            type_out = MessageType::ABORT_PROVISION;
+            return true;
+        case G2Payload::SUBSCRIBE_TELEMETRY_REQUEST:
+            type_out = MessageType::SUBSCRIBE_TELEMETRY;
+            return true;
+        case G2Payload::UNSUBSCRIBE_TELEMETRY_REQUEST:
+            type_out = MessageType::UNSUBSCRIBE_TELEMETRY;
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Its position in G2_REQUESTS, or G2_REQUEST_COUNT for any other type.
+std::size_t request_index(uint16_t type) {
+    for (std::size_t index = 0; index < G2_REQUEST_COUNT; ++index) {
+        if (static_cast<uint16_t>(G2_REQUESTS[index]) == type) {
+            return index;
+        }
+    }
+    return G2_REQUEST_COUNT;
+}
+
+// Frames a request as a decoded record, header, payload and a valid CRC, and validates it as
+// the receiver does once COBS is undone. COBS and the receiver are the record parser fuzz's
+// subject; leaving them out here halves the time per byte, which buys the dispatcher more
+// iterations.
+class RequestLink {
+public:
+    // The dispatcher's reply, and whether the record validated and reached it.
+    Dispatcher::Reply send(Dispatcher& dispatcher, const PeerContext& peer, uint16_t type,
+                           uint32_t request_id, const uint8_t* payload, std::size_t length,
+                           bool& delivered) {
+        UsbHeader header;
+        header.message_type = type;
+        header.flags = FLAG_REQUEST;
+        header.request_id = request_id;
+        header.payload_length = static_cast<uint32_t>(length);
+        write_header(header, record_);
+        if (length != 0) {
+            std::memcpy(record_ + HEADER_SIZE, payload, length);
+        }
+        const std::size_t body_length = HEADER_SIZE + length;
+        const uint16_t crc = crc16_ccitt_false(record_, body_length);
+        record_[body_length] = static_cast<uint8_t>(crc & 0xff);
+        record_[body_length + 1] = static_cast<uint8_t>(crc >> 8);
+
+        ReceiveOutcome outcome;
+        outcome.validation = validate_record(record_, body_length + CRC_SIZE);
+        delivered = outcome.validation.ok();
+        if (!delivered) {
+            return Dispatcher::Reply();
+        }
+        outcome.status = ReceiveStatus::RECORD;
+        return dispatcher.handle(outcome, peer);
+    }
+
+private:
+    uint8_t record_[MAX_DECODED_RECORD_SIZE] = {};
+};
 
 }  // namespace
 
@@ -335,150 +1036,339 @@ OBDUCK_TEST(a_known_good_record_still_parses_after_every_kind_of_garbage) {
     }
 }
 
-OBDUCK_TEST(every_bounded_payload_decoder_survives_random_bytes) {
+OBDUCK_TEST(every_g2_payload_decoder_survives_mutations_of_the_committed_vectors) {
+    const std::vector<PayloadSeed> seeds = g2_payload_seeds();
+    std::size_t seeded[G2_PAYLOAD_COUNT] = {};
+    for (const PayloadSeed& seed : seeds) {
+        seeded[index_of(seed.payload)] = seeded[index_of(seed.payload)] + 1;
+    }
+    for (std::size_t index = 0; index < G2_PAYLOAD_COUNT; ++index) {
+        const std::string name = G2_PAYLOAD_NAMES[index];
+        OBDUCK_CHECK_EQ(name + (seeded[index] > 0 ? " seeded" : " unseeded"), name + " seeded");
+    }
+
     Random random(0xA5A5C0FFEEull);
+    PayloadBuffer buffer;
     std::size_t allocations = 0;
-    std::size_t decoded_ok = 0;
+    std::size_t decoded[G2_PAYLOAD_COUNT] = {};
+    std::size_t longest = 0;
+    std::size_t chunks_at_bound = 0;
+    std::size_t over_bound_refused = 0;
+    std::size_t over_bound_decoded = 0;
     bool bounds_held = true;
 
-    for (uint32_t iteration = 0; iteration < 120000; ++iteration) {
-        uint8_t payload[MAX_PAYLOAD_SIZE];
-        const std::size_t length = random.below(300);
-        for (std::size_t index = 0; index < length; ++index) {
-            payload[index] = random.byte();
+    for (uint32_t iteration = 0; iteration < 60000; ++iteration) {
+        const PayloadSeed& seed = seeds[random.index_below(seeds.size())];
+        buffer.load(seed.bytes);
+        // One in sixteen goes in as committed, so every accept path and both sides of the chunk
+        // bound are reached exactly; the rest take one to three mutations.
+        const bool mutated = random.below(16) != 0;
+        if (mutated) {
+            const uint32_t mutations = 1 + random.below(3);
+            for (uint32_t index = 0; index < mutations; ++index) {
+                mutate_payload(buffer, seeds[random.index_below(seeds.size())].bytes, random);
+            }
+        }
+        // Mostly read as its own message; one in four as another, which is how a reply to the
+        // wrong request, or a request under the wrong type, arrives.
+        const G2Payload payload =
+            random.below(4) == 0
+                ? static_cast<G2Payload>(random.below(static_cast<uint32_t>(G2_PAYLOAD_COUNT)))
+                : seed.payload;
+        if (buffer.length > longest) {
+            longest = buffer.length;
         }
 
         AllocationGuard guard;
-        switch (random.below(8)) {
-            case 0: {
-                HelloRequest message;
-                if (decode_hello_request(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held && message.console_version.length() <= 32;
-                }
-                break;
-            }
-            case 1: {
-                HelloResponse message;
-                if (decode_hello_response(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held && message.device_id.length() <= 16 &&
-                                  message.project_id.length() <= 16 &&
-                                  message.factory_wifi_mac.length() <= 6 &&
-                                  message.status.human_detail.length() <= 96;
-                }
-                break;
-            }
-            case 2: {
-                GetStatusResponse message;
-                if (decode_get_status_response(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held &&
-                                  message.report.dictionary_sha256.length() <= 32 &&
-                                  message.report.boot_nonce.length() <= 16;
-                }
-                break;
-            }
-            case 3: {
-                BeginProvisionRequest message;
-                if (decode_begin_provision_request(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held && message.transaction_id.length() <= 16 &&
-                                  message.manifest.sha256.length() <= 32;
-                }
-                break;
-            }
-            case 4: {
-                WriteProvisionChunkRequest message;
-                if (decode_write_provision_chunk_request(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held &&
-                                  message.data.length() <= MAX_PROVISION_CHUNK_BYTES;
-                }
-                break;
-            }
-            case 5: {
-                CommitProvisionRequest message;
-                if (decode_commit_provision_request(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held && message.sha256.length() <= 32;
-                }
-                break;
-            }
-            case 6: {
-                SubscribeTelemetryRequest message;
-                if (decode_subscribe_telemetry_request(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held &&
-                                  message.expected_dictionary_sha256.length() <= 32;
-                }
-                break;
-            }
-            default: {
-                TelemetryEvent message;
-                if (decode_telemetry_event(payload, length, message)) {
-                    ++decoded_ok;
-                    bounds_held = bounds_held &&
-                                  message.signal_count <= MAX_TELEMETRY_SIGNALS &&
-                                  message.age_count <= MAX_ACQUISITION_GROUPS &&
-                                  message.dictionary_sha256.length() <= 32;
-                }
-                break;
+        const DecodeCheck check = decode_checked(payload, buffer.bytes, buffer.length);
+        allocations += guard.count();
+
+        bounds_held = bounds_held && check.bounds_held;
+        if (check.decoded) {
+            decoded[index_of(payload)] = decoded[index_of(payload)] + 1;
+            if (payload == G2Payload::WRITE_PROVISION_CHUNK_REQUEST &&
+                check.chunk_bytes == MAX_PROVISION_CHUNK_BYTES) {
+                ++chunks_at_bound;
             }
         }
-        allocations += guard.count();
+        if (seed.over_chunk_bound && !mutated && payload == seed.payload) {
+            if (check.decoded) {
+                ++over_bound_decoded;
+            } else {
+                ++over_bound_refused;
+            }
+        }
     }
 
     OBDUCK_CHECK_EQ(allocations, static_cast<std::size_t>(0));
     OBDUCK_CHECK(bounds_held);
-    // Random bytes are mostly rejected, which is correct; a handful decode because short
-    // random inputs are occasionally valid protobuf. If none ever did, this fuzzer would be
-    // measuring the rejection path only.
-    OBDUCK_CHECK(decoded_ok > 0);
+    // Every decoder's accept path ran, not only its refusals.
+    for (std::size_t index = 0; index < G2_PAYLOAD_COUNT; ++index) {
+        const std::string name = G2_PAYLOAD_NAMES[index];
+        OBDUCK_CHECK_EQ(name + (decoded[index] > 0 ? " decoded" : " never decoded"),
+                        name + " decoded");
+    }
+    // The 1024-byte chunk bound was met from both sides, and inputs reached the payload cap.
+    OBDUCK_CHECK(chunks_at_bound > 0);
+    OBDUCK_CHECK(over_bound_refused > 0);
+    OBDUCK_CHECK_EQ(over_bound_decoded, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(longest, MAX_PAYLOAD_SIZE);
 }
 
-OBDUCK_TEST(fuzzed_records_never_mutate_a_dispatchers_active_configuration) {
-    MemoryStagingStore<4096> staging;
+OBDUCK_TEST(fuzzed_requests_never_activate_a_configuration_or_change_the_active_one) {
+    // A device provisioned at revision 5, so a rollback, a wrong target and a change of
+    // project are all checks a commit could get wrong.
+    uint8_t device_id[16];
+    uint8_t project_id[16];
+    uint8_t next_project_id[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        device_id[index] = static_cast<uint8_t>(0x10 + index);
+        project_id[index] = static_cast<uint8_t>(0xa0 + index);
+        next_project_id[index] = static_cast<uint8_t>(0xb0 + index);
+    }
+    uint8_t dictionary[32];
+    for (std::size_t index = 0; index < 32; ++index) {
+        dictionary[index] = static_cast<uint8_t>(index * 7 + 3);
+    }
+
+    // The bundle the manifest names, and the bundle the chunks carry. Each byte of one is the
+    // other's XOR 0xa5, so every chunk seed differs from the valid bundle in every byte.
+    std::vector<uint8_t> valid_bundle(FUZZ_BUNDLE_BYTES);
+    std::vector<uint8_t> chunked_bundle(FUZZ_BUNDLE_BYTES);
+    for (std::size_t index = 0; index < FUZZ_BUNDLE_BYTES; ++index) {
+        valid_bundle[index] = static_cast<uint8_t>(index * 131 + (index >> 8) * 7 + 1);
+        chunked_bundle[index] = static_cast<uint8_t>(valid_bundle[index] ^ 0xa5);
+    }
+
+    WatchedStagingStore staging;
+    StagedSha256 digest;
+    CountingActivator activator(valid_bundle);
     DispatcherConfig config;
     config.origin = TransportOrigin::LOCAL_USB;
     config.device.kind = DEVICE_ROLE_HUB;
-    uint8_t device_id[16];
-    for (std::size_t index = 0; index < 16; ++index) {
-        device_id[index] = static_cast<uint8_t>(0x10 + index);
-    }
     config.device.device_id.assign(device_id, sizeof(device_id));
+    config.device.project_id.assign(project_id, sizeof(project_id));
+    config.device.project_revision = 5;
+    config.device.state_revision = 3;
+    config.device.dictionary_sha256.assign(dictionary, sizeof(dictionary));
     config.staging = &staging;
+    config.digest = &digest;
+    config.activator = &activator;
     Dispatcher dispatcher(config);
 
-    PeerContext peer;
-    peer.role = PeerRole::CONSOLE;
-    peer.transport_authenticated = true;
+    PeerContext console;
+    console.role = PeerRole::CONSOLE;
+    console.transport_authenticated = true;
 
-    Random random(0xDEADBEEF0042ull);
-    const std::vector<std::vector<uint8_t>> corpus = seed_corpus();
-    RecordReceiver receiver;
+    // What a Console sends to provision this device, valid in every field; only the staged
+    // bytes are not the ones the manifest's SHA-256 names.
+    BundleManifest manifest;
+    manifest.bundle_format_version = SUPPORTED_BUNDLE_FORMAT_VERSION;
+    manifest.target_device_id.assign(device_id, sizeof(device_id));
+    manifest.target_hardware.assign("obduck-hub");
+    manifest.project_id.assign(next_project_id, sizeof(next_project_id));
+    manifest.project_revision = 6;
+    manifest.encoded_size = FUZZ_BUNDLE_BYTES;
+    manifest.decoded_size_limit = FUZZ_STAGING_CAPACITY;
+    obduck::crypto::Sha256Digest valid_digest = {};
+    obduck::crypto::sha256(valid_bundle.data(), valid_bundle.size(), valid_digest);
+    manifest.sha256.assign(valid_digest.data(), valid_digest.size());
 
-    for (uint32_t iteration = 0; iteration < 60000; ++iteration) {
-        const std::vector<uint8_t>& seed = corpus[random.below(
-            static_cast<uint32_t>(corpus.size()))];
-        const std::vector<uint8_t> stream = mutate(seed, random);
-        for (const uint8_t byte : stream) {
-            const ReceiveOutcome outcome = receiver.push(byte);
-            if (outcome.status == ReceiveStatus::NEED_MORE) {
-                continue;
-            }
-            dispatcher.handle(outcome, peer);
+    std::vector<RequestSeed> seeds;
+    HelloRequest hello;
+    hello.console_protocol_major = PROTOCOL_MAJOR;
+    hello.console_version.assign("fuzz");
+    const std::size_t seed_hello = seeds.size();
+    seeds.push_back({MessageType::HELLO, encoded(hello, encode_hello_request)});
+    seeds.push_back(
+        {MessageType::GET_STATUS, encoded(GetStatusRequest(), encode_get_status_request)});
+
+    BeginProvisionRequest begin;
+    begin.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    begin.has_manifest = true;
+    begin.manifest = manifest;
+    begin.replace_pending = true;
+    const std::size_t seed_begin = seeds.size();
+    seeds.push_back(
+        {MessageType::BEGIN_PROVISION, encoded(begin, encode_begin_provision_request)});
+
+    const std::size_t seed_first_chunk = seeds.size();
+    for (std::size_t offset = 0; offset < FUZZ_BUNDLE_BYTES;
+         offset += MAX_PROVISION_CHUNK_BYTES) {
+        WriteProvisionChunkRequest chunk;
+        chunk.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+        chunk.offset = static_cast<uint32_t>(offset);
+        const std::size_t left = FUZZ_BUNDLE_BYTES - offset;
+        chunk.data.assign(chunked_bundle.data() + offset,
+                          left < MAX_PROVISION_CHUNK_BYTES ? left : MAX_PROVISION_CHUNK_BYTES);
+        seeds.push_back({MessageType::WRITE_PROVISION_CHUNK,
+                         encoded(chunk, encode_write_provision_chunk_request)});
+    }
+    const std::size_t chunk_count = seeds.size() - seed_first_chunk;
+
+    GetProvisionStatusRequest status;
+    status.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    seeds.push_back({MessageType::GET_PROVISION_STATUS,
+                     encoded(status, encode_get_provision_status_request)});
+
+    CommitProvisionRequest commit;
+    commit.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    commit.sha256 = manifest.sha256;
+    commit.encoded_size = FUZZ_BUNDLE_BYTES;
+    const std::size_t seed_commit = seeds.size();
+    seeds.push_back(
+        {MessageType::COMMIT_PROVISION, encoded(commit, encode_commit_provision_request)});
+
+    AbortProvisionRequest abort_request;
+    abort_request.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    const std::size_t seed_abort = seeds.size();
+    seeds.push_back({MessageType::ABORT_PROVISION,
+                     encoded(abort_request, encode_abort_provision_request)});
+
+    SubscribeTelemetryRequest subscribe;
+    subscribe.requested_hz = 20;
+    subscribe.expected_dictionary_sha256.assign(dictionary, sizeof(dictionary));
+    seeds.push_back({MessageType::SUBSCRIBE_TELEMETRY,
+                     encoded(subscribe, encode_subscribe_telemetry_request)});
+    seeds.push_back({MessageType::UNSUBSCRIBE_TELEMETRY,
+                     encoded(UnsubscribeTelemetryRequest(), encode_unsubscribe_telemetry_request)});
+
+    // And every request in the committed message vectors, under its own type.
+    for (const PayloadSeed& vector_seed : g2_payload_seeds()) {
+        MessageType type = MessageType::HELLO;
+        if (request_type_of(vector_seed.payload, type)) {
+            seeds.push_back({type, vector_seed.bytes});
         }
     }
 
-    // No fuzzed input can activate a configuration: commit is the only path that does, and
-    // it requires a complete staged bundle whose digest matches a manifest the same stream
-    // supplied. Random bytes do not produce that.
-    OBDUCK_CHECK_EQ(static_cast<uint64_t>(dispatcher.device().project_revision),
-                    static_cast<uint64_t>(0));
-    OBDUCK_CHECK(dispatcher.device().project_id.empty());
-    OBDUCK_CHECK_EQ(static_cast<uint64_t>(dispatcher.device().state_revision),
-                    static_cast<uint64_t>(0));
+    // The transaction, from a clean slot to its commit, that the fuzz keeps replaying between
+    // mutated requests. Abort first, so the Begin opens at offset zero rather than resuming.
+    std::vector<std::size_t> script = {seed_abort, seed_begin};
+    for (std::size_t index = 0; index < chunk_count; ++index) {
+        script.push_back(seed_first_chunk + index);
+    }
+    script.push_back(seed_commit);
+
+    RequestLink link;
+    PayloadBuffer buffer;
+    uint32_t request_id = 0;
+    bool delivered = false;
+
+    // Hello, then the valid transaction, as the Console opens one.
+    for (const std::size_t seed_index : {seed_hello, seed_begin}) {
+        const RequestSeed& seed = seeds[seed_index];
+        request_id = request_id + 1;
+        link.send(dispatcher, console, static_cast<uint16_t>(seed.type), request_id,
+                  seed.payload.data(), seed.payload.size(), delivered);
+    }
+    OBDUCK_CHECK(dispatcher.hello_completed());
+    OBDUCK_CHECK(dispatcher.staging_active());
+
+    // No fully valid commit is fed, by construction. The activator is reached only by a commit
+    // whose staged bytes hash, under SHA-256, to its manifest's digest. The digests in the
+    // corpus are valid_bundle's and the vectors' made-up byte patterns. valid_bundle is not in
+    // the corpus: every chunk seed is part of chunked_bundle, which differs from it in every
+    // byte, and no mutation here rewrites more than a few bytes except with noise. So staging
+    // valid_bundle is out of reach, and any other match is a SHA-256 preimage. The activator
+    // also counts calls handed exactly valid_bundle, so a failure says which of the two it was.
+    Random random(0xDEADBEEF0042ull);
+    std::size_t script_step = 0;
+    std::size_t allocations = 0;
+    std::size_t undelivered = 0;
+    std::size_t accepted[G2_REQUEST_COUNT] = {};
+    bool offset_within_capacity = true;
+
+    for (uint32_t iteration = 0; iteration < 8000; ++iteration) {
+        // Half the records are the script's next step, mostly as built; half are any seed,
+        // mostly mutated.
+        const RequestSeed* seed = nullptr;
+        bool mutated = true;
+        if (random.below(2) == 0) {
+            seed = &seeds[script[script_step]];
+            script_step = (script_step + 1) % script.size();
+            mutated = random.below(4) == 0;
+        } else {
+            seed = &seeds[random.index_below(seeds.size())];
+            mutated = random.below(8) != 0;
+        }
+        buffer.load(seed->payload);
+        uint16_t type = static_cast<uint16_t>(seed->type);
+        if (mutated) {
+            const uint32_t mutations = 1 + random.below(3);
+            for (uint32_t index = 0; index < mutations; ++index) {
+                mutate_payload(buffer, seeds[random.index_below(seeds.size())].payload, random);
+            }
+            // Now and then under another request's type.
+            if (random.below(8) == 0) {
+                type = static_cast<uint16_t>(G2_REQUESTS[random.index_below(G2_REQUEST_COUNT)]);
+            }
+        }
+        // A fresh request ID, or now and then the previous one again, which the idempotency
+        // cache answers or refuses as a conflict.
+        const bool fresh = random.below(16) != 0;
+        if (fresh) {
+            request_id = request_id + 1;
+        }
+
+        AllocationGuard guard;
+        // A reconnect now and then: the transaction survives it and Hello is needed again.
+        if (random.below(2000) == 0) {
+            dispatcher.connection_reset();
+            const RequestSeed& again = seeds[seed_hello];
+            request_id = request_id + 1;
+            link.send(dispatcher, console, static_cast<uint16_t>(again.type), request_id,
+                      again.payload.data(), again.payload.size(), delivered);
+            request_id = request_id + 1;
+        }
+        const Dispatcher::Reply reply = link.send(dispatcher, console, type, request_id,
+                                                  buffer.bytes, buffer.length, delivered);
+        allocations += guard.count();
+
+        if (!delivered) {
+            ++undelivered;
+        }
+        const std::size_t index = request_index(type);
+        if (fresh && index < G2_REQUEST_COUNT && reply.has_record &&
+            reply.status == static_cast<uint32_t>(StatusCode::OK)) {
+            accepted[index] = accepted[index] + 1;
+        }
+        if (dispatcher.staged_next_offset() > staging.capacity()) {
+            offset_within_capacity = false;
+        }
+    }
+
+    OBDUCK_CHECK_EQ(allocations, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(undelivered, static_cast<std::size_t>(0));
+    if (activator.calls != 0) {
+        obduck::test::report_failure(
+            __FILE__, __LINE__,
+            "the activator ran " + std::to_string(activator.calls) + " times, " +
+                std::to_string(activator.calls_with_valid_bundle) +
+                " of them on the valid bundle; no commit fed here is fully valid");
+    }
+    // The active configuration is the one the device booted with.
+    const DeviceState& device = dispatcher.device();
+    OBDUCK_CHECK_EQ(device.project_revision, 5u);
+    OBDUCK_CHECK(device.project_id.equals(config.device.project_id));
+    OBDUCK_CHECK(device.device_id.equals(config.device.device_id));
+    OBDUCK_CHECK_EQ(device.state_revision, 3u);
+    OBDUCK_CHECK(!device.storage_fault);
+    // Staging stayed inside its slot.
+    OBDUCK_CHECK(!staging.accessed_out_of_bounds());
+    OBDUCK_CHECK(offset_within_capacity);
+    OBDUCK_CHECK(!digest.overflowed());
+    // And the fuzz could have failed: commits got as far as the digest, the last check before
+    // the activator, and every handler accepted something.
+    OBDUCK_CHECK(digest.finishes() > 100u);
+    for (std::size_t index = 0; index < G2_REQUEST_COUNT; ++index) {
+        // A commit is never accepted here; reaching the digest is how far it can get.
+        if (G2_REQUESTS[index] == MessageType::COMMIT_PROVISION) {
+            continue;
+        }
+        const std::string name = "type " + std::to_string(static_cast<int>(G2_REQUESTS[index]));
+        OBDUCK_CHECK_EQ(name + (accepted[index] > 0 ? " accepted" : " never accepted"),
+                        name + " accepted");
+    }
 }
 
 OBDUCK_TEST(a_gauge_flooding_a_radio_dispatcher_changes_nothing) {

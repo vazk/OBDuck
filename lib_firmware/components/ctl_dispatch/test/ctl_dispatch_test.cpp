@@ -17,8 +17,10 @@
 #include "obduck_test.hpp"
 
 #include "control.pb.h"
+#include "pb_common.h"
 #include "pb_decode.h"
 #include "pb_encode.h"
+#include "usb.pb.h"
 
 #include <array>
 #include <cstdlib>
@@ -37,6 +39,7 @@ using obduck::ctl_dispatch::CommandAnswer;
 using obduck::ctl_dispatch::CtlClient;
 using obduck::ctl_dispatch::CtlDispatcher;
 using obduck::ctl_dispatch::DetailCode;
+using obduck::ctl_dispatch::DispatchCounters;
 using obduck::ctl_dispatch::ECHO_BUCKET_TOKENS;
 using obduck::ctl_dispatch::ECHO_REFILL_US;
 using obduck::ctl_dispatch::StatusProvider;
@@ -808,6 +811,236 @@ OBDUCK_TEST(a_critical_mutation_is_refused_like_any_other) {
     OBDUCK_CHECK(is_result(ask(hub.dispatcher, command_envelope(command, true), true),
                            obduck_ctl_StatusCode_STATUS_CODE_PERMISSION_DENIED,
                            DetailCode::LOCAL_USB_ONLY));
+}
+
+// --- The local-only surfaces (G2 item 7) -------------------------------------------------------
+//
+// docs/17-mvp-usb-protocol.md § Local-only safety surfaces: SetCanMode and SetDiagnosticPoller
+// are accepted only on the Hub's directly attached USB, and "there is no radio message that
+// tunnels or aliases them". This is the radio dispatcher production runs, so each way such a
+// request could arrive over the radio is refused here: under its USB type number used as a ctl
+// type, as a command number control.proto does not have, and as a command added to
+// control.proto, which the last test turns into a failure that names the rule.
+
+namespace {
+
+constexpr uint32_t USB_SET_CAN_MODE = obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_SET_CAN_MODE;
+constexpr uint32_t USB_SET_DIAGNOSTIC_POLLER =
+    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_SET_DIAGNOSTIC_POLLER;
+
+constexpr uint32_t WIRE_VARINT = 0;
+constexpr uint32_t WIRE_LENGTH_DELIMITED = 2;
+
+void append_varint(std::vector<uint8_t>& out, uint64_t value) {
+    while (value >= 0x80) {
+        out.push_back(static_cast<uint8_t>(value | 0x80));
+        value = value >> 7;
+    }
+    out.push_back(static_cast<uint8_t>(value));
+}
+
+void append_key(std::vector<uint8_t>& out, uint32_t field_number, uint32_t wire_type) {
+    append_varint(out, (static_cast<uint64_t>(field_number) << 3) | wire_type);
+}
+
+// usb.proto registers both type numbers and defines neither payload, so these are the shapes a
+// sender would plausibly use: the unrestricted CAN mode, and a poller switched on for two PIDs
+// at 10 Hz.
+std::vector<uint8_t> can_mode_body() {
+    std::vector<uint8_t> body;
+    append_key(body, 1, WIRE_VARINT);
+    append_varint(body, obduck_ctl_CanMode_CAN_MODE_UNRESTRICTED);
+    return body;
+}
+
+std::vector<uint8_t> poller_body() {
+    std::vector<uint8_t> body;
+    append_key(body, 1, WIRE_VARINT);
+    append_varint(body, 1);
+    append_key(body, 2, WIRE_LENGTH_DELIMITED);
+    append_varint(body, 2);
+    body.push_back(0x0c);
+    body.push_back(0x0d);
+    append_key(body, 3, WIRE_VARINT);
+    append_varint(body, 10);
+    return body;
+}
+
+// What a local-only type might carry over the radio: its own plausible payload, or a complete
+// CommandRequest that the Hub would answer, or refuse, had it arrived as COMMAND_REQUEST.
+std::vector<std::vector<uint8_t>> local_only_bodies() {
+    return {can_mode_body(),
+            poller_body(),
+            encode_message(obduck_ctl_CommandRequest_fields, get_status_with(ZERO_BOOT_NONCE)),
+            encode_message(obduck_ctl_CommandRequest_fields,
+                           command_with(obduck_ctl_CommandRequest_set_streaming_tag)),
+            std::vector<uint8_t>()};
+}
+
+// A CommandRequest valid in every field but its command: field `field_number`, which
+// control.proto does not have, carrying `value` under `wire_type`.
+std::vector<uint8_t> command_with_unknown_field(uint32_t field_number, uint32_t wire_type,
+                                                const std::vector<uint8_t>& value,
+                                                const BootNonce& nonce, uint32_t request_id) {
+    obduck_ctl_CommandRequest command = get_status_with(nonce);
+    command.which_command = 0;
+    command.request_id = request_id;
+    std::vector<uint8_t> body = encode_message(obduck_ctl_CommandRequest_fields, command);
+    append_key(body, field_number, wire_type);
+    if (wire_type == WIRE_LENGTH_DELIMITED) {
+        append_varint(body, value.size());
+    }
+    body.insert(body.end(), value.begin(), value.end());
+    return body;
+}
+
+uint32_t command_results_total(const DispatchCounters& counters) {
+    uint32_t total = 0;
+    for (const uint32_t count : counters.command_results) {
+        total = total + count;
+    }
+    return total;
+}
+
+// Sends every local-only type with every body, critical and not, and expects each closed by
+// its type alone. Returns the first that was not, described, or nothing; `sent` counts each.
+std::string send_local_only_types(CtlDispatcher& dispatcher, uint32_t& sent) {
+    const uint32_t types[] = {USB_SET_CAN_MODE, USB_SET_DIAGNOSTIC_POLLER};
+    const std::vector<std::vector<uint8_t>> bodies = local_only_bodies();
+    std::string first_failure;
+    sent = 0;
+    for (const uint32_t type : types) {
+        for (std::size_t body = 0; body < bodies.size(); ++body) {
+            const bool closed = ask(dispatcher, envelope(type, false, bodies[body]), false)
+                                    .closed_with(CloseCode::UNSUPPORTED);
+            const bool closed_critical =
+                ask(dispatcher, envelope(type, true, bodies[body]), true)
+                    .closed_with(CloseCode::UNSUPPORTED_CRITICAL);
+            if (first_failure.empty() && !(closed && closed_critical)) {
+                first_failure = "type " + std::to_string(type) + ", body " +
+                                std::to_string(body) + (closed ? ", critical" : "") +
+                                " was not closed by its type";
+            }
+            sent = sent + 1;
+        }
+    }
+    return first_failure;
+}
+
+}  // namespace
+
+OBDUCK_TEST(the_usb_can_mode_and_poller_types_close_unsupported_on_the_hub_and_act_on_nothing) {
+    Hub hub;
+    uint32_t sent = 0;
+    OBDUCK_CHECK_EQ(send_local_only_types(hub.dispatcher, sent), std::string());
+
+    // Closed on the type alone: no body decoded, nothing answered, no echo token spent.
+    const DispatchCounters counters = hub.dispatcher.counters();
+    OBDUCK_CHECK_EQ(counters.unsupported, sent);
+    OBDUCK_CHECK_EQ(counters.unsupported_critical, sent);
+    OBDUCK_CHECK_EQ(counters.malformed, 0u);
+    OBDUCK_CHECK_EQ(counters.status_reports, 0u);
+    OBDUCK_CHECK_EQ(command_results_total(counters), 0u);
+    OBDUCK_CHECK_EQ(counters.echoes, 0u);
+    // Nothing reached the Hub: no status read, nothing recorded, no state changed.
+    OBDUCK_CHECK_EQ(hub.state.fills, 0);
+    OBDUCK_CHECK_EQ(hub.target.cached_entry_count(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK(hub.state.streaming);
+    OBDUCK_CHECK_EQ(hub.state.state_revision, 7u);
+    const std::vector<uint8_t> payload = pattern(8, 10);
+    for (uint32_t index = 0; index < ECHO_BUCKET_TOKENS; ++index) {
+        OBDUCK_CHECK(ask(hub.dispatcher, echo_envelope(index, payload)).responded());
+    }
+    OBDUCK_CHECK(
+        ask(hub.dispatcher, echo_envelope(10, payload)).closed_with(CloseCode::RATE_LIMITED));
+    // The same Hub still answers a GetStatus with the state it had.
+    OBDUCK_CHECK(reports_this_boot(
+        ask(hub.dispatcher, command_envelope(get_status_with(ZERO_BOOT_NONCE)))));
+}
+
+OBDUCK_TEST(the_usb_can_mode_and_poller_types_close_unsupported_on_a_gauge) {
+    CtlDispatcher gauge;
+    uint32_t sent = 0;
+    OBDUCK_CHECK_EQ(send_local_only_types(gauge, sent), std::string());
+    const DispatchCounters counters = gauge.counters();
+    OBDUCK_CHECK_EQ(counters.unsupported, sent);
+    OBDUCK_CHECK_EQ(counters.unsupported_critical, sent);
+    OBDUCK_CHECK_EQ(counters.malformed, 0u);
+    OBDUCK_CHECK_EQ(counters.echoes, 0u);
+    const std::vector<uint8_t> payload = pattern(16, 11);
+    OBDUCK_CHECK(echoed(ask(gauge, echo_envelope(5, payload)), 5, payload));
+}
+
+OBDUCK_TEST(a_command_number_control_proto_lacks_is_unsupported_whatever_it_carries) {
+    Hub hub;
+    // A CAN mode as a submessage and as a bare varint, and a poller, under command numbers past
+    // the seven: each decodes with the oneof unset, which is refused, never treated as nothing
+    // to do. The nonce does not matter, because the command is refused before it is read.
+    struct Carried {
+        uint32_t wire_type;
+        std::vector<uint8_t> value;
+    };
+    std::vector<uint8_t> bare_mode;
+    append_varint(bare_mode, obduck_ctl_CanMode_CAN_MODE_UNRESTRICTED);
+    const Carried carried[] = {{WIRE_LENGTH_DELIMITED, can_mode_body()},
+                               {WIRE_LENGTH_DELIMITED, poller_body()},
+                               {WIRE_VARINT, bare_mode}};
+    const BootNonce nonces[] = {BOOT_NONCE, ZERO_BOOT_NONCE, OLD_BOOT_NONCE};
+    const bool criticals[] = {false, true};
+
+    uint32_t request_id = REQUEST_ID;
+    uint32_t sent = 0;
+    for (uint32_t field_number = 17; field_number <= 20; ++field_number) {
+        for (const Carried& entry : carried) {
+            for (const BootNonce& nonce : nonces) {
+                for (const bool critical : criticals) {
+                    const std::vector<uint8_t> body = command_with_unknown_field(
+                        field_number, entry.wire_type, entry.value, nonce, request_id);
+                    const Answer answer =
+                        ask(hub.dispatcher, envelope(COMMAND_REQUEST, critical, body), critical);
+                    OBDUCK_CHECK(is_result(answer, obduck_ctl_StatusCode_STATUS_CODE_UNSUPPORTED,
+                                           DetailCode::UNKNOWN_MESSAGE_TYPE, request_id));
+                    request_id = request_id + 1;
+                    sent = sent + 1;
+                }
+            }
+        }
+    }
+    const DispatchCounters counters = hub.dispatcher.counters();
+    OBDUCK_CHECK_EQ(counters.results_with(obduck_ctl_StatusCode_STATUS_CODE_UNSUPPORTED), sent);
+    OBDUCK_CHECK_EQ(command_results_total(counters), sent);
+    OBDUCK_CHECK_EQ(counters.status_reports, 0u);
+    OBDUCK_CHECK_EQ(counters.malformed, 0u);
+    OBDUCK_CHECK_EQ(hub.state.fills, 0);
+    OBDUCK_CHECK_EQ(hub.target.cached_entry_count(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK(hub.state.streaming);
+}
+
+OBDUCK_TEST(command_request_holds_exactly_its_four_fields_and_seven_commands) {
+    // Read from the descriptor nanopb decodes with, so what is pinned is what the radio parses.
+    std::string fields;
+    std::string commands;
+    pb_field_iter_t field;
+    const obduck_ctl_CommandRequest command = obduck_ctl_CommandRequest_init_zero;
+    if (pb_field_iter_begin_const(&field, obduck_ctl_CommandRequest_fields, &command)) {
+        do {
+            std::string& list = PB_HTYPE(field.type) == PB_HTYPE_ONEOF ? commands : fields;
+            list += (list.empty() ? "" : " ") + std::to_string(field.tag);
+        } while (pb_field_iter_next(&field));
+    }
+    if (fields != "1 2 3 4" || commands != "10 11 12 13 14 15 16") {
+        obduck::test::report_failure(
+            __FILE__, __LINE__,
+            "control.proto's CommandRequest now has fields [" + fields + "] and commands [" +
+                commands +
+                "], where this test expects [1 2 3 4] and [10 11 12 13 14 15 16]. Every "
+                "CommandRequest can arrive over the radio, through ctl_dispatch. docs/17 "
+                "§ Local-only safety surfaces: SetCanMode and SetDiagnosticPoller are accepted "
+                "only on the Hub's USB, and there is no radio message that tunnels or aliases "
+                "them. Decide how the radio treats the new field or command (D-048) before "
+                "changing this list, MUTATIONS above, and the permission switch in "
+                "ctl_dispatch/src/dispatcher.cpp together.");
+    }
 }
 
 // --- The client --------------------------------------------------------------------------------

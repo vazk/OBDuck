@@ -17,6 +17,7 @@
 #include "usb.pb.h"
 
 #include <cstring>
+#include <type_traits>
 
 namespace obduck {
 namespace usb_protocol {
@@ -43,6 +44,17 @@ static_assert(sizeof(obduck_ctl_StartLogCommand::label) == LogLabel::MAX_CHARS +
               "control.options StartLogCommand.label and LogLabel must agree");
 
 // --- generic plumbing ----------------------------------------------------------------------
+
+// The number an enum field arrived with. nanopb stores whatever number the wire carried, and in
+// C++ loading a number outside a C enum's range through the enum type is undefined behaviour,
+// so the field is read as the integer its storage holds.
+template <typename Enum>
+uint32_t enum_number(const Enum& field) {
+    typename std::underlying_type<Enum>::type number = 0;
+    static_assert(sizeof(number) == sizeof(field), "an enum is stored as its underlying type");
+    std::memcpy(&number, &field, sizeof(number));
+    return static_cast<uint32_t>(number);
+}
 
 template <typename Generated>
 bool encode_generated(const pb_msgdesc_t* fields, const Generated& message, uint8_t* out,
@@ -114,7 +126,7 @@ bool status_to_generated(obduck_usb_ResponseStatus& out, const ResponseStatus& i
 }
 
 bool status_from_generated(ResponseStatus& out, const obduck_usb_ResponseStatus& in) {
-    out.status = static_cast<uint32_t>(in.status);
+    out.status = enum_number(in.status);
     out.detail_code = in.detail_code;
     return string_from_generated(out.human_detail, in.human_detail);
 }
@@ -177,7 +189,7 @@ bool report_from_generated(StatusReport& out, const obduck_ctl_StatusReport& in)
     }
     out.project_revision = in.project_revision;
     out.state_revision = in.state_revision;
-    out.can_mode = static_cast<uint32_t>(in.can_mode);
+    out.can_mode = enum_number(in.can_mode);
     out.streaming = in.streaming;
     out.logging = in.logging;
     out.storage_fault = in.storage_fault;
@@ -316,7 +328,7 @@ bool decode_hello_response(const uint8_t* data, std::size_t length, HelloRespons
         return false;
     }
     OBDUCK_RESPONSE_STATUS_FROM(message_out, generated);
-    message_out.device_kind = static_cast<uint32_t>(generated.device_kind);
+    message_out.device_kind = enum_number(generated.device_kind);
     if (!string_from_generated(message_out.hardware_revision, generated.hardware_revision) ||
         !string_from_generated(message_out.firmware_version, generated.firmware_version) ||
         !bytes_from_generated(message_out.factory_wifi_mac, generated.factory_wifi_mac) ||
@@ -330,7 +342,7 @@ bool decode_hello_response(const uint8_t* data, std::size_t length, HelloRespons
     if (generated.has_supported) {
         range_from_generated(message_out.supported, generated.supported);
     }
-    message_out.provisioning_state = static_cast<uint32_t>(generated.provisioning_state);
+    message_out.provisioning_state = enum_number(generated.provisioning_state);
     message_out.project_revision = generated.project_revision;
     message_out.has_limits = generated.has_limits;
     if (generated.has_limits) {
@@ -390,7 +402,7 @@ bool decode_get_status_response(const uint8_t* data, std::size_t length,
     }
     message_out.telemetry_subscription_active = generated.telemetry_subscription_active;
     message_out.log_read_session_active = generated.log_read_session_active;
-    message_out.provisioning_state = static_cast<uint32_t>(generated.provisioning_state);
+    message_out.provisioning_state = enum_number(generated.provisioning_state);
     return bytes_from_generated(message_out.pending_transaction_id,
                                 generated.pending_transaction_id);
 }
@@ -856,7 +868,7 @@ bool result_to_generated(obduck_ctl_CommandResult& out, const CommandResult& in)
 
 bool result_from_generated(CommandResult& out, const obduck_ctl_CommandResult& in) {
     out.request_id = in.request_id;
-    out.status = static_cast<uint32_t>(in.status);
+    out.status = enum_number(in.status);
     out.detail_code = in.detail_code;
     out.state_revision = in.state_revision;
     return string_from_generated(out.human_detail, in.human_detail);
@@ -950,7 +962,7 @@ bool decode_command_request(const uint8_t* data, std::size_t length,
             break;
         case obduck_ctl_CommandRequest_add_log_marker_tag:
             message_out.kind = CommandKind::ADD_LOG_MARKER;
-            message_out.marker_kind = static_cast<uint32_t>(generated.command.add_log_marker.kind);
+            message_out.marker_kind = enum_number(generated.command.add_log_marker.kind);
             break;
         case obduck_ctl_CommandRequest_get_log_status_tag:
             message_out.kind = CommandKind::GET_LOG_STATUS;
