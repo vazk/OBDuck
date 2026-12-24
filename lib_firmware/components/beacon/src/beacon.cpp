@@ -187,11 +187,9 @@ ProjectBeaconVerdict evaluate_project_beacon(const ProjectExpectation& expectati
         return ProjectBeaconVerdict::STALE_REVISION;
     }
 
-    // "A higher revision or unexpected dictionary hash marks the Gauge out of sync and
+    // A higher revision is the same Hub after a roster change, such as another Gauge added,
+    // and joins (D-084). "An unexpected dictionary hash marks the Gauge out of sync and
     // requests reprovisioning rather than rendering data under the wrong contract."
-    if (beacon.project_revision > expectation.project_revision) {
-        return ProjectBeaconVerdict::OUT_OF_SYNC;
-    }
     if (!equal_bytes(beacon.signal_dictionary_sha256.data(),
                      expectation.signal_dictionary_sha256.data(), DICTIONARY_HASH_BYTES)) {
         return ProjectBeaconVerdict::OUT_OF_SYNC;

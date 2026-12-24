@@ -2845,6 +2845,59 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## G2's exchange corpus for items 4 to 6 — 2026-12-23
+
+`schema/testvectors/usb_exchanges_v1.json` is the shared request-and-response corpus for G2's items
+4 to 6. Until now the two endpoints shared only payload bytes. An agent wrote it from docs/17 and
+the schema alone and read no endpoint code. One grep line of these notes showed it how the firmware
+answers an overlap; it left that status open.
+- **Size:** 18 scenarios and 155 steps against one Hub. Revision 7 is active at the start of each.
+  - Item 4: 6 scenarios, 21 steps: Hello supported, newer minor and unsupported major; GetStatus;
+    an identical and a conflicting duplicate on the per-connection cache, which is gone after a
+    reconnect.
+  - Item 5: 10 scenarios, 110 steps: the transaction, resume, duplicate chunk, overlap, wrong
+    target, rollback, bad SHA-256, size above the limit, power loss before commit, duplicate
+    commit, abort.
+  - Item 6: 2 scenarios, 24 steps: subscribe and unsubscribe, and TelemetryEvent bounds,
+    including a ninth age.
+- **Real data.** The bundles are real `ProvisioningBundle`s with the committed dictionary, encoded
+  by protoc. The revision-8 bundle is 2070 bytes, three chunks. Digests are computed with hashlib.
+- **Console roles.** Each step gives the Console a role: sends, may send, retries, must not send,
+  built by the runner, or setup. With each role it gives what docs/17 asks of the Console.
+- **Answers either way.** Where docs/17 says the device MAY answer a retry from its cache, a step
+  accepts the recorded answer or a fresh one.
+- **Two readings,** marked `rests_on` on the steps that use them:
+  - R1: a refused chunk or commit leaves staging as it was.
+  - R2: a subscription ends with its connection.
+- **Self-check.** `tools/tests/test_exchange_vector.py` re-encodes every payload, answer and bundle,
+  recomputes the digests, and replays each scenario through a device model written from docs/17.
+  The model refuses to answer wherever the documents leave an outcome open, so no step can rest on
+  one. Six injected edits each failed it.
+
+**What docs/17 leaves open,** so the corpus leaves out:
+- the status of almost every provisioning refusal (wrong target, rollback, unknown format, size
+  above the limit, busy, overlap, non-contiguous chunk, short or mismatched commit) and of
+  subscribing with another dictionary;
+- most detail codes. The registry exists only in `usb_authority_v1.json`; the documents fix only
+  `WRONG_TARGET`, `ROLLBACK_REVISION` and `UNSUPPORTED_BUNDLE_FORMAT`;
+- which fields a refusal fills;
+- the per-connection cache's size, whether it records refusals, and whether an ID reused under
+  another type conflicts;
+- Abort and GetProvisionStatus for a transaction not staged;
+- the device's Hello-first rule beyond `ExecuteCommand`, and a second Hello;
+- resume after a lost chunk answer;
+- what `decoded_size_limit` means;
+- subscribing while subscribed, and a rate of 0;
+- a different transaction committed at the active revision;
+- whether the Console checks for a rollback itself.
+
+**Contradictions it found:**
+- `usb_authority_v1.json` marks the telemetry messages `hub_only`, while D-069's Bridge serves them.
+- docs/17 says the per-connection cache is keyed by payload. That would make a conflicting payload
+  undetectable. The code keys on request ID and type and compares a fingerprint.
+- docs/17 § Version behavior names what stays stable across majors but not HelloResponse's
+  `status` and `supported`, which the unsupported-major answer needs. `usb.proto` says so.
+
 ## G2's audit round: the radio boundary, every payload fuzzed — 2026-12-23
 
 Two agents, one per endpoint, under the reduced testing rules. Both fixed a real bug of the same

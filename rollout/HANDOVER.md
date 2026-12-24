@@ -74,7 +74,12 @@ Date of this record: 2026-12-23. `main` is at `ea9caa5` or later, and nothing is
   and from step 2 on the preamble and the `CommandResult` agree. The radio's `CommandResult`
   uses docs/17's registries, and docs/14 now has the table. Found while writing class 9.
 
-**The next decision is D-084.**
+- **D-084:** step 5's four open points. The Console assigns a Gauge's address from `0x20`. A
+  stale group blanks every member. A Gauge joins a Hub whose revision is not lower than its own,
+  which reverses docs/14's out-of-sync rule for a higher revision. The Console's `sender_id` is a
+  random Console ID in the project file. The code is WP4's.
+
+**The next decision is D-085.**
 
 ## Nothing is in flight
 
@@ -193,11 +198,15 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
 
    **G2's exit.** An audit on 2026-12-23 listed what was missing. Its round closed every item
    but one (`ea9caa5`, `4bd4561`):
-   - **Left: shared exchange vectors for items 4 to 6**, run by both endpoints. Today both share
-     only the payload bytes. The Console has no test for most of item 5's failures (duplicate
-     chunk, overlap, wrong target, rollback, bad SHA-256, out of space, duplicate commit), nor
-     for `REQUEST_ID_CONFLICT` or unsubscribe. Write the corpus from docs/17 first, as class 9
-     was written.
+   - **Left: the endpoints' runners for the exchange corpus.** The corpus,
+     `schema/testvectors/usb_exchanges_v1.json` (`5cd6858`), has 18 scenarios and 155 steps for
+     items 4 to 6, written from docs/17 and the schema alone, with real bundles and real SHA-256.
+     It leaves out every outcome docs/17 does not fix; the notes list them.
+   - **Settle docs/17's open provisioning outcomes**, as one decision, then add them to the
+     corpus. The status of almost every provisioning refusal is open (wrong target, rollback,
+     overlap, non-contiguous chunk, bad digest, size above the limit, busy), as are most detail
+     codes and the per-connection cache's size and rules. The firmware already answers each one
+     some way; the decision would pick what both endpoints are held to.
    - **No sanitizer build in CI.** The round's fuzz found undefined behaviour, an enum read out
      of range, only in a manual ASan and UBSan build. A host sanitizer target in `make
      host-test` would keep that class of bug found.
@@ -232,13 +241,10 @@ Each needs a `D-nnn` and a rewrite of the affected current-state document, both 
 | Question | Blocks | Recommendation or note |
 |---|---|---|
 | The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | "No allocation in our code in steady state, and no fall in free heap" |
-| A Gauge has no logical address: `RosterEntry` in `provisioning.proto` has none, nor does a Gauge's own bundle, and `RadioSession::add_peer()` needs one | Step 5 | Append `logical_address` to the roster entry and the Gauge's bundle, assigned by the Console from `0x20` |
-| A half-stale group: the Bridge shows STALE beside values still inside their own max age | Step 5 | A stale group blanks every member; the dictionary checker warns on mixed max ages |
-| Whether a device's project revision must match the Hub's at join | Step 5 | A Gauge joins a Hub whose revision is not lower than its own |
-| The Console's `sender_id`. docs/17 says the Console uses its "provisioned manager ID", but nothing provisions one, and `PROJECT.md` uses "manager" for the Hub. `UsbClient` takes it as an option and refuses `ExecuteCommand` without one | Step 6's project files, step 7's UI | A random 16-byte Console ID in the project file, made at project creation. The Hub does not check it in MVP, where USB possession authorizes; docs/17's wording is corrected |
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
 | No MVP step installs a layout | Step 9 | A step 7b after step 7, USB only |
 | What an enum value of 2³¹ or more on the wire means. protobuf's decoders read it as a negative `int32`; both endpoints now read it as the unsigned number, an unknown code either way | Nothing yet | State in docs/14 and docs/17 that enum fields are read as `uint32` and an unknown value is refused or ignored as its field's rule says |
+| Two contradictions the exchange corpus found. `usb_authority_v1.json` marks the telemetry messages `hub_only`, while D-069's Bridge serves them. docs/17 says the per-connection cache is keyed by payload, which would make a conflicting payload undetectable | Nothing yet | Correct both: the Bridge serves telemetry, and the cache is keyed by request ID and message type and holds a fingerprint of the payload, as `CommandTarget`'s does (D-082) |
 | Built without a `D-nnn` | Nothing yet | Record each, or change it. See the list below |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 

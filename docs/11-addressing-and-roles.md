@@ -44,8 +44,9 @@ authentication.
 0xFF        invalid/reserved
 ```
 
-Electron assigns an unused address as part of a revisioned roster transaction. MVP/V1 does
-not need expiring address leases: the private fleet is small, A owns the roster, and
+Electron assigns an unused address as part of a revisioned roster transaction: in MVP a
+Gauge's address comes from `0x20` upward, and travels in the Hub's roster entry for that Gauge
+and in the Gauge's own bundle (D-084). MVP/V1 does not need expiring address leases: the private fleet is small, A owns the roster, and
 replacement/removal already uses an explicit wizard. A may reassign an address in a later
 roster revision, so durable data always references stable device ID rather than logical
 address.

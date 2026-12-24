@@ -103,10 +103,10 @@
       "expected": "STALE_REVISION"
     },
     {
-      "name": "a_higher_revision_means_this_gauge_is_out_of_sync",
+      "name": "a_higher_revision_is_the_same_hub_after_a_roster_change",
       "body_hex": "0100000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe080000004514481ddf05316de42e3db9903f61e63bbf2bce475de7d949bdd98e40f56ad106000000",
-      "expected": "OUT_OF_SYNC",
-      "note": "Request reprovisioning rather than render data under the wrong contract (invariant 1)."
+      "expected": "CANDIDATE_HUB",
+      "note": "Adding a Gauge bumps the revision and the Gauges already provisioned keep the older one, so a higher revision is the same Hub and joins (D-084). An unexpected dictionary hash still means out of sync."
     },
     {
       "name": "an_unexpected_dictionary_hash_means_this_gauge_is_out_of_sync",

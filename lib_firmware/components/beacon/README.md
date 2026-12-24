@@ -46,7 +46,7 @@ why `ProjectBeacon` has no MAC member: there is nothing to accidentally trust. T
 | `FOREIGN_PROJECT` | `project_id` is not the provisioned one. Drop |
 | `NOT_THE_PROVISIONED_HUB` | Right project, wrong Hub stable ID. Drop |
 | `STALE_REVISION` | Lower revision than the one held. Drop |
-| `OUT_OF_SYNC` | Higher revision, or an unexpected dictionary hash. Request reprovisioning rather than render under the wrong contract — invariant 1 |
+| `OUT_OF_SYNC` | An unexpected dictionary hash. Request reprovisioning rather than render under the wrong contract — invariant 1. A higher revision joins as `CANDIDATE_HUB` (D-084) |
 | `WRONG_CHANNEL` | Sanity check only, evaluated last, never a substitute for the identity checks |
 | `CANDIDATE_HUB` | May temporarily install the observed MAC with the derived LMK, pending pairwise proof |
 

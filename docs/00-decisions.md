@@ -2370,3 +2370,50 @@ the documented behaviour and the Hub is corrected to it.
 
 `17-mvp-usb-protocol.md` § *Live telemetry and commands* and `14-wire-format.md` § *CTL plane* are
 rewritten to say so. `schema/testvectors/command_authority_v1.json`, class 9, pins both.
+
+## D-084 — Step 5's four open points: a Gauge's address, a stale group, the revision at join, the Console's ID
+
+Step 5 puts the Hub's RT on the Gauges, and four questions blocked it. The owner chose each on
+2026-12-23, all as recommended.
+
+**1. A Gauge's logical address is assigned by the Console, from `0x20` upward, and travels in the
+bundle.** `RosterEntry` in `schema/provisioning.proto` gains `logical_address`, and a Gauge's own
+bundle gains its own address, both appended fields of bundle format 1, never renumbered. The Hub
+keeps `0x01`. The address is the one-byte `src` and `dst` of every project frame, and the radio
+session keys its replay windows by peer address, so `RadioSession::add_peer()` needs it. It is
+routing, not identity: durable data names the stable device ID (`11-addressing-and-roles.md`).
+Deriving it from the 16-byte device ID was rejected: with 32 Gauge addresses, three Gauges clash
+about one time in eleven and eight Gauges more often than not.
+
+**2. A stale acquisition group blanks every member together.** A group is stale once its age
+exceeds the smallest `max_age_ms` its members declare, and then every member shows no data, never
+some members a value and others none. The dictionary checker warns when one group's members
+declare different maximum ages. The dictionary lets each signal declare its own age while
+invariant 2 judges freshness per group, and `bridge_rx` followed both: the group's badge went
+STALE at the strictest member's age while members with longer ages still showed values. In the
+placeholder dictionary, `polled_obd` showed coolant and intake air beside a blank MAP for half a
+second after its poll stopped. A group is one acquisition event, so its members are all as old as
+each other. Enforcing one age per group in the checker was the alternative. It was not chosen,
+because a warning is enough to make the stricter rule visible, and the dictionary need not change.
+
+**3. A Gauge joins a Hub of its own project whose revision is not lower than its own.** Adding a
+Gauge bumps the project revision, and the Gauges already provisioned keep the older one.
+`14-wire-format.md` made a higher revision mark the Gauge out of sync and ask to be reprovisioned,
+so adding one Gauge stranded every other. A higher revision now joins when the dictionary hash
+matches. A lower one is still stale and dropped, and a different dictionary hash still marks the
+Gauge out of sync. The Hub accepts any roster member, whatever revision that member holds. The
+higher revision is safe to accept: the beacon authenticates with the broadcast key, which removing
+a member rotates, and the peer is bound only after pairwise proof. Class 8's case
+`a_higher_revision_means_this_gauge_is_out_of_sync` and `beacon.cpp` change with it.
+
+**4. The Console's `sender_id` is a random 16-byte Console ID, made when a project is created and
+kept in the project file.** `17-mvp-usb-protocol.md` called it the "provisioned manager ID", but
+nothing provisions one, and `PROJECT.md` uses "manager" for the Hub. In MVP the Hub does not check
+it, because physical USB possession is the Console's authority. It names the sender in the result
+cache's key, so two Consoles on one Hub never answer each other's retries. Provisioning it to the
+Hub, so the Hub refuses other senders, was not chosen for MVP.
+
+`14-wire-format.md` § `ProjectBeacon` and § *Why acquisition groups*, `11-addressing-and-roles.md`,
+and `17-mvp-usb-protocol.md` § *Bundle contents* and § *Live telemetry and commands* are rewritten
+to match. The schema fields, the beacon rule, `bridge_rx`'s group rule, the checker's warning and
+the Console's ID are built in WP4.

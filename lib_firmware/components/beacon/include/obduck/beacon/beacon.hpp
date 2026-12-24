@@ -141,9 +141,9 @@ enum class ProjectBeaconVerdict : uint8_t {
     NOT_THE_PROVISIONED_HUB = 2,
     // Lower revision than the one held. Stale; drop.
     STALE_REVISION = 3,
-    // Higher revision, or an unexpected dictionary hash. The Gauge is out of sync and must
-    // request reprovisioning rather than render data under the wrong contract
-    // (invariant 1).
+    // An unexpected dictionary hash. The Gauge is out of sync and must request
+    // reprovisioning rather than render data under the wrong contract (invariant 1). A higher
+    // revision is not this: it is the same Hub after a roster change, and joins (D-084).
     OUT_OF_SYNC = 4,
     // The announced channel is not the one this device is on. A sanity check, not a
     // security control.

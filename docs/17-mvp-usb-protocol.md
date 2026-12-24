@@ -241,8 +241,9 @@ and generated for both endpoints like the rest of this protocol (D-068).
 | Broadcast application key, 32 bytes | yes | yes | yes |
 | Canonical signal dictionary text, `obduck/sigdict-canonical/v1` | yes | yes | yes |
 | The Hub's stable ID | — | yes | — |
+| Its own logical address, from `0x20` | — | yes | — |
 | One pair root, 32 bytes, shared with the Hub | — | yes | — |
-| Roster: per Gauge, stable ID, factory MAC, role and pair root | yes | — | — |
+| Roster: per Gauge, stable ID, factory MAC, role, logical address and pair root | yes | — | — |
 
 The Bridge is not in the Hub's roster. It has no pairwise relationship with the Hub, and
 receiving the broadcast needs none (D-069).
@@ -329,7 +330,9 @@ response preamble, the shared `CommandResult`, and for `GetStatus` the `StatusRe
 `GetStatus` inside `ExecuteCommand` is the same zero-nonce bootstrap and gives the same report;
 every other command includes the current nonce. The payload command `request_id` MUST equal
 the enclosing USB header `request_id`, avoiding two independent idempotency identities for one
-operation. The direct Console uses its provisioned manager ID as `sender_id`. USB does not
+operation. The direct Console uses its Console ID as `sender_id`: 16 random bytes made when the
+project is created and kept in the project file. In MVP the Hub does not check it, because USB
+possession is the Console's authority, but it keys the result cache (D-084). USB does not
 weaken application state semantics merely because delivery is reliable.
 
 The Hub checks an `ExecuteCommand` in this order. A refusal at any step changes nothing.

@@ -220,10 +220,11 @@ then every **1000 ms** while the project is active, including while RT streaming
 
 The Gauge obtains the candidate Hub radio MAC only from ESP-NOW receive metadata, never from
 a self-declared body field. After authentication it requires exact project and provisioned
-Hub IDs. A lower revision is stale and dropped; a higher revision or unexpected dictionary
+Hub IDs. A revision lower than the Gauge's own is stale and dropped. An unexpected dictionary
 hash marks the Gauge out of sync and requests reprovisioning rather than rendering data under
-the wrong contract. With the expected revision and hash, it may temporarily install that
-observed MAC with the derived LMK. It commits or replaces the peer binding only after a
+the wrong contract. A higher revision is the same Hub after a roster change, such as another
+Gauge added, and joins like its own (D-084). With an acceptable revision and the expected hash,
+it may temporarily install that observed MAC with the derived LMK. It commits or replaces the peer binding only after a
 pairwise application-authenticated `GetStatus` response proves possession of the A/C
 directional key. A pending candidate never evicts an already verified peer before that proof.
 Therefore the group beacon discovers a candidate; it is not by itself proof that the sender
@@ -296,8 +297,10 @@ So signals are grouped by acquisition event, and each group carries its own age.
 
 **This also fixes freshness.** "No frame in 500 ms → no data" is insufficient: frames can
 keep flowing while one signal goes stale because its PID stopped responding. Freshness is
-evaluated **per group**, and a widget renders stale when its own group's `age_ms` exceeds
-the signal's declared `max_age_ms` — not when the frame stops.
+evaluated **per group**, not when the frame stops. A group is stale once its `age_ms` exceeds
+the smallest `max_age_ms` its members declare, and then every member renders no data: a group
+is one acquisition event, so its members are never shown half fresh (D-084). The dictionary
+checker warns when one group's members declare different maximum ages.
 
 ### Group identity and omitted members — frozen
 

@@ -53,7 +53,7 @@ the same files.
 
 Starts on the Hub's simulated source. Its exit needs WP5's real signals.
 
-**Decide first.** Each blocks code below. The receive-queue question moved to WP1 §1.4, because
+**Decided: D-084**, as recommended in the table below. Each blocks code below. The receive-queue question moved to WP1 §1.4, because
 the radio runner needs it.
 
 | Question | Recommendation |
