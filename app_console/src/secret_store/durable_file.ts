@@ -6,16 +6,18 @@ import { randomUUID } from "node:crypto";
 import { chmod, open, rename, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 
+// A failure at any step before the rename unlinks the temporary file: it may hold key material,
+// and nothing would ever read or remove it.
 export const write_file_durably = async (path: string, text: string, mode: number): Promise<void> => {
     const temp_path = `${path}.${randomUUID()}.tmp`;
-    const handle = await open(temp_path, "w", mode);
     try {
-        await handle.writeFile(text, "utf8");
-        await handle.sync();
-    } finally {
-        await handle.close();
-    }
-    try {
+        const handle = await open(temp_path, "w", mode);
+        try {
+            await handle.writeFile(text, "utf8");
+            await handle.sync();
+        } finally {
+            await handle.close();
+        }
         // `open`'s mode is filtered by the umask; the mode asked for is the mode meant.
         await chmod(temp_path, mode);
         await rename(temp_path, path);

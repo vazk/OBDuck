@@ -34,6 +34,8 @@ export interface DictionaryLabels {
     groups: string[];
     /** Active slots only. A retired slot is a tombstone and never named. */
     slots: Map<number, SlotLabel>;
+    /** The largest `max_age_ms` an active slot declares; 0 when none does. */
+    largest_max_age_ms: number;
 }
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -58,6 +60,7 @@ export const read_dictionary_labels = (text: Uint8Array): DictionaryLabels => {
         }
     }
     const slots = new Map<number, SlotLabel>();
+    let largest_max_age_ms = 0;
     for (const [key, value] of values) {
         const slot = /^slot\.(\d{3})\.status$/u.exec(key);
         if (slot?.[1] === undefined || value !== "active") {
@@ -69,12 +72,17 @@ export const read_dictionary_labels = (text: Uint8Array): DictionaryLabels => {
             unit: values.get(`${prefix}.unit`) ?? "",
             group: groups.indexOf(values.get(`${prefix}.group`) ?? "")
         });
+        const max_age_ms = Number(values.get(`${prefix}.max_age_ms`));
+        if (Number.isFinite(max_age_ms) && max_age_ms > largest_max_age_ms) {
+            largest_max_age_ms = max_age_ms;
+        }
     }
     return {
         name: values.get("dictionary.name") ?? "unnamed",
         identity: Uint8Array.from(createHash("sha256").update(text).digest()),
         groups,
-        slots
+        slots,
+        largest_max_age_ms
     };
 };
 

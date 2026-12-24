@@ -38,10 +38,12 @@ import {
     PendingTransactionError,
     VersionMismatchError
 } from "../provisioning/provision_session";
+import { SecretsFileFormatError } from "../secret_store/headless_file_secrets";
 import { MissingSecretError } from "../secret_store/project_secrets";
 import { ConsoleError } from "./console_service";
 import type { ConsoleService } from "./console_service";
 import { MAX_LOG_LABEL } from "./hub_commands";
+import { DictionaryMismatchError } from "./live_view";
 
 class InvalidRequest extends Error {}
 
@@ -227,7 +229,9 @@ export const to_ipc_error = (error: unknown): IpcError => {
         [ProjectFormatError, "PROJECT_INVALID"],
         [InsideRepositoryError, "INSIDE_REPOSITORY"],
         [RecordConflictError, "RECORD_CONFLICT"],
-        [MissingSecretError, "PROJECT_INVALID"]
+        [MissingSecretError, "PROJECT_INVALID"],
+        [SecretsFileFormatError, "PROJECT_INVALID"],
+        [DictionaryMismatchError, "NOT_IN_PROJECT"]
     ];
     for (const [type, code] of table) {
         if (error instanceof type) {

@@ -67,7 +67,8 @@ export interface ResponseArrival {
     message_type: number;
     request_id: number;
     status: ResponseStatus | null;
-    /** `ExecuteCommand` only: the decoded answer, or null when it did not decode. */
+    /** `ExecuteCommand` only: the decoded answer, or null when it did not decode or its
+     * `CommandResult` names another request ID than the header. */
     command: ExecuteCommandResponse | null;
     payload: Uint8Array;
 }
@@ -131,7 +132,7 @@ export interface UsbClientOptions {
     /** How long a request may stay unanswered before `expire_requests()` abandons it. */
     request_timeout_ms: number;
     /** The `sender_id` of every `ExecuteCommand`. docs/17: "The direct Console uses its
-     * provisioned manager ID as `sender_id`." Null until the Console holds one, and
+     * Console ID as `sender_id`" (D-084 (4)). Null until the Console holds one, and
      * `begin_execute_command()` refuses while it is. */
     sender_id: Uint8Array | null;
 }
@@ -239,7 +240,7 @@ export class UsbClient {
             return {
                 ok: false,
                 detail_code: 0,
-                reason: "no sender_id is configured: the direct Console sends its provisioned manager ID"
+                reason: "no sender_id is configured: the direct Console sends its Console ID"
             };
         }
         const boot_nonce = draft.boot_nonce ?? this.nonce.known ?? wildcard_boot_nonce();
@@ -401,7 +402,7 @@ export class UsbClient {
 
             let command: ExecuteCommandResponse | null = null;
             if (header.message_type === MESSAGE_TYPE.EXECUTE_COMMAND) {
-                command = this.read_command_answer(pending, payload);
+                command = this.read_command_answer(pending, header.request_id, payload);
             } else if (header.message_type === MESSAGE_TYPE.GET_STATUS) {
                 // Product GetStatus is the harmless bootstrap and returns the current nonce.
                 const status_answer = decode_get_status_response(payload);
@@ -515,10 +516,13 @@ export class UsbClient {
 
     /**
      * Decodes an `ExecuteCommand` answer and moves the boot nonce on it. The preamble decides,
-     * as it does for every type (D-083); `human_detail` decides nothing.
+     * as it does for every type (D-083); `human_detail` decides nothing. A `CommandResult` naming
+     * another request ID than the header is refused as an answer that did not decode: docs/17
+     * gives one operation one identity, so it is not this request's result.
      */
     private read_command_answer(
         pending: PendingRequest,
+        header_request_id: number,
         payload: Uint8Array
     ): ExecuteCommandResponse | null {
         let answer: ExecuteCommandResponse;
@@ -529,6 +533,9 @@ export class UsbClient {
                 return null;
             }
             throw error;
+        }
+        if (answer.result !== null && answer.result.request_id !== header_request_id) {
+            return null;
         }
         const sent = pending.command;
         if (sent !== null) {

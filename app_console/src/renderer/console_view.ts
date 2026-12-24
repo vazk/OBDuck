@@ -9,7 +9,7 @@ import type { ConsoleController, ConsoleState, Notice } from "./console_controll
 import { describe_device } from "./device_view";
 import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
-import { is_live_active, live_display } from "./live_model";
+import { is_live_active, live_display, values_expire_at_ms } from "./live_model";
 import { build_wizard, display_name, step_address_text } from "./provision_wizard";
 import type { WizardStep } from "./provision_wizard";
 
@@ -92,6 +92,8 @@ export class ConsoleView {
     /** The telemetry plan the last Hub status named, for the plan and log buttons. */
     #hub_plan_id: number | null = null;
     #on_mode: (mode: ConsoleMode) => void;
+    /** Redraws the live view when its values go silent. */
+    #live_expiry: ReturnType<typeof setTimeout> | null = null;
 
     constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void) {
         this.#controller = controller;
@@ -457,6 +459,26 @@ export class ConsoleView {
         return item;
     }
 
+    /**
+     * Draws the live view again when the values it shows go silent, so no value outlives the
+     * silence bound on screen for want of an event to redraw it (invariant 2).
+     */
+    #expire_live_values(state: ConsoleState, expire_at_ms: number | null, now_ms: number): void {
+        if (this.#live_expiry !== null) {
+            clearTimeout(this.#live_expiry);
+            this.#live_expiry = null;
+        }
+        if (expire_at_ms === null) {
+            return;
+        }
+        this.#live_expiry = setTimeout(() => {
+            this.#live_expiry = null;
+            if (this.#controller.state.live === state.live) {
+                this.#draw_live(this.#controller.state);
+            }
+        }, Math.max(0, expire_at_ms - now_ms) + 1);
+    }
+
     #draw_live(state: ConsoleState): void {
         const live = state.live;
         const active = is_live_active(live);
@@ -493,6 +515,7 @@ export class ConsoleView {
 
         const phase = by_id("live_phase");
         if (live === null) {
+            this.#expire_live_values(state, null, 0);
             phase.textContent = "Not started";
             phase.className = "phase-badge tone-neutral";
             by_id("live_device_label").textContent = "";
@@ -500,17 +523,21 @@ export class ConsoleView {
             by_id("live_dictionary").textContent = state.project === null
                 ? "—"
                 : `${state.project.dictionary.name} · sha256 ${state.project.dictionary.sha256_hex} (the project's)`;
+            by_id("live_event_dictionary").textContent = "—";
             by_id("live_rate").textContent = "—";
             by_id("live_backpressure").textContent = "—";
             by_id("live_groups").replaceChildren();
             return;
         }
-        const display = live_display(live);
+        const now_ms = this.#controller.now_ms();
+        const display = live_display(live, now_ms);
+        this.#expire_live_values(state, values_expire_at_ms(live, now_ms), now_ms);
         phase.textContent = display.phase_label;
         phase.className = `phase-badge tone-${display.phase_tone}`;
         by_id("live_device_label").textContent = live.device_label;
         by_id("live_explanation").textContent = display.explanation;
         by_id("live_dictionary").textContent = display.dictionary_text;
+        by_id("live_event_dictionary").textContent = display.event_dictionary_text;
         by_id("live_rate").textContent = display.rate_text;
         by_id("live_backpressure").textContent = display.backpressure_text;
         by_id("live_groups").replaceChildren(...display.groups.map((group) => element("section", `live-group${group.stale ? " is-stale" : ""}`,

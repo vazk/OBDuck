@@ -12,8 +12,8 @@
 //     that is not exactly 16 bytes, a zero request ID, no command, and the all-zero wildcard
 //     nonce on anything but `GetStatus` (docs/14: "No other command accepts the zero/wildcard
 //     value"). Also a `sender_id` that is not this Console's own, and a payload request ID
-//     that is not the header's: docs/17 has the direct Console send "its provisioned manager
-//     ID as `sender_id`", and makes the payload's request ID equal the header's so one
+//     that is not the header's: docs/17 has the direct Console send "its Console ID as
+//     `sender_id`" (D-084 (4)), and makes the payload's request ID equal the header's so one
 //     operation has one idempotency identity. The Hub refuses all of these too; refusing here
 //     means the Console never asks.
 //   - **The decoder runs the wire guard first.** Like every decoder in `messages.ts`, it walks
@@ -79,7 +79,7 @@ export interface CommandRequest {
 export interface CommandContext {
     /** The enclosing USB header's request ID. docs/17: the payload's MUST equal it. */
     header_request_id: number;
-    /** This Console's own `sender_id`, its provisioned manager ID (docs/17). */
+    /** This Console's own `sender_id`, its Console ID (D-084 (4), docs/17). */
     console_sender_id: Uint8Array;
 }
 

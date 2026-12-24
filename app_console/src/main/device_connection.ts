@@ -20,6 +20,11 @@
 // answer the request is abandoned and the caller is told it may or may not have run, which is
 // safe to say because every command sets a state (D-064).
 //
+// Closing the project shuts the connection down for good (`shut_down()`), unlike the close when
+// the last lease is given back. Nothing then opens the port again: a command cut off by it is not
+// resent and is reported as possibly run, and any connect that comes later, a reconnect or a
+// command, is refused with `ConnectionClosedError`.
+//
 // Nothing here knows what a project is. `console_service.ts` decides which device a connection
 // may talk to and what a refusal means; this module moves records.
 
@@ -87,6 +92,12 @@ export class CommandUnansweredError extends Error {
 
 /** The client refused to build the command: nothing was sent. */
 export class CommandNotSentError extends Error {}
+
+/**
+ * The connection was shut down with its project. A lost link, so it is reported as one, but no
+ * caller reconnects on it: nothing opens the port again.
+ */
+export class ConnectionClosedError extends LinkLostError {}
 
 /** A request outlived its timeout on a link that is still up. */
 class AnswerTimeoutError extends LinkLostError {}
@@ -183,6 +194,8 @@ export class DeviceConnection {
     #connecting: Promise<HelloResponse> | null = null;
     #probe_bytes: number[] | null = null;
     #queue: Promise<void> = Promise.resolve();
+    /** Shut down with the project: nothing opens the port again. */
+    #shut_down = false;
 
     constructor(link: DeviceLink, options: Partial<ConnectionOptions> = {}) {
         this.#link = link;
@@ -225,6 +238,9 @@ export class DeviceConnection {
 
     /** Connected, or connects: one SLCAN probe and one Hello however many callers ask at once. */
     connect(): Promise<HelloResponse> {
+        if (this.#shut_down) {
+            return Promise.reject(new ConnectionClosedError("the project was closed, so the port is not opened again"));
+        }
         if (this.#hello !== null) {
             return Promise.resolve(this.#hello);
         }
@@ -241,6 +257,12 @@ export class DeviceConnection {
         this.#hello = null;
         this.#fail_waiters(new LinkLostError("the connection was closed"));
         await this.#link.close().catch(() => undefined);
+    }
+
+    /** Closes the link for good, as the project closes: no reconnect, no resend, no new lease. */
+    async shut_down(): Promise<void> {
+        this.#shut_down = true;
+        await this.close();
     }
 
     /** One ordinary request and its answer, after every request before it. */
@@ -276,6 +298,7 @@ export class DeviceConnection {
             const request_id = outbound.request_id;
             let record = outbound.record;
             let last = "no attempt";
+            let sent = 0;
             for (let attempt = 1; attempt <= this.#options.command_attempts; attempt += 1) {
                 try {
                     if (attempt > 1) {
@@ -286,12 +309,18 @@ export class DeviceConnection {
                         }
                         record = again;
                     }
+                    sent += 1;
                     const arrival = await this.#send_and_wait(request_id, record, what);
                     return { arrival, request_id, attempts: attempt };
                 } catch (error: unknown) {
                     if (!(error instanceof LinkLostError)) {
                         this.#client.abandon_request(request_id);
                         throw error;
+                    }
+                    if (this.#shut_down) {
+                        // The bytes went out at least once; whether they ran, nobody will learn.
+                        this.#client.abandon_request(request_id);
+                        throw new CommandUnansweredError(what, request_id, sent, "the project was closed");
                     }
                     last = error.message;
                 }
@@ -353,6 +382,9 @@ export class DeviceConnection {
             }
             const arrival = await this.#send_and_wait(outbound.request_id, outbound.record, "Hello");
             const hello = read_hello_answer(arrival.payload);
+            if (this.#shut_down) {
+                throw new ConnectionClosedError("the project was closed while the port was being opened");
+            }
             this.#hello = hello;
             return hello;
         } catch (error: unknown) {
@@ -365,6 +397,9 @@ export class DeviceConnection {
     async #open_with_retry(): Promise<void> {
         let last: unknown = null;
         for (let attempt = 0; attempt < this.#options.reconnect_attempts; attempt += 1) {
+            if (this.#shut_down) {
+                throw new ConnectionClosedError("the project was closed while the port was being opened");
+            }
             try {
                 await this.#link.open();
                 return;

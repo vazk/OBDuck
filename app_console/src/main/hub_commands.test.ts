@@ -282,6 +282,24 @@ describe("retries carry the same request ID and the same bytes", () => {
     });
 });
 
+describe("closing the project mid-command", () => {
+    it("neither reopens the port nor resends the command, and says it may or may not have run", async () => {
+        const { hub, handle } = await provisioned_fleet();
+        await ok("hub_get_status", { device_handle: handle });
+        hub.received = [];
+        hub.drop_answers = 3;
+
+        const pending = call("hub_execute_command", { device_handle: handle, command: STOP });
+        await wait_for(() => hub.received.length === 1, "the command to reach the Hub");
+        await ok("project_close", {});
+        const result = await pending;
+        expect(result.ok ? "ok" : result.error.code).toBe("COMMAND_UNANSWERED");
+        // Well past two request timeouts: nothing reopened the port to send it again.
+        await sleep(400);
+        expect(hub.received).toHaveLength(1);
+    });
+});
+
 describe("refusals become errors in words", () => {
     it("refuses a command from before a Hub reboot, reads the status again, and sends anew under a new ID", async () => {
         const { hub, handle } = await provisioned_fleet();

@@ -19,6 +19,14 @@
 //
 // A group the device marks stale shows every member as no data, never some members a value
 // (D-084 (2)), whatever an individual signal's `valid` says.
+//
+// The project's dictionary labels the values only where the device proves it holds that one, as
+// `provision_cli watch` does (`telemetry_view.ts`): a subscribe answer naming another hash is
+// refused, and an event naming another hash ends the view as `failed` and is never forwarded.
+// Each forwarded event carries the hash it named, so the window shows what the device proved.
+//
+// A stop is final. Whatever a reconnect was doing when it came, it sends no SubscribeTelemetry
+// after it, says nothing after `stopped`, and a failure it then meets is not reported.
 
 import type { ConsoleEvent, LiveGroup, LiveState, LiveTelemetry } from "../ipc/console_ipc";
 import type { HelloResponse, SubscribeTelemetryResponse, TelemetryEvent } from "../protocol/messages";
@@ -26,6 +34,7 @@ import { hex_of } from "../provisioning/project_store";
 import { DeviceRefusedError, LinkLostError } from "../provisioning/provision_session";
 import { AGE_UNKNOWN } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
+import { ConnectionClosedError } from "./device_connection";
 
 /** Names every group and signal in one event from the dictionary it was checked against. */
 export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabels, coalesced: number): LiveTelemetry => {
@@ -53,6 +62,7 @@ export const decode_live_event = (event: TelemetryEvent, labels: DictionaryLabel
         };
     });
     return {
+        dictionary_sha256_hex: hex_of(event.dictionary_sha256),
         monotonic_us: event.monotonic_us,
         sequence: event.sequence,
         dropped_since_last: event.dropped_since_last,
@@ -86,8 +96,11 @@ export interface LiveViewOptions {
     reconnect_delay_ms: number;
 }
 
-/** A failure no reconnect can repair. */
-const is_permanent = (error: unknown): boolean => !(error instanceof LinkLostError);
+/** The device named another dictionary than the one this view decodes with (invariant 1). */
+export class DictionaryMismatchError extends Error {}
+
+/** A failure no reconnect can repair. A connection shut down with its project is one. */
+const is_permanent = (error: unknown): boolean => !(error instanceof LinkLostError) || error instanceof ConnectionClosedError;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
@@ -132,14 +145,34 @@ export class LiveView {
         this.#state("stopped", null);
     }
 
+    /** Connects, checks and subscribes, stepping aside at each wait once the view is stopped. */
     async #subscribe(): Promise<void> {
         const session = this.#options.session;
         await session.connect();
+        if (this.#stopped) {
+            return;
+        }
         await this.#options.check_device(session);
+        // Checked again right before the request: a stop's UnsubscribeTelemetry, once asked
+        // for, is never followed by a SubscribeTelemetry from this view.
+        if (this.#stopped) {
+            return;
+        }
         session.on_telemetry((event) => {
             this.#offer(event);
         });
         const granted = await session.subscribe_telemetry(this.#options.requested_hz, this.#options.labels.identity);
+        if (this.#stopped) {
+            return;
+        }
+        const expected = hex_of(this.#options.labels.identity);
+        const named = hex_of(granted.dictionary_sha256);
+        if (named !== expected) {
+            session.on_telemetry(null);
+            throw new DictionaryMismatchError(
+                `the device's subscription names dictionary ${named || "none"}, not the project's ${this.#options.labels.name} ${expected}`
+            );
+        }
         this.#granted_hz = granted.granted_hz;
         this.#state("live", null);
     }
@@ -161,6 +194,10 @@ export class LiveView {
                     await this.#subscribe();
                     return;
                 } catch (error: unknown) {
+                    if (this.#stopped) {
+                        // A stop gave the lease back; what this attempt met then is not news.
+                        return;
+                    }
                     if (is_permanent(error)) {
                         this.#fail(error);
                         return;
@@ -173,7 +210,11 @@ export class LiveView {
     }
 
     #fail(error: unknown): void {
+        if (this.#stopped) {
+            return;
+        }
         this.#stopped = true;
+        this.#clear_flush();
         this.#options.session.on_link_lost(null);
         this.#options.session.on_telemetry(null);
         void this.#options.session.release();
@@ -184,6 +225,16 @@ export class LiveView {
     /** Latest wins: one pending event, flushed on a timer, the replaced ones counted. */
     #offer(event: TelemetryEvent): void {
         if (this.#stopped) {
+            return;
+        }
+        const expected = hex_of(this.#options.labels.identity);
+        const named = hex_of(event.dictionary_sha256);
+        if (named !== expected) {
+            // Values under a dictionary the view cannot prove it holds are not shown (invariant 1),
+            // and a device that sends them is not one a retry makes right.
+            this.#fail(new DictionaryMismatchError(
+                `the device sent an event under dictionary ${named || "none"}, not the project's ${this.#options.labels.name} ${expected}`
+            ));
             return;
         }
         if (this.#pending !== null) {
@@ -228,6 +279,7 @@ export class LiveView {
             state,
             message,
             dictionary: { name: this.#options.labels.name, sha256_hex: hex_of(this.#options.labels.identity) },
+            largest_max_age_ms: this.#options.labels.largest_max_age_ms,
             granted_hz: state === "live" ? this.#granted_hz : null
         });
     }

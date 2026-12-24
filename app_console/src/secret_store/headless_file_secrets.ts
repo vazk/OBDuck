@@ -29,6 +29,9 @@ interface HeadlessSecretsDocument {
     keys: Record<string, string>;
 }
 
+/** The 0600 file is not one this tool reads. Its message names the file, never what it holds. */
+export class SecretsFileFormatError extends Error {}
+
 const is_missing_file_error = (error: unknown): boolean =>
     typeof error === "object" && error !== null && (error as NodeJS.ErrnoException).code === "ENOENT";
 
@@ -104,11 +107,30 @@ export class HeadlessFileSecrets implements ProjectSecrets {
             }
             throw error;
         }
-        const document = JSON.parse(text) as HeadlessSecretsDocument;
-        if (document.format !== HEADLESS_SECRETS_FORMAT || document.version !== HEADLESS_SECRETS_VERSION) {
-            throw new Error(`${this.path} is not a secrets file this tool understands`);
+        // V8's parse error quotes the text around where it stopped, which here is key material,
+        // and every caller's message reaches a log line. So it is replaced, never wrapped.
+        let parsed: unknown;
+        try {
+            parsed = JSON.parse(text);
+        } catch {
+            throw new SecretsFileFormatError(`${this.path} is not a secrets file this tool can read: it is not JSON`);
         }
-        return { format: document.format, version: document.version, keys: { ...document.keys } };
+        const document = parsed as Partial<HeadlessSecretsDocument> | null;
+        if (document === null || typeof document !== "object" ||
+            document.format !== HEADLESS_SECRETS_FORMAT || document.version !== HEADLESS_SECRETS_VERSION) {
+            throw new SecretsFileFormatError(`${this.path} is not a secrets file this tool understands`);
+        }
+        const keys = document.keys;
+        if (keys === null || typeof keys !== "object" || Array.isArray(keys)) {
+            throw new SecretsFileFormatError(`${this.path} is not a secrets file this tool can read: it holds no key table`);
+        }
+        for (const [reference, value] of Object.entries(keys)) {
+            if (typeof value !== "string") {
+                // Names the reference, never the value.
+                throw new SecretsFileFormatError(`${this.path} is not a secrets file this tool can read: ${reference} is not text`);
+            }
+        }
+        return { format: document.format, version: document.version, keys: { ...(keys as Record<string, string>) } };
     }
 
     async #write(document: HeadlessSecretsDocument): Promise<void> {

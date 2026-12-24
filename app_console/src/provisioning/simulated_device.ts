@@ -81,6 +81,10 @@ export class SimulatedDevice implements DeviceLink {
     active_bundle: Uint8Array | null = null;
     pending: { id: Uint8Array; sha256: Uint8Array; size: number; staged: Uint8Array } | null = null;
     subscribed = false;
+    /** SubscribeTelemetry requests received, every one. */
+    subscriptions = 0;
+    /** When set, a subscribe answer names this dictionary hash instead of the bundle's. */
+    subscribe_answer_sha256: Uint8Array | null = null;
     commits = 0;
     begins: { transaction_id: Uint8Array; replace_pending: boolean }[] = [];
 
@@ -137,13 +141,13 @@ export class SimulatedDevice implements DeviceLink {
         return this.active_bundle === null ? null : ProvisioningBundle.decode(this.active_bundle).signal_dictionary;
     }
 
-    /** Sends one telemetry event if subscribed; the dictionary hash is the device's own. */
-    send_telemetry(event: Omit<TelemetryEvent, "dictionary_sha256">): void {
+    /** Sends one telemetry event if subscribed; the dictionary hash is the device's own unless given. */
+    send_telemetry(event: Omit<TelemetryEvent, "dictionary_sha256">, dictionary_sha256: Uint8Array | null = null): void {
         const dictionary = this.dictionary;
         if (!this.subscribed || !this.#open || dictionary === null) {
             return;
         }
-        const payload = encode_telemetry_event({ ...event, dictionary_sha256: sha256(dictionary) });
+        const payload = encode_telemetry_event({ ...event, dictionary_sha256: dictionary_sha256 ?? sha256(dictionary) });
         if (payload === null) {
             throw new Error("the simulated event does not encode");
         }
@@ -326,6 +330,7 @@ export class SimulatedDevice implements DeviceLink {
                 if (request === null) {
                     return;
                 }
+                this.subscriptions += 1;
                 const matches = dictionary !== null && same(sha256(dictionary), request.expected_dictionary_sha256);
                 this.subscribed = matches;
                 this.#reply(message_type, request_id, encode_subscribe_telemetry_response({
@@ -333,7 +338,7 @@ export class SimulatedDevice implements DeviceLink {
                         ? OK
                         : { status: STATUS_CODE.WRONG_STATE, detail_code: DETAIL_CODE.DICTIONARY_MISMATCH, human_detail: "" },
                     granted_hz: matches ? Math.min(request.requested_hz, 20) : 0,
-                    dictionary_sha256: dictionary === null ? new Uint8Array(0) : sha256(dictionary),
+                    dictionary_sha256: this.subscribe_answer_sha256 ?? (dictionary === null ? new Uint8Array(0) : sha256(dictionary)),
                     max_signals_per_event: 16
                 }));
                 return;

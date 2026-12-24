@@ -440,9 +440,50 @@ describe("live telemetry", () => {
         device.plug();
         await wait_for(() => states().filter((state) => state === "live").length === 2, "live again");
 
+        // A subscription belongs to its connection: the reconnect sent a new SubscribeTelemetry,
+        // and the device's events flow again only because of it.
+        expect(device.subscriptions).toBe(2);
+        expect(device.subscribed).toBe(true);
+        device.send_telemetry({
+            monotonic_us: 90_000,
+            sequence: 10,
+            dropped_since_last: 0,
+            signals: [{ slot: 0, value: 3100, acquisition_group: 0, valid: true }],
+            ages: [{ acquisition_group: 0, age_ms: 15, stale: false }]
+        });
+        await wait_for(
+            () => events.some((event) => event.type === "live_telemetry" && event.telemetry.sequence === 10),
+            "an event after the resubscribe"
+        );
+
         await ok("live_stop", { live_id });
         expect(states().at(-1)).toBe("stopped");
         expect(device.subscribed).toBe(false);
+    });
+
+    it("refuses a subscribe answer and an event that name another dictionary than the project's (invariant 1)", async () => {
+        const { device, handle } = await provisioned_gauge();
+        const project_hash = (await ok("project_get", {}))?.dictionary.sha256_hex;
+
+        device.subscribe_answer_sha256 = new Uint8Array(32).fill(0xee);
+        const refused = await call("live_start", { device_handle: handle, requested_hz: 10 });
+        expect(refused.ok ? "ok" : refused.error.code).toBe("NOT_IN_PROJECT");
+        expect(refused.ok ? "" : refused.error.message).toContain("ee".repeat(32));
+
+        device.subscribe_answer_sha256 = null;
+        events = [];
+        await ok("live_start", { device_handle: handle, requested_hz: 10 });
+        const ages = [{ acquisition_group: 0, age_ms: 20, stale: false }];
+        const signals = [{ slot: 0, value: 3000, acquisition_group: 0, valid: true }];
+        device.send_telemetry({ monotonic_us: 1000, sequence: 1, dropped_since_last: 0, signals, ages });
+        await wait_for(() => events.some((event) => event.type === "live_telemetry"), "telemetry");
+        const shown = events.find((event) => event.type === "live_telemetry");
+        // The window is shown the hash the event itself proved, not only the project's.
+        expect(shown?.type === "live_telemetry" ? shown.telemetry.dictionary_sha256_hex : null).toBe(project_hash);
+
+        device.send_telemetry({ monotonic_us: 2000, sequence: 2, dropped_since_last: 0, signals, ages }, new Uint8Array(32).fill(0xab));
+        await wait_for(() => states().includes("failed"), "the view to fail");
+        expect(events.filter((event) => event.type === "live_telemetry")).toHaveLength(1);
     });
 
     it("refuses a live view of a device the open project did not provision", async () => {

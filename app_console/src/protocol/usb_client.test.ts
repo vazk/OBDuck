@@ -760,6 +760,20 @@ describe("ExecuteCommand in the client", () => {
         expect(client.boot_nonce).toBeNull();
     });
 
+    it("refuses an answer whose CommandResult names another request ID than its header", () => {
+        // docs/17: one operation, one identity. A result for another request is not this one's,
+        // whatever its status says, so it is neither delivered nor learned from.
+        const client = command_client();
+        const request = begin(client, { project_revision: 2, command: { kind: "get_status", args: {} } });
+        const arrival = send(client, request.request_id, {
+            ...answered(request.request_id, report_with(NONCE_A)),
+            result: result_of(request.request_id + 1, STATUS_CODE.OK, 4)
+        });
+        expect(arrival.command).toBeNull();
+        expect(client.boot_nonce).toBeNull();
+        expect(client.pending_count).toBe(0);
+    });
+
     it("forgets the nonce when a command that carried it is refused WRONG_STATE", () => {
         const client = command_client();
         learn(client, NONCE_A);

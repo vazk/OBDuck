@@ -551,6 +551,9 @@ export interface LiveGroup {
 }
 
 export interface LiveTelemetry {
+    /** The dictionary this event itself named, full hash. The main process forwards an event only
+     * when it is the project's (invariant 1); the window shows it and checks it again. */
+    dictionary_sha256_hex: string;
     /** The Hub's monotonic time, microseconds. Times and ages are the Hub's (D-069). */
     monotonic_us: number;
     sequence: number;
@@ -578,8 +581,11 @@ export type ConsoleEvent =
           live_id: string;
           state: LiveState;
           message: string | null;
-          /** The dictionary values are named by (invariant 1). */
+          /** The dictionary values are named by (invariant 1): the project's. */
           dictionary: { name: string; sha256_hex: string };
+          /** The largest `max_age_ms` that dictionary declares. The window hides every value once no
+           * event has arrived for this long, or for its own floor if that is longer (invariant 2). */
+          largest_max_age_ms: number;
           granted_hz: number | null;
       }
     | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry };

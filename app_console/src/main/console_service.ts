@@ -250,9 +250,10 @@ export class ConsoleService {
         for (const live_id of Array.from(this.#live.keys())) {
             await this.stop_live(live_id);
         }
-        // The nonce and any interrupted command belong to this project's Console ID.
+        // The nonce and any interrupted command belong to this project's Console ID. Shut down,
+        // not closed: a command still in flight is neither reconnected nor resent.
         for (const connection of this.#connections.values()) {
-            await connection.close();
+            await connection.shut_down();
         }
         this.#connections.clear();
         this.#store = null;
@@ -524,7 +525,7 @@ export class ConsoleService {
         if (answer === null) {
             throw new ConsoleError(
                 "DEVICE_REFUSED",
-                `the Hub's answer to ${COMMAND_TITLES[kind]} did not decode, so nothing is taken to have run`,
+                `the Hub's answer to ${COMMAND_TITLES[kind]} did not decode, or answered another request, so nothing is taken to have run`,
                 { kind: "device_refused", stage: COMMAND_TITLES[kind], status: STATUS_CODE.INTERNAL_ERROR, detail_code: 0, human_detail: "" }
             );
         }

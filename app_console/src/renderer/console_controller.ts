@@ -88,6 +88,8 @@ export interface ConsoleControllerOptions {
     client: ConsoleClient;
     /** Asks the operator a yes-or-no question. */
     confirm: (question: string) => boolean | Promise<boolean>;
+    /** The renderer's monotonic clock, ms: when a live event arrived. `performance.now` unless given. */
+    now_ms?: () => number;
 }
 
 export const MAX_NOTICES = 12;
@@ -117,13 +119,20 @@ export class ConsoleController {
     #state: ConsoleState = initial_console_state();
     #listeners = new Set<(state: ConsoleState) => void>();
     #next_notice = 1;
-    /** Live events that arrived while `live_start` had not yet answered. */
-    #early_live_events: ConsoleEvent[] = [];
+    /** Live events that arrived while `live_start` had not yet answered, with when. */
+    #early_live_events: { event: ConsoleEvent; at_ms: number }[] = [];
+    readonly #now_ms: () => number;
     #unsubscribe: (() => void) | null = null;
 
     constructor(options: ConsoleControllerOptions) {
         this.#client = options.client;
         this.#confirm = options.confirm;
+        this.#now_ms = options.now_ms ?? (() => performance.now());
+    }
+
+    /** The clock live events are timed by, for the window to judge their silence by. */
+    now_ms(): number {
+        return this.#now_ms();
     }
 
     get state(): ConsoleState {
@@ -379,8 +388,8 @@ export class ConsoleController {
             return false;
         }
         let started: LiveViewState = { ...live, live_id: result.value.live_id };
-        for (const event of this.#early_live_events) {
-            started = apply_live_event(started, event);
+        for (const early of this.#early_live_events) {
+            started = apply_live_event(started, early.event, early.at_ms);
         }
         this.#early_live_events = [];
         this.#set({ live: started });
@@ -466,11 +475,11 @@ export class ConsoleController {
         }
         if (live.live_id === null) {
             if (live.phase === "starting") {
-                this.#early_live_events.push(event);
+                this.#early_live_events.push({ event, at_ms: this.#now_ms() });
             }
             return;
         }
-        const next = apply_live_event(live, event);
+        const next = apply_live_event(live, event, this.#now_ms());
         if (next !== live) {
             this.#set({ live: next });
             if (next.phase === "failed" && live.phase !== "failed") {

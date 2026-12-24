@@ -121,13 +121,17 @@ const record_for_device = (store: ProjectStore, hello: HelloResponse, role: Devi
         );
     }
 
-    // D-086 (7): one MAC, one record. A second record under it would put two entries with one
-    // MAC in the Hub's roster, and the Hub's peer table would keep only the second's LMK.
-    const mac_holder = store.document.devices.find((device) => device !== target && device.factory_mac_hex === observed_mac);
+    // D-086 (7): one MAC, one Gauge. A second Gauge under it would put two entries with one MAC
+    // in the Hub's roster, and the Hub's peer table would keep only the second's LMK. The rule is
+    // the roster's: a Hub's or a Bridge's MAC is in no bundle (and the host simulator gives every
+    // role the same one).
+    const mac_holder = role !== "gauge"
+        ? undefined
+        : store.gauges().find((gauge) => gauge !== target && gauge.factory_mac_hex === observed_mac);
     if (mac_holder !== undefined) {
         throw new DeviceIdentityError(
             `the unit with MAC ${observed_mac} is already ${mac_holder.name} in this project (MAC_CONFLICT); ` +
-                `replace or remove ${mac_holder.name} to use it as ${role === "hub" ? "the Hub" : name}`
+                `replace or remove ${mac_holder.name} to use it as ${name}`
         );
     }
 
