@@ -1,0 +1,129 @@
+// What the operator reads: an IPC error in words, and a discovered device described.
+
+import { describe, expect, it } from "vitest";
+
+import type { DiscoveredDevice, IpcErrorCode } from "../ipc/console_ipc";
+import { describe_device, NO_STABLE_KEY_WARNING } from "./device_view";
+import { describe_ipc_error, IPC_ERROR_WORDING, rejected_call_error } from "./error_wording";
+
+/** Every code `console_ipc.ts` declares, written out so a code dropped from the wording is caught. */
+const CONTRACT_CODES: IpcErrorCode[] = [
+    "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "PROJECT_INVALID", "INSIDE_REPOSITORY",
+    "NEEDS_MIGRATION", "SECRET_STORE_UNAVAILABLE", "RECORD_CONFLICT", "UNKNOWN_DEVICE_HANDLE", "DEVICE_BUSY",
+    "NOT_PRODUCT_PORT", "LINK_LOST", "VERSION_MISMATCH", "WRONG_DEVICE_KIND", "DEVICE_IDENTITY", "PENDING_TRANSACTION",
+    "DEVICE_REFUSED", "BUNDLE_INVALID", "NOT_IN_PROJECT", "INTERNAL"
+];
+
+const device = (change: Partial<DiscoveredDevice>): DiscoveredDevice => ({
+    device_handle: "usb-3",
+    usb: { device_key: "k", vendor_id: "303a", product_id: "4001", serial_number: "S1", has_stable_key: true, port_path: "/dev/tty.usbmodem1" },
+    identification: "product",
+    busy: false,
+    hello: {
+        role: "hub",
+        device_kind: 1,
+        hardware: "hub-rev-a",
+        firmware: "0.3.0",
+        provisioning_state: "factory",
+        factory_mac_hex: "021122334455",
+        device_id_hex: "",
+        project_id_hex: "",
+        project_revision: 0,
+        pending_transaction_id_hex: "",
+        max_bundle_bytes: 8192
+    },
+    compatibility: { compatible: true, console_major: 1, console_minor: 0, device_major: 1, device_minor: 2 },
+    relation: "factory",
+    record_name: null,
+    ...change
+});
+
+describe("IPC errors in words", () => {
+    it("has words for every contract code, and keeps the main process's message beside them", () => {
+        expect(Object.keys(IPC_ERROR_WORDING).sort()).toEqual([...CONTRACT_CODES].sort());
+        for (const code of CONTRACT_CODES) {
+            const words = describe_ipc_error({ code, message: `rule for ${code}`, detail: null });
+            expect(words.title.length).toBeGreaterThan(10);
+            expect(words.advice.length).toBeGreaterThan(10);
+            expect(words.title).not.toContain(code);
+            expect(words.message).toBe(`rule for ${code}`);
+        }
+    });
+
+    it("spells out each detail object", () => {
+        expect(describe_ipc_error({
+            code: "DEVICE_REFUSED",
+            message: "CommitProvision refused",
+            detail: { kind: "device_refused", stage: "CommitProvision", status: 3, detail_code: 23, human_detail: "CHANNEL_INVALID" }
+        }).detail).toBe("Refused at CommitProvision, status 3, detail 23: CHANNEL_INVALID");
+        expect(describe_ipc_error({
+            code: "PENDING_TRANSACTION",
+            message: "another transaction is pending",
+            detail: { kind: "pending_transaction", pending_transaction_id_hex: "ee".repeat(16) }
+        }).detail).toBe(`Pending transaction ${"ee".repeat(16)}`);
+        expect(describe_ipc_error({
+            code: "VERSION_MISMATCH",
+            message: "major 2",
+            detail: { kind: "version_mismatch", device_major: 2, device_minor: 1 }
+        }).detail).toBe("The device speaks protocol 2.1");
+    });
+
+    it("still says something for a code this Console does not know, and for a call that rejected", () => {
+        const unknown = describe_ipc_error({ code: "SOMETHING_NEW" as IpcErrorCode, message: "m", detail: null });
+        expect(unknown.title).toContain("SOMETHING_NEW");
+        expect(rejected_call_error("devices_discover", new Error("no handler"))).toEqual({
+            code: "INTERNAL",
+            message: "the devices_discover call did not complete: no handler",
+            detail: null
+        });
+    });
+});
+
+describe("a discovered device, described", () => {
+    it("names each identification, the device's kind, firmware and protocol", () => {
+        const hub = describe_device(device({}));
+        expect(hub).toMatchObject({ title: "Hub", identification: { label: "Identified", tone: "good" } });
+        expect(hub.compatibility).toMatchObject({ label: "Protocol 1.2", refused: false });
+        expect(hub.facts).toEqual(expect.arrayContaining([["Firmware", "0.3.0"], ["Hardware", "hub-rev-a"], ["Kind", "Hub (1)"]]));
+        expect(hub.relation.label).toBe("Factory-fresh: no identity yet");
+
+        expect(describe_device(device({ identification: "slcan_only", hello: null, compatibility: null })))
+            .toMatchObject({ title: "Hub (SLCAN interface)", identification: { label: "SLCAN only" } });
+        expect(describe_device(device({ identification: "silent", hello: null, compatibility: null })).identification.label).toBe("Silent");
+        expect(describe_device(device({ identification: "not_probed", hello: null, compatibility: null })).identification.explanation)
+            .toContain("Probe other vendors");
+        expect(describe_device(device({ identification: "not_probed", busy: true, hello: null, compatibility: null })).identification.label)
+            .toBe("In use");
+    });
+
+    it("says why an incompatible device is refused, and what to update", () => {
+        const newer = describe_device(device({
+            identification: "incompatible",
+            hello: null,
+            compatibility: { compatible: false, console_major: 1, console_minor: 0, device_major: 2, device_minor: 0 }
+        }));
+        expect(newer.identification).toMatchObject({ label: "Incompatible", tone: "bad" });
+        expect(newer.compatibility?.refused).toBe(true);
+        expect(newer.compatibility?.explanation).toContain("product-protocol major 2, this Console speaks 1.0. Update the Console.");
+        const older = describe_device(device({
+            identification: "incompatible",
+            compatibility: { compatible: false, console_major: 1, console_minor: 0, device_major: 0, device_minor: 9 }
+        }));
+        expect(older.compatibility?.explanation).toContain("Update the device firmware.");
+    });
+
+    it("warns visibly about a device with no stable USB key, a busy one, and one holding a transaction", () => {
+        const model = describe_device(device({
+            usb: { device_key: "loc-1", vendor_id: "303a", product_id: "1001", serial_number: null, has_stable_key: false, port_path: null },
+            busy: true,
+            relation: "other_project",
+            hello: { ...device({}).hello!, pending_transaction_id_hex: "ab".repeat(16), project_id_hex: "99".repeat(16) }
+        }));
+        expect(model.warnings[0]).toBe(NO_STABLE_KEY_WARNING);
+        expect(model.warnings).toHaveLength(3);
+        expect(model.facts).toContainEqual(["Serial", "none"]);
+        expect(model.relation).toMatchObject({ tone: "bad" });
+        expect(model.relation.label).toContain("factory-reset gesture");
+        expect(describe_device(device({ relation: "this_project", record_name: "left" })).relation.label).toBe("In this project as left");
+    });
+});

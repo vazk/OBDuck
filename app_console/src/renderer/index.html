@@ -7,11 +7,11 @@
             http-equiv="Content-Security-Policy"
             content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'"
         />
-        <title>OBDuck Display Studio</title>
+        <title>OBDuck Console</title>
         <link rel="stylesheet" href="renderer.css" />
     </head>
     <body>
-        <a class="skip-link" href="#main_content">Skip to editor</a>
+        <a class="skip-link" href="#fleet_mode">Skip to content</a>
 
         <div class="app-shell">
             <header class="topbar">
@@ -19,27 +19,172 @@
                     <span class="brand-mark" aria-hidden="true">O</span>
                     <span>
                         <strong>OBDuck</strong>
-                        <small>Display Studio</small>
+                        <small>Console</small>
                     </span>
                 </div>
 
-                <div class="project-heading">
+                <nav class="mode-nav" aria-label="Console screens">
+                    <button class="mode-tab" type="button" data-mode="fleet" aria-pressed="true">Project &amp; provisioning</button>
+                    <button class="mode-tab" type="button" data-mode="live" aria-pressed="false">Live telemetry</button>
+                    <button class="mode-tab" type="button" data-mode="studio" aria-pressed="false">Display Studio</button>
+                </nav>
+
+                <div class="project-heading studio-only">
                     <span class="eyebrow">Configuration</span>
                     <label class="sr-only" for="project_name">Configuration name</label>
                     <input id="project_name" value="Road / track" maxlength="48" />
                 </div>
 
                 <div class="top-actions">
-                    <button id="import_button" class="button quiet" type="button">Import</button>
-                    <button id="export_button" class="button quiet" type="button">Export</button>
-                    <button id="save_button" class="button primary" type="button">Save draft</button>
+                    <button id="import_button" class="button quiet studio-only" type="button">Import</button>
+                    <button id="export_button" class="button quiet studio-only" type="button">Export</button>
+                    <button id="save_button" class="button primary studio-only" type="button">Save draft</button>
                     <button id="theme_toggle" class="icon-button" type="button" aria-label="Switch to dark theme">
                         <span aria-hidden="true">◐</span>
                     </button>
                 </div>
             </header>
 
-            <main id="main_content" class="studio-layout" tabindex="-1">
+            <section id="fleet_mode" class="mode-panel fleet-layout" aria-label="Project and provisioning" tabindex="-1">
+                <section class="fleet-pane project-pane" aria-labelledby="project_heading">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Project</span>
+                            <h2 id="project_heading">No project open</h2>
+                        </div>
+                        <button id="project_close_button" class="button quiet compact-button" type="button" hidden>Close</button>
+                    </div>
+
+                    <div id="project_forms" class="project-forms">
+                        <form id="project_create_form" class="fleet-form">
+                            <h3 class="subheading">New project</h3>
+                            <label class="form-field">
+                                <span>Name</span>
+                                <input id="create_name" maxlength="64" value="2014 Subaru WRX STI" />
+                            </label>
+                            <label class="form-field">
+                                <span>ESP-NOW channel, 1 to 11</span>
+                                <input id="create_channel" type="number" min="1" max="11" step="1" value="6" />
+                            </label>
+                            <div class="form-field mono">
+                                <span>Folder, outside any repository</span>
+                                <div class="input-with-button">
+                                    <input id="create_directory" aria-label="Folder for the new project" placeholder="/path/to/project" />
+                                    <button id="create_choose_button" class="button quiet compact-button" type="button">Choose…</button>
+                                </div>
+                            </div>
+                            <button class="button primary" type="submit">Create project</button>
+                        </form>
+
+                        <form id="project_open_form" class="fleet-form">
+                            <h3 class="subheading">Open a project</h3>
+                            <div class="form-field mono">
+                                <span>Project folder</span>
+                                <div class="input-with-button">
+                                    <input id="open_directory" aria-label="Project folder to open" placeholder="/path/to/project" />
+                                    <button id="open_choose_button" class="button quiet compact-button" type="button">Choose…</button>
+                                </div>
+                            </div>
+                            <button class="button primary" type="submit">Open project</button>
+                        </form>
+                    </div>
+
+                    <div id="project_details" class="project-details" hidden>
+                        <dl id="project_facts" class="project-facts fleet-facts"></dl>
+
+                        <h3 class="subheading">Devices in the project</h3>
+                        <div id="record_list" class="record-list"></div>
+
+                        <form id="record_add_form" class="record-add">
+                            <label class="form-field">
+                                <span>New device name</span>
+                                <input id="record_name" maxlength="64" placeholder="left-pillar" />
+                            </label>
+                            <div class="record-add-actions">
+                                <button id="add_gauge_button" class="button quiet compact-button" type="submit">Add Gauge</button>
+                                <button id="add_bridge_button" class="button quiet compact-button" type="button">Add Bridge</button>
+                            </div>
+                        </form>
+
+                        <div id="last_change" class="change-note" role="status" hidden></div>
+                    </div>
+                </section>
+
+                <section class="fleet-pane devices-pane" aria-labelledby="devices_heading">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Discovery</span>
+                            <h2 id="devices_heading">Attached devices</h2>
+                        </div>
+                        <button id="discover_button" class="button primary compact-button" type="button">Scan</button>
+                    </div>
+                    <label class="toggle-field">
+                        <input id="include_unknown_vendors" type="checkbox" />
+                        <span>Probe other vendors too (sends bytes to unknown serial devices)</span>
+                    </label>
+                    <p id="discovery_summary" class="pane-note">Not scanned yet. Devices are identified by asking each interface for Hello, never by port order.</p>
+                    <div id="discovered_list" class="discovered-list"></div>
+                </section>
+
+                <section class="fleet-pane wizard-pane" aria-labelledby="wizard_heading">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Provisioning</span>
+                            <h2 id="wizard_heading">Gauges first, Hub last</h2>
+                        </div>
+                    </div>
+                    <p id="wizard_summary" class="pane-note">Open or create a project to provision devices.</p>
+                    <ol id="wizard_steps" class="wizard-steps"></ol>
+                    <div id="provision_log_section" class="provision-log-section" hidden>
+                        <h3 id="provision_log_title" class="subheading">Progress</h3>
+                        <pre id="provision_log" class="provision-log"></pre>
+                    </div>
+                </section>
+            </section>
+
+            <section id="live_mode" class="mode-panel live-layout" aria-label="Live telemetry" tabindex="-1" hidden>
+                <section class="fleet-pane live-controls" aria-labelledby="live_heading">
+                    <div class="section-heading">
+                        <div>
+                            <span class="eyebrow">Live view</span>
+                            <h2 id="live_heading">Decoded telemetry</h2>
+                        </div>
+                    </div>
+                    <p class="pane-note">From the Hub's USB, or a Bridge. Decoded product data, not raw CAN. Missed events are not replayed.</p>
+                    <label class="form-field">
+                        <span>Device</span>
+                        <select id="live_device"></select>
+                    </label>
+                    <label class="form-field">
+                        <span>Requested rate, Hz, 1 to 50</span>
+                        <input id="live_hz" type="number" min="1" max="50" step="1" value="10" />
+                    </label>
+                    <div class="live-actions">
+                        <button id="live_start_button" class="button primary" type="button">Start</button>
+                        <button id="live_stop_button" class="button quiet" type="button">Stop</button>
+                        <button id="live_discover_button" class="button quiet" type="button">Scan</button>
+                    </div>
+                    <p id="live_device_note" class="pane-note"></p>
+                </section>
+
+                <section class="live-main" aria-label="Live values">
+                    <div class="live-status">
+                        <div class="live-status-head">
+                            <span id="live_phase" class="phase-badge tone-neutral" role="status">Not started</span>
+                            <span id="live_device_label" class="live-device-label"></span>
+                        </div>
+                        <p id="live_explanation" class="pane-note">Start a live view of a provisioned Hub or Bridge.</p>
+                        <dl class="project-facts live-facts">
+                            <dt>Dictionary</dt><dd id="live_dictionary">—</dd>
+                            <dt>Rate</dt><dd id="live_rate">—</dd>
+                            <dt>Backpressure</dt><dd id="live_backpressure">—</dd>
+                        </dl>
+                    </div>
+                    <div id="live_groups" class="live-groups"></div>
+                </section>
+            </section>
+
+            <main id="main_content" class="studio-layout mode-panel" tabindex="-1" hidden>
                 <aside class="library-pane" aria-label="Gauge library and layers">
                     <section class="pane-section library-section">
                         <div class="section-heading">
@@ -184,11 +329,13 @@
                     <span class="connection-dot" aria-hidden="true"></span>
                     <span id="connection_label">Checking devices…</span>
                 </button>
-                <span id="draft_status" class="draft-status">Local draft ready</span>
+                <span id="console_status" class="draft-status" role="status">No project open</span>
+                <span id="draft_status" class="draft-status studio-only" hidden>Local draft ready</span>
             </footer>
         </div>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+        <section id="notice_stack" class="notice-stack" aria-label="Console messages" aria-live="polite"></section>
         <input id="import_file" type="file" accept="application/json,.json" hidden />
         <script src="renderer.js"></script>
     </body>

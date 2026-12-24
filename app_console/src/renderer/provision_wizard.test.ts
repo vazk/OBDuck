@@ -1,0 +1,177 @@
+// The wizard's ordering and matching rules, from project summaries and discoveries built by hand.
+
+import { describe, expect, it } from "vitest";
+
+import type { DeviceSummary, DiscoveredDevice, ProjectSummary } from "../ipc/console_ipc";
+import { build_wizard, describe_project_change, hub_blocked_reason, WAITING_FOR_VEHICLE_UNIT } from "./provision_wizard";
+
+const HUB_ID = "aa".repeat(16);
+const PROJECT_ID = "bb".repeat(16);
+
+const record = (name: string, role: DeviceSummary["role"], change: Partial<DeviceSummary> = {}): DeviceSummary => ({
+    name,
+    role,
+    device_id_hex: role === "hub" ? HUB_ID : `${name.length.toString(16).padStart(2, "0")}`.repeat(16),
+    factory_mac_hex: null,
+    hardware: null,
+    logical_address: role === "gauge" ? 0x20 : null,
+    provisioned_revision: null,
+    needs_provisioning: true,
+    in_hub_roster: false,
+    pending_transaction_id_hex: null,
+    ...change
+});
+
+const provisioned_gauge = (name: string, mac: string, revision = 2): DeviceSummary =>
+    record(name, "gauge", { factory_mac_hex: mac, provisioned_revision: revision, needs_provisioning: false, in_hub_roster: true });
+
+const project = (devices: DeviceSummary[], revision = 2): ProjectSummary => ({
+    directory: "/projects/sti",
+    name: "STI",
+    project_id_hex: PROJECT_ID,
+    console_id_hex: "cc".repeat(16),
+    project_revision: revision,
+    hub_device_id_hex: HUB_ID,
+    espnow_channel: 6,
+    secret_store_kind: "os-protected",
+    secret_store_backend: "fake",
+    dictionary: { name: "obduck/sigdict-canonical/v1", sha256_hex: "dd".repeat(32) },
+    devices
+});
+
+const attached = (
+    handle: string,
+    role: "hub" | "gauge" | "bridge",
+    change: Partial<DiscoveredDevice> = {},
+    hello: Partial<NonNullable<DiscoveredDevice["hello"]>> = {}
+): DiscoveredDevice => ({
+    device_handle: handle,
+    usb: { device_key: handle, vendor_id: "303a", product_id: "4001", serial_number: handle, has_stable_key: true, port_path: `/dev/${handle}` },
+    identification: "product",
+    busy: false,
+    hello: {
+        role,
+        device_kind: 1,
+        hardware: "rev-a",
+        firmware: "0.1.0",
+        provisioning_state: "factory",
+        factory_mac_hex: `02${handle.padEnd(10, "0").slice(0, 10)}`,
+        device_id_hex: "",
+        project_id_hex: "",
+        project_revision: 0,
+        pending_transaction_id_hex: "",
+        max_bundle_bytes: 8192,
+        ...hello
+    },
+    compatibility: { compatible: true, console_major: 1, console_minor: 0, device_major: 1, device_minor: 0 },
+    relation: "factory",
+    record_name: null,
+    ...change
+});
+
+describe("the provisioning wizard's order", () => {
+    it("lists the Gauges, then the Bridges, then the Hub last", () => {
+        const wizard = build_wizard(project([record("hub", "hub"), record("bridge-1", "bridge"), record("left", "gauge")]), []);
+        expect(wizard.steps.map((step) => step.key)).toEqual(["gauge:left", "bridge:bridge-1", "hub"]);
+        expect(wizard.next_step_key).toBe("gauge:left");
+    });
+
+    it("refuses the Hub while any Gauge needs provisioning, and before any Gauge is in its roster", () => {
+        expect(hub_blocked_reason(project([]))).toContain("at least one Gauge");
+        const one_waiting = project([provisioned_gauge("left", "021111111111"), record("right", "gauge")]);
+        expect(hub_blocked_reason(one_waiting)).toContain("Gauge right first");
+        const wizard = build_wizard(one_waiting, [attached("usb-1", "hub")]);
+        const hub = wizard.steps.at(-1);
+        expect(hub?.key).toBe("hub");
+        expect(hub?.blocked_reason).toContain("Gauges first, Hub last");
+        expect(wizard.next_step_key).toBe("gauge:right");
+
+        const ready = project([provisioned_gauge("left", "021111111111"), provisioned_gauge("right", "022222222222")]);
+        expect(hub_blocked_reason(ready)).toBeNull();
+        expect(build_wizard(ready, []).next_step_key).toBe("hub");
+    });
+
+    it("shows a Gauge provisioned before its Hub as waiting for the vehicle unit, until the Hub holds the roster", () => {
+        const before_hub = build_wizard(project([provisioned_gauge("left", "021111111111")]), []);
+        expect(before_hub.steps[0]).toMatchObject({ status: "waiting_for_vehicle_unit", status_label: WAITING_FOR_VEHICLE_UNIT });
+        expect(before_hub.steps.at(-1)?.status).toBe("not_yet_provisioned");
+        expect(before_hub.complete).toBe(false);
+
+        const hub_stale = build_wizard(project([provisioned_gauge("left", "021111111111"), record("hub", "hub", { provisioned_revision: 2 })]), []);
+        expect(hub_stale.steps[0]?.status).toBe("waiting_for_vehicle_unit");
+
+        const done = build_wizard(project([
+            provisioned_gauge("left", "021111111111"),
+            record("hub", "hub", { provisioned_revision: 2, needs_provisioning: false })
+        ]), []);
+        expect(done.steps[0]?.status).toBe("provisioned");
+        expect(done.complete).toBe(true);
+        expect(done.next_step_key).toBeNull();
+    });
+});
+
+describe("which attached unit may be provisioned onto a record", () => {
+    it("offers a factory unit or the record's own unit, and says why every other one is refused", () => {
+        const left = provisioned_gauge("left", "02aaaaaaaaaa");
+        const right = record("right", "gauge");
+        const discovered = [
+            attached("own", "gauge", { relation: "this_project", record_name: "left" },
+                { device_id_hex: left.device_id_hex, project_id_hex: PROJECT_ID, factory_mac_hex: "02aaaaaaaaaa" }),
+            attached("fresh", "gauge", {}, { pending_transaction_id_hex: "ee".repeat(16) }),
+            attached("foreign", "gauge", { relation: "other_project" }, { device_id_hex: "11".repeat(16), project_id_hex: "99".repeat(16) }),
+            attached("busy", "gauge", { busy: true }),
+            attached("old", "gauge", { compatibility: { compatible: false, console_major: 1, console_minor: 0, device_major: 2, device_minor: 0 } }),
+            attached("hub", "hub")
+        ];
+        const wizard = build_wizard(project([left, right]), discovered);
+        const by_record = new Map(wizard.steps.map((step) => [step.key, new Map(step.candidates.map((c) => [c.device_handle, c]))]));
+
+        const for_left = by_record.get("gauge:left");
+        expect(for_left?.get("own")?.eligible).toBe(true);
+        // A factory unit for a record that already lives on another MAC is a replace, not a provision.
+        expect(for_left?.get("fresh")).toMatchObject({ eligible: false });
+        expect(for_left?.get("fresh")?.reason).toContain("replace it");
+
+        const for_right = by_record.get("gauge:right");
+        expect(for_right?.get("own")).toMatchObject({ eligible: false, reason: "It is left in this project, not right." });
+        expect(for_right?.get("fresh")).toMatchObject({ eligible: true });
+        expect(for_right?.get("fresh")?.reason).toContain("you will be asked");
+        expect(for_right?.get("foreign")?.reason).toContain("factory-reset gesture");
+        expect(for_right?.get("busy")?.reason).toContain("Busy");
+        expect(for_right?.get("old")?.reason).toContain("another product-protocol major");
+        // Only units of the step's kind are offered at all.
+        expect(for_right?.has("hub")).toBe(false);
+        expect(by_record.get("hub")?.get("hub")?.eligible).toBe(true);
+    });
+});
+
+describe("add, replace and remove", () => {
+    it("names each change's revision and which devices then need provisioning", () => {
+        const hub = record("hub", "hub", { provisioned_revision: 2, needs_provisioning: false });
+        const left = provisioned_gauge("left", "021111111111");
+        const before = project([left, hub], 2);
+
+        const added = describe_project_change("add_gauge", "right", before,
+            project([left, record("right", "gauge"), { ...hub, needs_provisioning: true }], 3));
+        expect(added.headline).toContain("Revision 2 → 3");
+        expect(added.needing_provisioning).toEqual(["Gauge right", "Hub"]);
+
+        const bridge = describe_project_change("add_bridge", "b", before, project([left, hub, record("b", "bridge")], 2));
+        expect(bridge.headline).toContain("Revision stays 2");
+        expect(bridge.needing_provisioning).toEqual(["Bridge b"]);
+
+        const replaced = describe_project_change("replace_gauge", "left", before,
+            project([record("left", "gauge"), { ...hub, needs_provisioning: true }], 3));
+        expect(replaced.headline).toContain("new ID, pair root and address");
+        expect(replaced.needing_provisioning).toEqual(["Gauge left", "Hub"]);
+
+        const removed = describe_project_change("remove_device", "left", before, project([{ ...hub, needs_provisioning: true }], 3));
+        expect(removed.headline).toContain("Removed Gauge left. Revision 2 → 3");
+        expect(removed.headline).toContain("broadcast key was rotated");
+        expect(removed.needing_provisioning).toEqual(["Hub"]);
+
+        // Before the Hub's first provisioning it has no record, and is still named.
+        expect(describe_project_change("add_gauge", "left", project([], 1), project([record("left", "gauge")], 2)).needing_provisioning)
+            .toEqual(["Gauge left", "Hub (not provisioned yet)"]);
+    });
+});

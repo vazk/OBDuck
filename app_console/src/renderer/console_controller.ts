@@ -1,0 +1,554 @@
+// The renderer's Console logic: projects, discovery, the provisioning wizard and the live view,
+// over the typed IPC bridge and nothing else.
+//
+// It holds one state object and tells its listener after every change; the view draws that
+// state and calls back here. It has no DOM and no serial access, and it never sees a key: the
+// bridge carries public project data, device identity and progress text only. Tests drive it
+// against a fake `ConsoleBridge`.
+//
+// Rules it keeps, whatever the view offers:
+//
+//   - A device is named only by the `device_handle` of the latest discovery. A handle from an
+//     earlier one is refused here, before any call, with the same words the main process would
+//     use; a new discovery replaces every handle the renderer holds.
+//   - Gauges first, Hub last: the Hub is refused while `hub_blocked_reason` says so.
+//   - `PENDING_TRANSACTION` asks the operator, and only a yes resends with `replace_pending`.
+//   - `NEEDS_MIGRATION` asks the operator, and only a yes calls `project_migrate`.
+//   - Every failure becomes a notice in words with the main process's message beside it. None
+//     is swallowed.
+//   - Live events can arrive before `live_start` answers (the main process says `connecting`
+//     and `live` while starting), so they are held until the answer names the view.
+
+import type {
+    ConsoleBridge,
+    ConsoleEvent,
+    DeviceRoleName,
+    DiscoveredDevice,
+    IpcError,
+    IpcErrorCode,
+    IpcMethod,
+    IpcMethodResult,
+    IpcRequest,
+    ProjectSummary
+} from "../ipc/console_ipc";
+import { describe_device } from "./device_view";
+import { describe_ipc_error, rejected_call_error } from "./error_wording";
+import type { OperatorMessage } from "./error_wording";
+import { apply_live_event, begin_live, is_live_active } from "./live_model";
+import type { LiveViewState } from "./live_model";
+import { describe_project_change, display_name, hub_blocked_reason } from "./provision_wizard";
+import type { ProjectChange, ProjectChangeKind } from "./provision_wizard";
+
+export type ConsoleClient = Pick<ConsoleBridge, "api" | "on_event">;
+
+export type NoticeTone = "error" | "warn" | "info" | "success";
+
+export interface Notice {
+    id: number;
+    tone: NoticeTone;
+    title: string;
+    text: string;
+    /** Set for an IPC error: its code, words, message and detail. */
+    error: OperatorMessage | null;
+}
+
+export interface ProvisionRun {
+    device_handle: string;
+    role: DeviceRoleName;
+    name: string;
+    lines: string[];
+    phase: "running" | "done" | "failed";
+}
+
+export interface DiscoveryState {
+    /** Counts completed discoveries; a handle is valid only within the latest. */
+    generation: number;
+    devices: DiscoveredDevice[];
+    include_unknown_vendors: boolean;
+}
+
+export interface ConsoleState {
+    project: ProjectSummary | null;
+    /** The one project, discovery or provisioning operation in flight, in words. */
+    operation: string | null;
+    discovery: DiscoveryState;
+    provisioning: ProvisionRun | null;
+    last_change: ProjectChange | null;
+    live: LiveViewState | null;
+    notices: Notice[];
+}
+
+export interface ConsoleControllerOptions {
+    client: ConsoleClient;
+    /** Asks the operator a yes-or-no question. */
+    confirm: (question: string) => boolean | Promise<boolean>;
+}
+
+export const MAX_NOTICES = 12;
+export const MAX_PROGRESS_LINES = 400;
+export const MIN_LIVE_HZ = 1;
+export const MAX_LIVE_HZ = 50;
+export const MIN_ESPNOW_CHANNEL = 1;
+export const MAX_ESPNOW_CHANNEL = 11;
+export const MAX_NAME_LENGTH = 64;
+
+const local_error = (code: IpcErrorCode, message: string): IpcError => ({ code, message, detail: null });
+
+export const initial_console_state = (): ConsoleState => ({
+    project: null,
+    operation: null,
+    discovery: { generation: 0, devices: [], include_unknown_vendors: false },
+    provisioning: null,
+    last_change: null,
+    live: null,
+    notices: []
+});
+
+export class ConsoleController {
+    readonly #client: ConsoleClient;
+    readonly #confirm: ConsoleControllerOptions["confirm"];
+    #state: ConsoleState = initial_console_state();
+    #listeners = new Set<(state: ConsoleState) => void>();
+    #next_notice = 1;
+    /** Live events that arrived while `live_start` had not yet answered. */
+    #early_live_events: ConsoleEvent[] = [];
+    #unsubscribe: (() => void) | null = null;
+
+    constructor(options: ConsoleControllerOptions) {
+        this.#client = options.client;
+        this.#confirm = options.confirm;
+    }
+
+    get state(): ConsoleState {
+        return this.#state;
+    }
+
+    subscribe(listener: (state: ConsoleState) => void): () => void {
+        this.#listeners.add(listener);
+        return () => {
+            this.#listeners.delete(listener);
+        };
+    }
+
+    /** Listens for main-process events and reads the project the main process holds open. */
+    async initialize(): Promise<void> {
+        if (this.#unsubscribe === null) {
+            this.#unsubscribe = this.#client.on_event((event) => {
+                this.handle_event(event);
+            });
+        }
+        const result = await this.#call("project_get", {});
+        if (result.ok) {
+            this.#set({ project: result.value });
+        } else {
+            this.#error(result.error);
+        }
+    }
+
+    dispose(): void {
+        this.#unsubscribe?.();
+        this.#unsubscribe = null;
+    }
+
+    dismiss_notice(id: number): void {
+        this.#set({ notices: this.#state.notices.filter((notice) => notice.id !== id) });
+    }
+
+    // --- projects ------------------------------------------------------------------------------
+
+    async choose_directory(purpose: "create" | "open"): Promise<string | null> {
+        const result = await this.#call("choose_directory", { purpose });
+        if (!result.ok) {
+            this.#error(result.error);
+            return null;
+        }
+        return result.value;
+    }
+
+    async create_project(directory: string, name: string, espnow_channel: number): Promise<boolean> {
+        const trimmed = name.trim();
+        if (directory.trim() === "") {
+            this.#notice("warn", "Choose a folder for the project", "The new project needs an empty folder outside any repository.");
+            return false;
+        }
+        if (trimmed.length === 0 || trimmed.length > MAX_NAME_LENGTH) {
+            this.#notice("warn", "Name the project", `A project name is 1 to ${String(MAX_NAME_LENGTH)} characters.`);
+            return false;
+        }
+        if (!Number.isInteger(espnow_channel) || espnow_channel < MIN_ESPNOW_CHANNEL || espnow_channel > MAX_ESPNOW_CHANNEL) {
+            this.#notice("warn", "Choose an ESP-NOW channel",
+                `The channel is ${String(MIN_ESPNOW_CHANNEL)} to ${String(MAX_ESPNOW_CHANNEL)}.`);
+            return false;
+        }
+        return this.#exclusive("Creating the project", async () => {
+            const result = await this.#call("project_create", { directory: directory.trim(), name: trimmed, espnow_channel });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#project_replaced(result.value);
+            this.#notice("success", `Created ${result.value.name}`,
+                `Revision ${String(result.value.project_revision)}. The Hub's ID is reserved; provision the Gauges first.`);
+            return true;
+        });
+    }
+
+    async open_project(directory: string): Promise<boolean> {
+        if (directory.trim() === "") {
+            this.#notice("warn", "Choose a project folder", "Choose the folder that holds project.json.");
+            return false;
+        }
+        return this.#exclusive("Opening the project", async () => {
+            const result = await this.#call("project_open", { directory });
+            if (result.ok) {
+                this.#project_replaced(result.value);
+                this.#notice("success", `Opened ${result.value.name}`, `Revision ${String(result.value.project_revision)}.`);
+                return true;
+            }
+            if (result.error.code !== "NEEDS_MIGRATION") {
+                this.#error(result.error);
+                return false;
+            }
+            const agreed = await this.#confirm(
+                "This project's keys are still in the bench tool's 0600 file. " +
+                    "Move them into the OS-protected store and open the project? The bench file is no longer used afterwards."
+            );
+            if (!agreed) {
+                this.#error(result.error);
+                return false;
+            }
+            const migrated = await this.#call("project_migrate", { directory });
+            if (!migrated.ok) {
+                this.#error(migrated.error);
+                return false;
+            }
+            this.#project_replaced(migrated.value.project);
+            this.#notice("success", `Opened ${migrated.value.project.name}`,
+                `Moved ${String(migrated.value.keys_moved)} key${migrated.value.keys_moved === 1 ? "" : "s"} from the bench file ` +
+                    `(format ${String(migrated.value.from_version)}) into the OS-protected store.`);
+            return true;
+        });
+    }
+
+    async close_project(): Promise<boolean> {
+        return this.#exclusive("Closing the project", async () => {
+            const result = await this.#call("project_close", {});
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#project_replaced(null);
+            return true;
+        });
+    }
+
+    async add_gauge(name: string): Promise<boolean> {
+        return this.#change("add_gauge", name, "project_add_gauge");
+    }
+
+    async add_bridge(name: string): Promise<boolean> {
+        return this.#change("add_bridge", name, "project_add_bridge");
+    }
+
+    async replace_gauge(name: string): Promise<boolean> {
+        const agreed = await this.#confirm(
+            `Replace Gauge ${name} with a new unit? It gets a new ID, pair root and address; ` +
+                "the outgoing unit is no longer this record and needs its factory-reset gesture to be used again."
+        );
+        return agreed && this.#change("replace_gauge", name, "project_replace_gauge");
+    }
+
+    async remove_device(name: string): Promise<boolean> {
+        const agreed = await this.#confirm(
+            `Remove ${name} from the project? The broadcast key is rotated, so every remaining device needs provisioning.`
+        );
+        return agreed && this.#change("remove_device", name, "project_remove_device");
+    }
+
+    // --- devices -------------------------------------------------------------------------------
+
+    set_include_unknown_vendors(include: boolean): void {
+        this.#set({ discovery: { ...this.#state.discovery, include_unknown_vendors: include } });
+    }
+
+    /** Whether the renderer may name this device: only a handle from the latest discovery. */
+    is_current_handle(device_handle: string): boolean {
+        return this.#state.discovery.devices.some((device) => device.device_handle === device_handle);
+    }
+
+    async discover(): Promise<boolean> {
+        return this.#exclusive("Scanning USB devices", () => this.#discover());
+    }
+
+    async provision(device_handle: string, role: DeviceRoleName, name: string): Promise<boolean> {
+        if (this.#state.operation !== null) {
+            this.#notice("warn", "Wait for the current operation", `${this.#state.operation} is still running.`);
+            return false;
+        }
+        const project = this.#state.project;
+        if (project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        if (!this.is_current_handle(device_handle)) {
+            this.#error(local_error("UNKNOWN_DEVICE_HANDLE", `${device_handle} is not from the last discovery; discover again`));
+            return false;
+        }
+        if (role === "hub") {
+            const blocked = hub_blocked_reason(project);
+            if (blocked !== null) {
+                this.#notice("warn", "The Hub is provisioned last", blocked);
+                return false;
+            }
+        }
+        const title = role === "hub" ? "the Hub" : name;
+        return this.#exclusive(`Provisioning ${title}`, async () => {
+            this.#set({ provisioning: { device_handle, role, name, lines: [], phase: "running" } });
+            let replace_pending = false;
+            for (;;) {
+                const result = await this.#call("device_provision", { device_handle, role, name, replace_pending });
+                if (result.ok) {
+                    this.#finish_provisioning("done");
+                    const value = result.value;
+                    this.#set({ project: value.project });
+                    this.#notice("success", `Provisioned ${display_name(value.device)}`,
+                        `It holds revision ${String(value.revision)}` +
+                            (value.resumed ? ", resumed from an earlier transfer" : "") +
+                            (value.reconnects > 0 ? `, after ${String(value.reconnects)} reconnect(s)` : "") + ".");
+                    // Its identity changed, so the last discovery's description of it is stale.
+                    await this.#discover();
+                    return true;
+                }
+                const error = result.error;
+                if (error.code === "PENDING_TRANSACTION" && !replace_pending) {
+                    const pending = error.detail?.kind === "pending_transaction" ? error.detail.pending_transaction_id_hex : "unknown";
+                    replace_pending = await this.#confirm(
+                        `The device holds another unfinished provisioning transaction (${pending}), perhaps from another Console. ` +
+                            "Discard it and provision from this project? Its active configuration is not touched."
+                    );
+                    if (replace_pending) {
+                        this.#progress(device_handle, "Operator confirmed replacing the other pending transaction.");
+                        continue;
+                    }
+                }
+                this.#finish_provisioning("failed");
+                this.#error(error);
+                // A refusal can change what the project wrote down (a spent transaction ID).
+                await this.#refresh_project();
+                return false;
+            }
+        });
+    }
+
+    // --- live view -----------------------------------------------------------------------------
+
+    async start_live(device_handle: string, requested_hz: number): Promise<boolean> {
+        if (is_live_active(this.#state.live)) {
+            this.#notice("warn", "A live view is already running", "Stop it before starting another.");
+            return false;
+        }
+        if (!Number.isInteger(requested_hz) || requested_hz < MIN_LIVE_HZ || requested_hz > MAX_LIVE_HZ) {
+            this.#notice("warn", "Choose a rate", `The live rate is ${String(MIN_LIVE_HZ)} to ${String(MAX_LIVE_HZ)} Hz.`);
+            return false;
+        }
+        const device = this.#state.discovery.devices.find((candidate) => candidate.device_handle === device_handle);
+        if (device === undefined) {
+            this.#error(local_error("UNKNOWN_DEVICE_HANDLE", `${device_handle} is not from the last discovery; discover again`));
+            return false;
+        }
+        const label = device.record_name === null ? describe_device(device).title : `${describe_device(device).title} ${device.record_name}`;
+        this.#early_live_events = [];
+        this.#set({ live: begin_live(device_handle, label, requested_hz) });
+        const result = await this.#call("live_start", { device_handle, requested_hz });
+        const live = this.#state.live;
+        if (live === null) {
+            return false;
+        }
+        if (!result.ok) {
+            this.#early_live_events = [];
+            this.#set({ live: { ...live, phase: "failed", message: describe_ipc_error(result.error).title } });
+            this.#error(result.error);
+            return false;
+        }
+        let started: LiveViewState = { ...live, live_id: result.value.live_id };
+        for (const event of this.#early_live_events) {
+            started = apply_live_event(started, event);
+        }
+        this.#early_live_events = [];
+        this.#set({ live: started });
+        return true;
+    }
+
+    async stop_live(): Promise<boolean> {
+        const live = this.#state.live;
+        if (live === null || live.live_id === null || !is_live_active(live)) {
+            return false;
+        }
+        const result = await this.#call("live_stop", { live_id: live.live_id });
+        if (!result.ok) {
+            this.#error(result.error);
+            return false;
+        }
+        const current = this.#state.live;
+        if (current !== null && current.live_id === live.live_id) {
+            this.#set({ live: { ...current, phase: "stopped", message: null } });
+        }
+        return true;
+    }
+
+    /** One main-process event. Public so a test can deliver one directly. */
+    handle_event(event: ConsoleEvent): void {
+        if (event.type === "provision_progress") {
+            this.#progress(event.device_handle, event.line);
+            return;
+        }
+        const live = this.#state.live;
+        if (live === null) {
+            return;
+        }
+        if (live.live_id === null) {
+            if (live.phase === "starting") {
+                this.#early_live_events.push(event);
+            }
+            return;
+        }
+        const next = apply_live_event(live, event);
+        if (next !== live) {
+            this.#set({ live: next });
+            if (next.phase === "failed" && live.phase !== "failed") {
+                this.#notice("error", "The live view failed", next.message ?? "It gave up for a reason a retry cannot fix.");
+            }
+        }
+    }
+
+    // --- internals -----------------------------------------------------------------------------
+
+    async #call<M extends IpcMethod>(method: M, request: IpcRequest<M>): Promise<IpcMethodResult<M>> {
+        try {
+            const call = this.#client.api[method] as (request: IpcRequest<M>) => Promise<IpcMethodResult<M>>;
+            return await call(request);
+        } catch (reason: unknown) {
+            return { ok: false, error: rejected_call_error(method, reason) } as IpcMethodResult<M>;
+        }
+    }
+
+    async #exclusive(operation: string, work: () => Promise<boolean>): Promise<boolean> {
+        if (this.#state.operation !== null) {
+            this.#notice("warn", "Wait for the current operation", `${this.#state.operation} is still running.`);
+            return false;
+        }
+        this.#set({ operation });
+        try {
+            return await work();
+        } finally {
+            this.#set({ operation: null });
+        }
+    }
+
+    async #discover(): Promise<boolean> {
+        const include_unknown_vendors = this.#state.discovery.include_unknown_vendors;
+        const result = await this.#call("devices_discover", { include_unknown_vendors });
+        if (!result.ok) {
+            this.#error(result.error);
+            return false;
+        }
+        // Every handle from the previous discovery is dead now; the list is replaced whole.
+        this.#set({
+            discovery: {
+                generation: this.#state.discovery.generation + 1,
+                devices: result.value,
+                include_unknown_vendors: this.#state.discovery.include_unknown_vendors
+            }
+        });
+        return true;
+    }
+
+    async #change(
+        kind: ProjectChangeKind,
+        name: string,
+        method: "project_add_gauge" | "project_add_bridge" | "project_replace_gauge" | "project_remove_device"
+    ): Promise<boolean> {
+        const before = this.#state.project;
+        if (before === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        const trimmed = name.trim();
+        if (trimmed.length === 0 || trimmed.length > MAX_NAME_LENGTH) {
+            this.#notice("warn", "Name the device", `A device name is 1 to ${String(MAX_NAME_LENGTH)} printable characters.`);
+            return false;
+        }
+        return this.#exclusive("Changing the project", async () => {
+            const result = await this.#call(method, { name: trimmed });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            const change = describe_project_change(kind, trimmed, before, result.value);
+            this.#set({ project: result.value, last_change: change });
+            this.#notice("info", change.headline,
+                change.needing_provisioning.length === 0
+                    ? "Nothing needs provisioning."
+                    : `Now needing provisioning: ${change.needing_provisioning.join(", ")}.`);
+            return true;
+        });
+    }
+
+    async #refresh_project(): Promise<void> {
+        const result = await this.#call("project_get", {});
+        if (result.ok) {
+            this.#set({ project: result.value });
+        } else {
+            this.#error(result.error);
+        }
+    }
+
+    #project_replaced(project: ProjectSummary | null): void {
+        // A discovery's relations were judged against the previous project; scan again.
+        this.#set({
+            project,
+            last_change: null,
+            provisioning: null,
+            discovery: { ...this.#state.discovery, devices: [] }
+        });
+    }
+
+    #progress(device_handle: string, line: string): void {
+        const run = this.#state.provisioning;
+        if (run === null || run.device_handle !== device_handle || run.phase !== "running") {
+            return;
+        }
+        const lines = [...run.lines, line].slice(-MAX_PROGRESS_LINES);
+        this.#set({ provisioning: { ...run, lines } });
+    }
+
+    #finish_provisioning(phase: "done" | "failed"): void {
+        const run = this.#state.provisioning;
+        if (run !== null) {
+            this.#set({ provisioning: { ...run, phase } });
+        }
+    }
+
+    #error(error: IpcError): void {
+        const words = describe_ipc_error(error);
+        const tone: NoticeTone = error.code === "NEEDS_MIGRATION" ? "warn" : "error";
+        this.#push_notice({ tone, title: words.title, text: words.advice, error: words });
+    }
+
+    #notice(tone: NoticeTone, title: string, text: string): void {
+        this.#push_notice({ tone, title, text, error: null });
+    }
+
+    #push_notice(notice: Omit<Notice, "id">): void {
+        const entry: Notice = { ...notice, id: this.#next_notice };
+        this.#next_notice += 1;
+        this.#set({ notices: [entry, ...this.#state.notices].slice(0, MAX_NOTICES) });
+    }
+
+    #set(change: Partial<ConsoleState>): void {
+        this.#state = { ...this.#state, ...change };
+        for (const listener of this.#listeners) {
+            listener(this.#state);
+        }
+    }
+}

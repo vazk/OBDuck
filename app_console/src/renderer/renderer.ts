@@ -26,6 +26,10 @@ import {
     suppress_click_after_drag,
     type DragCompletion
 } from "./editor_workflow";
+import type { ConsoleBridge } from "../ipc/console_ipc";
+import { ConsoleController } from "./console_controller";
+import { ConsoleView } from "./console_view";
+import type { ConsoleMode } from "./console_view";
 
 interface RendererSerialPort {
     path: string;
@@ -55,6 +59,8 @@ interface RendererBridge {
     list_usb_devices: () => Promise<RendererUsbDevice[]>;
     secret_store_status: () => Promise<RendererSecretStoreStatus>;
     host_versions: { platform: string; electron: string; chrome: string; node: string };
+    api: ConsoleBridge["api"];
+    on_event: ConsoleBridge["on_event"];
 }
 
 type PreviewScenario = "missing" | "normal" | "stale" | "warning";
@@ -96,6 +102,8 @@ let validation_generation = 0;
 let drag_state: DragState | null = null;
 let suppress_next_widget_click = false;
 let save_in_flight = false;
+/** Display Studio's keyboard shortcuts apply only while its screen is shown. */
+let studio_active = false;
 
 const required_element = <ElementType extends HTMLElement>(id: string): ElementType => {
     const element = document.getElementById(id);
@@ -1106,7 +1114,7 @@ const is_form_control = (target: EventTarget | null): boolean =>
     target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 
 const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
-    if (is_form_control(event.target)) {
+    if (!studio_active || is_form_control(event.target)) {
         return;
     }
     const modifier = event.metaKey || event.ctrlKey;
@@ -1220,6 +1228,21 @@ const initialize = (): void => {
     bind_static_controls();
     render_editor();
     void refresh_host_status();
+
+    const bridge = get_bridge();
+    const controller = new ConsoleController({
+        client: { api: bridge.api, on_event: bridge.on_event },
+        confirm: (question) => window.confirm(question)
+    });
+    const view = new ConsoleView(controller, (mode: ConsoleMode) => {
+        studio_active = mode === "studio";
+        if (studio_active) {
+            render_editor();
+        }
+    });
+    view.mount();
+    view.set_mode("fleet");
+    void controller.initialize();
 };
 
 initialize();

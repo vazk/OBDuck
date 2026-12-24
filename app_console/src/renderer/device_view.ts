@@ -1,0 +1,174 @@
+// What a discovered device is, in words: how it was identified, whether its protocol is one this
+// Console speaks and why not, how it relates to the open project, and what to warn about.
+//
+// The renderer names a device only by its `device_handle`, which lasts until the next
+// discovery. A device with no USB serial number (`has_stable_key: false`) cannot be recognised
+// after a replug, and that is said, not hidden.
+
+import type { DeviceRoleName, DiscoveredDevice } from "../ipc/console_ipc";
+
+export type Tone = "good" | "warn" | "bad" | "neutral";
+
+export interface DeviceViewModel {
+    device_handle: string;
+    /** "Hub", "Gauge", "Bridge", or what is known without Hello. */
+    title: string;
+    identification: { label: string; explanation: string; tone: Tone };
+    compatibility: { label: string; explanation: string; refused: boolean } | null;
+    relation: { label: string; tone: Tone };
+    /** Things the operator must see: no stable key, busy, a pending transaction. */
+    warnings: string[];
+    /** Term and value pairs, for display. */
+    facts: [string, string][];
+}
+
+export const ROLE_TITLES: Readonly<Record<DeviceRoleName, string>> = {
+    hub: "Hub",
+    gauge: "Gauge",
+    bridge: "Bridge"
+};
+
+export const NO_STABLE_KEY_WARNING =
+    "No USB serial number: this device cannot be recognised after a replug, and two identical units look the same until probed.";
+
+const short_hex = (hex: string): string => (hex.length > 12 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex);
+
+const version_text = (major: number | null, minor: number | null): string =>
+    major === null ? "unknown" : `${String(major)}.${minor === null ? "?" : String(minor)}`;
+
+const identification_of = (device: DiscoveredDevice): DeviceViewModel["identification"] => {
+    const port = device.usb.port_path ?? "an interface";
+    switch (device.identification) {
+        case "product":
+            return { label: "Identified", explanation: `Answered Hello on ${port}.`, tone: "good" };
+        case "incompatible":
+            return {
+                label: "Incompatible",
+                explanation: `Answered on ${port} under another product-protocol major. This Console refuses it.`,
+                tone: "bad"
+            };
+        case "slcan_only":
+            return {
+                label: "SLCAN only",
+                explanation: "Only the Hub's SLCAN interface answered; its Console interface did not. It cannot be provisioned or viewed until it does.",
+                tone: "warn"
+            };
+        case "silent":
+            return {
+                label: "Silent",
+                explanation: "No interface answered. Check it is powered and running OBDuck firmware, then scan again.",
+                tone: "warn"
+            };
+        case "not_probed":
+            return device.busy
+                ? { label: "In use", explanation: "Another operation holds this device, so it was not probed again.", tone: "neutral" }
+                : {
+                    label: "Not probed",
+                    explanation: "Not an Espressif USB vendor ID, so no bytes were sent to it. Tick \"Probe other vendors\" to probe it.",
+                    tone: "neutral"
+                };
+    }
+};
+
+const compatibility_of = (device: DiscoveredDevice): DeviceViewModel["compatibility"] => {
+    const compatibility = device.compatibility;
+    if (compatibility === null) {
+        return null;
+    }
+    const console_version = version_text(compatibility.console_major, compatibility.console_minor);
+    const device_version = version_text(compatibility.device_major, compatibility.device_minor);
+    if (compatibility.compatible) {
+        return {
+            label: `Protocol ${device_version}`,
+            explanation: `Compatible: the device speaks ${device_version}, this Console ${console_version}.`,
+            refused: false
+        };
+    }
+    const newer = compatibility.device_major !== null && compatibility.device_major > compatibility.console_major;
+    const device_major = compatibility.device_major === null ? "unknown" : String(compatibility.device_major);
+    return {
+        label: `Protocol ${device_version}: refused`,
+        explanation:
+            `Refused: the device speaks product-protocol major ${device_major}, ` +
+            `this Console speaks ${console_version}. ` +
+            (newer ? "Update the Console." : "Update the device firmware.") +
+            " A different major is never provisioned or viewed.",
+        refused: true
+    };
+};
+
+const relation_of = (device: DiscoveredDevice): DeviceViewModel["relation"] => {
+    const project_id = device.hello?.project_id_hex ?? "";
+    switch (device.relation) {
+        case "factory":
+            return device.hello === null
+                ? { label: "Unknown: not identified", tone: "neutral" }
+                : { label: "Factory-fresh: no identity yet", tone: "neutral" };
+        case "this_project":
+            return device.record_name === null
+                ? { label: "From this project, but its record is gone: needs its factory-reset gesture", tone: "bad" }
+                : { label: `In this project as ${device.record_name}`, tone: "good" };
+        case "other_project":
+            return {
+                label: project_id === ""
+                    ? "Not usable with this project"
+                    : `Belongs to another project (${short_hex(project_id)}); re-homing needs its factory-reset gesture`,
+                tone: "bad"
+            };
+        case "no_project":
+            return { label: "Open a project to see how it relates", tone: "neutral" };
+    }
+};
+
+const title_of = (device: DiscoveredDevice): string => {
+    const hello = device.hello;
+    if (hello === null) {
+        return device.identification === "slcan_only" ? "Hub (SLCAN interface)" : "Unidentified USB device";
+    }
+    return hello.role === null ? `Unknown device kind ${String(hello.device_kind)}` : ROLE_TITLES[hello.role];
+};
+
+export const describe_device = (device: DiscoveredDevice): DeviceViewModel => {
+    const warnings: string[] = [];
+    if (!device.usb.has_stable_key) {
+        warnings.push(NO_STABLE_KEY_WARNING);
+    }
+    if (device.busy) {
+        warnings.push("Busy: another operation holds this device.");
+    }
+    const hello = device.hello;
+    if (hello !== null && hello.pending_transaction_id_hex !== "") {
+        warnings.push(`Holds an unfinished provisioning transaction ${short_hex(hello.pending_transaction_id_hex)}.`);
+    }
+
+    const usb = device.usb;
+    const facts: [string, string][] = [
+        ["USB", `${usb.vendor_id ?? "----"}:${usb.product_id ?? "----"}`],
+        ["Serial", usb.serial_number ?? "none"]
+    ];
+    if (usb.port_path !== null) {
+        facts.push(["Port", usb.port_path]);
+    }
+    if (hello !== null) {
+        facts.push(
+            ["Kind", `${hello.role === null ? "unknown" : ROLE_TITLES[hello.role]} (${String(hello.device_kind)})`],
+            ["Hardware", hello.hardware || "unknown"],
+            ["Firmware", hello.firmware || "unknown"],
+            ["State", hello.provisioning_state]
+        );
+        if (hello.device_id_hex !== "") {
+            facts.push(["Device ID", short_hex(hello.device_id_hex)], ["Revision", String(hello.project_revision)]);
+        }
+        facts.push(["Factory MAC", hello.factory_mac_hex]);
+    }
+
+    return {
+        device_handle: device.device_handle,
+        title: title_of(device),
+        identification: identification_of(device),
+        compatibility: compatibility_of(device),
+        relation: relation_of(device),
+        warnings,
+        facts
+    };
+};
