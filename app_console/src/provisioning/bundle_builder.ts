@@ -15,6 +15,10 @@
 // record and the Hub's identity; there is no argument through which a roster could reach it.
 // A receive-only Bridge's bundle (D-069) is built from its stable ID alone: no Hub ID, no pair
 // root and no roster can reach it, because it has no pairwise relationship with anything.
+//
+// D-084's address rules, the same at the desk as at commit: a Gauge's bundle carries its own
+// `logical_address`, 0x20 to 0x3F; a Hub's bundle carries 0 and every roster entry carries one
+// in 0x20 to 0x3F, unique within the roster; a Bridge's bundle carries 0.
 
 import { createHash } from "node:crypto";
 
@@ -32,6 +36,9 @@ export const ESPNOW_CHANNEL_MAX = 11;
 export const MAX_ROSTER_ENTRIES = 8;
 export const MAX_HARDWARE_CHARS = 32;
 export const MAX_DICTIONARY_BYTES = 8192;
+/** D-084: a Gauge's logical address, assigned by the Console. The Hub keeps 0x01 and carries none. */
+export const GAUGE_ADDRESS_MIN = 0x20;
+export const GAUGE_ADDRESS_MAX = 0x3f;
 
 /** What every device in one project shares. */
 export interface ProjectMaterial {
@@ -50,6 +57,8 @@ export interface GaugeRecord {
     factory_mac: Uint8Array;
     /** Shared with the Hub only. */
     pair_root: Uint8Array;
+    /** 0x20 to 0x3F, unique among the project's Gauges (D-084). */
+    logical_address: number;
 }
 
 /** A receive-only Bridge as the project records it (D-069). It holds no pair root. */
@@ -76,6 +85,14 @@ const require_unicast_mac = (bytes: Uint8Array, what: string): void => {
     const first = bytes[0] ?? 0;
     if (bytes.length !== MAC_BYTES || all_zero(bytes) || (first & 0x01) !== 0) {
         throw new RangeError(`${what} must be a six-byte unicast MAC`);
+    }
+};
+
+const require_gauge_address = (address: number, what: string): void => {
+    if (!Number.isInteger(address) || address < GAUGE_ADDRESS_MIN || address > GAUGE_ADDRESS_MAX) {
+        throw new RangeError(
+            `${what} must be 0x${GAUGE_ADDRESS_MIN.toString(16)} to 0x${GAUGE_ADDRESS_MAX.toString(16)}: ADDRESS_INVALID`
+        );
     }
 };
 
@@ -112,7 +129,16 @@ const require_project = (project: ProjectMaterial, hardware: string): void => {
     }
 };
 
-const common = (project: ProjectMaterial, device_id: Uint8Array, role: DeviceRole, hardware: string) => ({
+// The own-address field is a Gauge's alone: a Hub's and a Bridge's bundle carry 0, which
+// protobuf does not encode, and neither builder takes an address through which another could
+// reach it.
+const common = (
+    project: ProjectMaterial,
+    device_id: Uint8Array,
+    role: DeviceRole,
+    hardware: string,
+    logical_address: number
+) => ({
     format_version: BUNDLE_FORMAT_VERSION,
     project_id: project.project_id,
     project_revision: project.project_revision,
@@ -122,9 +148,7 @@ const common = (project: ProjectMaterial, device_id: Uint8Array, role: DeviceRol
     espnow_channel: project.espnow_channel,
     broadcast_key: project.broadcast_key,
     signal_dictionary: project.signal_dictionary,
-    // D-084 appends the Gauge's logical address. Assigning one is WP4's; until then every bundle
-    // carries 0, the encoding format 1 had before the field existed.
-    logical_address: 0
+    logical_address
 });
 
 /** A Gauge's bundle: its identity, the Hub's stable ID, and the one pair root it shares with the Hub. */
@@ -139,11 +163,12 @@ export const build_gauge_bundle = (
     // The MAC is not written into a Gauge's own bundle, but a record with a bad one is a
     // record the Hub's bundle would refuse, so it is refused here as well.
     require_unicast_mac(gauge.factory_mac, "gauge factory_mac");
+    require_gauge_address(gauge.logical_address, "gauge logical_address");
     if (same(gauge.device_id, project.hub_device_id)) {
         throw new RangeError("a Gauge cannot be its own Hub");
     }
     return ProvisioningBundle.encode({
-        ...common(project, gauge.device_id, DeviceRole.DEVICE_ROLE_GAUGE, hardware),
+        ...common(project, gauge.device_id, DeviceRole.DEVICE_ROLE_GAUGE, hardware, gauge.logical_address),
         hub_device_id: project.hub_device_id,
         hub_pair_root: gauge.pair_root,
         roster: []
@@ -164,6 +189,7 @@ export const build_hub_bundle = (
         require_id(gauge.device_id, `roster[${String(index)}].device_id`);
         require_unicast_mac(gauge.factory_mac, `roster[${String(index)}].factory_mac`);
         require_key(gauge.pair_root, `roster[${String(index)}].pair_root`);
+        require_gauge_address(gauge.logical_address, `roster[${String(index)}].logical_address`);
         if (same(gauge.device_id, project.hub_device_id)) {
             throw new RangeError(`roster[${String(index)}] names the Hub itself`);
         }
@@ -172,17 +198,22 @@ export const build_hub_bundle = (
             if (previous !== undefined && same(previous.device_id, gauge.device_id)) {
                 throw new RangeError(`roster[${String(index)}] repeats roster[${String(earlier)}]`);
             }
+            if (previous !== undefined && previous.logical_address === gauge.logical_address) {
+                throw new RangeError(
+                    `roster[${String(index)}] repeats roster[${String(earlier)}]'s logical address: ADDRESS_CONFLICT`
+                );
+            }
         }
         return {
             device_id: gauge.device_id,
             factory_mac: gauge.factory_mac,
             role: DeviceRole.DEVICE_ROLE_GAUGE,
             pair_root: gauge.pair_root,
-            logical_address: 0
+            logical_address: gauge.logical_address
         };
     });
     return ProvisioningBundle.encode({
-        ...common(project, project.hub_device_id, DeviceRole.DEVICE_ROLE_HUB, hardware),
+        ...common(project, project.hub_device_id, DeviceRole.DEVICE_ROLE_HUB, hardware, 0),
         hub_device_id: new Uint8Array(0),
         hub_pair_root: new Uint8Array(0),
         roster: entries
@@ -204,7 +235,7 @@ export const build_bridge_bundle = (
         throw new RangeError("a Bridge cannot hold the Hub's ID");
     }
     return ProvisioningBundle.encode({
-        ...common(project, bridge.device_id, DeviceRole.DEVICE_ROLE_BRIDGE, hardware),
+        ...common(project, bridge.device_id, DeviceRole.DEVICE_ROLE_BRIDGE, hardware, 0),
         hub_device_id: new Uint8Array(0),
         hub_pair_root: new Uint8Array(0),
         roster: []

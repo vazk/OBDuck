@@ -22,6 +22,7 @@ import type { BridgeRecord, GaugeRecord, ProjectMaterial } from "./bundle_builde
 
 const vector = load_vector("provisioning_bundle_v1.json");
 const accepted = as_array(field_of(vector, "cases"));
+const rejected = as_array(field_of(vector, "rejected"));
 
 const hex = (value: JsonValue, key: string): Uint8Array => bytes_from_hex(string_field(value, key));
 
@@ -50,7 +51,8 @@ const gauge_inputs = (): { project: ProjectMaterial; gauge: GaugeRecord; hardwar
             device_id: hex(fields, "device_id_hex"),
             // Not written into a Gauge's own bundle, but the record must still be valid.
             factory_mac: bytes_from_hex("023031323334"),
-            pair_root: hex(fields, "hub_pair_root_hex")
+            pair_root: hex(fields, "hub_pair_root_hex"),
+            logical_address: number_field(fields, "logical_address")
         },
         hardware: string_field(fields, "hardware")
     };
@@ -63,7 +65,8 @@ const hub_inputs = (): { project: ProjectMaterial; roster: GaugeRecord[]; hardwa
         roster: as_array(field_of(fields, "roster")).map((entry) => ({
             device_id: hex(entry, "device_id_hex"),
             factory_mac: hex(entry, "factory_mac_hex"),
-            pair_root: hex(entry, "pair_root_hex")
+            pair_root: hex(entry, "pair_root_hex"),
+            logical_address: number_field(entry, "logical_address")
         })),
         hardware: string_field(fields, "hardware")
     };
@@ -183,5 +186,63 @@ describe("the builder refuses at the desk what the device would refuse at commit
         expect(() => build_gauge_bundle(project, gauge, "x".repeat(33))).toThrow(RangeError);
         expect(() => build_gauge_bundle(project, gauge, "")).toThrow(RangeError);
         expect(() => build_gauge_bundle(project, gauge, "x".repeat(32))).not.toThrow();
+    });
+});
+
+describe("the builder refuses D-084's address faults at the desk", () => {
+    it("carries the vector's addresses: a Gauge its own, the Hub 0 and one per roster entry", () => {
+        expect(number_field(field_of(case_named("gauge_bundle"), "fields"), "logical_address")).toBe(0x20);
+        expect(hub_inputs().roster.map((gauge) => gauge.logical_address)).toEqual([0x20, 0x21]);
+        expect(number_field(field_of(case_named("hub_bundle_with_two_gauges"), "fields"), "logical_address")).toBe(0);
+    });
+
+    // Each address refusal case in the vector, and what the builder is asked that would make it.
+    // A Hub carrying its own address cannot be asked for: build_hub_bundle takes no own address
+    // and always writes 0, which the byte-for-byte Hub case above pins.
+    const desk_refusals: Record<string, () => unknown> = {
+        gauge_without_a_logical_address: () => {
+            const { project, gauge, hardware } = gauge_inputs();
+            return build_gauge_bundle(project, { ...gauge, logical_address: 0 }, hardware);
+        },
+        gauge_address_0x40: () => {
+            const { project, gauge, hardware } = gauge_inputs();
+            return build_gauge_bundle(project, { ...gauge, logical_address: 0x40 }, hardware);
+        },
+        roster_naming_one_address_twice: () => {
+            const { project, roster, hardware } = hub_inputs();
+            const [first, second] = roster as [GaugeRecord, GaugeRecord];
+            return build_hub_bundle(project, [first, { ...second, logical_address: first.logical_address }], hardware);
+        },
+        roster_entry_without_a_logical_address: () => {
+            const { project, roster, hardware } = hub_inputs();
+            const [first, second] = roster as [GaugeRecord, GaugeRecord];
+            return build_hub_bundle(project, [first, { ...second, logical_address: 0 }], hardware);
+        }
+    };
+
+    it("refuses every address case the firmware refuses, with the vector's error named", () => {
+        const address_cases = rejected.filter((entry) => /ADDRESS_/u.test(string_field(entry, "error")));
+        const names = address_cases.map((entry) => string_field(entry, "name")).sort();
+        expect(names).toEqual([...Object.keys(desk_refusals), "hub_carrying_its_own_logical_address"].sort());
+        for (const entry of address_cases) {
+            const name = string_field(entry, "name");
+            const attempt = desk_refusals[name];
+            if (attempt === undefined) {
+                continue;
+            }
+            expect(attempt, name).toThrow(new RegExp(string_field(entry, "error"), "u"));
+        }
+    });
+
+    it("refuses a non-integer or 0x1F Gauge address, and accepts both ends of the range", () => {
+        const { project, gauge, hardware } = gauge_inputs();
+        for (const address of [0x1f, 32.5, -1]) {
+            expect(() => build_gauge_bundle(project, { ...gauge, logical_address: address }, hardware)).toThrow(
+                RangeError
+            );
+        }
+        for (const address of [0x20, 0x3f]) {
+            expect(() => build_gauge_bundle(project, { ...gauge, logical_address: address }, hardware)).not.toThrow();
+        }
     });
 });
