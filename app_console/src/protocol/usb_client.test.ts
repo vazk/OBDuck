@@ -72,7 +72,7 @@ const hello_payload = (overrides: Partial<HelloResponse> = {}): Uint8Array =>
             max_provision_chunk: 1024,
             max_bundle_bytes: 4096,
             max_pipelined_requests: 1,
-            max_telemetry_signals: 32
+            max_telemetry_signals: 16
         },
         pending_transaction_id: new Uint8Array(0),
         ...overrides
@@ -108,7 +108,7 @@ const negotiate = (
             max_provision_chunk: 1024,
             max_bundle_bytes: 4096,
             max_pipelined_requests: limits.max_pipelined_requests ?? 1,
-            max_telemetry_signals: 32
+            max_telemetry_signals: 16
         }
     });
     client.consume(device_record(MESSAGE_TYPE.HELLO, request.request_id, payload));

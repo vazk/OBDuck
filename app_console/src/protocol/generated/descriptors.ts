@@ -317,7 +317,7 @@ const OBDUCK_USB_SUBSCRIBE_TELEMETRY_RESPONSE: MessageSpec = {
 const OBDUCK_USB_TELEMETRY_EVENT: MessageSpec = {
     1: { name: "dictionary_sha256", wire_types: [2], shape: "bytes", bound: 32 },
     2: { name: "monotonic_us", wire_types: [0], shape: "scalar", bits: 64 },
-    3: { name: "signals", wire_types: [2], shape: "repeated", message: "obduck.usb.TelemetrySignal", bound: 32 },
+    3: { name: "signals", wire_types: [2], shape: "repeated", message: "obduck.usb.TelemetrySignal", bound: 16 },
     4: { name: "ages", wire_types: [2], shape: "repeated", message: "obduck.usb.AcquisitionAge", bound: 8 },
     5: { name: "dropped_since_last", wire_types: [0], shape: "scalar", bits: 32 },
     6: { name: "sequence", wire_types: [0], shape: "scalar", bits: 32 },

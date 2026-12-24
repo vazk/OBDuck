@@ -90,6 +90,11 @@ add_subdirectory(components/provisioning)
 # component, the Bridge's receiver uses gauge_ui's dictionary and freshness tracking.
 add_subdirectory(components/rt_publisher)
 
+# The Hub's runtime as a directly attached Console sees it: its own RT as TelemetryEvent
+# (D-081). Its test drives the real publisher over link_loopback with the plan and layout
+# product_stack reads from the committed dictionary.
+add_subdirectory(components/hub_runtime)
+
 # Only product_stack's host-buildable half: the Hub's RT plan from its dictionary, through the
 # parser provisioning already injects. The rest of product_stack is device-only.
 add_subdirectory(components/product_stack)

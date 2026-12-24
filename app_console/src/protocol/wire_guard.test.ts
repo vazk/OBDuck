@@ -152,23 +152,23 @@ describe("the schema's bounds", () => {
         expect(refusal?.reason).toContain("16 bytes");
     });
 
-    it("refuses a thirty-third repeated signal, counting across separate runs", () => {
+    it("refuses a seventeenth repeated signal, counting across separate runs", () => {
         const signal = [...key(1, 0), ...varint(1)];
         const parts: number[][] = [];
-        for (let index = 0; index < 33; index += 1) {
+        for (let index = 0; index < 17; index += 1) {
             parts.push(length_delimited(3, signal));
         }
         const refusal = inspect(bytes(...parts), "obduck.usb.TelemetryEvent");
 
         expect(refusal).not.toBeNull();
         expect(refusal?.field).toBe("obduck.usb.TelemetryEvent.signals");
-        expect(refusal?.reason).toContain("32 entries");
+        expect(refusal?.reason).toContain("16 entries");
     });
 
-    it("accepts exactly thirty-two", () => {
+    it("accepts exactly sixteen, one per slot of a topic (D-081)", () => {
         const signal = [...key(1, 0), ...varint(1)];
         const parts: number[][] = [];
-        for (let index = 0; index < 32; index += 1) {
+        for (let index = 0; index < 16; index += 1) {
             parts.push(length_delimited(3, signal));
         }
         expect(accepts(bytes(...parts), "obduck.usb.TelemetryEvent")).toBe(true);

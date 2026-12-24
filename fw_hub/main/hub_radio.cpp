@@ -255,6 +255,10 @@ const usb_protocol::StatusSource& status_source() {
     return g_status;
 }
 
+rt_publisher::HubPublisher& publisher() {
+    return g_publisher;
+}
+
 void log_status() {
     const State state = g_state.load();
     if (state != State::PUBLISHING) {

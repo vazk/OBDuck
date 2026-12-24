@@ -2232,3 +2232,39 @@ frame and over one queue shared by RT and beacons.
 
 `12-system-overview.md`'s plane table says this in its *Queue* row. The handover's open
 decision on the receive queue is closed by this entry.
+
+## D-081 — `TelemetryEvent.signals` is bounded by one topic: 16
+
+`schema/usb.options` caps `TelemetryEvent.signals` at 32. It justifies the number as "the
+widest topic any dictionary may legally contain (`tools/gen_schema.py` hard-fails above 32)".
+That stopped being true at D-055: a topic carries at most 16 slots, `present` is a `u16`, and
+the generator refuses a seventeenth slot. 32 is the `u32` bitmap D-055 replaced.
+`17-mvp-usb-protocol.md` says only that the event carries "bounded signal identifiers/values".
+So the product protocol's widest message was sized by a dead number, and a reader of the
+normative document could not know the budget. The handover listed this as an open decision
+for step 6, and the Hub's first `TelemetryEvent` needs it. The owner approved this on
+2026-12-23.
+
+**A `TelemetryEvent` carries the values of one topic. `signals` holds at most 16 entries, the
+topic bound of D-055, and `ages` at most 8, the groups a dictionary may declare. A device
+advertises 16 in `SizeLimits.max_telemetry_signals` and
+`SubscribeTelemetryResponse.max_signals_per_event`. An event with more is refused, not
+truncated.**
+
+- **One topic is all an event can name.** An event names its dictionary by SHA-256, and an
+  `obduck/sigdict-canonical/v1` dictionary holds exactly one topic. Both producers fill one entry
+  per active slot of that topic: the Bridge from the Hub's broadcast, and the Hub from its own
+  RT.
+- **32 described nothing.** No device could build an event wider than 16. A bound wider than
+  anything that can exist is a budget nobody can check, and a receiver sized for 32 accepts
+  what no sender produces.
+- **Size does not decide it.** The widest event, 16 signals and 8 groups, encodes to 292 bytes
+  in the committed vector, and nanopb's own bound is 521. Both are far inside the 2048-byte
+  payload cap.
+- **A second topic is a later question.** D-055 lets a dictionary hold several topics; the v1
+  canonical form does not. A dictionary form with more than one topic is a new format, and the
+  event's bound is decided again with it. Nothing in MVP has a second topic.
+
+`17-mvp-usb-protocol.md` § *Live telemetry and commands* states the bound. `schema/usb.options`
+sets `max_count:16`, and both endpoints' generated code, typed bounds and tests follow it. The
+vector corpus's widest event carries 16 signals, and its over-bound case 17.

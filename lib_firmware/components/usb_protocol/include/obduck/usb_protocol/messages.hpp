@@ -51,7 +51,10 @@ constexpr uint32_t PROVISIONING_STATE_FACTORY = 1;
 constexpr uint32_t PROVISIONING_STATE_PROVISIONED = 2;
 constexpr uint32_t PROVISIONING_STATE_PENDING_TRANSACTION = 3;
 
-constexpr std::size_t MAX_TELEMETRY_SIGNALS = 32;
+// D-081: an event names one dictionary, a v1 dictionary holds one topic, and a topic carries
+// at most 16 slots (D-055). Eight groups is the v1 dictionary's own bound. A device advertises
+// MAX_TELEMETRY_SIGNALS in Hello and SubscribeTelemetry.
+constexpr std::size_t MAX_TELEMETRY_SIGNALS = 16;
 constexpr std::size_t MAX_ACQUISITION_GROUPS = 8;
 
 // The data cap in docs/17-mvp-usb-protocol.md § Transaction sequence step 3.
@@ -251,8 +254,9 @@ struct TelemetryEvent {
 };
 
 // Encoded-size budgets. Every one fits inside the 2048-byte payload cap; the largest,
-// TelemetryEvent at 32 signals and 8 groups, measures 500 bytes in the committed vector and
-// is given headroom here rather than sized to that exact case.
+// TelemetryEvent at 16 signals and 8 groups, measures 292 bytes in the committed vector and
+// at most 521 by nanopb's own reckoning, and is given headroom here rather than sized to
+// that exact case.
 constexpr std::size_t MAX_HELLO_REQUEST_ENCODED = 64;
 constexpr std::size_t MAX_HELLO_RESPONSE_ENCODED = 320;
 constexpr std::size_t MAX_GET_STATUS_RESPONSE_ENCODED = 448;

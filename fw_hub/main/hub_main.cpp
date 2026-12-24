@@ -6,6 +6,9 @@
 //   TWAI controller  ->  receive queue  ->  can_rx task  ->  slcan::Session  ->  SLCAN CDC
 //   SLCAN CDC  ->  TinyUSB task  ->  slcan::Session  ->  can::Bus  ->  TWAI controller
 //   active bundle  ->  hub_radio  ->  rt_publisher  ->  radio_session  ->  ESP-NOW
+//                                         |
+//                                         +->  hub_console (the Hub's own RT as TelemetryEvent)
+//                                                ->  product_stack  ->  Console product CDC
 //
 // The radio shares nothing with the CAN path: it reads the provisioned dictionary, not the
 // bus, until step 2 defines the runtime telemetry plan (D-068, D-069).
@@ -22,6 +25,7 @@
 // product_stack component holds no path to `can` at all.
 
 #include "board_pins.hpp"
+#include "hub_console.hpp"
 #include "hub_radio.hpp"
 #include "hub_usb.hpp"
 
@@ -209,6 +213,13 @@ uint16_t serial_from_mac() {
     return static_cast<uint16_t>((mac[4] << 8) | mac[5]);
 }
 
+// product_stack hands the active configuration to one handler; the radio and the Console's
+// view each copy what they need from it.
+void on_configuration(const obduck::product_stack::BootConfiguration& configuration, void* context) {
+    obduck_hub::radio::on_configuration(configuration, context);
+    obduck_hub::console::on_configuration(configuration, context);
+}
+
 }  // namespace
 
 extern "C" void app_main(void) {
@@ -244,7 +255,7 @@ extern "C" void app_main(void) {
     product.bundle_role = obduck_ctl_DeviceRole_DEVICE_ROLE_HUB;
     product.hardware = obduck_hub::board::HARDWARE_STRING;
     product.task_name = "hub_product";
-    product.on_configuration = &obduck_hub::radio::on_configuration;
+    product.on_configuration = &on_configuration;
     product.status_source = &obduck_hub::radio::status_source();
 #if CONFIG_OBDUCK_HUB_SECOND_CDC_LOG
     product.output = &discard_output;
@@ -280,6 +291,8 @@ extern "C" void app_main(void) {
              obduck_hub::board::CAN_TX_GPIO, obduck_hub::board::CAN_RX_GPIO);
 
     // Last: RT starts automatically once the safe startup above is done (D-049). It never
-    // touches CAN, and a Hub with no valid configuration does not start the radio at all.
+    // touches CAN, and a Hub with no valid configuration does not start the radio at all. The
+    // Console's view of the same RT goes on first, so it sees the first acquisition.
+    obduck_hub::console::attach(obduck_hub::radio::publisher());
     obduck_hub::radio::start();
 }

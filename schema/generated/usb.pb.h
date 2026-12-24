@@ -295,7 +295,7 @@ typedef struct _obduck_usb_TelemetryEvent {
     obduck_usb_TelemetryEvent_dictionary_sha256_t dictionary_sha256; /* 32 bytes */
     uint64_t monotonic_us; /* device acquisition time base */
     pb_size_t signals_count;
-    obduck_usb_TelemetrySignal signals[32];
+    obduck_usb_TelemetrySignal signals[16];
     pb_size_t ages_count;
     obduck_usb_AcquisitionAge ages[8];
     uint32_t dropped_since_last;
@@ -373,7 +373,7 @@ extern "C" {
 #define obduck_usb_UnsubscribeTelemetryResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0}
 #define obduck_usb_TelemetrySignal_init_default  {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_default   {0, 0, 0}
-#define obduck_usb_TelemetryEvent_init_default   {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default}, 0, {obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default}, 0, 0}
+#define obduck_usb_TelemetryEvent_init_default   {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default}, 0, {obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default}, 0, 0}
 #define obduck_usb_ResponseStatus_init_zero      {_obduck_ctl_StatusCode_MIN, 0, ""}
 #define obduck_usb_ResponsePreamble_init_zero    {false, obduck_usb_ResponseStatus_init_zero}
 #define obduck_usb_ProtocolRange_init_zero       {0, 0, 0}
@@ -399,7 +399,7 @@ extern "C" {
 #define obduck_usb_UnsubscribeTelemetryResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0}
 #define obduck_usb_TelemetrySignal_init_zero     {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_zero      {0, 0, 0}
-#define obduck_usb_TelemetryEvent_init_zero      {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero}, 0, {obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero}, 0, 0}
+#define obduck_usb_TelemetryEvent_init_zero      {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero}, 0, {obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero}, 0, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define obduck_usb_ResponseStatus_status_tag     1
@@ -789,7 +789,7 @@ extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
 #define obduck_usb_SizeLimits_size               30
 #define obduck_usb_SubscribeTelemetryRequest_size 40
 #define obduck_usb_SubscribeTelemetryResponse_size 154
-#define obduck_usb_TelemetryEvent_size           857
+#define obduck_usb_TelemetryEvent_size           521
 #define obduck_usb_TelemetrySignal_size          19
 #define obduck_usb_UnsubscribeTelemetryRequest_size 0
 #define obduck_usb_UnsubscribeTelemetryResponse_size 110

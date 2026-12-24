@@ -69,12 +69,10 @@ OBDUCK_TEST(bounded_fields_are_fixed_arrays_not_callbacks) {
 }
 
 OBDUCK_TEST(repeated_fields_are_bounded_arrays) {
-    // usb.options: TelemetryEvent.signals max_count:32, ages max_count:8. The 32 is
-    // deliberately not the radio's 16-slot topic bound (D-055) - see usb.options - and is
-    // flagged in rollout/MVP-PLAN-implementation-notes.md as needing the USB protocol
-    // document to say so normatively.
+    // usb.options: TelemetryEvent.signals max_count:16, ages max_count:8. An event carries
+    // one topic, and a topic carries at most 16 slots (D-081, D-055).
     obduck_usb_TelemetryEvent event = obduck_usb_TelemetryEvent_init_zero;
-    OBDUCK_CHECK_EQ(sizeof(event.signals) / sizeof(event.signals[0]), std::size_t(32));
+    OBDUCK_CHECK_EQ(sizeof(event.signals) / sizeof(event.signals[0]), std::size_t(16));
     OBDUCK_CHECK_EQ(sizeof(event.ages) / sizeof(event.ages[0]), std::size_t(8));
     OBDUCK_CHECK_EQ(sizeof(event.dictionary_sha256.bytes), SHA256_BYTES);
 }

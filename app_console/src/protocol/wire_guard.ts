@@ -9,7 +9,7 @@
 //      D-053 says a receiver ignores fields it does not know, not fields it knows and
 //      cannot read. The rejected corpus pins this as `wrong_wire_type_for_known_field`.
 //   2. A length is a length. Nothing generated cares that `human_detail` is bounded at
-//      96 characters or that `signals` holds at most 32. nanopb enforces both on the
+//      96 characters or that `signals` holds at most 16. nanopb enforces both on the
 //      firmware from `schema/*.options`; without this file the two endpoints would
 //      accept different messages, which is the one thing a frozen wire format may not
 //      allow.

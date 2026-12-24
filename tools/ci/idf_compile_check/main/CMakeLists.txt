@@ -33,5 +33,6 @@ idf_component_register(
         epoch_store_nvs
         link_espnow
         rt_publisher
+        hub_runtime
         bridge_rx
 )

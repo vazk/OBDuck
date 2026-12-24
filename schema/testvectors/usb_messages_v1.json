@@ -31,8 +31,8 @@
       "name": "hello_response_provisioned",
       "message": "obduck.usb.HelloResponse",
       "description": "A present-but-empty `status` submessage encodes to two bytes. Presence is meaningful for a message field where it is not for a scalar.",
-      "protoc_text": "status { }\ndevice_kind: DEVICE_ROLE_HUB\nhardware_revision: \"rev-b\"\nfirmware_version: \"0.1.0+g1234567\"\nsupported { min_major: 1 max_major: 1 max_minor: 0 }\nprovisioning_state: PROVISIONING_STATE_PROVISIONED\nfactory_wifi_mac: \"\\174\\337\\241\\001\\002\\003\"\ndevice_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\nproject_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\nproject_revision: 7\nlimits { max_record_payload: 2048 max_provision_chunk: 1024 max_bundle_bytes: 4096 max_pipelined_requests: 1 max_telemetry_signals: 32 }\n",
-      "encoded_hex": "0a0010011a057265762d62220e302e312e302b67313233343536372a040801100130023a067cdfa10102034210101112131415161718191a1b1c1d1e1f4a10a0a1a2a3a4a5a6a7a8a9aaabacadaeaf50075a0d08801010800818802020012820",
+      "protoc_text": "status { }\ndevice_kind: DEVICE_ROLE_HUB\nhardware_revision: \"rev-b\"\nfirmware_version: \"0.1.0+g1234567\"\nsupported { min_major: 1 max_major: 1 max_minor: 0 }\nprovisioning_state: PROVISIONING_STATE_PROVISIONED\nfactory_wifi_mac: \"\\174\\337\\241\\001\\002\\003\"\ndevice_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\nproject_id: \"\\240\\241\\242\\243\\244\\245\\246\\247\\250\\251\\252\\253\\254\\255\\256\\257\"\nproject_revision: 7\nlimits { max_record_payload: 2048 max_provision_chunk: 1024 max_bundle_bytes: 4096 max_pipelined_requests: 1 max_telemetry_signals: 16 }\n",
+      "encoded_hex": "0a0010011a057265762d62220e302e312e302b67313233343536372a040801100130023a067cdfa10102034210101112131415161718191a1b1c1d1e1f4a10a0a1a2a3a4a5a6a7a8a9aaabacadaeaf50075a0d08801010800818802020012810",
       "fields": {
         "status": {
           "status": 0,
@@ -57,7 +57,7 @@
           "max_provision_chunk": 1024,
           "max_bundle_bytes": 4096,
           "max_pipelined_requests": 1,
-          "max_telemetry_signals": 32
+          "max_telemetry_signals": 16
         },
         "pending_transaction_id_hex": ""
       }
@@ -296,8 +296,8 @@
       "name": "subscribe_telemetry_response",
       "message": "obduck.usb.SubscribeTelemetryResponse",
       "description": "granted_hz is at most the requested rate and never more.",
-      "protoc_text": "status { }\ngranted_hz: 20\ndictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmax_signals_per_event: 32\n",
-      "encoded_hex": "0a0010141a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc2020",
+      "protoc_text": "status { }\ngranted_hz: 20\ndictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmax_signals_per_event: 16\n",
+      "encoded_hex": "0a0010141a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc2010",
       "fields": {
         "status": {
           "status": 0,
@@ -306,7 +306,7 @@
         },
         "granted_hz": 20,
         "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
-        "max_signals_per_event": 32
+        "max_signals_per_event": 16
       }
     },
     {
@@ -377,9 +377,9 @@
     {
       "name": "telemetry_event_max_width",
       "message": "obduck.usb.TelemetryEvent",
-      "description": "32 signals and 8 acquisition groups: the widest legal event. One more of either must fail to decode against the bounds in usb.options.",
-      "protoc_text": "dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmonotonic_us: 1\nsignals { slot: 0 value: 0.5 acquisition_group: 1 valid: true }\nsignals { slot: 1 value: 1.5 acquisition_group: 2 valid: true }\nsignals { slot: 2 value: 2.5 acquisition_group: 3 valid: true }\nsignals { slot: 3 value: 3.5 acquisition_group: 4 valid: true }\nsignals { slot: 4 value: 4.5 acquisition_group: 5 valid: true }\nsignals { slot: 5 value: 5.5 acquisition_group: 6 valid: true }\nsignals { slot: 6 value: 6.5 acquisition_group: 7 valid: true }\nsignals { slot: 7 value: 7.5 acquisition_group: 8 valid: true }\nsignals { slot: 8 value: 8.5 acquisition_group: 1 valid: true }\nsignals { slot: 9 value: 9.5 acquisition_group: 2 valid: true }\nsignals { slot: 10 value: 10.5 acquisition_group: 3 valid: true }\nsignals { slot: 11 value: 11.5 acquisition_group: 4 valid: true }\nsignals { slot: 12 value: 12.5 acquisition_group: 5 valid: true }\nsignals { slot: 13 value: 13.5 acquisition_group: 6 valid: true }\nsignals { slot: 14 value: 14.5 acquisition_group: 7 valid: true }\nsignals { slot: 15 value: 15.5 acquisition_group: 8 valid: true }\nsignals { slot: 16 value: 16.5 acquisition_group: 1 valid: true }\nsignals { slot: 17 value: 17.5 acquisition_group: 2 valid: true }\nsignals { slot: 18 value: 18.5 acquisition_group: 3 valid: true }\nsignals { slot: 19 value: 19.5 acquisition_group: 4 valid: true }\nsignals { slot: 20 value: 20.5 acquisition_group: 5 valid: true }\nsignals { slot: 21 value: 21.5 acquisition_group: 6 valid: true }\nsignals { slot: 22 value: 22.5 acquisition_group: 7 valid: true }\nsignals { slot: 23 value: 23.5 acquisition_group: 8 valid: true }\nsignals { slot: 24 value: 24.5 acquisition_group: 1 valid: true }\nsignals { slot: 25 value: 25.5 acquisition_group: 2 valid: true }\nsignals { slot: 26 value: 26.5 acquisition_group: 3 valid: true }\nsignals { slot: 27 value: 27.5 acquisition_group: 4 valid: true }\nsignals { slot: 28 value: 28.5 acquisition_group: 5 valid: true }\nsignals { slot: 29 value: 29.5 acquisition_group: 6 valid: true }\nsignals { slot: 30 value: 30.5 acquisition_group: 7 valid: true }\nsignals { slot: 31 value: 31.5 acquisition_group: 8 valid: true }\nages { acquisition_group: 1 age_ms: 10 }\nages { acquisition_group: 2 age_ms: 20 }\nages { acquisition_group: 3 age_ms: 30 }\nages { acquisition_group: 4 age_ms: 40 }\nages { acquisition_group: 5 age_ms: 50 }\nages { acquisition_group: 6 age_ms: 60 }\nages { acquisition_group: 7 age_ms: 70 }\nages { acquisition_group: 8 age_ms: 80 }\nsequence: 2\n",
-      "encoded_hex": "0a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc10011a09150000003f180120011a0b0801150000c03f180220011a0b08021500002040180320011a0b08031500006040180420011a0b08041500009040180520011a0b0805150000b040180620011a0b0806150000d040180720011a0b0807150000f040180820011a0b08081500000841180120011a0b08091500001841180220011a0b080a1500002841180320011a0b080b1500003841180420011a0b080c1500004841180520011a0b080d1500005841180620011a0b080e1500006841180720011a0b080f1500007841180820011a0b08101500008441180120011a0b08111500008c41180220011a0b08121500009441180320011a0b08131500009c41180420011a0b0814150000a441180520011a0b0815150000ac41180620011a0b0816150000b441180720011a0b0817150000bc41180820011a0b0818150000c441180120011a0b0819150000cc41180220011a0b081a150000d441180320011a0b081b150000dc41180420011a0b081c150000e441180520011a0b081d150000ec41180620011a0b081e150000f441180720011a0b081f150000fc411808200122040801100a22040802101422040803101e22040804102822040805103222040806103c2204080710462204080810503002",
+      "description": "16 signals and 8 acquisition groups: the widest legal event (D-081). One more of either must fail to decode against the bounds in usb.options.",
+      "protoc_text": "dictionary_sha256: \"\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\"\nmonotonic_us: 1\nsignals { slot: 0 value: 0.5 acquisition_group: 1 valid: true }\nsignals { slot: 1 value: 1.5 acquisition_group: 2 valid: true }\nsignals { slot: 2 value: 2.5 acquisition_group: 3 valid: true }\nsignals { slot: 3 value: 3.5 acquisition_group: 4 valid: true }\nsignals { slot: 4 value: 4.5 acquisition_group: 5 valid: true }\nsignals { slot: 5 value: 5.5 acquisition_group: 6 valid: true }\nsignals { slot: 6 value: 6.5 acquisition_group: 7 valid: true }\nsignals { slot: 7 value: 7.5 acquisition_group: 8 valid: true }\nsignals { slot: 8 value: 8.5 acquisition_group: 1 valid: true }\nsignals { slot: 9 value: 9.5 acquisition_group: 2 valid: true }\nsignals { slot: 10 value: 10.5 acquisition_group: 3 valid: true }\nsignals { slot: 11 value: 11.5 acquisition_group: 4 valid: true }\nsignals { slot: 12 value: 12.5 acquisition_group: 5 valid: true }\nsignals { slot: 13 value: 13.5 acquisition_group: 6 valid: true }\nsignals { slot: 14 value: 14.5 acquisition_group: 7 valid: true }\nsignals { slot: 15 value: 15.5 acquisition_group: 8 valid: true }\nages { acquisition_group: 1 age_ms: 10 }\nages { acquisition_group: 2 age_ms: 20 }\nages { acquisition_group: 3 age_ms: 30 }\nages { acquisition_group: 4 age_ms: 40 }\nages { acquisition_group: 5 age_ms: 50 }\nages { acquisition_group: 6 age_ms: 60 }\nages { acquisition_group: 7 age_ms: 70 }\nages { acquisition_group: 8 age_ms: 80 }\nsequence: 2\n",
+      "encoded_hex": "0a20030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc10011a09150000003f180120011a0b0801150000c03f180220011a0b08021500002040180320011a0b08031500006040180420011a0b08041500009040180520011a0b0805150000b040180620011a0b0806150000d040180720011a0b0807150000f040180820011a0b08081500000841180120011a0b08091500001841180220011a0b080a1500002841180320011a0b080b1500003841180420011a0b080c1500004841180520011a0b080d1500005841180620011a0b080e1500006841180720011a0b080f15000078411808200122040801100a22040802101422040803101e22040804102822040805103222040806103c2204080710462204080810503002",
       "fields": {
         "dictionary_sha256_hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc",
         "monotonic_us": 1,
@@ -479,102 +479,6 @@
             "value": 15.5,
             "acquisition_group": 8,
             "valid": true
-          },
-          {
-            "slot": 16,
-            "value": 16.5,
-            "acquisition_group": 1,
-            "valid": true
-          },
-          {
-            "slot": 17,
-            "value": 17.5,
-            "acquisition_group": 2,
-            "valid": true
-          },
-          {
-            "slot": 18,
-            "value": 18.5,
-            "acquisition_group": 3,
-            "valid": true
-          },
-          {
-            "slot": 19,
-            "value": 19.5,
-            "acquisition_group": 4,
-            "valid": true
-          },
-          {
-            "slot": 20,
-            "value": 20.5,
-            "acquisition_group": 5,
-            "valid": true
-          },
-          {
-            "slot": 21,
-            "value": 21.5,
-            "acquisition_group": 6,
-            "valid": true
-          },
-          {
-            "slot": 22,
-            "value": 22.5,
-            "acquisition_group": 7,
-            "valid": true
-          },
-          {
-            "slot": 23,
-            "value": 23.5,
-            "acquisition_group": 8,
-            "valid": true
-          },
-          {
-            "slot": 24,
-            "value": 24.5,
-            "acquisition_group": 1,
-            "valid": true
-          },
-          {
-            "slot": 25,
-            "value": 25.5,
-            "acquisition_group": 2,
-            "valid": true
-          },
-          {
-            "slot": 26,
-            "value": 26.5,
-            "acquisition_group": 3,
-            "valid": true
-          },
-          {
-            "slot": 27,
-            "value": 27.5,
-            "acquisition_group": 4,
-            "valid": true
-          },
-          {
-            "slot": 28,
-            "value": 28.5,
-            "acquisition_group": 5,
-            "valid": true
-          },
-          {
-            "slot": 29,
-            "value": 29.5,
-            "acquisition_group": 6,
-            "valid": true
-          },
-          {
-            "slot": 30,
-            "value": 30.5,
-            "acquisition_group": 7,
-            "valid": true
-          },
-          {
-            "slot": 31,
-            "value": 31.5,
-            "acquisition_group": 8,
-            "valid": true
           }
         ],
         "ages": [
@@ -667,8 +571,8 @@
     {
       "name": "repeated_field_over_bound",
       "message": "obduck.usb.TelemetryEvent",
-      "description": "33 signals against the 32-entry bound. A consumer that renders a truncated event renders something the publisher did not send.",
-      "encoded_hex": "0a2000000000000000000000000000000000000000000000000000000000000000001a0208001a0208011a0208021a0208031a0208041a0208051a0208061a0208071a0208081a0208091a02080a1a02080b1a02080c1a02080d1a02080e1a02080f1a0208101a0208111a0208121a0208131a0208141a0208151a0208161a0208171a0208181a0208191a02081a1a02081b1a02081c1a02081d1a02081e1a02081f1a020820"
+      "description": "17 signals against the 16-entry bound (D-081). A consumer that renders a truncated event renders something the publisher did not send.",
+      "encoded_hex": "0a2000000000000000000000000000000000000000000000000000000000000000001a0208001a0208011a0208021a0208031a0208041a0208051a0208061a0208071a0208081a0208091a02080a1a02080b1a02080c1a02080d1a02080e1a02080f1a020810"
     },
     {
       "name": "truncated_varint",

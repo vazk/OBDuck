@@ -296,10 +296,18 @@ device-specific physical recovery gesture defined by the provisioning design.
 ## Live telemetry and commands
 
 `TelemetryEvent` carries the full signal-dictionary SHA-256, monotonic acquisition time,
-bounded signal identifiers/values, and per-acquisition ages. It is a Console view, not raw
-CAN capture. Backpressure drops intermediate live events rather than blocking acquisition or
-radio RT; the next event is current state. The Console resubscribes after reconnect—there is
-no replay of missed live telemetry.
+signal identifiers/values, and per-acquisition ages. It names one dictionary, and an
+`obduck/sigdict-canonical/v1` dictionary holds one topic, so an event carries at most **16
+signals**, one per slot of that topic (D-055), and at most **8 acquisition ages**, one per
+declared group (D-081). A device advertises 16 in `SizeLimits.max_telemetry_signals` and
+`SubscribeTelemetryResponse.max_signals_per_event`, and a receiver refuses an event with more
+rather than truncating it. It is a Console view, not raw CAN capture. Backpressure drops
+intermediate live events rather than blocking acquisition or radio RT; the next event is
+current state. The Console resubscribes after reconnect—there is no replay of missed live
+telemetry.
+
+The Hub serves the event from its own RT: the values it publishes, the time on its own clock,
+and each group's age from its acquisition.
 
 A receive-only Bridge serves the same `SubscribeTelemetry` and `TelemetryEvent` from the Hub's
 radio broadcast. It carries the Hub's acquisition times and ages unchanged, reports a group it

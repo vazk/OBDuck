@@ -196,7 +196,7 @@ class FakeDevice implements DeviceLink {
                 max_provision_chunk: 1024,
                 max_bundle_bytes: MAX_BUNDLE,
                 max_pipelined_requests: 1,
-                max_telemetry_signals: 32
+                max_telemetry_signals: 16
             },
             pending_transaction_id: this.#pending ?? new Uint8Array(0)
         };

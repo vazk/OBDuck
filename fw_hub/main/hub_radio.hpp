@@ -17,6 +17,7 @@
 // StatusBeacon always reports listen-only.
 
 #include "obduck/product_stack/product_stack.hpp"
+#include "obduck/rt_publisher/rt_publisher.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 
 namespace obduck_hub {
@@ -32,6 +33,10 @@ bool start();
 // What GetStatus reports: streaming while the publisher runs; a configuration fault when the
 // active dictionary gives nothing to publish.
 const obduck::usb_protocol::StatusSource& status_source();
+
+// The RT publisher, for what the Console reaches through it (hub_console.hpp). Attach an
+// observer before start().
+obduck::rt_publisher::HubPublisher& publisher();
 
 // One line for the status task.
 void log_status();

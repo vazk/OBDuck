@@ -25,12 +25,13 @@
 # PLUS ONE: nanopb's char array carries the terminator, so human_detail at 97 holds the
 # 96 characters the protocol allows. Bytes budgets are exact.
 #
-# TelemetryEvent.signals is capped at 32, the widest topic any dictionary may
-# legally contain (tools/gen_schema.py hard-fails above 32). It is deliberately
-# NOT the nanopb RT candidate's 16: this is a Console view over a reliable USB
-# link and is not bound by the 250-byte ESP-NOW packet budget that produced that
-# number. The widest event in schema/testvectors/usb_messages_v1.json encodes
-# to 500 bytes, well inside the 2048-byte payload cap.
+# TelemetryEvent.signals is capped at 16 (D-081). An event names one dictionary,
+# an `obduck/sigdict-canonical/v1` dictionary holds exactly one topic, and a
+# topic carries at most 16 slots (D-055), so one entry per slot is the widest
+# event any device can build. `ages` is capped at 8, the acquisition groups a
+# v1 dictionary may declare. The widest event in
+# schema/testvectors/usb_messages_v1.json, 16 signals and 8 groups, encodes to
+# 292 bytes, well inside the 2048-byte payload cap.
 
 obduck.usb.ResponseStatus.human_detail                      max_size:97
 
@@ -69,5 +70,5 @@ obduck.usb.SubscribeTelemetryRequest.expected_dictionary_sha256   max_size:32
 obduck.usb.SubscribeTelemetryResponse.dictionary_sha256           max_size:32
 
 obduck.usb.TelemetryEvent.dictionary_sha256                 max_size:32
-obduck.usb.TelemetryEvent.signals                           max_count:32
+obduck.usb.TelemetryEvent.signals                           max_count:16
 obduck.usb.TelemetryEvent.ages                              max_count:8

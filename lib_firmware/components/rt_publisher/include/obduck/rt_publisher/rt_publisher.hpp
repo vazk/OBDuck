@@ -149,6 +149,22 @@ struct HubIdentity {
     beacon::BootNonce boot_nonce = {};
 };
 
+// Told what the publisher acquired, once per tick, on the publisher's own task. The Hub serves
+// its own RT to a directly attached Console through one of these (hub_runtime's
+// HubTelemetry, D-081).
+//
+// `acquired` holds the groups acquired at this tick, often none, and each carries the age it
+// was sent with. The call comes after the frame was handed to the radio, and whether or not
+// the radio took it: what the Hub acquired does not depend on the air.
+//
+// It must not block and must not wait for anything. It runs inside the acquisition's own
+// cadence, and nothing a Console does may slow that (docs/17 § Live telemetry and commands).
+class RtObserver {
+public:
+    virtual ~RtObserver() = default;
+    virtual void on_tick(uint64_t now_us, const wire::RtGroup* acquired, std::size_t count) = 0;
+};
+
 struct PublisherCounters {
     uint32_t rt_frames = 0;
     uint32_t rt_groups = 0;
@@ -175,9 +191,15 @@ public:
         return started_;
     }
 
-    // One step: the beacons that are due, then one RT frame carrying every group due now.
-    // `now_us` is the Hub's monotonic time since boot, which is the frame's t_us.
+    // One step: the beacons that are due, then one RT frame carrying every group due now,
+    // then the observer. `now_us` is the Hub's monotonic time since boot, which is the
+    // frame's t_us.
     void tick(uint64_t now_us);
+
+    // Before start(), or null to detach. Called from tick() only, so on tick()'s task.
+    void set_observer(RtObserver* observer) {
+        observer_ = observer;
+    }
 
     const PublisherCounters& counters() const {
         return counters_;
@@ -188,6 +210,7 @@ private:
 
     radio_session::RadioSession& session_;
     SimulatedTopic& source_;
+    RtObserver* observer_ = nullptr;
     HubIdentity identity_;
     beacon::BeaconScheduler beacons_;
     bool started_ = false;

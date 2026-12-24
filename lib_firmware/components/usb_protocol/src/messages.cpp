@@ -24,6 +24,16 @@ namespace {
 
 const uint8_t EMPTY_INPUT[1] = {0};
 
+// The typed arrays and nanopb's must hold the same number of entries: decode copies
+// `signals_count` entries out of nanopb's array into the typed one, so a bound raised in
+// usb.options alone would overrun it (D-081 lowered both together).
+static_assert(sizeof(obduck_usb_TelemetryEvent::signals) / sizeof(obduck_usb_TelemetrySignal) ==
+                  MAX_TELEMETRY_SIGNALS,
+              "usb.options TelemetryEvent.signals max_count must equal MAX_TELEMETRY_SIGNALS");
+static_assert(sizeof(obduck_usb_TelemetryEvent::ages) / sizeof(obduck_usb_AcquisitionAge) ==
+                  MAX_ACQUISITION_GROUPS,
+              "usb.options TelemetryEvent.ages max_count must equal MAX_ACQUISITION_GROUPS");
+
 // --- generic plumbing ----------------------------------------------------------------------
 
 template <typename Generated>

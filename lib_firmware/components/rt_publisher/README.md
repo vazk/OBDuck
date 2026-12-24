@@ -10,7 +10,8 @@ so its tests run over `link_loopback` exactly as it runs on the Hub over ESP-NOW
 |---|---|
 | `TopicPlan` | The five facts the publisher needs from a dictionary: the topic, each declared group's active members and period, which slots are booleans, and each active slot's unit. Built by `product_stack::topic_plan_from_dictionary()` on the Hub, so this component does not depend on `gauge_ui` |
 | `SimulatedTopic` | Each group due on its own cadence, acquired at the instant it fell due, so its age is how late it is sent. Every member in one wire group (D-063). A sine whose period comes from the slot index, across a range chosen by the slot's unit: rpm 0..8000, kph 0..200, pct 0..100, degC -10..110, kPa 20..250, V 11..15, and 0..100 for any other unit; booleans alternate. One group can be held: not emitted while its window is open, while the others continue |
-| `HubPublisher` | `start()` sends both beacons at once; `tick()` sends the beacons that are due, then one RT frame with every group due, stamped with the Hub's monotonic time. Every refusal is counted |
+| `HubPublisher` | `start()` sends both beacons at once; `tick()` sends the beacons that are due, then one RT frame with every group due, stamped with the Hub's monotonic time, then tells its `RtObserver`, if it has one, what it acquired. Every refusal is counted |
+| `RtObserver` | Told once per tick, on the publisher's task and after the radio send, which groups were acquired. It must not block. The Hub's Console view of its own RT is one (`hub_runtime`, D-081) |
 
 **Ranges by unit, not by signal.** The dictionary declares a unit for every signal and no
 range, so the unit chooses the range. Nothing here knows what a signal means: two slots in rpm

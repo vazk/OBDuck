@@ -22,9 +22,11 @@ never starts logging or changes CAN transmit mode.
 
 Step 1's receive half: passive CAN capture over SLCAN. R3's provisioning: the Console
 product protocol on the second USB interface, the active configuration and an in-flash staging
-slot on their own partitions, and a restart into a newly committed configuration. And step
+slot on their own partitions, and a restart into a newly committed configuration. Step
 4b's radio: RT from a simulated source and the two beacons, under the provisioned broadcast
-key, for the receive-only Bridge (see *Radio* below).
+key, for the receive-only Bridge (see *Radio* below). And gate G2's live telemetry: a Console on
+the product interface subscribes and receives the Hub's own RT as `TelemetryEvent` (see *Live
+telemetry* below).
 
 - The TWAI controller on GPIO4 (TX) and GPIO5 (RX) feeds an SN65HVD230. The record is
   [`../hardware/mvp-hub/pin-budget.md`](../hardware/mvp-hub/pin-budget.md).
@@ -58,6 +60,7 @@ sdkconfig.diagnostics overlay for the diagnostics build (below)
 main/
   hub_main.cpp        wiring: TWAI -> SLCAN session -> USB, and the product stack onto its port
   hub_radio.cpp       step 4b: NVS epoch, ESP-NOW, the RT publisher task, GetStatus's live half
+  hub_console.cpp     G2: the Console's view of the Hub's own RT, hung on the publisher
   hub_usb.cpp         TinyUSB descriptors and the two CDC interfaces
   board_pins.hpp      the pin map, the hardware string and whether the TX gate is fitted
   Kconfig.projbuild   which protocol the second USB interface carries; the simulated hold
@@ -206,6 +209,26 @@ The status line every 10 seconds adds `radio: publishing, rt ... frames ... grou
 .../..., send failures ...`, or why the radio is off. The diagnostics build now also loads the
 configuration and runs the radio, so that line can be watched; its product protocol is still
 unreachable. The image is about 875 kB of the 1 MB factory partition.
+
+## Live telemetry
+
+Gate G2 (D-081). A Console on the product interface sends `SubscribeTelemetry` and receives
+`TelemetryEvent`s at the rate it was granted, at most 50 a second, from the Hub's own RT:
+
+- **The values the radio carried.** `hub_console.cpp` hangs `hub_runtime`'s view on the RT
+  publisher, which tells it after every tick what it acquired. Each event carries every active
+  slot of the provisioned dictionary, at most 16 (one topic), and an age for every declared
+  group, numbered as the dictionary numbers them.
+- **The Hub's clock.** `monotonic_us` is the tick the event describes; each group's `age_ms`
+  runs from its acquisition. The held group goes stale here as it does on a Gauge, and its
+  values show no data rather than their last number.
+- **A slow Console costs events, never RT.** The view runs on the publisher's task and never
+  waits; the product stack keeps only the newest event and counts what it overwrote
+  (`dropped_since_last`).
+
+An unprovisioned Hub, or one whose dictionary gives no layout, serves no events. The
+dictionary the view reads is the one the radio's plan is read from, through the same parser
+(`product_stack/telemetry_layout.cpp`).
 
 ## Build and flash
 

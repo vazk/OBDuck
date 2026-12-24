@@ -63,9 +63,10 @@ bool start(const Config& config);
 void received(const uint8_t* bytes, std::size_t length);
 void line_state(bool connected);
 
-// Live telemetry, for a device that serves it: the receive-only Bridge (D-069). The
-// publisher is single-producer, so one task publishes; the product task sends what it holds
-// to a subscribed Console. Null before a successful start().
+// Live telemetry, for a device that serves it: the receive-only Bridge (D-069) from the Hub's
+// broadcast, and the Hub from its own RT (D-081). The publisher is single-producer, so one
+// task publishes; the product task sends what it holds to a subscribed Console. Null before
+// a successful start().
 usb_protocol::TelemetryPublisher* telemetry();
 
 // Whether a Console is subscribed now, and the rate it was granted. Plain words, read from

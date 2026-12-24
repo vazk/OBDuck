@@ -225,20 +225,24 @@ void HubPublisher::tick(uint64_t now_us) {
     }
 
     const std::size_t count = source_.sample(now_ms, groups_, MAX_GROUPS);
-    if (count == 0) {
-        return;
+    if (count > 0) {
+        wire::RtBodyHeader header;
+        header.dict_id = source_.plan().dict_id;
+        header.topic_id = source_.plan().topic_id;
+        header.t_us = now_us;
+        header.group_count = static_cast<uint8_t>(count);
+        const radio_session::SendStatus status = session_.send_rt(header, groups_, count);
+        if (status == radio_session::SendStatus::OK) {
+            counters_.rt_frames = counters_.rt_frames + 1;
+            counters_.rt_groups = counters_.rt_groups + static_cast<uint32_t>(count);
+        }
+        record(status);
     }
-    wire::RtBodyHeader header;
-    header.dict_id = source_.plan().dict_id;
-    header.topic_id = source_.plan().topic_id;
-    header.t_us = now_us;
-    header.group_count = static_cast<uint8_t>(count);
-    const radio_session::SendStatus status = session_.send_rt(header, groups_, count);
-    if (status == radio_session::SendStatus::OK) {
-        counters_.rt_frames = counters_.rt_frames + 1;
-        counters_.rt_groups = counters_.rt_groups + static_cast<uint32_t>(count);
+    // Last, so the radio never waits for the Console's view of the same acquisition. Every
+    // tick, so the view can age a group that was not acquired.
+    if (observer_ != nullptr) {
+        observer_->on_tick(now_us, groups_, count);
     }
-    record(status);
 }
 
 }  // namespace rt_publisher

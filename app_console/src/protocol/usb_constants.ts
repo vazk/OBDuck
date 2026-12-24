@@ -155,6 +155,7 @@ export const BOUNDS = {
     SHA256: 32,
     MAC_ADDRESS: 6,
     CHUNK_DATA: MAX_PROVISION_CHUNK_BYTES,
-    TELEMETRY_SIGNALS: 32,
+    /** D-081: one topic, which carries at most 16 slots (D-055). */
+    TELEMETRY_SIGNALS: 16,
     ACQUISITION_GROUPS: 8
 } as const;
