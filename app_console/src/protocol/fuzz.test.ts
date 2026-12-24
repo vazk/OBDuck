@@ -13,7 +13,17 @@
 
 import { describe, expect, it } from "vitest";
 
-import { as_array, field_of, has_field, hex_field, load_vector } from "./vector_corpus";
+import {
+    as_array,
+    bytes_from_hex,
+    field_of,
+    has_field,
+    hex_field,
+    load_vector,
+    string_field
+} from "./vector_corpus";
+import { CommandDecodeError, decode_execute_command_response } from "./commands";
+import type { ExecuteCommandResponse } from "./commands";
 import { MAX_COBS_RECORD_SIZE, MIN_DECODED_RECORD_SIZE } from "./usb_constants";
 import { RECORD_ERROR, RecordReader, validate_record } from "./framing";
 import {
@@ -336,5 +346,138 @@ describe("the client under hostile input", () => {
         expect(responses).toBe(0);
         expect(client.hello_completed).toBe(false);
         expect(client.telemetry.received_total).toBe(0);
+    });
+});
+
+// --- ExecuteCommandResponse -----------------------------------------------------
+
+/** Every distinct local-USB answer in wire-format class 9: refusals with and without a
+ * result, and GetStatus answers with a report. */
+const command_response_corpus = (): Uint8Array[] => {
+    const seen = new Set<string>();
+    for (const scenario of as_array(field_of(load_vector("command_authority_v1.json"), "scenarios"))) {
+        for (const step of as_array(field_of(scenario, "steps"))) {
+            if (string_field(step, "op") === "request" && string_field(step, "origin") === "local_usb") {
+                seen.add(string_field(field_of(step, "expect"), "response_hex"));
+            }
+        }
+    }
+    return [...seen].map(bytes_from_hex);
+};
+
+/** Protobuf-shaped damage: lying lengths and keys, not just noise. */
+const mutate_payload = (input: Uint8Array, other: Uint8Array, random: Random): Uint8Array => {
+    const output = Array.from(input);
+    const position = output.length === 0 ? 0 : random.below(output.length);
+    switch (random.below(8)) {
+        case 0:
+            for (let flips = 1 + random.below(4); flips > 0 && output.length > 0; flips -= 1) {
+                const index = random.below(output.length);
+                output[index] = (output[index] ?? 0) ^ (1 << random.below(8));
+            }
+            break;
+        case 1:
+            output.length = position;
+            break;
+        case 2:
+            output.splice(position, 0, random.byte());
+            break;
+        case 3:
+            output.splice(position, 1 + random.below(3));
+            break;
+        case 4:
+            // A length or a key replaced outright, often with one that claims too much.
+            output[position] = random.below(2) === 0 ? random.byte() : 0x7f;
+            break;
+        case 5:
+            output.push(...Array.from(other.subarray(random.below(other.length + 1))));
+            break;
+        case 6:
+            output.splice(position, 0, ...Array.from(input.subarray(0, random.below(input.length + 1))));
+            break;
+        default:
+            // A long varint, or one whose tenth byte runs past 64 bits.
+            output.splice(position, 0, ...new Array<number>(1 + random.below(10)).fill(0xff), random.byte());
+            break;
+    }
+    return Uint8Array.from(output);
+};
+
+const MAX_UINT32 = 0xffffffff;
+
+const is_uint32 = (value: number): boolean => Number.isInteger(value) && value >= 0 && value <= MAX_UINT32;
+
+/** The first bound a decoded answer breaks, or null. */
+const bound_broken = (response: ExecuteCommandResponse): string | null => {
+    const { status, result, report } = response;
+    if (!is_uint32(status.status) || !is_uint32(status.detail_code)) {
+        return "status";
+    }
+    if (status.human_detail.length > BOUNDS.HUMAN_DETAIL) {
+        return "status.human_detail";
+    }
+    if (result !== null) {
+        if (![result.request_id, result.status, result.detail_code, result.state_revision].every(is_uint32)) {
+            return "result integers";
+        }
+        if (result.human_detail.length > BOUNDS.HUMAN_DETAIL) {
+            return "result.human_detail";
+        }
+    }
+    if (report !== null) {
+        if (report.project_id.length > BOUNDS.PROJECT_ID || report.hub_device_id.length > BOUNDS.DEVICE_ID ||
+            report.boot_nonce.length > BOUNDS.BOOT_NONCE || report.dictionary_sha256.length > BOUNDS.SHA256) {
+            return "report bytes";
+        }
+        if (report.fw_version.length > BOUNDS.VERSION_STRING) {
+            return "report.fw_version";
+        }
+        if (![report.project_revision, report.state_revision, report.can_mode, report.last_error]
+            .every(is_uint32)) {
+            return "report integers";
+        }
+        if (!Number.isSafeInteger(report.uptime_us) || report.uptime_us < 0) {
+            return "report.uptime_us";
+        }
+    }
+    return null;
+};
+
+describe("the ExecuteCommandResponse decoder under mutation", () => {
+    it("returns an answer within every bound or throws its typed error, and nothing else", () => {
+        const corpus = command_response_corpus();
+        expect(corpus.length).toBeGreaterThan(10);
+
+        const random = new Random(0xc0dec0de);
+        let decoded = 0;
+        let refused = 0;
+        const failures: string[] = [];
+
+        for (let iteration = 0; iteration < 40000; iteration += 1) {
+            const seed = corpus[random.below(corpus.length)] ?? new Uint8Array(0);
+            const other = corpus[random.below(corpus.length)] ?? new Uint8Array(0);
+            let payload = mutate_payload(seed, other, random);
+            if (random.below(4) === 0) {
+                payload = mutate_payload(payload, other, random);
+            }
+            try {
+                const broken = bound_broken(decode_execute_command_response(payload));
+                decoded += 1;
+                if (broken !== null && failures.length < 5) {
+                    failures.push(`iteration ${String(iteration)}: ${broken} over its bound`);
+                }
+            } catch (error) {
+                if (error instanceof CommandDecodeError) {
+                    refused += 1;
+                } else if (failures.length < 5) {
+                    failures.push(`iteration ${String(iteration)}: threw ${String(error)}`);
+                }
+            }
+        }
+
+        expect(failures).toStrictEqual([]);
+        // Both outcomes, or the loop measured only one path.
+        expect(decoded).toBeGreaterThan(1000);
+        expect(refused).toBeGreaterThan(1000);
     });
 });

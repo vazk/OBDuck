@@ -21,6 +21,7 @@ import {
     guard_outbound_request,
     is_hub_only,
     is_implemented_in_g2,
+    is_implemented_in_this_build,
     is_local_usb_only,
     is_registered_type,
     mutates_hub_state,
@@ -68,6 +69,18 @@ describe("the frozen registry", () => {
             );
         }
     );
+
+    it("implements in this build the G2 families and ExecuteCommand, and nothing else", () => {
+        // The shared file says implemented_in_g2, which stays false for ExecuteCommand: step 7
+        // added it after the gate. This build's notion mirrors the firmware dispatcher's
+        // `!is_implemented_in_g2(type) && !(execute_command && commands_available())`.
+        for (const entry of types) {
+            const message_type = number_field(entry, "message_type");
+            const expected = boolean_field(entry, "implemented_in_g2") ||
+                message_type === MESSAGE_TYPE.EXECUTE_COMMAND;
+            expect(is_implemented_in_this_build(message_type), string_field(entry, "name")).toBe(expected);
+        }
+    });
 
     it("lists exactly the types the Console knows about", () => {
         const from_file = new Set(types.map((entry) => number_field(entry, "message_type")));
@@ -148,6 +161,23 @@ describe("the outbound guard", () => {
                 string_field(entry, "name")
             ).toBe(true);
         }
+    });
+
+    it("allows ExecuteCommand on a directly attached interface and nowhere else", () => {
+        expect(guard_outbound_request(MESSAGE_TYPE.EXECUTE_COMMAND, TRANSPORT_ORIGIN.LOCAL_USB).allowed)
+            .toBe(true);
+        const radio = guard_outbound_request(MESSAGE_TYPE.EXECUTE_COMMAND, TRANSPORT_ORIGIN.RADIO);
+        expect(radio.allowed).toBe(false);
+        expect(radio.detail_code).toBe(DETAIL_CODE.LOCAL_USB_ONLY);
+    });
+
+    it("lets the Hub's dispatcher take ExecuteCommand from a local Console, never from a Gauge", () => {
+        expect(expected_dispatch_refusal(
+            MESSAGE_TYPE.EXECUTE_COMMAND, TRANSPORT_ORIGIN.LOCAL_USB, PEER_ROLE.CONSOLE).allowed).toBe(true);
+        const gauge = expected_dispatch_refusal(
+            MESSAGE_TYPE.EXECUTE_COMMAND, TRANSPORT_ORIGIN.LOCAL_USB, PEER_ROLE.GAUGE);
+        expect(gauge.allowed).toBe(false);
+        expect(gauge.detail_code).toBe(DETAIL_CODE.GAUGE_MAY_NOT_MUTATE);
     });
 
     it("refuses a registered type this build does not implement", () => {

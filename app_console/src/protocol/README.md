@@ -18,9 +18,10 @@ shared vector only one side executes does not close a gate.
 | `framing.ts` | COBS, CRC-16/CCITT-FALSE, the 16-byte `UsbHeader`, the ordered validation, and `RecordReader` |
 | `wire_guard.ts` | The checks the generated decoder does not make: wire-type strictness, the schema's bounds, varint sanity |
 | `messages.ts` | The G2 payloads from `schema/usb.proto` |
-| `authority.ts` | Which types may travel on which transport, and who may ask for what |
+| `commands.ts` | Step 7's `ExecuteCommand`: the `CommandRequest` builder and the refusals it makes, the `ExecuteCommandResponse` decoder, and the boot-nonce tracker |
+| `authority.ts` | Which types may travel on which transport, who may ask for what, and what this build implements |
 | `telemetry_sink.ts` | The Console's end of backpressure: one slot, latest wins |
-| `usb_client.ts` | Request identity, the `Hello` gate, and routing of responses and events |
+| `usb_client.ts` | Request identity, the `Hello` gate, routing of responses and events, and `begin_execute_command()` |
 | `vector_corpus.ts` | Test support: reading the committed vector files |
 
 ## It owns no I/O
@@ -48,12 +49,21 @@ though it works everywhere. Recorded in the G2 section of
 bound is a decode failure. A truncated device id that still compares equal to something is how
 the wrong unit gets provisioned.
 
-**The authority table is not a UI convenience.** `begin_request` refuses to emit
-`SetCanMode`, `SetDiagnosticPoller`, `ExecuteCommand` or the provisioning family on a
-transport that is not a directly attached product USB interface, and `expected_dispatch_refusal`
-states where the Hub's boundary is without taking transport authentication as an input — D-048
-in one function signature. Both are pinned by `usb_authority_v1.json`, which the firmware
-dispatcher runs too.
+**The authority table is not a UI convenience.** `begin_request` and `begin_execute_command`
+refuse to emit `SetCanMode`, `SetDiagnosticPoller`, `ExecuteCommand` or the provisioning family
+on a transport that is not a directly attached product USB interface, and
+`expected_dispatch_refusal` states where the Hub's boundary is without taking transport
+authentication as an input — D-048 in one function signature. Both are pinned by
+`usb_authority_v1.json`, which the firmware dispatcher runs too. That file's
+`implemented_in_g2` stays false for `ExecuteCommand`, which step 7 added after the gate;
+`is_implemented_in_this_build()` is the G2 families plus `ExecuteCommand`, the same rule as the
+firmware dispatcher's.
+
+**One `ExecuteCommand`, one request id.** docs/17 makes the payload's `request_id` equal the
+header's, so `begin_request` refuses the type and only `begin_execute_command` builds it: one
+CSPRNG draw goes into both. The client learns the Hub's boot nonce from a `GetStatus` report
+that succeeded, product or `ExecuteCommand`, and forgets it when a command that carried it is
+refused `WRONG_STATE`. Until it knows one, only `GetStatus` goes out, with the wildcard.
 
 ## Generated code
 
@@ -93,13 +103,16 @@ npm test
 |---|---|
 | `framing.test.ts` | The committed vectors reproduce exactly; the failure corpus is discarded for the specified reason with the specified *first* error; COBS round-trips across the 254-byte run boundary; the reader's buffers never grow |
 | `messages.test.ts` | Every payload vector decodes into the named fields and re-encodes to protoc's exact bytes; over-bound fields are refused; an unknown field from a newer minor is skipped |
-| `authority.test.ts` | The shared registry and authority corpus, and the outbound guard |
-| `usb_client.test.ts` | Negotiation, request identity and retry, unsolicited-response rejection, version-mismatch reporting, and telemetry coalescing |
-| `fuzz.test.ts` | 20 000 hostile streams and 20 000 random payloads with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made |
+| `commands.test.ts` | Wire-format class 9 (`command_authority_v1.json`): every local-USB command built to protoc's bytes or refused for its one fault, every answer decoded and re-encoded exactly, the boot nonce learned and forgotten scenario by scenario; the radio steps are left to the firmware with a count |
+| `authority.test.ts` | The shared registry and authority corpus, the outbound guard, and what this build implements |
+| `usb_client.test.ts` | Negotiation, request identity and retry, unsolicited-response rejection, version-mismatch reporting, telemetry coalescing, and `ExecuteCommand`'s id, sender, nonce and retry |
+| `fuzz.test.ts` | 20 000 hostile streams and 20 000 random payloads with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made; 40 000 mutated `ExecuteCommandResponse`s that decode within every bound or throw `CommandDecodeError` |
 | `vector_corpus.test.ts` | The corpus is present and large enough that the loops above are not vacuous |
 
 ## Not built here
 
-Command execution (step 7), log transfer (step 8), the provisioning wizard and the live view
-(step 6), and the ESP-NOW RT decoder (never — that is firmware). `rollout/README.md`'s scope
+A user interface for commands, and the Console's own provisioned `sender_id`, which
+`UsbClient` takes as an option until something holds one; log transfer (step 8); the
+provisioning wizard and the live view (step 6); and the ESP-NOW RT decoder (never — that is
+firmware). `rollout/README.md`'s scope
 rule: "useful later" is not a reason.

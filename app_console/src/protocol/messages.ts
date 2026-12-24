@@ -273,6 +273,10 @@ const require_float = (value: number, field: string): number => {
 };
 
 // --- shape conversion --------------------------------------------------------
+//
+// `status_or_default`, `status_to_pb`, `report_from_pb` and `report_to_pb` are exported for
+// `commands.ts` alone: `ExecuteCommandResponse` carries the same preamble and the same
+// `StatusReport`, and one conversion of each is what keeps the two from drifting.
 
 /** A submessage the sender omitted. `undefined` in generated code, `null` in ours. */
 const from_optional = <T, U>(value: T | undefined, convert: (value: T) => U): U | null => {
@@ -285,13 +289,13 @@ const to_optional = <T, U>(value: T | null, convert: (value: T) => U): U | undef
 };
 
 /** A message the sender omitted entirely still has to yield a preamble-shaped default. */
-const status_or_default = (value: pb.ResponseStatus | undefined): ResponseStatus => {
+export const status_or_default = (value: pb.ResponseStatus | undefined): ResponseStatus => {
     return value === undefined ? empty_response_status() : status_from_pb(value);
 };
 
 // --- ResponseStatus ----------------------------------------------------------
 
-const status_to_pb = (message: ResponseStatus): pb.ResponseStatus => ({
+export const status_to_pb = (message: ResponseStatus): pb.ResponseStatus => ({
     status: require_uint32(message.status, "ResponseStatus.status") as ctl.StatusCode,
     detail_code: require_uint32(message.detail_code, "ResponseStatus.detail_code"),
     human_detail: message.human_detail
@@ -340,7 +344,7 @@ const limits_from_pb = (message: pb.SizeLimits): SizeLimits => ({
     max_telemetry_signals: message.max_telemetry_signals
 });
 
-const report_to_pb = (message: StatusReport): ctl.StatusReport => ({
+export const report_to_pb = (message: StatusReport): ctl.StatusReport => ({
     project_id: message.project_id,
     hub_device_id: message.hub_device_id,
     project_revision: require_uint32(message.project_revision, "StatusReport.project_revision"),
@@ -357,7 +361,7 @@ const report_to_pb = (message: StatusReport): ctl.StatusReport => ({
     uptime_us: require_uint64(message.uptime_us, "StatusReport.uptime_us")
 });
 
-const report_from_pb = (message: ctl.StatusReport): StatusReport => ({
+export const report_from_pb = (message: ctl.StatusReport): StatusReport => ({
     project_id: message.project_id,
     hub_device_id: message.hub_device_id,
     project_revision: message.project_revision,

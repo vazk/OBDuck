@@ -7,16 +7,21 @@
 
 import { describe, expect, it } from "vitest";
 
-import { encode_record, make_header } from "./framing";
+import { encode_record, make_header, RecordReader } from "./framing";
 import {
     empty_response_status,
+    encode_get_status_request,
     encode_get_status_response,
     encode_hello_response,
     encode_telemetry_event
 } from "./messages";
-import type { HelloResponse, TelemetryEvent } from "./messages";
+import type { HelloResponse, StatusReport, TelemetryEvent } from "./messages";
 import { TRANSPORT_ORIGIN } from "./authority";
+import { encode_execute_command_response } from "./commands";
+import type { CommandResult, ExecuteCommandResponse } from "./commands";
+import { CommandRequest as GeneratedCommandRequest } from "./generated/control";
 import { UsbClient } from "./usb_client";
+import type { ResponseArrival } from "./usb_client";
 import {
     DETAIL_CODE,
     DEVICE_ROLE,
@@ -557,5 +562,276 @@ describe("reconnecting", () => {
         expect(
             client.begin_request(MESSAGE_TYPE.SUBSCRIBE_TELEMETRY, new Uint8Array(0)).ok
         ).toBe(false);
+    });
+});
+
+// --- ExecuteCommand ------------------------------------------------------------
+
+const SENDER = Uint8Array.from(Array.from({ length: 16 }, (_value, index) => 0xa0 + index));
+const NONCE_A = Uint8Array.from(Array.from({ length: 16 }, (_value, index) => 0x30 + index));
+const NONCE_B = Uint8Array.from(Array.from({ length: 16 }, (_value, index) => 0x90 + index));
+const WILDCARD = new Uint8Array(16);
+
+const report_with = (boot_nonce: Uint8Array): StatusReport => ({
+    project_id: new Uint8Array(16).fill(0x20),
+    hub_device_id: new Uint8Array(16).fill(0x10),
+    project_revision: 2,
+    state_revision: 4,
+    boot_nonce,
+    can_mode: 0,
+    streaming: true,
+    logging: false,
+    storage_fault: false,
+    configuration_fault: false,
+    dictionary_sha256: DICTIONARY,
+    last_error: 0,
+    fw_version: "",
+    uptime_us: 0
+});
+
+const result_of = (request_id: number, status: number, state_revision = 0): CommandResult => ({
+    request_id,
+    status,
+    detail_code: 0,
+    state_revision,
+    human_detail: ""
+});
+
+const answered = (request_id: number, report: StatusReport | null = null): ExecuteCommandResponse => ({
+    status: empty_response_status(),
+    result: result_of(request_id, STATUS_CODE.OK, 4),
+    report
+});
+
+const refused_with = (request_id: number, status: number, human_detail = ""): ExecuteCommandResponse => ({
+    status: { status, detail_code: 0, human_detail },
+    result: { ...result_of(request_id, status), human_detail },
+    report: null
+});
+
+const command_client = (): UsbClient => {
+    let draw = 0x2000;
+    const client = new UsbClient({
+        sender_id: SENDER,
+        random_request_id: () => {
+            draw += 1;
+            return draw;
+        }
+    });
+    negotiate(client);
+    return client;
+};
+
+const sent_command = (record: Uint8Array): { header_request_id: number; payload: GeneratedCommandRequest } => {
+    const outcome = new RecordReader().push_chunk(record)[0];
+    if (outcome === undefined || outcome.status !== "record" || outcome.validation.header === null) {
+        throw new Error("the client produced a record that does not parse");
+    }
+    return {
+        header_request_id: outcome.validation.header.request_id,
+        payload: GeneratedCommandRequest.decode(outcome.validation.payload)
+    };
+};
+
+const send = (client: UsbClient, request_id: number, response: ExecuteCommandResponse): ResponseArrival => {
+    const arrivals = client.consume(device_record(
+        MESSAGE_TYPE.EXECUTE_COMMAND,
+        request_id,
+        encode_execute_command_response(response)
+    ));
+    const arrival = arrivals[0];
+    if (arrivals.length !== 1 || arrival?.kind !== "response") {
+        throw new Error("the answer was not delivered as a response");
+    }
+    return arrival;
+};
+
+const begin = (client: UsbClient, draft: Parameters<UsbClient["begin_execute_command"]>[0]): {
+    request_id: number;
+    record: Uint8Array;
+} => {
+    const outbound = client.begin_execute_command(draft);
+    if (!outbound.ok) {
+        throw new Error(`refused: ${outbound.reason}`);
+    }
+    return outbound;
+};
+
+const learn = (client: UsbClient, nonce: Uint8Array): void => {
+    const request = begin(client, { project_revision: 2, command: { kind: "get_status", args: {} } });
+    send(client, request.request_id, answered(request.request_id, report_with(nonce)));
+};
+
+const STOP_STREAMING = { project_revision: 2, command: { kind: "set_streaming", args: { enabled: false } } } as const;
+
+describe("ExecuteCommand in the client", () => {
+    it("writes the one id it draws into both the header and the payload", () => {
+        // docs/17: the payload request_id MUST equal the header's. One CSPRNG draw, used twice;
+        // zero is still not a request id.
+        const draws = [0, 0x1234abcd];
+        const client = new UsbClient({ sender_id: SENDER, random_request_id: () => draws.shift() ?? 0x99 });
+        negotiate_with_draws(client, draws);
+        const request = begin(client, { project_revision: 2, command: { kind: "get_status", args: {} } });
+        const sent = sent_command(request.record);
+        expect(request.request_id).toBe(0x1234abcd);
+        expect(sent.header_request_id).toBe(0x1234abcd);
+        expect(sent.payload.request_id).toBe(0x1234abcd);
+        expect(Array.from(sent.payload.sender_id)).toStrictEqual(Array.from(SENDER));
+    });
+
+    it("refuses to put ExecuteCommand on a radio transport", () => {
+        const client = new UsbClient({ origin: TRANSPORT_ORIGIN.RADIO, sender_id: SENDER });
+        const refused = client.begin_execute_command(STOP_STREAMING);
+        expect(refused.ok).toBe(false);
+        expect((refused as { detail_code: number }).detail_code).toBe(DETAIL_CODE.LOCAL_USB_ONLY);
+    });
+
+    it("will not frame an ExecuteCommand payload it did not build", () => {
+        // A payload built elsewhere carries its own request_id, and the header would carry a
+        // second one: two identities for one operation.
+        const client = command_client();
+        const refused = client.begin_request(MESSAGE_TYPE.EXECUTE_COMMAND, new Uint8Array([0x10, 0x01]));
+        expect(refused.ok).toBe(false);
+        expect(client.pending_count).toBe(0);
+    });
+
+    it("refuses before Hello and without a sender identity", () => {
+        const early = new UsbClient({ sender_id: SENDER });
+        const before_hello = early.begin_execute_command(STOP_STREAMING);
+        expect(before_hello.ok).toBe(false);
+        expect((before_hello as { reason: string }).reason).toContain("Hello");
+
+        const anonymous = new UsbClient();
+        negotiate(anonymous);
+        const no_sender = anonymous.begin_execute_command({
+            project_revision: 2,
+            command: { kind: "get_status", args: {} }
+        });
+        expect(no_sender.ok).toBe(false);
+        expect((no_sender as { reason: string }).reason).toContain("sender_id");
+        expect(anonymous.pending_count).toBe(0);
+    });
+
+    it("asks GetStatus with the wildcard and refuses a mutation until it knows the nonce", () => {
+        const client = command_client();
+        expect(client.boot_nonce).toBeNull();
+        const refused = client.begin_execute_command(STOP_STREAMING);
+        expect(refused.ok).toBe(false);
+        expect(client.pending_count).toBe(0);
+
+        const status = begin(client, { project_revision: 2, command: { kind: "get_status", args: {} } });
+        expect(Array.from(sent_command(status.record).payload.boot_nonce)).toStrictEqual(Array.from(WILDCARD));
+    });
+
+    it("learns the nonce from an ExecuteCommand GetStatus and puts it in the next mutation", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_A));
+
+        const mutation = begin(client, STOP_STREAMING);
+        expect(Array.from(sent_command(mutation.record).payload.boot_nonce)).toStrictEqual(Array.from(NONCE_A));
+        // What the client hands out is a copy.
+        client.boot_nonce?.fill(0);
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_A));
+    });
+
+    it("learns the nonce from a product GetStatus too", () => {
+        const client = command_client();
+        const request = client.begin_request(MESSAGE_TYPE.GET_STATUS, encode_get_status_request());
+        const id = (request as { request_id: number }).request_id;
+        client.consume(device_record(MESSAGE_TYPE.GET_STATUS, id, encode_get_status_response({
+            status: empty_response_status(),
+            report: report_with(NONCE_B),
+            telemetry_subscription_active: false,
+            log_read_session_active: false,
+            provisioning_state: PROVISIONING_STATE.PROVISIONED,
+            pending_transaction_id: new Uint8Array(0)
+        })));
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_B));
+    });
+
+    it("does not learn from a GetStatus that was refused", () => {
+        const client = command_client();
+        const request = begin(client, { project_revision: 2, command: { kind: "get_status", args: {} } });
+        send(client, request.request_id, {
+            ...refused_with(request.request_id, STATUS_CODE.INTERNAL_ERROR),
+            report: report_with(NONCE_A)
+        });
+        expect(client.boot_nonce).toBeNull();
+    });
+
+    it("forgets the nonce when a command that carried it is refused WRONG_STATE", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        const mutation = begin(client, STOP_STREAMING);
+        const arrival = send(client, mutation.request_id, refused_with(mutation.request_id, STATUS_CODE.WRONG_STATE));
+        expect(arrival.command?.status.status).toBe(STATUS_CODE.WRONG_STATE);
+        expect(client.boot_nonce).toBeNull();
+        // And the next mutation waits for a GetStatus rather than repeating a stale nonce.
+        expect(client.begin_execute_command(STOP_STREAMING).ok).toBe(false);
+    });
+
+    it("forgets on WRONG_STATE whatever human_detail says", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        const mutation = begin(client, STOP_STREAMING);
+        send(client, mutation.request_id,
+            refused_with(mutation.request_id, STATUS_CODE.WRONG_STATE, "boot nonce is current"));
+        expect(client.boot_nonce).toBeNull();
+    });
+
+    it("keeps the nonce when the refused command carried another one", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        const stale = begin(client, {
+            project_revision: 2,
+            command: { kind: "get_status", args: {} },
+            boot_nonce: NONCE_B
+        });
+        send(client, stale.request_id, refused_with(stale.request_id, STATUS_CODE.WRONG_STATE));
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_A));
+    });
+
+    it("keeps the nonce on refusals that are not WRONG_STATE", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        for (const status of [STATUS_CODE.REQUEST_ID_CONFLICT, STATUS_CODE.INTERNAL_ERROR,
+            STATUS_CODE.PERMISSION_DENIED]) {
+            const mutation = begin(client, STOP_STREAMING);
+            send(client, mutation.request_id, refused_with(mutation.request_id, status));
+            expect(Array.from(client.boot_nonce ?? []), String(status)).toStrictEqual(Array.from(NONCE_A));
+        }
+    });
+
+    it("retries with the same id and identical bytes, before and after a reconnect", () => {
+        // docs/17 and D-082: a retry inside one Hub boot, across a cable bump included, is the
+        // same request id and the same payload, so the Hub's boot cache can answer it.
+        const client = command_client();
+        learn(client, NONCE_A);
+        const mutation = begin(client, STOP_STREAMING);
+        expect(Array.from(client.retry_request(mutation.request_id) ?? [])).toStrictEqual(
+            Array.from(mutation.record));
+
+        client.connection_reset();
+        expect(client.interrupted_count).toBe(1);
+        negotiate(client);
+        const retry = client.retry_request(mutation.request_id);
+        expect(Array.from(retry ?? [])).toStrictEqual(Array.from(mutation.record));
+
+        const arrival = send(client, mutation.request_id, answered(mutation.request_id));
+        expect(arrival.command?.result?.request_id).toBe(mutation.request_id);
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_A));
+    });
+
+    it("delivers an answer that does not decode without throwing or touching the nonce", () => {
+        const client = command_client();
+        learn(client, NONCE_A);
+        const mutation = begin(client, STOP_STREAMING);
+        // Field 1 as a varint: a ResponseStatus never arrives that way (D-053).
+        const arrivals = client.consume(device_record(
+            MESSAGE_TYPE.EXECUTE_COMMAND, mutation.request_id, Uint8Array.from([0x08, 0x03])));
+        expect(arrivals[0]?.kind).toBe("response");
+        expect((arrivals[0] as ResponseArrival).command).toBeNull();
+        expect(Array.from(client.boot_nonce ?? [])).toStrictEqual(Array.from(NONCE_A));
     });
 });

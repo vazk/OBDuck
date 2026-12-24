@@ -1,7 +1,8 @@
 // The Console's client for the MVP USB product protocol.
 //
-// It owns request identity, the `Hello` negotiation gate, the outbound authority guard, and
-// the routing of responses and events. It owns no I/O: bytes arrive through `consume()` and
+// It owns request identity, the `Hello` negotiation gate, the outbound authority guard, the
+// routing of responses and events, and the Hub's boot nonce as `ExecuteCommand` needs it
+// (`commands.ts`). It owns no I/O: bytes arrive through `consume()` and
 // leave as `Uint8Array` records the caller writes. That is what makes it testable without a
 // serial port, and it is the same separation `src/serial/` keeps on the other side — that
 // module reports what the OS says is attached and never decides that a port is a Hub.
@@ -20,8 +21,21 @@ import { guard_outbound_request, mutates_hub_state, TRANSPORT_ORIGIN } from "./a
 import type { TransportOriginValue } from "./authority";
 import { encode_record, make_header, RECORD_ERROR, RecordReader } from "./framing";
 import type { UsbHeader } from "./framing";
-import { decode_hello_response, decode_response_preamble, decode_telemetry_event } from "./messages";
+import {
+    decode_get_status_response,
+    decode_hello_response,
+    decode_response_preamble,
+    decode_telemetry_event
+} from "./messages";
 import type { HelloResponse, ProtocolRange, ResponseStatus, TelemetryEvent } from "./messages";
+import {
+    BootNonceTracker,
+    build_command_request,
+    CommandDecodeError,
+    decode_execute_command_response,
+    wildcard_boot_nonce
+} from "./commands";
+import type { Command, CommandKind, ExecuteCommandResponse } from "./commands";
 import { TelemetrySink } from "./telemetry_sink";
 import {
     FLAG_EVENT,
@@ -53,6 +67,8 @@ export interface ResponseArrival {
     message_type: number;
     request_id: number;
     status: ResponseStatus | null;
+    /** `ExecuteCommand` only: the decoded answer, or null when it did not decode. */
+    command: ExecuteCommandResponse | null;
     payload: Uint8Array;
 }
 
@@ -88,11 +104,19 @@ export type ClientArrival =
     | DiscardArrival
     | VersionMismatchArrival;
 
+/** What an `ExecuteCommand` carried that its answer is read against. */
+interface SentCommand {
+    kind: CommandKind;
+    boot_nonce: Uint8Array;
+}
+
 interface PendingRequest {
     message_type: number;
     payload: Uint8Array;
     record: Uint8Array;
     started_at_ms: number;
+    /** `ExecuteCommand` only. */
+    command: SentCommand | null;
 }
 
 export interface UsbClientOptions {
@@ -106,6 +130,22 @@ export interface UsbClientOptions {
     now_ms: () => number;
     /** How long a request may stay unanswered before `expire_requests()` abandons it. */
     request_timeout_ms: number;
+    /** The `sender_id` of every `ExecuteCommand`. docs/17: "The direct Console uses its
+     * provisioned manager ID as `sender_id`." Null until the Console holds one, and
+     * `begin_execute_command()` refuses while it is. */
+    sender_id: Uint8Array | null;
+}
+
+/** One `ExecuteCommand` as the caller composes it. The client adds the sender, the request
+ * id and, unless told otherwise, the boot nonce. */
+export interface CommandDraft {
+    /** The project revision the operator composed the command against. Not filled in from
+     * the Hub's report: docs/17 step 5 exists to refuse a command composed against another. */
+    project_revision: number;
+    command: Command | null;
+    /** Omitted: the nonce this client learned, or for `GetStatus` the wildcard when it has
+     * learned none. A mutation is refused rather than sent with a guess. */
+    boot_nonce?: Uint8Array;
 }
 
 /** Whether a device's advertised range includes the major this Console speaks. The minor is
@@ -117,7 +157,8 @@ const DEFAULT_OPTIONS: UsbClientOptions = {
     origin: TRANSPORT_ORIGIN.LOCAL_USB,
     random_request_id: () => globalThis.crypto.getRandomValues(new Uint32Array(1))[0] ?? 0,
     now_ms: () => Date.now(),
-    request_timeout_ms: 2000
+    request_timeout_ms: 2000,
+    sender_id: null
 };
 
 /** How many draws a request id may take before the source is declared broken. A source that
@@ -132,6 +173,7 @@ export class UsbClient {
     private readonly interrupted = new Map<number, PendingRequest>();
     private readonly options: UsbClientOptions;
     private negotiated: HelloResponse | null = null;
+    private readonly nonce = new BootNonceTracker();
 
     readonly telemetry = new TelemetrySink();
 
@@ -147,6 +189,11 @@ export class UsbClient {
         return this.negotiated;
     }
 
+    /** The Hub's boot nonce as this client last learned it, or null. A copy. */
+    get boot_nonce(): Uint8Array | null {
+        return this.nonce.known;
+    }
+
     /**
      * Builds one request record.
      *
@@ -154,50 +201,70 @@ export class UsbClient {
      * the payload is oversized, or when a state-changing request is attempted before `Hello`
      * negotiation has finished — the last of which the device would refuse anyway, so
      * refusing here turns a round trip into an immediate, explainable error.
+     *
+     * `ExecuteCommand` is refused here: its payload carries a request id of its own, which must
+     * be the header's, so only `begin_execute_command()` may build it.
      */
     begin_request(message_type: number, payload: Uint8Array): OutboundRequest {
-        const guard = guard_outbound_request(message_type, this.options.origin);
-        if (!guard.allowed) {
-            return { ok: false, detail_code: guard.detail_code, reason: guard.reason };
+        const refused = this.admit(message_type, payload.length);
+        if (refused !== null) {
+            return refused;
         }
-        if (payload.length > MAX_PAYLOAD_SIZE) {
+        if (message_type === MESSAGE_TYPE.EXECUTE_COMMAND) {
             return {
                 ok: false,
                 detail_code: 0,
-                reason: `payload of ${payload.length} bytes exceeds the ${MAX_PAYLOAD_SIZE}-byte cap`
+                reason: "ExecuteCommand is built by begin_execute_command(), which writes one request id into both the header and the payload"
             };
         }
-        if (message_type !== MESSAGE_TYPE.HELLO && message_type !== MESSAGE_TYPE.GET_STATUS &&
-            !this.hello_completed) {
-            return {
-                ok: false,
-                detail_code: 0,
-                reason: "Hello negotiation must finish before any state-changing request"
-            };
-        }
+        return this.send(message_type, this.take_request_id(), payload, null);
+    }
 
-        const cap = this.pipelining_cap();
-        if (this.pending.size >= cap) {
+    /**
+     * Builds one `ExecuteCommand` record (docs/17 § Live telemetry and commands).
+     *
+     * One request id, drawn like every other, goes into the header and into the payload. The
+     * sender is this Console's configured identity. The boot nonce is the draft's, or the one
+     * this client learned, or the wildcard, which `build_command_request()` accepts only on
+     * `GetStatus`. Every refusal happens before a byte is written, and a retry is
+     * `retry_request()`, which returns these bytes again.
+     */
+    begin_execute_command(draft: CommandDraft): OutboundRequest {
+        const refused = this.admit(MESSAGE_TYPE.EXECUTE_COMMAND, 0);
+        if (refused !== null) {
+            return refused;
+        }
+        const sender_id = this.options.sender_id;
+        if (sender_id === null) {
             return {
                 ok: false,
                 detail_code: 0,
-                reason: `the device allows ${cap} pipelined request(s) and ${this.pending.size} outstanding`
+                reason: "no sender_id is configured: the direct Console sends its provisioned manager ID"
             };
         }
-
+        const boot_nonce = draft.boot_nonce ?? this.nonce.known ?? wildcard_boot_nonce();
         const request_id = this.take_request_id();
-        const header = this.make_request_header(message_type, request_id, payload.length);
-        const record = encode_record(header, payload);
-        if (record === null) {
-            return { ok: false, detail_code: 0, reason: "record could not be encoded" };
+        const built = build_command_request(
+            {
+                sender_id,
+                request_id,
+                project_revision: draft.project_revision,
+                boot_nonce,
+                command: draft.command
+            },
+            { header_request_id: request_id, console_sender_id: sender_id }
+        );
+        if (!built.ok || draft.command === null) {
+            return {
+                ok: false,
+                detail_code: 0,
+                reason: built.ok ? "no command" : `${built.refusal}: ${built.reason}`
+            };
         }
-        this.pending.set(request_id, {
-            message_type,
-            payload,
-            record,
-            started_at_ms: this.options.now_ms()
+        return this.send(MESSAGE_TYPE.EXECUTE_COMMAND, request_id, built.payload, {
+            kind: draft.command.kind,
+            boot_nonce: Uint8Array.from(boot_nonce)
         });
-        return { ok: true, request_id, record };
     }
 
     /**
@@ -332,7 +399,16 @@ export class UsbClient {
             }
             this.pending.delete(header.request_id);
 
-            if (header.message_type === MESSAGE_TYPE.HELLO) {
+            let command: ExecuteCommandResponse | null = null;
+            if (header.message_type === MESSAGE_TYPE.EXECUTE_COMMAND) {
+                command = this.read_command_answer(pending, payload);
+            } else if (header.message_type === MESSAGE_TYPE.GET_STATUS) {
+                // Product GetStatus is the harmless bootstrap and returns the current nonce.
+                const status_answer = decode_get_status_response(payload);
+                if (status_answer !== null) {
+                    this.nonce.on_status_report(status_answer.status, status_answer.report);
+                }
+            } else if (header.message_type === MESSAGE_TYPE.HELLO) {
                 // Negotiation finishes only on a successful reply whose advertised range covers
                 // this Console's major. The firmware opens its own gate only on its OK path,
                 // and the Console must not be more permissive than the device: an error reply
@@ -352,6 +428,7 @@ export class UsbClient {
                 message_type: header.message_type,
                 request_id: header.request_id,
                 status: decode_response_preamble(payload),
+                command,
                 payload
             });
         }
@@ -364,6 +441,10 @@ export class UsbClient {
      * kept as interrupted: docs/17 lets it be retried after a reconnect inside the same Hub
      * boot with the same id and bytes, and D-064 makes a re-execution harmless if the first
      * attempt did land. The device clears its per-connection cache at the same moment.
+     *
+     * The boot nonce is kept. An interrupted `ExecuteCommand` carries it in bytes that may not
+     * change, and the Hub's boot-scoped cache answers the retry (D-082); a Hub that did reboot
+     * refuses the old nonce `WRONG_STATE`, and that refusal is what clears it.
      */
     connection_reset(): void {
         this.reader.reset();
@@ -375,6 +456,88 @@ export class UsbClient {
         this.pending.clear();
         this.negotiated = null;
         this.telemetry.reset();
+    }
+
+    /** The checks every request passes before an id is drawn, in the order the device makes
+     * them: authority, size, the Hello gate, then the pipelining cap. Null when admitted. */
+    private admit(message_type: number, payload_length: number): OutboundRefused | null {
+        const guard = guard_outbound_request(message_type, this.options.origin);
+        if (!guard.allowed) {
+            return { ok: false, detail_code: guard.detail_code, reason: guard.reason };
+        }
+        if (payload_length > MAX_PAYLOAD_SIZE) {
+            return {
+                ok: false,
+                detail_code: 0,
+                reason: `payload of ${payload_length} bytes exceeds the ${MAX_PAYLOAD_SIZE}-byte cap`
+            };
+        }
+        if (message_type !== MESSAGE_TYPE.HELLO && message_type !== MESSAGE_TYPE.GET_STATUS &&
+            !this.hello_completed) {
+            return {
+                ok: false,
+                detail_code: 0,
+                reason: "Hello negotiation must finish before any state-changing request"
+            };
+        }
+
+        const cap = this.pipelining_cap();
+        if (this.pending.size >= cap) {
+            return {
+                ok: false,
+                detail_code: 0,
+                reason: `the device allows ${cap} pipelined request(s) and ${this.pending.size} outstanding`
+            };
+        }
+        return null;
+    }
+
+    private send(
+        message_type: number,
+        request_id: number,
+        payload: Uint8Array,
+        command: SentCommand | null
+    ): OutboundRequest {
+        const header = this.make_request_header(message_type, request_id, payload.length);
+        const record = encode_record(header, payload);
+        if (record === null) {
+            return { ok: false, detail_code: 0, reason: "record could not be encoded" };
+        }
+        this.pending.set(request_id, {
+            message_type,
+            payload,
+            record,
+            started_at_ms: this.options.now_ms(),
+            command
+        });
+        return { ok: true, request_id, record };
+    }
+
+    /**
+     * Decodes an `ExecuteCommand` answer and moves the boot nonce on it. The preamble decides,
+     * as it does for every type (D-083); `human_detail` decides nothing.
+     */
+    private read_command_answer(
+        pending: PendingRequest,
+        payload: Uint8Array
+    ): ExecuteCommandResponse | null {
+        let answer: ExecuteCommandResponse;
+        try {
+            answer = decode_execute_command_response(payload);
+        } catch (error) {
+            if (error instanceof CommandDecodeError) {
+                return null;
+            }
+            throw error;
+        }
+        const sent = pending.command;
+        if (sent !== null) {
+            this.nonce.on_command_answer(sent.boot_nonce, answer.status);
+            if (sent.kind === "get_status") {
+                this.nonce.on_status_report(answer.status, answer.report);
+            }
+        }
+        return answer;
     }
 
     private pipelining_cap(): number {

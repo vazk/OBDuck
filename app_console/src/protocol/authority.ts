@@ -76,7 +76,11 @@ const HUB_ONLY: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.CLOSE_LOG
 ]);
 
-/** The families gate G2 implements. Commands close in step 7 and logs in step 8. */
+/**
+ * The families gate G2 implements. `usb_authority_v1.json` pins this set as it stood at the
+ * gate, so it does not grow: `ExecuteCommand`, which step 7 added, is in
+ * `is_implemented_in_this_build()` instead. Logs close in step 8.
+ */
 const IMPLEMENTED_IN_G2: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.HELLO,
     MESSAGE_TYPE.GET_STATUS,
@@ -103,6 +107,15 @@ export const is_hub_only = (message_type: number): boolean => HUB_ONLY.has(messa
 
 export const is_implemented_in_g2 = (message_type: number): boolean =>
     IMPLEMENTED_IN_G2.has(message_type);
+
+/**
+ * What this build implements: the G2 families, and `ExecuteCommand` since step 7. The same
+ * rule as the firmware dispatcher's `!is_implemented_in_g2(type) && !(execute_command &&
+ * commands_available())`, for a Hub whose command target is wired, which is the only device
+ * that serves the type.
+ */
+export const is_implemented_in_this_build = (message_type: number): boolean =>
+    is_implemented_in_g2(message_type) || message_type === MESSAGE_TYPE.EXECUTE_COMMAND;
 
 export interface GuardResult {
     allowed: boolean;
@@ -146,7 +159,7 @@ export const guard_outbound_request = (
             reason: "this type is accepted only on a directly attached Console product USB interface"
         };
     }
-    if (!is_implemented_in_g2(message_type)) {
+    if (!is_implemented_in_this_build(message_type)) {
         return {
             allowed: false,
             status: STATUS_CODE.UNSUPPORTED,
@@ -195,7 +208,7 @@ export const expected_dispatch_refusal = (
             reason: "a Gauge has no Hub-mutation authority"
         };
     }
-    if (!is_implemented_in_g2(message_type)) {
+    if (!is_implemented_in_this_build(message_type)) {
         return {
             allowed: false,
             status: STATUS_CODE.UNSUPPORTED,
