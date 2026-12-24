@@ -98,11 +98,13 @@ esp_err_t EspNowLink::start(const Config& config) {
     }
 
     if (own_delivery_task_) {
-        rx_task_ = xTaskCreateStaticPinnedToCore(&EspNowLink::delivery_task, "link_espnow",
-                                                 RX_TASK_STACK_BYTES / sizeof(StackType_t), this,
-                                                 config.rx_task_priority, rx_task_stack_,
-                                                 &rx_task_control_, config.rx_task_core);
-        if (rx_task_ == nullptr) {
+        // Allocated here, once, from internal RAM: a link with no delivery task of its own
+        // (the radio runner's) reserves no stack for one.
+        if (xTaskCreatePinnedToCore(&EspNowLink::delivery_task, "link_espnow",
+                                    RX_TASK_STACK_BYTES / sizeof(StackType_t), this,
+                                    config.rx_task_priority, &rx_task_,
+                                    config.rx_task_core) != pdPASS) {
+            rx_task_ = nullptr;
             return ESP_ERR_NO_MEM;
         }
         notify_task_ = rx_task_;

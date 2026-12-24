@@ -21,9 +21,10 @@
 //     agree whatever ESP-IDF's own default is.
 //   - The receive callback runs in the Wi-Fi task. It files the frame into a receive lane
 //     (D-080) and returns. Either a task this layer owns delivers it to the handler, or the
-//     radio runner's task takes it with take(). Nothing is allocated after start(). A full
-//     lane loses a frame and counts it: RT is lossy by design, and blocking the Wi-Fi task
-//     would lose more. Which lane a frame goes in is the layer above's to say, through
+//     radio runner's task takes it with take(). The delivery task, when there is one, is
+//     created in start(), stack included, so an image without it reserves none of its RAM.
+//     Nothing is allocated after start(). A full lane loses a frame and counts it: RT is
+//     lossy by design, and blocking the Wi-Fi task would lose more. Which lane a frame goes in is the layer above's to say, through
 //     Config::classifier, because this layer does not parse a payload.
 //
 // ESP-NOW's callbacks carry no context pointer, so there is one EspNowLink per image.
@@ -194,9 +195,9 @@ private:
     TaskHandle_t volatile notify_task_ = nullptr;
     bool own_delivery_task_ = true;
 
+    // Only with Config::own_delivery_task: created once in start(), from internal RAM. Not a
+    // member array, so a link the radio runner drives carries no unused stack.
     TaskHandle_t rx_task_ = nullptr;
-    StaticTask_t rx_task_control_ = {};
-    StackType_t rx_task_stack_[RX_TASK_STACK_BYTES / sizeof(StackType_t)] = {};
 };
 
 }  // namespace link_espnow
