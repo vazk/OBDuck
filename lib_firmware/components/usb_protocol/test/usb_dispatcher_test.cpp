@@ -1808,6 +1808,18 @@ OBDUCK_TEST(the_detail_registry_agrees_with_the_authority_corpus_in_both_directi
         {"OBJECT_TYPE_UNSUPPORTED", DetailCode::OBJECT_TYPE_UNSUPPORTED},
         {"NOT_PROVISIONED", DetailCode::NOT_PROVISIONED},
         {"DISPLAY_UNAVAILABLE", DetailCode::DISPLAY_UNAVAILABLE},
+        {"ENVELOPE_AUTH_FAILED", DetailCode::ENVELOPE_AUTH_FAILED},
+        {"CHALLENGE_UNKNOWN", DetailCode::CHALLENGE_UNKNOWN},
+        {"CHALLENGE_EXPIRED", DetailCode::CHALLENGE_EXPIRED},
+        {"DEADLINE_EXPIRED", DetailCode::DEADLINE_EXPIRED},
+        {"DEADLINE_TOO_FAR", DetailCode::DEADLINE_TOO_FAR},
+        {"STATE_REVISION_MISMATCH", DetailCode::STATE_REVISION_MISMATCH},
+        {"REVISION_CONFLICT", DetailCode::REVISION_CONFLICT},
+        {"TRANSACTION_CONFLICT", DetailCode::TRANSACTION_CONFLICT},
+        {"MEMBER_CONFLICT", DetailCode::MEMBER_CONFLICT},
+        {"BASE_CONFIGURATION_MISMATCH", DetailCode::BASE_CONFIGURATION_MISMATCH},
+        {"ALREADY_APPLIED", DetailCode::ALREADY_APPLIED},
+        {"JOIN_PROOF_INVALID", DetailCode::JOIN_PROOF_INVALID},
     };
     const JsonValue codes = load_vector("usb_authority_v1.json").at("detail_codes");
     for (const Entry& entry : entries) {

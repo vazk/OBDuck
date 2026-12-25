@@ -85,7 +85,21 @@ enum class DetailCode : uint32_t {
     // An object needs an active, valid configuration: a FACTORY or FAULTED device takes none.
     NOT_PROVISIONED = 26,
     // A display bundle or IdentifyGauge on a Gauge whose panel did not identify.
-    DISPLAY_UNAVAILABLE = 27
+    DISPLAY_UNAVAILABLE = 27,
+    // D-097, V1's end-to-end envelopes and join proof. No MVP USB request answers these.
+    ENVELOPE_AUTH_FAILED = 28,
+    CHALLENGE_UNKNOWN = 29,
+    CHALLENGE_EXPIRED = 30,
+    DEADLINE_EXPIRED = 31,
+    DEADLINE_TOO_FAR = 32,
+    STATE_REVISION_MISMATCH = 33,
+    REVISION_CONFLICT = 34,
+    TRANSACTION_CONFLICT = 35,
+    MEMBER_CONFLICT = 36,
+    BASE_CONFIGURATION_MISMATCH = 37,
+    // Registered and never sent: an already-applied answer is OK / NONE with a field (D-098).
+    ALREADY_APPLIED = 38,
+    JOIN_PROOF_INVALID = 39
 };
 
 // The bundle format this build understands.

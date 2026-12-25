@@ -61,6 +61,19 @@ jobs:
       - name: Install the pinned schema toolchain dependencies
         run: python3 -m pip install -r tools/requirements.txt
 
+      # schema-validate's ts-proto staleness check and the strict-mode tsc tests need the
+      # Console's packages; without them they skip.
+      - name: Read the pinned Node version
+        id: node_pin
+        run: echo "node=$(python3 tools/ci/read_pin.py node.version)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ steps.node_pin.outputs.node }}
+
+      - name: Install the Console's packages
+        run: cd app_console && npm ci
+
       - name: make schema-test
         run: make schema-test
 
