@@ -297,7 +297,10 @@ process. `display_install.test.ts` in `src/main/` drives step 7b's handlers agai
 `simulated_gauge.ts`, a Gauge with two display slots, object staging and a boot selection, after
 provisioning it through the IPC: compile, install with progress, resume within an install and
 across installs, cancel, `DEVICE_BUSY`, refused commits, reinstalling a kept bundle after a
-restart of the Console, boot fallback, identify and the Gauge-state refusals. `src/renderer/display_install.test.ts`
+restart of the Console, boot fallback, identify (by record and by discovery handle), an early
+cancel, and a detail code read only with its status. `simulated_gauge.test.ts` pins the simulated
+Gauge's object refusals to docs/17 and D-090 with hand-built frames, and `layout_store.test.ts`
+two Gauges' records written at once. `src/renderer/display_install.test.ts`
 checks the install pane's view model and its controller, against a scripted bridge and against
 the real main process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
 port: it checks that the preload lists exactly the contract's methods, that a malformed request

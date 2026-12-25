@@ -13,6 +13,13 @@
 // fail the next slot write, spoil the newest slot so the next boot falls back, or build the Gauge
 // with firmware that has no object service at all.
 //
+// Its refusals are docs/17 § "Refusal codes" as D-090 settles them, in the order the tables list:
+// a chunk with nothing staged is NOT_FOUND, a manifest of zero bytes MALFORMED_PAYLOAD, a commit
+// naming another size DECLARED_SIZE_MISMATCH before the transfer's completeness, and an identifier
+// of the wrong length INVALID_IDENTIFIER in a chunk, a commit and an abort. A Begin resumes only
+// the same transaction with an identical manifest. A FACTORY or FAULTED Gauge renders nothing, so
+// GetObjectStatus reports no built-in layout and no boot outcome.
+//
 // It is a test double, not a specification: `usb_object_exchanges_v1.json` pins the firmware's
 // real behaviour in both endpoints. Nothing in the application imports it.
 
@@ -23,6 +30,7 @@ import { DisplayBundle } from "../protocol/generated/display";
 import * as pb from "../protocol/generated/usb";
 import { encode_get_status_response } from "../protocol/messages";
 import type { ResponseStatus } from "../protocol/messages";
+import type { ObjectManifest } from "../protocol/object_messages";
 import {
     decode_abort_object_transfer_request,
     decode_begin_object_transfer_request,
@@ -56,6 +64,15 @@ const sha256 = (bytes: Uint8Array): Uint8Array => Uint8Array.from(createHash("sh
 const same = (left: Uint8Array, right: Uint8Array): boolean =>
     left.length === right.length && left.every((byte, index) => byte === right[index]);
 
+const same_manifest = (left: ObjectManifest, right: ObjectManifest): boolean =>
+    same(left.object_id, right.object_id) && left.object_type === right.object_type &&
+    same(left.target_device_id, right.target_device_id) && left.target_hw === right.target_hw &&
+    left.format_version === right.format_version && left.encoded_size === right.encoded_size &&
+    left.decoded_size_limit === right.decoded_size_limit && same(left.sha256, right.sha256);
+
+/** Every transaction ID is 16 bytes (docs/17); any other length is INVALID_IDENTIFIER. */
+const TRANSACTION_ID_BYTES = 16;
+
 const OBJECT_TYPES = new Set<number>([
     MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER,
     MESSAGE_TYPE.WRITE_OBJECT_CHUNK,
@@ -76,6 +93,8 @@ interface Slot {
 
 interface Staging {
     transaction_id: Uint8Array;
+    /** The whole manifest Begin named: a resume must name the identical one. */
+    manifest: ObjectManifest;
     sha256: Uint8Array;
     size: number;
     format_version: number;
@@ -362,10 +381,17 @@ export class SimulatedGauge implements DeviceLink {
         switch (message_type) {
             case MESSAGE_TYPE.GET_OBJECT_STATUS: {
                 const request = decode_get_object_status_request(payload);
-                if (request === null || request.object_type !== OBJECT_TYPE.DISPLAY_BUNDLE) {
+                if (request === null) {
+                    preamble_only(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD));
+                    return;
+                }
+                if (request.object_type !== OBJECT_TYPE.DISPLAY_BUNDLE) {
                     preamble_only(refusal(STATUS_CODE.UNSUPPORTED, DETAIL_CODE.OBJECT_TYPE_UNSUPPORTED));
                     return;
                 }
+                // FACTORY or FAULTED: no valid configuration, so the Gauge renders nothing, not
+                // even its built-in layout, and selected nothing at boot (docs/17 § At boot).
+                const configured = this.#provisioned();
                 const active = this.active;
                 const previous = this.previous;
                 const stored = (slot: Slot | null): pb.StoredObject | undefined =>
@@ -378,12 +404,12 @@ export class SimulatedGauge implements DeviceLink {
                     max_encoded_bytes: this.max_encoded_bytes,
                     active: stored(active),
                     previous: stored(previous),
-                    boot_outcome: this.boot_outcome as pb.ObjectBootOutcome,
-                    boot_detail: this.boot_detail,
+                    boot_outcome: (configured ? this.boot_outcome : OBJECT_BOOT_OUTCOME.NONE) as pb.ObjectBootOutcome,
+                    boot_detail: configured ? this.boot_detail : "",
                     display: {
                         display_profile: this.panel as pb.DisplayObjectStatus["display_profile"],
                         dictionary_current: active_dictionary !== null && same(active_dictionary, this.#dictionary_sha256()),
-                        built_in_layout: active === null
+                        built_in_layout: configured && active === null
                     },
                     pending_transaction_id: this.staging?.transaction_id ?? new Uint8Array(0)
                 });
@@ -437,6 +463,10 @@ export class SimulatedGauge implements DeviceLink {
                 const request = decode_abort_object_transfer_request(payload);
                 if (request === null) {
                     preamble_only(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD));
+                    return;
+                }
+                if (request.transaction_id.length !== TRANSACTION_ID_BYTES) {
+                    preamble_only(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.INVALID_IDENTIFIER));
                     return;
                 }
                 const cleared = this.staging !== null && same(this.staging.transaction_id, request.transaction_id);
@@ -505,7 +535,12 @@ export class SimulatedGauge implements DeviceLink {
             reply(refusal(STATUS_CODE.WRONG_STATE, DETAIL_CODE.DISPLAY_UNAVAILABLE), null);
             return;
         }
-        if (manifest.encoded_size === 0 || manifest.encoded_size > this.max_encoded_bytes) {
+        if (manifest.encoded_size === 0) {
+            // D-090: a manifest declaring no bytes is malformed, not too large.
+            reply(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD), null);
+            return;
+        }
+        if (manifest.encoded_size > this.max_encoded_bytes) {
             reply(refusal(STATUS_CODE.OUT_OF_SPACE, DETAIL_CODE.BUNDLE_TOO_LARGE), null);
             return;
         }
@@ -515,7 +550,7 @@ export class SimulatedGauge implements DeviceLink {
         }
         const staging = this.staging;
         if (staging !== null) {
-            if (same(staging.transaction_id, request.transaction_id) && same(staging.sha256, manifest.sha256)) {
+            if (same(staging.transaction_id, request.transaction_id) && same_manifest(staging.manifest, manifest)) {
                 reply(OK, { transaction_id: request.transaction_id, next_offset: staging.staged.length, resumed: true });
                 return;
             }
@@ -524,6 +559,7 @@ export class SimulatedGauge implements DeviceLink {
         }
         this.staging = {
             transaction_id: request.transaction_id,
+            manifest,
             sha256: manifest.sha256,
             size: manifest.encoded_size,
             format_version: manifest.format_version,
@@ -549,6 +585,10 @@ export class SimulatedGauge implements DeviceLink {
             refuse(refusal(STATUS_CODE.NOT_FOUND, DETAIL_CODE.NO_TRANSACTION));
             return;
         }
+        if (request.transaction_id.length !== TRANSACTION_ID_BYTES) {
+            refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.INVALID_IDENTIFIER));
+            return;
+        }
         if (!same(staging.transaction_id, request.transaction_id)) {
             refuse(refusal(STATUS_CODE.NOT_FOUND, DETAIL_CODE.TRANSACTION_MISMATCH));
             return;
@@ -557,12 +597,13 @@ export class SimulatedGauge implements DeviceLink {
             refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD));
             return;
         }
-        if (request.offset + request.data.length > staging.size) {
-            refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.DECLARED_SIZE_MISMATCH));
-            return;
-        }
         let duplicate = false;
         if (request.offset === staging.staged.length) {
+            // As the firmware: at the next offset, the chunk's end must not pass the declared size.
+            if (request.offset + request.data.length > staging.size) {
+                refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.DECLARED_SIZE_MISMATCH));
+                return;
+            }
             const combined = new Uint8Array(staging.staged.length + request.data.length);
             combined.set(staging.staged);
             combined.set(request.data, staging.staged.length);
@@ -606,6 +647,10 @@ export class SimulatedGauge implements DeviceLink {
             refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD));
             return;
         }
+        if (request.transaction_id.length !== TRANSACTION_ID_BYTES) {
+            refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.INVALID_IDENTIFIER));
+            return;
+        }
         const staging = this.staging;
         const active = this.active;
         if (staging === null) {
@@ -620,7 +665,13 @@ export class SimulatedGauge implements DeviceLink {
             refuse(refusal(STATUS_CODE.NOT_FOUND, DETAIL_CODE.TRANSACTION_MISMATCH));
             return;
         }
-        if (staging.staged.length !== staging.size || request.encoded_size !== staging.size) {
+        // D-090: another size than the manifest's is checked before completeness, since
+        // INCOMPLETE_BUNDLE would send the Console to resume a transfer that may be complete.
+        if (request.encoded_size !== staging.size) {
+            refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.DECLARED_SIZE_MISMATCH));
+            return;
+        }
+        if (staging.staged.length !== staging.size) {
             refuse(refusal(STATUS_CODE.WRONG_STATE, DETAIL_CODE.INCOMPLETE_BUNDLE));
             return;
         }
