@@ -84,7 +84,10 @@ schema-nanopb:
 schema-test:
 	@python3 tools/run_tests.py
 
-ci: host-test host-sanitize schema-test schema-validate console-build console-lint console-test firmware-build
+# console-build runs first: its `npm ci` installs the TypeScript compiler and ts-proto that
+# schema-test's strict-mode tsc tests and schema-validate's ts-proto staleness check use. Run
+# after them on a clean copy, it left both to skip.
+ci: console-build host-test host-sanitize schema-test schema-validate console-lint console-test firmware-build
 
 clean:
 	@rm -rf build
