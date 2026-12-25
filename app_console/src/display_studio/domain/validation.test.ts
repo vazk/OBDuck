@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { create_display_document } from "./defaults";
 import type { DisplayDocument, GaugeInstance, SignalCatalogEntry } from "./model";
-import { DISPLAY_PROFILE_IDS, DISPLAY_PROFILES } from "./profiles";
+import {
+    DISPLAY_PROFILE_IDS,
+    DISPLAY_PROFILES,
+    get_display_profile_for_wire,
+    retarget_display_document
+} from "./profiles";
 import { FIRMWARE_LAYOUT_LIMITS, validate_display_document } from "./validation";
 
 const SIGNALS: readonly SignalCatalogEntry[] = [
@@ -215,5 +220,71 @@ describe("validate_display_document", () => {
         expect(issue_codes(document)).toEqual(
             expect.arrayContaining(["STYLE_LIMIT_EXCEEDED", "VIEW_LIMIT_EXCEEDED"])
         );
+    });
+});
+
+describe("validate_display_document against display bundle format 1 (D-094)", () => {
+    const base = create_display_document({ id: "format-1", name: "Format 1" });
+    const codes_for = (overrides: Partial<GaugeInstance>): string[] =>
+        issue_codes(with_widgets(base, [make_widget("w", overrides)]));
+
+    it("checks scale values as the binary32 the Gauge holds, not the double typed", () => {
+        // Both round to 1.0f: a Gauge refuses minimum >= maximum.
+        expect(codes_for({ scale: { minimum: 1.00000001, maximum: 1.00000002, decimals: 0, dirty_epsilon: 0 } }))
+            .toContain("SCALE_INVALID");
+        // 1e39 is a finite double and binary32 infinity.
+        expect(codes_for({ scale: { minimum: 0, maximum: 1e39, decimals: 0, dirty_epsilon: 0 } })).toContain("SCALE_INVALID");
+        expect(codes_for({ scale: { minimum: -1e39, maximum: 0, decimals: 0, dirty_epsilon: 0 } })).toContain("SCALE_INVALID");
+        expect(codes_for({ scale: { minimum: 0, maximum: 1, decimals: 0, dirty_epsilon: 1e39 } })).toContain("DIRTY_EPSILON_INVALID");
+        // A tiny epsilon below binary32's range rounds to +0, which is allowed; -0 is too.
+        expect(codes_for({ scale: { minimum: -0, maximum: 1, decimals: 0, dirty_epsilon: 1e-50 } })).toStrictEqual([]);
+        // The largest finite binary32 is fine.
+        expect(codes_for({ scale: { minimum: -3.4028234663852886e38, maximum: 3.4028234663852886e38, decimals: 0, dirty_epsilon: 0 } }))
+            .toStrictEqual([]);
+    });
+
+    it("holds signal names and expected units to the dictionary's grammar", () => {
+        expect(codes_for({ signal: { signal_name: "Engine_rpm", expected_unit: "rpm" } })).toContain("SIGNAL_NAME_INVALID");
+        expect(codes_for({ signal: { signal_name: "1rpm", expected_unit: "rpm" } })).toContain("SIGNAL_NAME_INVALID");
+        expect(codes_for({ signal: { signal_name: "engine-rpm", expected_unit: "rpm" } })).toContain("SIGNAL_NAME_INVALID");
+        expect(codes_for({ signal: { signal_name: "engine_rpm", expected_unit: "r pm" } })).toContain("EXPECTED_UNIT_INVALID");
+        expect(codes_for({ signal: { signal_name: "engine_rpm", expected_unit: "_rpm" } })).toContain("EXPECTED_UNIT_INVALID");
+        // Empty is "the dictionary's unit", and an empty name is SIGNAL_NAME_REQUIRED alone.
+        expect(codes_for({ signal: { signal_name: "engine_rpm", expected_unit: "" } })).toStrictEqual([]);
+        expect(codes_for({ signal: { signal_name: "", expected_unit: "rpm" } })).toStrictEqual(["SIGNAL_NAME_REQUIRED"]);
+    });
+
+    it("allows only printable ASCII in labels and view names", () => {
+        expect(codes_for({ label: "TEMP °C" })).toContain("LABEL_INVALID");
+        expect(codes_for({ label: "A\tB" })).toContain("LABEL_INVALID");
+        expect(codes_for({ label: " ~!#$%&*+-/=" })).toStrictEqual([]);
+        const named = (name: string): DisplayDocument => ({ ...base, views: [{ ...base.views[0]!, name }] });
+        expect(issue_codes(named("Main\t"))).toContain("VIEW_NAME_INVALID");
+        expect(issue_codes(named("Café"))).toContain("VIEW_NAME_INVALID");
+        expect(issue_codes(named("Main ~"))).toStrictEqual([]);
+    });
+});
+
+describe("retargeting between display profiles", () => {
+    it("moves a document between the two 1.43 controllers, and refuses another geometry", () => {
+        const document = create_display_document({ id: "round", name: "Round" });
+        const retargeted = retarget_display_document(document, DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300);
+        expect(retargeted.display_profile_id).toBe(DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300);
+        expect(retargeted.views).toBe(document.views);
+        expect(() => retarget_display_document(document, DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1)).toThrow(/466 x 466/u);
+        expect(() => retarget_display_document(document, "unknown")).toThrow(/unknown profile/u);
+        const portrait = create_display_document({ id: "tall", name: "Tall", display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1 });
+        expect(retarget_display_document(portrait, DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V2).display_profile_id)
+            .toBe(DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V2);
+    });
+
+    it("maps each profile to its own wire value, and no value to two profiles", () => {
+        const values = Object.values(DISPLAY_PROFILES).map((profile) => profile.wire_profile);
+        expect(new Set(values).size).toBe(values.length);
+        for (const profile of Object.values(DISPLAY_PROFILES)) {
+            expect(get_display_profile_for_wire(profile.wire_profile)).toBe(profile);
+        }
+        expect(get_display_profile_for_wire(0)).toBeUndefined();
+        expect(get_display_profile_for_wire(99)).toBeUndefined();
     });
 });

@@ -1,7 +1,11 @@
 // Editable Gauge UX documents are application data, not executable content.
 //
-// This is the Console's in-memory authoring model. It is deliberately not the DisplayBundle
-// wire format: that format and its renderer ABI still require an explicit project decision.
+// This is the Console's in-memory authoring model, not the wire. The wire is display bundle
+// format 1, `obduck.display.DisplayBundle` in `schema/display.proto` (D-094): the compiler turns a
+// document into `obduck/display-bundle-ir/v1` and `compiler/encode.ts` turns that, with its
+// target, into bundle bytes. IDs, names of styles and the document's own name are authoring
+// metadata and never reach a Gauge. The bundle has no renderer ABI: how a dial is drawn is the
+// firmware's.
 
 export const DISPLAY_DOCUMENT_FORMAT = "obduck/display-document/v1" as const;
 

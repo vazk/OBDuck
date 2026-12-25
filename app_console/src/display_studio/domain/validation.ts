@@ -1,13 +1,16 @@
 import { DISPLAY_DOCUMENT_FORMAT, type DisplayDocument, type GaugeKind, type SignalCatalogEntry } from "./model";
 import { DISPLAY_PROFILES, type DisplayProfile } from "./profiles";
 
+// D-067's bounds, which `schema/display.options` now states (D-094). `firmware_parity.test.ts`
+// reads that file and the firmware headers and fails when either drifts from these.
 export const FIRMWARE_LAYOUT_LIMITS = {
-    // C++ arrays include a terminating NUL byte.
+    // The options' max_size is one more: nanopb's and the C++ arrays' terminating NUL.
     signal_name_utf8_bytes: 39,
     expected_unit_utf8_bytes: 11,
     label_utf8_bytes: 15,
     view_name_utf8_bytes: 23,
     max_decimals: 6,
+    max_widgets_per_view: 8,
     max_views_per_layout: 8,
     max_styles_per_layout: 16
 } as const;
@@ -35,11 +38,15 @@ export type DisplayValidationIssueCode =
     | "COLOR_INVALID"
     | "SIGNAL_NAME_REQUIRED"
     | "SIGNAL_NAME_TOO_LONG"
+    | "SIGNAL_NAME_INVALID"
     | "SIGNAL_UNKNOWN"
     | "SIGNAL_TYPE_MISMATCH"
     | "EXPECTED_UNIT_TOO_LONG"
+    | "EXPECTED_UNIT_INVALID"
     | "EXPECTED_UNIT_MISMATCH"
     | "LABEL_TOO_LONG"
+    | "LABEL_INVALID"
+    | "VIEW_NAME_INVALID"
     | "SCALE_INVALID"
     | "DECIMALS_INVALID"
     | "DIRTY_EPSILON_INVALID"
@@ -63,9 +70,22 @@ export interface DisplayValidationResult {
     issues: readonly DisplayValidationIssue[];
 }
 
+// The text grammars of display bundle format 1 (D-094). A signal name is the dictionary's
+// `<ident>` and an expected unit its `<unit>`: a name outside the grammar could never resolve,
+// so the Gauge refuses it rather than degrading the widget. Labels and view names are printable
+// ASCII, because format 1 carries no fonts (D-094 Q7).
+export const SIGNAL_NAME_PATTERN = /^[a-z][a-z0-9_]*$/u;
+export const EXPECTED_UNIT_PATTERN = /^[A-Za-z][A-Za-z0-9_]*$/u;
+export const PRINTABLE_ASCII_PATTERN = /^[\x20-\x7e]*$/u;
+
 const utf8_length = (value: string): number => new TextEncoder().encode(value).length;
 const is_non_empty = (value: string): boolean => value.trim().length > 0;
-const is_finite_number = (value: number): boolean => Number.isFinite(value);
+
+// A bundle carries every scale value as binary32, and the Gauge checks the value it decodes, not
+// the double the author typed. So these check `Math.fround(value)`: 1e39 rounds to Infinity, and
+// 1.00000001 and 1.00000002 both round to 1, which the Gauge refuses as minimum >= maximum.
+const as_binary32 = (value: number): number => Math.fround(value);
+const is_finite_binary32 = (value: number): boolean => Number.isFinite(as_binary32(value));
 const is_integer_in_range = (value: number, minimum: number, maximum: number): boolean =>
     Number.isInteger(value) && value >= minimum && value <= maximum;
 
@@ -181,6 +201,14 @@ export const validate_display_document = (
                 `View names may use at most ${String(FIRMWARE_LAYOUT_LIMITS.view_name_utf8_bytes)} UTF-8 bytes.`
             );
         }
+        if (!PRINTABLE_ASCII_PATTERN.test(view.name)) {
+            add(
+                "error",
+                "VIEW_NAME_INVALID",
+                `${path}/name`,
+                "View names may use only printable ASCII characters; the Gauge has no other glyphs."
+            );
+        }
         if (profile !== undefined && view.widgets.length > profile.max_widgets_per_view) {
             add(
                 "error",
@@ -244,6 +272,14 @@ export const validate_display_document = (
                     `Signal names may use at most ${String(FIRMWARE_LAYOUT_LIMITS.signal_name_utf8_bytes)} UTF-8 bytes.`
                 );
             }
+            if (widget.signal.signal_name !== "" && !SIGNAL_NAME_PATTERN.test(widget.signal.signal_name)) {
+                add(
+                    "error",
+                    "SIGNAL_NAME_INVALID",
+                    `${widget_path}/signal/signal_name`,
+                    "Signal names are lower-case: a letter, then letters, digits or underscores."
+                );
+            }
             if (utf8_length(widget.signal.expected_unit) > FIRMWARE_LAYOUT_LIMITS.expected_unit_utf8_bytes) {
                 add(
                     "error",
@@ -252,12 +288,28 @@ export const validate_display_document = (
                     `Expected units may use at most ${String(FIRMWARE_LAYOUT_LIMITS.expected_unit_utf8_bytes)} UTF-8 bytes.`
                 );
             }
+            if (widget.signal.expected_unit !== "" && !EXPECTED_UNIT_PATTERN.test(widget.signal.expected_unit)) {
+                add(
+                    "error",
+                    "EXPECTED_UNIT_INVALID",
+                    `${widget_path}/signal/expected_unit`,
+                    "Expected units are empty, or a letter followed by letters, digits or underscores."
+                );
+            }
             if (utf8_length(widget.label) > FIRMWARE_LAYOUT_LIMITS.label_utf8_bytes) {
                 add(
                     "error",
                     "LABEL_TOO_LONG",
                     `${widget_path}/label`,
                     `Labels may use at most ${String(FIRMWARE_LAYOUT_LIMITS.label_utf8_bytes)} UTF-8 bytes.`
+                );
+            }
+            if (!PRINTABLE_ASCII_PATTERN.test(widget.label)) {
+                add(
+                    "error",
+                    "LABEL_INVALID",
+                    `${widget_path}/label`,
+                    "Labels may use only printable ASCII characters; the Gauge has no other glyphs."
                 );
             }
 
@@ -291,15 +343,15 @@ export const validate_display_document = (
             }
 
             if (
-                !is_finite_number(widget.scale.minimum) ||
-                !is_finite_number(widget.scale.maximum) ||
-                widget.scale.minimum >= widget.scale.maximum
+                !is_finite_binary32(widget.scale.minimum) ||
+                !is_finite_binary32(widget.scale.maximum) ||
+                as_binary32(widget.scale.minimum) >= as_binary32(widget.scale.maximum)
             ) {
                 add(
                     "error",
                     "SCALE_INVALID",
                     `${widget_path}/scale`,
-                    "Scale minimum and maximum must be finite, with minimum less than maximum."
+                    "Scale minimum and maximum must be finite 32-bit floats, with minimum less than maximum once rounded."
                 );
             }
             if (!is_integer_in_range(widget.scale.decimals, 0, FIRMWARE_LAYOUT_LIMITS.max_decimals)) {
@@ -310,12 +362,12 @@ export const validate_display_document = (
                     `Decimals must be an integer from 0 to ${String(FIRMWARE_LAYOUT_LIMITS.max_decimals)}.`
                 );
             }
-            if (!is_finite_number(widget.scale.dirty_epsilon) || widget.scale.dirty_epsilon < 0) {
+            if (!is_finite_binary32(widget.scale.dirty_epsilon) || as_binary32(widget.scale.dirty_epsilon) < 0) {
                 add(
                     "error",
                     "DIRTY_EPSILON_INVALID",
                     `${widget_path}/scale/dirty_epsilon`,
-                    "Dirty epsilon must be a finite non-negative number."
+                    "Dirty epsilon must be a finite non-negative 32-bit float."
                 );
             }
 

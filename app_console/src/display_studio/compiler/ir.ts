@@ -1,5 +1,8 @@
-// This is a normalized compiler intermediate representation. It is intentionally not a
-// DisplayBundle wire schema, byte encoding, or renderer ABI.
+// This is a normalized compiler intermediate representation, a compiler form and not the wire
+// (D-094). Its styles, views and widgets are exactly what display bundle format 1 carries, in the
+// order it carries them; `encode.ts` adds the target (device, hardware, display profile and
+// dictionary hash) and writes `obduck.display.DisplayBundle`. The signal dependencies and the
+// summary stay on the Console.
 
 import type { GaugeColors, GaugeKind, GaugeScale, PixelBounds, SignalValueType } from "../domain/model";
 
