@@ -1261,6 +1261,7 @@ OBDUCK_TEST(object_and_provisioning_staging_never_evict_each_other) {
     provision.has_manifest = true;
     provision.manifest.bundle_format_version = SUPPORTED_BUNDLE_FORMAT_VERSION;
     provision.manifest.target_device_id = gauge_id();
+    provision.manifest.target_hardware.assign(HARDWARE);
     provision.manifest.project_id = gauge_state().project_id;
     provision.manifest.project_revision = 4;
     provision.manifest.encoded_size = 100;
