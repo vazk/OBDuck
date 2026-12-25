@@ -629,6 +629,7 @@ as it was.
 | Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` | kept |
 | Transfer incomplete, or a size other than the manifest's | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
 | A SHA-256 other than the manifest's | `INVALID_ARGUMENT` | `DIGEST_MISMATCH` | kept |
+| The device cannot judge the bytes now: an object type it does not take, no active configuration, or a panel that did not identify | `UNSUPPORTED` or `WRONG_STATE` | `OBJECT_TYPE_UNSUPPORTED`, `NOT_PROVISIONED` or `DISPLAY_UNAVAILABLE` | kept |
 | The staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` | `DIGEST_MISMATCH`, `STAGED_BYTES_MISMATCH` | dropped |
 | The staged bytes are the active object | `OK`, `already_active`, no slot written, no restart | — | dropped |
 | The bundle does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD`, `DECODE_FAILED` | dropped |

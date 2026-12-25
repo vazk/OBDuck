@@ -250,7 +250,7 @@ exists rather than choosing one. Its gates are:
   any later change must respect.
 - Encode and protect on A, and authenticate and decode on C, each ≤ **1 ms** at production
   clock settings, reported as p50, p95, p99 and maximum.
-- Zero dynamic allocation after startup.
+- No heap allocation in our code in steady state, and no fall in free heap over the run (D-092).
 - The firmware codec passes the committed vectors and the two-board interoperability tests.
   The Console does not implement the ESP-NOW RT packet format.
 - A protocol-major mismatch is refused before decoding; a higher minor is accepted (D-053).

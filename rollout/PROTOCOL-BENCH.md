@@ -126,7 +126,13 @@ may take longer under load, but it must not block or visibly stall RT.
 - Complete protected ESP-NOW application payload ≤ **250 bytes**.
 - Encode and encrypt on the sender, and authenticate/decode on the receiver, each ≤ **1 ms**
   at the selected production clock configuration; report p50, p95, p99, and maximum.
-- Zero dynamic allocation after steady-state entry and no unbounded queue.
+- No heap allocation in our code in steady state, and no fall in free heap over the run, and no
+  unbounded queue (D-092). Steady state starts 10 s after the first RT frame is sent (A) or
+  received (C). (a) A heap trace of at least 60 s in steady state finds no allocation by OBDuck
+  code, nanopb, mbedTLS or the display stack; every traced allocation is inside ESP-IDF's Wi-Fi or
+  ESP-NOW driver. (b) Over the one-hour run, free heap at the end is not below free heap at the
+  start of steady state, and the minimum-free-heap mark taken one minute into steady state does
+  not fall.
 - At 60 Hz, p99 RT inter-arrival ≤ **100 ms** and no unexplained gap ≥ **500 ms** during the
   one-hour two-node bench run.
 - A normal pairwise CTL query succeeds or fails explicitly within **500 ms** while 60 Hz RT

@@ -377,7 +377,9 @@ gates, both 1 ms timing gates at 240 MHz and -O2 (they failed at the tail at 160
 hostile inputs refused, and at 60 Hz a p99 inter-arrival of 33.7 ms with no gap over 125 ms in a
 38-minute run. Not met: the one-hour run, the pairwise ctl gate (D-074 to D-079 are recorded and
 vector class 13 is committed; the transport is not built), and the zero-allocation gate, which counts the Wi-Fi driver's own per-frame
-allocations; nothing grows, and the gate's wording needs deciding. The channel pre-screen shortlists
+allocations; nothing grows. D-092 words the gate: the existing bench data meets its part (a),
+every traced allocation being `wifi_malloc` and freed, but not yet part (b), which needs the
+one-hour run, where the bench ran 38 minutes. The channel pre-screen shortlists
 1, 10 and 3; channel 6 was the worst on the bench.
 
 ---
