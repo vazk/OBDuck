@@ -90,6 +90,11 @@ add_subdirectory(components/usb_transport)
 add_subdirectory(components/provisioning)
 add_subdirectory(components/display_bundle)  # D-094: the bundle format, its slots and activator
 
+# The typed object transfer's flash staging slot (D-094), over provisioning's StagingFlash, and
+# the firmware runner for usb_object_exchanges_v1.json. Listed after provisioning, which it
+# links.
+add_subdirectory(components/object_store)
+
 # MVP step 4b (D-069): the Hub's RT publication from a simulated source, and the receive-only
 # Bridge's decode and freshness. Both run over link_loopback; the publisher links no display
 # component, the Bridge's receiver uses gauge_ui's dictionary and freshness tracking.

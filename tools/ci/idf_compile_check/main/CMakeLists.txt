@@ -22,6 +22,7 @@ idf_component_register(
         provisioning
         provisioning_flash
         display_bundle
+        object_store
         usb_transport
         product_stack
         can
