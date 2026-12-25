@@ -2768,3 +2768,210 @@ classes 10 and 11, and gains § *V1 join proof — frozen* and vector class 16. 
 independent* names a Gauge as a management-command target. `16-v1-wireless-provisioning.md`
 § *3. Stage A and B*, § *5. Prove join and promote*, § *Initial project and "A connected last"*
 step 5, § *Failure and recovery rules* and § *Remove, replace, and repair* are rewritten.
+
+## D-090 — What every USB protocol outcome is
+
+`17-mvp-usb-protocol.md` named the status and detail registries and mapped almost none of the
+protocol's outcomes to them. `dispatcher.cpp` and `usb_activator.cpp` already answered with one
+consistent vocabulary, the Console simulated a different one, and the exchange corpus left more
+than thirty answers as placeholders. Proposal P3 wrote the firmware's rule down, changed it in
+the few places where it disagreed with itself, and settled the per-connection cache, the Hello
+gate and the other open points the corpus listed. The owner approved it on 2026-12-24.
+
+**1. Refusal codes.** A device answers every refusal with the status and detail in
+`17-mvp-usb-protocol.md` § *Refusal codes*. Where several rules fail, it answers with the first
+in the order that table lists. The detail registry is the one in `usb_authority_v1.json`. It is
+append-only, and docs/17 now carries it too. Logic branches on a detail only together with its
+status. A detail a receiver does not know leaves that status's general handling in place.
+
+**2. After a refused commit, the Console reads `GetProvisionStatus`.** It does not work out from
+the code whether staging survived. It resumes if its transaction is still staged, and otherwise
+begins again (D-085).
+
+**3. Every OK answer carries detail `NONE`.** What kind of success it was (duplicate, resumed,
+already active, nothing to clear, not subscribed) is said by a field of the response, never by
+the detail code.
+
+**4. A refusal carries the preamble alone,** except for two kinds of answer: an `ExecuteCommand`
+refused from step 2 on, which follows D-083, and a `Hello` answered `UNSUPPORTED_MAJOR`. That
+answer carries the supported range, `device_kind`, `hardware_revision` and `firmware_version`,
+and nothing else: no identity, project, limits or pending transaction, because it processed no
+payload. A receiver ignores any other field in a refusal. `human_detail` is free text of at most
+96 characters, and nothing compares it.
+
+**5. The per-connection cache** holds the answers to state-changing requests other than
+`ExecuteCommand`. An entry is found by request ID and holds the message type and a fingerprint
+of at least 64 bits over the type and payload. A request whose type and fingerprint match an
+entry gets that entry's answer, byte for byte; one whose type or fingerprint differs is
+`REQUEST_ID_CONFLICT` (`NONE`) and leaves the entry in place. It records every answer a
+request's handler gave, refusals included, and no dispatcher refusal and no conflict. It holds
+at least the last such answer, and MVP firmware keeps four. It is cleared when the connection
+ends. A device MAY answer a retry from it; nothing relies on it (D-064).
+
+**6. Hello opens a connection's gate.** Until a `Hello` on this connection succeeds, a device
+refuses every state-changing type `WRONG_STATE` (`HELLO_REQUIRED`), and answers queries,
+including `GetStatus` and `GetProvisionStatus`. A refusal for authority, an unserved type or an
+unimplemented type comes first. A second `Hello` is a query: it is answered from current state
+and changes nothing, so the gate, the subscription and the cache stay as they were. The header's
+version fields decide negotiation, and the payload's are informational.
+
+**7. `AbortProvision` naming a transaction that is not staged answers `OK` with
+`staging_cleared` false,** and leaves any other staged transaction alone. `GetProvisionStatus`
+reports the staged transaction, whatever transaction the request names: `transaction_active`
+true and its identity, or `transaction_active` false and empty fields when nothing is staged.
+The Console compares the identity with its own.
+
+**8.** The sizes, the chunk limit, the subscription, the equal revision, already active, the
+Console's pre-check and re-homing are as `17-mvp-usb-protocol.md` now states them: one encoded
+size under three names; `max_chunk_bytes` equal to `max_provision_chunk`, and no chunk larger
+than either; a subscription replaced by a second one and ended with its connection; a revision
+equal to the active one accepted; already active known by the active bytes' SHA-256 and size,
+whatever transaction ID a commit names; the Console beginning nothing Hello already shows the
+device would refuse; and, in MVP, re-homing by erasing the provisioning partitions (D-087).
+
+The firmware's answers are adopted, except for these:
+
+- an identifier of the wrong length is `INVALID_IDENTIFIER` wherever it appears: the target and
+  project IDs at `BeginProvision` on any device, a factory one included, and the transaction ID
+  of a chunk, a commit or an abort;
+- the target hardware is checked at `BeginProvision`, against the hardware string `Hello`
+  reports;
+- a manifest declaring zero bytes is `MALFORMED_PAYLOAD`, not `BUNDLE_TOO_LARGE`;
+- a chunk with nothing staged is `NOT_FOUND`, as a commit answers it;
+- a commit naming another size than the manifest's is `DECLARED_SIZE_MISMATCH`, checked before
+  the transfer's completeness, because `INCOMPLETE_BUNDLE` would send the Console to resume a
+  transfer that may be complete;
+- a device with no valid configuration, factory or `FAULTED`, refuses a subscription
+  `WRONG_STATE` (`NONE`): there is nothing to decode values against (invariant 1). It is checked
+  before the dictionary, because such a device holds no dictionary to mismatch, and
+  `DICTIONARY_MISMATCH` tells the Console the two dictionaries differ.
+
+- **Why one table.** A Console that branches on an outcome needs one answer per outcome, and a
+  corpus that pins the firmware needs the documents to say it. The firmware's rule was already
+  consistent: `INVALID_ARGUMENT` for a request wrong whatever the device holds, `WRONG_STATE`
+  for one the device's state forbids now, `NOT_FOUND` for a transaction it does not stage.
+- **Why the status read after a refused commit.** Several commit refusals share a detail code
+  (`MALFORMED_PAYLOAD` for the request and for the staged bundle, `DIGEST_MISMATCH` for the
+  request's digest and the staged bytes'), and a retried commit may be answered from the cache.
+  Reading the device's state is the one answer that does not depend on either.
+- **Why the cache records refusals.** A commit refusal that drops staging changes state. If its
+  retry ran again it would answer `NO_TRANSACTION` and lose the reason. A dispatcher refusal
+  changes nothing, and recording it would let a pre-Hello refusal answer a post-Hello retry.
+  docs/17 had said the cache was keyed by the payload too, which would make a conflict
+  undetectable; D-082 already described the firmware correctly.
+
+`17-mvp-usb-protocol.md` § *Version behavior*, § *Request, response, and event rules*,
+§ *Message registry*, § *Bundle contents*, § *Transaction sequence* and § *Live telemetry and
+commands* are rewritten to match, with a new § *Refusal codes*. `usb_authority_v1.json` gains
+`served_by`, which pins the Bridge's telemetry exception that was firmware-only.
+`usb_exchanges_v1.json` fixes every refusal it had left a placeholder, and adds the steps this
+pins.
+
+## D-091 — An enum field is read as an unsigned 32-bit number, and an unknown one is never taken for a known one
+
+P3 found that the documents said nothing about an enum value outside 32 bits or without a name,
+and expected the endpoints to disagree on a ten-byte enum varint. They do not: nanopb generates
+an enum with no negative value as `UENUM`, and decodes that through its unsigned path, which
+refuses a varint wider than the field. Every enum in `schema/` is such an enum. An enum with a
+negative value would be generated as `ENUM`, whose decoder casts to `int32_t` first and keeps the
+low bits of the ten-byte form, so the property needs keeping. The owner approved the rule on
+2026-12-24.
+
+**On both planes, every protobuf enum field is the unsigned value of its varint. A value above
+2^32 − 1 is malformed and refuses its message (`MALFORMED_PAYLOAD` for a request), as on a
+`uint32` field, including the ten-byte form protobuf uses for a negative number. A value with no
+name in the receiver's schema is unknown. It is never mapped to a known value, never to the zero
+value, and never treated as success. Each field then follows its own row in
+`17-mvp-usb-protocol.md` § *Enum fields*.**
+
+- **Unknown is a state, not a refusal of the frame.** A newer minor may add enum values (D-053),
+  so a receiver handles an unknown one by its field's rule rather than refusing the message.
+- **`detail_code` is a `uint32`, not an enum** (D-090 part 1).
+- **How the firmware keeps it.** No enum in `schema/` declares a negative value, and no field is
+  a signed integer, so nanopb's own range check applies to every enum field.
+  `tools/tests/test_proto.py` fails if either changes. The Console's wire guard already refuses
+  an enum value above `0xffffffff`, and `wire_uint32()` reads the rest as unsigned.
+- **The Console begins nothing on a provisioning state it has no name for.** It used to begin
+  unless the state was `PENDING_TRANSACTION`, so an unknown state was treated as healthy.
+
+`14-wire-format.md` § *Bytes 0–2 are a permanently stable bootstrap prefix* gains the rule, and
+`17-mvp-usb-protocol.md` gains § *Enum fields*. `usb_messages_v1.json` pins both forms: a
+ten-byte and a 2^32 + 1 enum varint are rejected, and a status of 2^31 decodes as 2147483648, a
+refusal.
+
+## D-092 — "No allocation in our code in steady state, and no fall in free heap"
+
+Step 4's gate read "Zero dynamic allocation after startup", which the boards cannot meet as
+written and the bench showed is not what matters: every traced allocation was ESP-IDF's
+`wifi_malloc`, eight bytes per send and one frame buffer per receive, each freed at once, and
+free heap was identical at the start and end of 38 minutes. The handover proposed the wording
+below. The owner approved it, measurable, on 2026-12-24.
+
+**Steady state starts 10 s after the first RT frame is sent (A) or received (C). The gate holds
+when both of these are true:**
+
+- **(a) A heap trace of at least 60 s in steady state finds no allocation made by OBDuck code,
+  nanopb, mbedTLS or the display stack on our behalf. Every traced allocation is made inside
+  ESP-IDF's Wi-Fi or ESP-NOW driver.**
+- **(b) Over the one-hour run, free heap at the end is not below free heap at the start of
+  steady state, and the minimum-free-heap mark taken one minute into steady state does not
+  fall.**
+
+- **The host rule is unchanged:** the parser, the codecs and the fuzz paths allocate nothing at
+  all.
+- **The driver's per-frame allocations are outside our control.** They are freed at once, and
+  (b) is what would catch them growing.
+- **Scope:** a durable invariant for our code; the step 4 gate's measurement for the boards.
+
+`rollout/MVP.md`, `rollout/PROTOCOL-BENCH.md` and `rollout/MVP-PLAN.md` step 4 state the gate this
+way.
+
+## D-093 — The step 4b to 7 choices made without a decision
+
+The handover listed the choices steps 4b to 7 built without a D-nnn. P3 recommended recording
+each, and changing two. The owner approved it on 2026-12-24.
+
+1. **The Hub's log commands answer `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`) until the Hub
+   has log storage (D-095).** `StartLog`, `StopLog`, `AddLogMarker` and `GetLogStatus` answer it
+   on USB, as `GetLogStatus` already does on the radio (D-083). The Hub answered `WRONG_STATE`
+   with that detail, which misused the status: D-064 makes `StopLog` "ensure none exists", so no
+   state can make it wrong. Once the Hub has storage, `StopLog` with no log answers `OK` (D-064).
+   Each command still runs at step 6 of docs/17's order and is recorded, except the query
+   `GetLogStatus`.
+2. **`SetStreaming` sets the desired state and answers `OK` when it is set.**
+   `StatusReport.streaming` reports whether RT is actually flowing. A difference between the two,
+   such as a Hub whose radio never started, is a fault that `GetStatus` shows, not a refusal.
+3. **A stale nonce and a revision mismatch share detail `NONE`,** as D-083 fixes. The Console's
+   one response, re-reading `GetStatus`, suits both and the `FAULTED` refusal.
+4. **D-064's marker identity and session identity are defined with the Hub's log storage,** as
+   fields appended to `control.proto`. Until then the log commands are unsupported (item 1), so
+   nothing relies on their idempotency.
+5. **A receive-only Bridge never joins, so it binds `dict_id` from an authenticated
+   `ProjectBeacon` of the Hub's current epoch** (D-086 part 2).
+6. **A receiver that hears no RT frame from its Hub for 500 ms marks every group stale,** whatever
+   its declared maximum age. This is RT silence at the Hub's fixed rate, distinct from the
+   Console's rate-scaled silence limit (D-087).
+7. **A Gauge renders RT once the beacon binds the dictionary, before the pairwise proof.** RT is
+   group-authenticated by design (D-046), and the pairwise proof does not authenticate it. The
+   proof gates ctl only.
+8. **A Gauge keeps the Hub it verified for the rest of its boot.** A beacon is
+   group-authenticated and anyone enrolled can forge it, so a later candidate cannot displace a
+   verified Hub. A replaced Hub is found at the Gauge's next power-up.
+9. **`HelloResponse.hardware_revision` is the device's hardware string, the bundle's
+   `hardware`.** Its budget rises from 24 to 32 characters (`max_size` 25 to 33), matching
+   `BundleManifest.target_hardware` and `ProvisioningBundle.hardware`: `usb.options` says one
+   value has one size, and `BeginProvision` now compares them (D-090). Nothing is deployed, so
+   the change costs nothing.
+10. **A device that activated a configuration restarts once the commit reply is queued or the
+    link drops, whichever comes first.** The next `Hello` reports what runs (docs/17 step 6).
+11. **`provision_cli`'s headless bench project keeps its secrets in a file with mode 0600,**
+    because plain Node has no OS store. Only bench and development projects do this. The Console
+    application uses the OS store (docs/17 § *Scope*).
+12. **In MVP builds, which function a USB interface carries is chosen at build time.** A product
+    image puts the Console product protocol on the interface docs/17 names. SLCAN takes the
+    Hub's second interface when it is built.
+
+`17-mvp-usb-protocol.md` § *Scope*, § *Transaction sequence* and § *Live telemetry and commands*,
+`14-wire-format.md` § `ProjectBeacon` and § *Why acquisition groups*, and `schema/usb.options`
+are rewritten to match. `hub_runtime/src/commands.cpp` answers item 1, and
+`command_authority_v1.json` pins it at the current nonce.

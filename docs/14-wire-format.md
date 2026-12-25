@@ -98,6 +98,11 @@ change means it still can, and the accept-higher-minor rule is what makes the se
 worth having. A receiver that refused on an unknown minor would turn every compatible
 addition into a fleet-wide flag day and collapse the two numbers back into one.
 
+**Enum fields.** On every plane, a protobuf enum field is the unsigned 32-bit value of its
+varint. A value above 2^32 − 1 is malformed. A value the receiver has no name for is unknown,
+never a known value or zero, and is handled as that field's rule in
+`17-mvp-usb-protocol.md` § *Enum fields* says (D-091).
+
 Both rules are durable invariants, not MVP behaviour. Everything else in the frame, including
 the handshake, may change freely between majors.
 
@@ -222,11 +227,18 @@ the wrong contract. A higher revision is the same Hub after a roster change, suc
 Gauge added, and joins like its own (D-084). With an acceptable revision and the expected hash,
 it may temporarily install that observed MAC with the derived LMK. A binding holds for the
 beacon's Hub epoch only: RT under another epoch drops the receiver's values and shows no data
-until a ProjectBeacon of the new epoch binds again (D-086). It commits or replaces the peer binding only after a
-pairwise application-authenticated `GetStatus` response proves possession of the A/C
-directional key. A pending candidate never evicts an already verified peer before that proof.
-Therefore the group beacon discovers a candidate; it is not by itself proof that the sender
-is the Hub.
+until a ProjectBeacon of the new epoch binds again (D-086). It commits the peer binding only
+after a pairwise application-authenticated `GetStatus` response proves possession of the A/C
+directional key. Therefore the group beacon discovers a candidate; it is not by itself proof
+that the sender is the Hub.
+
+A Gauge renders RT once the beacon binds the dictionary, before the pairwise proof: RT is
+group-authenticated by design (D-046), and the proof does not authenticate it. The proof gates
+ctl only. A Gauge keeps the Hub it verified for the rest of its boot. A beacon is
+group-authenticated and anyone enrolled can forge it, so a later candidate cannot displace a
+verified Hub; a replaced Hub is found at the Gauge's next power-up. A receive-only Bridge never
+joins, so it binds `dict_id` from an authenticated `ProjectBeacon` of the Hub's current epoch
+(D-086, D-093).
 
 ### `StatusBeacon` — 32-byte plaintext body
 
@@ -299,6 +311,10 @@ evaluated **per group**, not when the frame stops. A group is stale once its `ag
 the smallest `max_age_ms` its members declare, and then every member renders no data: a group
 is one acquisition event, so its members are never shown half fresh (D-084). The dictionary
 checker warns when one group's members declare different maximum ages.
+
+Frame silence still counts. A receiver that hears no RT frame from its Hub for 500 ms marks every
+group stale, whatever its declared maximum age. This is RT silence at the Hub's fixed rate,
+distinct from the Console's rate-scaled silence limit for USB events (D-087, D-093).
 
 ### Group identity and omitted members — frozen
 

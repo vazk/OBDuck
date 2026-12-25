@@ -17,11 +17,15 @@ SLCAN is never wrapped in this protocol, and product messages are never injected
 SLCAN stream. A Gauge exposes only the Console product interface, on the S3's built-in USB-Serial-JTAG port,
 whose descriptors the chip fixes (D-070); `Hello` identifies it. Where a device exposes more than
 one interface, the descriptors must name the functions so the Console does not guess from
-serial-port order.
+serial-port order. In MVP builds, which function an interface carries is chosen at build time: a
+product image puts the Console product protocol on the interface named here, and SLCAN takes the
+Hub's second interface when it is built (D-093).
 
 MVP authorizes secret provisioning through direct physical USB possession. The USB stream is
 not encrypted. The Console stores secrets in the OS protected credential store; project
-files contain references, not raw keys. Production flash encryption and Secure Boot are V1,
+files contain references, not raw keys. `provision_cli`'s headless bench project is the one
+exception: plain Node has no OS store, so it keeps its secrets in a file with mode 0600, and only
+bench and development projects do this (D-093). Production flash encryption and Secure Boot are V1,
 so an MVP device is explicitly a development unit whose flash must not be treated as
 extraction-resistant.
 
@@ -113,11 +117,45 @@ again (D-087).
 - Unknown magic: discard silently.
 - Unsupported major: process no payload. If and only if the record is a structurally valid
   `Hello` request with a valid CRC, return a `Hello` response using the device's highest
-  supported major, `UNSUPPORTED_MAJOR`, and its supported major/minor range. Discard other
-  message types under an unsupported major.
-- Same major and newer minor: ignore only fields explicitly optional in the protobuf schema;
-  reject unknown critical message types.
-- The Console must finish `Hello` negotiation before any state-changing request.
+  supported major, `UNSUPPORTED_MAJOR`, and its supported major/minor range. It also carries the
+  device kind, hardware string and firmware version. It carries no other field, and nor does any
+  other refusal outside `ExecuteCommand` (D-083, D-090). Discard other message types under an
+  unsupported major. A Console whose major the device does not support reports the device's
+  supported range and sends nothing further on that connection.
+- Same major and newer minor: a receiver skips field numbers it does not know, refuses a known
+  field with the wrong wire type or out of its bound, and answers an unknown message type
+  `UNSUPPORTED` (`UNKNOWN_MESSAGE_TYPE`) (D-053).
+- The Console must finish `Hello` negotiation before any state-changing request, and a device
+  refuses one sent earlier with `WRONG_STATE` (`HELLO_REQUIRED`). Queries, `GetStatus` and
+  `GetProvisionStatus` included, are answered before it. A second `Hello` on one connection is a
+  query answered from current state: it changes nothing, the subscription and the cache included
+  (D-090). The header's version fields decide negotiation; the payload's are informational.
+
+`HelloResponse.hardware_revision` is the device's hardware string, the one its bundle names in
+`hardware` and its manifest in `target_hardware`, at most 32 characters (D-093).
+
+### Enum fields
+
+Every protobuf enum field is the unsigned 32-bit value of its varint. A value above 2^32 − 1 is
+malformed and refuses its message, as on a `uint32` field, the ten-byte form protobuf writes for a
+negative number included. A value with no name in the receiver's schema is unknown: never a known
+value, never zero, never success. A newer minor may add values (D-053), so each field handles an
+unknown one by its row below rather than refusing the message (D-091).
+
+| Field | Read by | An unknown value is |
+|---|---|---|
+| `ResponseStatus.status`, `CommandResult.status` | Console; Gauge on the radio | A refusal, shown as "status N" |
+| `HelloResponse.device_kind` | Console | A device the Console provisions nothing on, shown as "kind N" |
+| `HelloResponse.provisioning_state`, `GetStatusResponse.provisioning_state` | Console | Never healthy: the Console begins no transaction and shows "state N" |
+| `StatusReport.can_mode` | Console over USB; Gauge over the radio | Shown as unknown, never as listen-only |
+| `ProvisioningBundle.role` | Device at commit | Refused, `WRONG_TARGET` |
+| `RosterEntry.role` | Hub at commit | Refused, `BUNDLE_CONTENT_INVALID` (`ROSTER_ROLE_INVALID`) |
+| `AddLogMarkerCommand.kind` | Hub, once it has log storage | Stored as its number, never acted on |
+| `LogStatus.stop_reason` | Console | Shown as its number |
+| `DeviceInfo.role` | Not consumed yet | Informational: authority comes from the roster (invariant 6) |
+| `ObjectManifest.object_type` | V1 object receiver | Refused, `UNSUPPORTED` |
+
+`detail_code` is a `uint32`, not an enum.
 
 ## Request, response, and event rules
 
@@ -131,17 +169,22 @@ Retries use the same request ID and identical payload. The device keeps a bounde
 recent results for state-changing requests and MAY answer a retry from it; a cache miss
 executes the request again, which is safe because every state-changing operation is
 idempotent by domain state (D-064). The cache is an optimisation, never the mechanism that
-prevents a double apply. A reused request ID with different payload returns
-`REQUEST_ID_CONFLICT` while the cache holds the first. Each request uses exactly one of two
-caches (D-082):
+prevents a double apply. A request ID reused with a different payload, or under another
+message type, returns `REQUEST_ID_CONFLICT` while the cache holds the first. Each request uses
+exactly one of two caches (D-082):
 
 - **`ExecuteCommand`** uses the Hub's boot-scoped result cache, keyed by `(Console sender_id,
   boot_nonce, request_id)` and consulted only after the boot nonce is checked. It survives a
   USB reconnect and is cleared at boot. The boot nonce, not the cache, is what rejects a
   command from a previous Hub boot.
-- **Every other state-changing request**, the provisioning transaction, the object transfer
-  and the telemetry subscription, uses a per-connection cache keyed by request ID, message type
-  and payload, cleared when the connection ends. Provisioning and object transaction IDs provide
+- **Every other state-changing request**, the provisioning transaction, the object
+  transfer and the telemetry subscription, uses a per-connection cache. An entry is found by request ID and holds the
+  message type and a fingerprint of at least 64 bits over the type and payload. A request whose
+  type and fingerprint match an entry gets that entry's answer, byte for byte; one whose type or
+  fingerprint differs is `REQUEST_ID_CONFLICT` (`NONE`) and leaves the entry in place. The cache
+  records every answer a request's handler gave, refusals included, and no dispatcher refusal
+  and no conflict. It holds at least the last such answer, MVP firmware four, and is cleared
+  when the connection ends (D-090). Provisioning and object transaction IDs provide
   persistence across reconnects.
 
 Every response payload begins semantically with:
@@ -169,8 +212,131 @@ Logic never branches on `human_detail`. Stable top-level status codes are:
 | 10 | `UNSUPPORTED_MAJOR` |
 | 11 | `INTERNAL_ERROR` |
 
+Every `OK` answer carries detail `NONE`. A response field, not the detail, says which kind of
+success it was: duplicate, resumed, already active, nothing to clear, not subscribed (D-090).
+
 Timeout is a Console-side outcome, not a fabricated device response. The Console reports it
 explicitly and may retry only idempotently as described above.
+
+### Refusal codes
+
+A device answers every refusal with the status and detail below, and where several rules fail,
+with the first in the order the case table lists them (D-090). A refusal carries the preamble
+alone, except an `ExecuteCommand` refused from its step 2 on (§ *Live telemetry and commands*)
+and an `UNSUPPORTED_MAJOR` `Hello` (§ *Version behavior*). Logic branches on a detail only
+together with its status, and a detail a receiver does not know leaves that status's general
+handling in place. `human_detail` is free text of at most 96 characters, and nothing compares it.
+
+| Status | Used when |
+|---|---|
+| `INVALID_ARGUMENT` | The request is wrong whatever the device holds: a malformed field, a wrong target, a size or digest that disagrees with the manifest, or bundle content |
+| `UNSUPPORTED` | The type, format or feature does not exist on this device or build |
+| `WRONG_STATE` | The request could be right, but the device's state forbids it now: `Hello` not done, a rollback, an incomplete transfer, no valid configuration |
+| `PERMISSION_DENIED` | This transport or this peer may not send the type (D-047, D-048) |
+| `BUSY` | The one staging slot holds another transaction |
+| `NOT_FOUND` | The request names a transaction the device does not stage |
+| `INTEGRITY_FAILED` | Bytes or a hash the device holds disagree with what was sent: an overlap, the staged SHA-256, or the dictionary |
+| `OUT_OF_SPACE` | The bundle cannot fit |
+| `REQUEST_ID_CONFLICT` | A request ID reused with another payload or type while the cache holds the first |
+| `UNSUPPORTED_MAJOR` | A `Hello` under a major the device does not support |
+| `INTERNAL_ERROR` | The device itself failed; `human_detail` names the step |
+
+The detail registry is append-only. `schema/testvectors/usb_authority_v1.json` is its
+machine-readable form, and both endpoints are checked against it.
+
+| Code | Detail | Meaning |
+|---:|---|---|
+| 0 | `NONE` | No further detail. Every `OK` answer carries it |
+| 1 | `LOCAL_USB_ONLY` | The type exists only on a directly attached USB interface |
+| 2 | `GAUGE_MAY_NOT_MUTATE` | A Gauge peer sent a state-changing type |
+| 3 | `HUB_ONLY` | A Hub-only type this device kind does not serve |
+| 4 | `NOT_IMPLEMENTED_IN_THIS_BUILD` | Registered, and this build does not implement it |
+| 5 | `HELLO_REQUIRED` | A state-changing request before `Hello` on this connection |
+| 6 | `MALFORMED_PAYLOAD` | A payload or a staged bundle that does not decode, or a manifest declaring no bytes |
+| 7 | `WRONG_TARGET` | Another device, role, hardware string or project |
+| 8 | `UNSUPPORTED_BUNDLE_FORMAT` | A bundle format this device does not read |
+| 9 | `ROLLBACK_REVISION` | A revision below the active or kept one |
+| 10 | `BUNDLE_TOO_LARGE` | Above `max_bundle_bytes`, or above the decode buffer |
+| 11 | `TRANSACTION_BUSY` | Another transaction holds the staging slot |
+| 12 | `NO_TRANSACTION` | Nothing is staged |
+| 13 | `TRANSACTION_MISMATCH` | Another transaction is staged |
+| 14 | `NON_CONTIGUOUS_CHUNK` | A chunk neither at the next offset nor at the previous one |
+| 15 | `OVERLAP_CONFLICT` | The previous offset with other bytes or another length |
+| 16 | `INCOMPLETE_BUNDLE` | A commit before the declared size has arrived |
+| 17 | `DIGEST_MISMATCH` | A SHA-256 that is not the manifest's |
+| 18 | `DECLARED_SIZE_MISMATCH` | A size, or a chunk's end, that is not the manifest's |
+| 19 | `DICTIONARY_MISMATCH` | Another signal dictionary than the active one |
+| 20 | `RATE_REQUIRED` | `requested_hz` is 0 |
+| 21 | `INVALID_IDENTIFIER` | An identifier or digest of the wrong length |
+| 22 | `UNKNOWN_MESSAGE_TYPE` | A type with no registry entry, or a command with none set |
+| 23 | `BUNDLE_CONTENT_INVALID` | A bundle content rule; `human_detail` names it |
+| 24 | `CONFIGURATION_STORE_FAILED` | An acceptable bundle that could not be persisted |
+
+The dispatcher's checks come first, in this order, before any request's own:
+
+| # | Case | Status / detail |
+|---|---|---|
+| D1 | `Hello` under an unsupported major | `UNSUPPORTED_MAJOR` / `NONE` |
+| D2 | A type with no registry entry | `UNSUPPORTED` / `UNKNOWN_MESSAGE_TYPE` |
+| D3 | A local-only type on a radio-facing dispatcher | `PERMISSION_DENIED` / `LOCAL_USB_ONLY` |
+| D4 | A state-changing type from a Gauge peer | `PERMISSION_DENIED` / `GAUGE_MAY_NOT_MUTATE` |
+| D5 | A Hub-only type on a device that does not serve it | `UNSUPPORTED` / `HUB_ONLY` |
+| D6 | A registered type this build does not implement | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` |
+| D7 | A state-changing type before `Hello` | `WRONG_STATE` / `HELLO_REQUIRED` |
+| D8 | A reused request ID with another type or payload | `REQUEST_ID_CONFLICT` / `NONE` |
+
+Then each request's own, in order. "Staging" is what is staged after the refusal: as it was,
+none, or dropped (D-085). A payload that does not decode is `INVALID_ARGUMENT`
+(`MALFORMED_PAYLOAD`) for every request.
+
+| # | Request and case | Status / detail | Staging |
+|---|---|---|---|
+| B1 | Begin: payload does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` | as was |
+| B2 | Begin: transaction ID not 16 bytes, no manifest, or manifest SHA-256 not 32 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
+| B3 | Begin: `target_device_id` or `project_id` not 16 bytes, on any device | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
+| B4 | Begin: unsupported bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | as was |
+| B5 | Begin: another target device ID | `INVALID_ARGUMENT` / `WRONG_TARGET` | as was |
+| B6 | Begin: `target_hardware` is not the hardware string `Hello` reports | `INVALID_ARGUMENT` / `WRONG_TARGET` | as was |
+| B7 | Begin: another project, on a provisioned or `FAULTED` device (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | as was |
+| B8 | Begin: revision below the active or kept revision | `WRONG_STATE` / `ROLLBACK_REVISION` | as was |
+| B9 | Begin: `encoded_size` is 0 | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` | as was |
+| B10 | Begin: `encoded_size` above `max_bundle_bytes` | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | as was |
+| B11 | Begin: another transaction pending, `replace_pending` false | `BUSY` / `TRANSACTION_BUSY` | as was |
+| B12 | Begin: the pending transaction's ID with another SHA-256 | `BUSY` / `TRANSACTION_BUSY` | as was |
+| B13 | Begin: the staging slot cannot open | `INTERNAL_ERROR` / `NONE` | none |
+| C1 | Chunk: nothing staged | `NOT_FOUND` / `NO_TRANSACTION` | none |
+| C2 | Chunk: transaction ID not 16 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
+| C3 | Chunk: another transaction staged | `NOT_FOUND` / `TRANSACTION_MISMATCH` | as was |
+| C4 | Chunk: data empty, or more than `max_provision_chunk` | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` | as was |
+| C5 | Chunk: past the declared size | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
+| C6 | Chunk: the previous offset with other bytes or another length | `INTEGRITY_FAILED` / `OVERLAP_CONFLICT` | as was |
+| C7 | Chunk: neither the next offset nor the previous one | `INVALID_ARGUMENT` / `NON_CONTIGUOUS_CHUNK` | as was |
+| C8 | Chunk: a storage write, progress record or read failed | `INTERNAL_ERROR` / `NONE` | as was |
+| K1 | Commit: payload does not decode, or transaction ID not 16 bytes | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD`, or `INVALID_IDENTIFIER` | as was |
+| K2 | Commit: nothing staged, and the request does not name the active bytes | `NOT_FOUND` / `NO_TRANSACTION` | none |
+| K3 | Commit: another transaction staged | `NOT_FOUND` / `TRANSACTION_MISMATCH` | as was |
+| K4 | Commit: `encoded_size` is not the manifest's | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
+| K5 | Commit: transfer incomplete | `WRONG_STATE` / `INCOMPLETE_BUNDLE` | as was |
+| K6 | Commit: request SHA-256 is not the manifest's | `INVALID_ARGUMENT` / `DIGEST_MISMATCH` | as was |
+| K7 | Commit: the staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` / `DIGEST_MISMATCH` | dropped |
+| K8 | Commit: the staged bundle does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` (D-068) | dropped |
+| K9 | Commit: bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
+| K10 | Commit: another device, role or hardware string; another project (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | dropped |
+| K11 | Commit: rollback | `WRONG_STATE` / `ROLLBACK_REVISION` | dropped |
+| K12 | Commit: any other content rule, including a bundle whose project or revision is not the manifest's | `INVALID_ARGUMENT` / `BUNDLE_CONTENT_INVALID`, the rule in `human_detail` | dropped |
+| K13 | Commit: bundle larger than the decode buffer, a build defect | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | dropped |
+| K14 | Commit: the staging read failed | `INTERNAL_ERROR` / `NONE` | dropped |
+| K15 | Commit: the store failed | `INTERNAL_ERROR` / `CONFIGURATION_STORE_FAILED` | dropped |
+| K16 | Commit: the build has no activator, in host test builds only | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` | as was |
+| A1 | Abort: transaction ID not 16 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
+| A2 | Abort: clearing the slot failed; `storage_fault` is set | `INTERNAL_ERROR` / `NONE` | none |
+| S1 | Subscribe: `requested_hz` is 0 | `INVALID_ARGUMENT` / `RATE_REQUIRED` | — |
+| S2 | Subscribe: no valid configuration, factory or `FAULTED` | `WRONG_STATE` / `NONE` | — |
+| S3 | Subscribe: names another dictionary | `INTEGRITY_FAILED` / `DICTIONARY_MISMATCH` | — |
+
+`GetStatus`, `GetProvisionStatus`, `UnsubscribeTelemetry` and an `AbortProvision` naming a
+transaction that is not staged refuse nothing of their own. A refused subscription leaves the
+subscription as it was.
 
 ## Message registry
 
@@ -202,8 +368,10 @@ explicitly and may retry only idempotently as described above.
 | `0x0064` | `AbortObjectTransfer` | request/response | Delete inactive object staging for the named transaction |
 | `0x0065` | `GetObjectStatus` | request/response | Per object type: formats, limits, the active and previous object, the boot outcome, and for a display bundle the panel's profile |
 
-An unknown type receives `UNSUPPORTED` only after framing/version validation. Types are never
-reinterpreted within a major version.
+A type with no registry entry is `UNSUPPORTED` (`UNKNOWN_MESSAGE_TYPE`). A registered type this
+build does not implement is `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`). A Hub-only type on a
+device that does not serve it is `UNSUPPORTED` (`HUB_ONLY`). Each is answered only after framing
+and version validation. Types are never reinterpreted within a major version.
 
 ## Provisioning bundle and transaction
 
@@ -233,6 +401,8 @@ No secret value appears in the public project JSON or logs.
 The serialized provisioning bundle sent to a device contains only the records and secrets
 that device needs. Its manifest names bundle format, target stable ID and hardware, project
 ID/revision, encoded byte length, decoded limits, and SHA-256 of the exact transferred bytes.
+`decoded_size_limit` is the largest decoded size the bundle needs. In format 1 it equals
+`encoded_size`, and a device ignores it; a later format may give it a meaning (D-090).
 The bundle is declarative data; no scripts, bytecode, native modules, or downloadable shaders
 are permitted.
 
@@ -286,23 +456,42 @@ is provisioned again (D-086).
 A content refusal carries detail code `BUNDLE_CONTENT_INVALID`, and `human_detail` names the
 rule that failed. An acceptable bundle that could not be persisted carries
 `CONFIGURATION_STORE_FAILED`; the Console then trusts the revision the next `Hello` reports.
-Decoding, target, format and rollback refusals keep the codes `BeginProvision` already uses.
+A staged bundle that does not decode is `MALFORMED_PAYLOAD` (D-068). Target, format and
+rollback refusals keep the codes `BeginProvision` uses (§ *Refusal codes*).
 
 On a factory-fresh device the manifest's target stable ID is an assignment, not a match: the
 device has none until this commit, and adopts that one from the moment the commit succeeds.
 
 ### Transaction sequence
 
-1. `Hello` confirms target identity/capacity and returns any pending transaction.
+1. `Hello` confirms target identity/capacity and returns any pending transaction. The Console
+   begins nothing that `Hello` already shows the device would refuse: another device, another
+   project, a lower revision, a larger bundle, or a provisioning state it has no name for. The
+   device's checks remain authoritative (D-090, D-091).
 2. `BeginProvision` supplies a random 16-byte `transaction_id`, manifest, total encoded size,
    and SHA-256. The device rejects a wrong target, rollback revision, incompatible format,
-   or size above its advertised maximum before writing bytes.
+   or size above its advertised maximum before writing bytes. The target is the stable ID, the
+   hardware string `Hello` reports and, on a device holding a configuration, its project. A
+   revision equal to the active one is not a rollback: it replaces the active configuration
+   with whatever bytes verify, because the device knows its configuration by the active
+   bundle's SHA-256, not by its revision (D-090). One size has three names:
+
+   | Field | Is |
+   |---|---|
+   | `BundleManifest.encoded_size` | The bundle's encoded length, at most `SizeLimits.max_bundle_bytes`, so it fits the 32-bit `next_offset` |
+   | `CommitProvisionRequest.encoded_size` | The same number, repeated so the commit does not rely on staged state alone |
+   | `GetProvisionStatusResponse.declared_size` | The same number, as the staged manifest declares it |
+
 3. `WriteProvisionChunk` carries transaction ID, `offset`, and at most **1024 data bytes**.
-   MVP accepts contiguous chunks only. A chunk at the immediately previous offset with
-   identical bytes is an idempotent retry; overlap with different bytes fails.
-4. `GetProvisionStatus` returns the manifest hash and `next_offset`. After disconnect or
-   reboot, the Console resumes only if these match its transaction; otherwise it aborts and
-   begins a new one.
+   `BeginProvisionResponse.max_chunk_bytes` equals `SizeLimits.max_provision_chunk`, and the
+   Console sends no chunk larger than either (D-090). MVP accepts contiguous chunks only. A
+   chunk at the immediately previous offset with identical bytes is an idempotent retry;
+   overlap with different bytes fails.
+4. `GetProvisionStatus` returns the transaction ID, manifest hash and `next_offset` of the
+   transaction staged, whatever the request names, or reports none (D-090). After disconnect or
+   reboot, the Console resumes from the device's `next_offset` when the transaction ID and
+   manifest hash match its own, whatever that offset is; otherwise it aborts and begins a new
+   one.
 5. `CommitProvision` is accepted only when the exact length and SHA-256 match and all nested
    fields, permissions, schema references, keys, and device limits validate. The device then
    atomically switches the active configuration slot and returns the activated revision. A
@@ -310,19 +499,27 @@ device has none until this commit, and adopts that one from the moment the commi
    request names a size or digest the manifest does not declare) leaves staging as it was. A
    commit whose staged bytes fail verification (their SHA-256 is not the manifest's, the bundle
    breaks a rule above, or it cannot be stored) drops staging, and the Console starts again with
-   a new `BeginProvision` (D-085). A refused chunk leaves staging as it was.
-6. If reboot is required, it occurs only after the commit response has entered the USB
-   transmit queue. Reconnecting `Hello` proves which revision became active.
+   a new `BeginProvision` (D-085). A refused chunk leaves staging as it was. After a refused
+   commit the Console reads `GetProvisionStatus` before anything else, and resumes or begins
+   again from what it reports: the code does not say whether staging survived (D-090).
+   `already_active` is answered when nothing is staged and the commit names the active bytes'
+   SHA-256 and size, whatever transaction ID it names.
+6. A device that activated a configuration restarts once the commit response has entered the
+   USB transmit queue or the link drops, whichever comes first (D-093). Reconnecting `Hello`
+   proves which revision became active.
 
 Power loss or cable removal before successful commit leaves the previous configuration
 active. MVP has one bounded staging slot and no clock-based expiry: it persists until commit,
-a commit whose staged bytes fail verification, `AbortProvision`, or an explicitly confirmed
-`BeginProvision` that replaces a different pending transaction. It cannot grow beyond the advertised bundle limit. `AbortProvision`
-never touches the active slot. Commit of the already-active transaction/revision is
-idempotent.
+a commit whose staged bytes fail verification, `AbortProvision`, or a `BeginProvision` with
+`replace_pending` set that replaces a different pending transaction. Under D-088 the Console
+aborts a pending transaction it does not know as its own and then begins, without setting
+`replace_pending`. It cannot grow beyond the advertised bundle limit. `AbortProvision` never
+touches the active slot. Naming a transaction that is not staged, it answers `OK` with
+`staging_cleared` false and leaves any staged transaction alone (D-090). Commit of the
+already-active bytes is idempotent.
 
-Factory reset/re-home is deliberately not a normal protocol message. It requires the
-device-specific physical recovery gesture defined by the provisioning design.
+Factory reset/re-home is deliberately not a normal protocol message. In MVP, re-homing is
+erasing the provisioning partitions (D-087).
 
 ## Object transfer and layout install
 
@@ -504,8 +701,11 @@ declared group (D-081). A device advertises 16 in `SizeLimits.max_telemetry_sign
 `SubscribeTelemetryResponse.max_signals_per_event`, and a receiver refuses an event with more
 rather than truncating it. It is a Console view, not raw CAN capture. Backpressure drops
 intermediate live events rather than blocking acquisition or radio RT; the next event is
-current state. The Console resubscribes after reconnect—there is no replay of missed live
-telemetry.
+current state. A subscription ends when its connection ends, and the Console resubscribes
+after reconnect—there is no replay of missed live telemetry. A `SubscribeTelemetry` while
+subscribed replaces the subscription's rate and dictionary check, and answers like the first.
+One with `requested_hz` 0, or to a device with no valid configuration, factory or `FAULTED`, is
+refused and leaves the subscription as it was (§ *Refusal codes*).
 
 The Hub serves the event from its own RT: the values it publishes, the time on its own clock,
 and each group's age from its acquisition. A signal is valid only while its acquisition group
@@ -560,11 +760,19 @@ the Hub holds one telemetry plan, the one its dictionary defines, and its `plan_
 dictionary's `topic.id`: selecting it changes nothing, and any other plan is `NOT_FOUND`.
 
 Every `ExecuteCommand` operation is idempotent by domain state (D-064). `SetStreaming` and
-`SelectTelemetryPlan` set a desired state. `StartLog` ensures a logging session exists and
-returns that session's identity; `StopLog` ensures none exists. `AddLogMarker` carries a
-Console-chosen marker identity, and a marker the log already holds is not added again. A retry
-that executes a second time therefore changes nothing, whether or not the Hub's result cache
-still holds the first answer.
+`SelectTelemetryPlan` set a desired state. `SetStreaming` answers `OK` once the desired state is
+set; `StatusReport.streaming` reports whether RT is actually flowing, and a difference between
+the two is a fault `GetStatus` shows, not a refusal (D-093). `StartLog` ensures a logging session
+exists and returns that session's identity; `StopLog` ensures none exists. `AddLogMarker`
+carries a Console-chosen marker identity, and a marker the log already holds is not added again.
+A retry that executes a second time therefore changes nothing, whether or not the Hub's result
+cache still holds the first answer.
+
+In MVP the Hub has no log storage, and the Console records the log (D-095). `StartLog`,
+`StopLog`, `AddLogMarker` and `GetLogStatus` run at step 6 and answer `UNSUPPORTED`
+(`NOT_IMPLEMENTED_IN_THIS_BUILD`) until the Hub has log storage (D-095), and the session and
+marker identities above are defined with that storage, as fields appended to `control.proto`
+(D-093).
 
 In MVP, `ExecuteCommand` exists only on the Hub's directly attached Console product USB
 dispatcher. There is no radio alias for it. An authenticated Gauge may query pairwise status
