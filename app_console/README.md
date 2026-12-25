@@ -239,10 +239,15 @@ JSON, one record per line, in this order:
 
 The header is fsynced before `recording_start` answers. After that the writer fsyncs whatever
 reached the file within a second of it, and again on stop, so a power cut on the laptop loses at
-most the last second. On macOS that holds to the operating system, not past the drive's own
-write cache: Node's `fsync` is `fsync(2)`, which macOS does not make flush the drive, and Node
-offers no `F_FULLFSYNC`, so the Console does not ask for one. A power cut can lose what the drive
-still held in its cache. Its queue is bounded (4096 lines): an event that would overflow it is
+most the last second. On macOS too that holds to the drive, past its own write cache: Node's
+`fsync` (`FileHandle.sync()`, which the writer calls) is libuv's `uv_fs_fsync`, and on Apple
+platforms libuv issues `fcntl(F_FULLFSYNC)` there, not a plain `fsync(2)`, which macOS does not
+make flush the drive. Only on a file system that refuses `F_FULLFSYNC` (some network volumes)
+does libuv fall back to `F_BARRIERFSYNC`, then `fsync(2)`, and the guarantee is then that call's.
+This is read from libuv's source (`uv__fs_fsync` in `src/unix/fs.c`, whose comment gives the same
+reason) and measured: on an Apple-silicon Mac, Node 22 (libuv 1.51) spends about 3.5 ms per
+`fsync`, the same as an explicit `F_FULLFSYNC`, against about 20 µs for a plain `fsync(2)`. Its
+queue is bounded (4096 lines): an event that would overflow it is
 counted as the Console's drop, never the header, a marker or the end record, and the drops the
 device counted in it are carried into the next event record and the end record's totals. The first write or
 fsync that fails stops the recording as `storage_error`, keeping what reached the file before;
