@@ -343,6 +343,24 @@ python -m can.logger -i slcan -c /dev/cu.usbmodemXXXX -b 500000 -f sti-capture.a
 wrong rate the viewer stays empty and the status line shows bus errors. Do not commit a
 capture: CLAUDE.md forbids committing vehicle logs.
 
+### Sniffing another tester
+
+To learn what a tester such as the Accessport says to the ECU, tap CANH, CANL and ground
+anywhere on the bus with the tester plugged in; the Hub stays listen-only and the two
+others acknowledge each other. [`tools/sniff_session.py`](../tools/sniff_session.py) walks a
+scripted session, one `candump -l` file per phase (the car alone, the tester powering up,
+gauges, datalog, codes, reset), with notes and timings in `session.json`; it refuses a
+directory inside a git work tree. [`tools/classify_tester.py`](../tools/classify_tester.py)
+then reassembles ISO-TP on the diagnostic IDs and says per phase whether the tester spoke
+SSM over CAN, OBD-II or UDS, the SSM ECU ID, the addresses read, the request rate and
+latency, and the IDs new relative to the baseline. A VIN is never printed.
+
+```
+python3 tools/sniff_session.py --list
+python3 tools/sniff_session.py --out ~/obduck-captures/ap-session-1
+python3 tools/classify_tester.py ~/obduck-captures/ap-session-1
+```
+
 ## What this does not satisfy
 
 Step 1's exit asks for the `TX_ENABLE` gate verified on a scope before the board touches the

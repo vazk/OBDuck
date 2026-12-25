@@ -124,7 +124,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Gate | Result |
 |---|---|
 | Host C++ tests | 56 programs, and the same 56 under ASan and UBSan (`make host-sanitize`) |
-| Schema and tool tests | 312. `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
+| Schema and tool tests | 388 (2026-12-24, after the sniff tools' 34). `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
 | Console tests | 913 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
@@ -202,6 +202,12 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    (`python -m can.logger -i slcan -c <port> -b 500000 -f ~/obduck-captures/sti-1.asc`, with the
    Hub's diagnostics build), the STI profile, the replay fixture, real signals on the Hub. Step 5's
    exit needs these. Never commit captures.
+
+   **First, the Accessport sniff** (notes, *A sniffing session recorder and a tester
+   classifier*): `python3 tools/sniff_session.py --out ~/obduck-captures/ap-session-1` with the
+   Hub tapped on the bus beside the Accessport, then `python3 tools/classify_tester.py` on the
+   directory. It says whether the Accessport speaks SSM over CAN, OBD-II or K-line, which
+   decides the emulator's shape and whether `ssm_address` joins `obd_pid` in the profile.
 7. **WP6 to WP11:** step 1's transmit half (blocked on parts), the Console (G2 and step 6),
    step 7's commands, step 8 logging (blocked on
    parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs

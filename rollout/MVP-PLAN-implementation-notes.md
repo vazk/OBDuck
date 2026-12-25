@@ -3518,6 +3518,64 @@ Not covered: if the board's 4 KB buffer stays full for 50 ms, ESP-IDF drops byte
 newline, which would glue two records into one line, and the report does not detect that yet.
 `ring_drop` still counts since boot, not since the marker. Nothing here has run on a board.
 
+## A sniffing session recorder and a tester classifier — 2026-12-24
+
+The owner's Accessport brief (an ECU emulator the real Accessport can drive) raised one
+question that decides everything after it: does the Accessport read the 2008–2014 STI's ECU
+with OBD-II mode 01 or with Subaru's SSM? A web research pass found no public capture of an
+Accessport, but strong convergent evidence for SSM: COBB's monitors are ECU-RAM quantities
+with no mode 01 PID, HP Tuners states the stock ECU refuses memory reads over CAN, and COBB's
+"Logging Type: K-Line / CAN (v1)" map flag is a transport choice (SSM2 on pin 7 at 4800 baud,
+or a COBB ECU patch that lifts the CAN restriction). SSM over CAN is bare command bytes in
+ISO-TP on `0x7E0`/`0x7E8`: `AA`→`EA` init carrying a 5-byte ECU ID, `A8 00` plus 3-byte
+addresses → `E8` values, `B8` writes, `7F` negatives. The 2014 USDM STI calibrations are
+AE5Q100V / AE5Q200V (ECU IDs 8F12783007 / 8F12787007), SH7058, EcuFlash `subarucan`. The
+report and its notes are on the laptop under `reports/` and `research_notes/`, uncommitted.
+
+Since OBD, SSM and UDS share the CAN IDs, the question is settled by the first payload byte
+after the ISO-TP PCI, and the Hub as built can see it: listen-only, SLCAN, tapped on the bus
+beside the Accessport. Two host tools were added so the car visit produces an answer rather
+than a hex file:
+
+- `tools/sniff_session.py` walks 13 scripted phases (car alone, Accessport powering up,
+  menu idle, one gauge, many gauges, a rev clip, datalog, read codes, reset, unplug, a
+  second power-up), one `candump -l` file each with host wall-clock timestamps, and records
+  start, end, frame count and a note per phase in `session.json` and `notes.md`. It reads the
+  Hub's SLCAN port directly with pyserial through `can_monitor`'s line splitter and frame
+  parser, opens with `C V S6 O` and closes with `C`, resumes an existing session, and refuses
+  an output directory inside a git work tree.
+- `tools/obduck_schema/isotp.py` reassembles ISO 15765-2 from captured frames, one state
+  machine per CAN ID, recording flow controls and every anomaly (bad sequence, orphan
+  consecutive frame, unfinished message) instead of guessing.
+- `tools/obduck_schema/tester.py` and `tools/classify_tester.py` name every request and
+  response on the diagnostic IDs from RomRaider's SSM-over-CAN command set, J1979 and ISO
+  14229, pair them into exchanges, and report per phase: IDs new relative to phase 00, the
+  SSM ECU ID, the `A8` address sets, request rate, longest gap, first-response latency,
+  flow-control parameters, writes, and a verdict (SSM over CAN, OBD-II, UDS, mixed,
+  unrecognised, or no tester traffic, which with gauges running means K-line). A mode 09
+  VIN reply is marked sensitive and printed as `VIN (redacted)`; the CAL ID is printed.
+
+34 tests across `test_isotp.py`, `test_tester_classify.py` and `test_sniff_session.py`, on
+synthetic byte shapes only. Each suite was shown failing on an injected defect: the
+reassembler without its sequence check, the classifier printing the VIN, the recorder not
+closing the channel. Nothing here has seen the Hub or the car; the recorder ran against a
+fake serial port replaying an SLCAN stream with a garbage line, a remote frame, a BELL and a
+timestamped frame.
+
+**What this does not prove.** The classification key is built from the open
+implementations, not from an Accessport. SLCAN timestamps are host arrival times at
+millisecond resolution, enough to classify and to measure rates, not to time the ECU's
+ISO-TP responses. If the Accessport is in K-Line mode, this setup sees only the ECU's
+broadcasts, and the next tool is a K-line tap.
+
+**What it changes for the plan.** An emulator built from an OBD-II recording cannot serve an
+SSM client; the brief's emulator needs an SSM responder seeded from a real `EA` init. And a
+listen-only Hub can decode the Accessport's `A8`/`E8` pairs without transmitting, which is a
+Hub feature that needs no TX gate. Adding `ssm_address` beside `obd_pid` as a request kind
+in the diagnostic companion, and tightening mode 1 from an ID allowlist to a service
+allowlist (`01`/`09`/`AA`/`A8` and flow control; no `B8`/`B0`), is proposed as a `D-nnn`,
+not yet written.
+
 ## Cross-cutting issues and things needing attention
 
 ### nanopb generator — resolved, but not the way `versions.json` says — 2026-09-20

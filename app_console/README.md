@@ -164,8 +164,8 @@ not find is `DEVICE_NOT_ATTACHED`.
   again resumes from the Gauge's own staging under the same transaction ID. After a refused commit
   the session reads `GetObjectTransferStatus` (D-090): a transfer still staged is resumed by the
   next install, one the Gauge dropped is begun again. A bundle already active is not sent again.
-- **Cancel** (`display_install_cancel`) closes the port under the session and fences it off, so
-  the port is free at once. What the Gauge staged stays staged, and the window offers Resume.
+- **Cancel** (`display_install_cancel`) stops the session at its next step, so no request
+  leaves after it, and answers once the session has stopped and released the port. What the Gauge staged stays staged, and the window offers Resume.
   Cancelled after the commit was sent, the Gauge may have activated the layout; its status says.
 - **Status** (`display_status`) reads `GetObjectStatus`: the panel, the active and previous slots
   (named by the document they came from when the project keeps them), the boot outcome (active,
