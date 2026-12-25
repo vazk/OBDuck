@@ -195,8 +195,8 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    - update `MVP-PLAN.md` step 4's status.
 3. **WP2, close step 4:**
    - a one-hour 60 Hz run, which needs nobody at the bench;
-   - the owner's wording for the zero-allocation gate (recommended: "none in our code, and no
-     growth");
+   - D-092 worded the zero-allocation gate; the existing bench data meets its heap-trace half,
+     and the one-hour run is what its no-fall half needs;
    - a `D-nnn` recording step 4's measurements, which is R4's remaining half.
 4. **WP3, close step 4b:** the owner switches the Hub off while `provision_cli watch` runs on the
    Bridge. Pass: every value shows no data within 500 ms.
@@ -218,31 +218,24 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    Hub tapped on the bus beside the Accessport, then `python3 tools/classify_tester.py` on the
    directory. It says whether the Accessport speaks SSM over CAN, OBD-II or K-line, which
    decides the emulator's shape and whether `ssm_address` joins `obd_pid` in the profile.
-7. **WP6 to WP11:** step 1's transmit half (blocked on parts), the Console (G2 and step 6),
-   step 7's commands, step 8 logging (blocked on
-   parts), step 9 in the car (needs a third Gauge), and installing a layout. MVP acceptance needs
-   the layout install, but `MVP-PLAN.md` does not schedule it.
+7. **WP6 to WP11:** step 1's transmit half (blocked on parts), step 9 in the car (needs a third
+   Gauge), and the board runs of steps 6, 7, 7b (layouts, D-089 and D-094) and 8 (Console
+   recording, D-095), all built on the host.
 
    **G2 is met on the host** (2026-12-23). Every case of docs/17's G2 list runs in both
    endpoints. The shared exchange corpus `usb_exchanges_v1.json` is run by
    `provisioning/test/usb_exchange_vector_test.cpp` and by the Console's `usb_exchanges` suites.
-   Every G2 payload is fuzzed on both sides, and item 7 is proven on `ctl_dispatch`. What is
-   left is precision, not coverage:
-   - **docs/17's open provisioning outcomes,** to settle as one decision and then add to the
-     corpus: the status of almost every provisioning refusal, most detail codes, and the
-     per-connection cache's size and rules. The corpus accepts any non-OK status there today.
-   - **Console gaps the runner found,** none of which a G2 case pins:
-     - another Console's pending transaction: the session waits for the operator to confirm,
-       where the corpus expected an unprompted abort and begin. That needs a decision;
-     - the session always sends 1024-byte chunks, ignoring a smaller advertised limit;
-     - after a timeout in a live-view call, the session can send nothing more on that
-       connection.
+   Every G2 payload is fuzzed on both sides, and item 7 is proven on `ctl_dispatch`. D-090 then
+   fixed every provisioning outcome and the corpus pins each one, D-088 settled another Console's
+   pending transaction, and the Console now honours the advertised chunk size. Still open: after a
+   timeout in a live-view call, the session can send nothing more on that connection.
 
    **Steps 6 and 7's Console is built on the host** (`a8a09e2`, `6c1a5db`): the renderer's three
    tabs, the wizard, the live view and a Hub command pane, all over the typed IPC. Neither has run
    against boards. Open points from building them:
    - `ExecuteCommandResponse` carries no `LogStatus`, `StartLog` returns no session identity, and
-     `AddLogMarker` has no marker identity, though D-064 promises the last two. WP9 needs all three;
+     `AddLogMarker` has no marker identity, though D-064 promises the last two. The Hub's own log
+     needs all three when it gains storage (D-095); until then the log commands are `UNSUPPORTED`;
    - commands carry the project's current revision, so adding a Gauge record blocks Hub commands
      until the Hub is provisioned again. The window explains this;
    - `in_provisioned_hub_roster` is worked out from the Hub's provisioned revision and roster
@@ -268,45 +261,29 @@ nothing V1 is built before MVP acceptance.
 
 ## Open decisions that block later work
 
-Each needs a `D-nnn` and a rewrite of the affected current-state document, both halves.
+Each needs a `D-nnn` and a rewrite of the affected current-state document, both halves. D-089 to
+D-093 and D-098 settled the rest of what this table used to list: the layout step, the
+zero-allocation wording, the enum rule, both corpus contradictions, the choices built without a
+decision, and the two V1 envelope answers.
 
 | Question | Blocks | Recommendation or note |
 |---|---|---|
-| The zero-allocation gate counts the Wi-Fi driver's per-frame allocations, which are freed at once and do not grow | Closing step 4 | "No allocation in our code in steady state, and no fall in free heap" |
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
-| No MVP step installs a layout | Step 9 | A step 7b after step 7, USB only |
-| What an enum value of 2³¹ or more on the wire means. protobuf's decoders read it as a negative `int32`; both endpoints now read it as the unsigned number, an unknown code either way | Nothing yet | State in docs/14 and docs/17 that enum fields are read as `uint32` and an unknown value is refused or ignored as its field's rule says |
-| Two contradictions the exchange corpus found. `usb_authority_v1.json` marks the telemetry messages `hub_only`, while D-069's Bridge serves them. docs/17 says the per-connection cache is keyed by payload, which would make a conflicting payload undetectable | Nothing yet | Correct both: the Bridge serves telemetry, and the cache is keyed by request ID and message type and holds a fingerprint of the payload, as `CommandTarget`'s does (D-082) |
-| Built without a `D-nnn` | Nothing yet | Record each, or change it. See the list below |
+| D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare; docs/12's "expired records remain visibly pending" contradicts D-097's delete-at-boot | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
+| The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 
-The choices built without a `D-nnn`:
-
-- The Hub refuses `StopLog` with `WRONG_STATE`, like the other log commands.
-- `SetStreaming{true}` on a Hub whose radio never started answers OK, while GetStatus reports
-  streaming off.
-- There are no new detail codes, so by detail a stale nonce and a revision mismatch look alike.
-  Both mean: read GetStatus again. D-083 states `NONE` for both; a distinct code would be a new
-  decision.
-- `AddLogMarkerCommand` carries no marker identity, and `StartLog` returns no session identity,
-  though D-064 says step 7 defines both. Harmless while every log command answers `WRONG_STATE`;
-  WP9 needs them, as appended fields.
-- The Bridge binds `dict_id` from the Hub's ProjectBeacon, because it never joins.
-- 500 ms without RT makes every group stale. Since WP4 this applies to the Gauge too, which
-  the board check "Hub off → no data within 500 ms" relies on.
-- A Gauge renders RT once the beacon binds the dictionary, before the pairwise proof; the proof
-  gates ctl only.
-- A verified Hub is never replaced by a new candidate until the Gauge restarts.
-- `Hello.hardware_revision` carries the hardware string, capped at 24 characters.
-- A device restarts if the link drops while a commit reply is held.
-- The bench's secrets are a 0600 JSON file.
-- The Hub's second USB interface, and the Gauge's port, are build-time choices between the product
-  protocol and the log.
-
-Open on evidence, not decision: the STI signal set (step 2), the log storage (step 8), the ESP-NOW
-channel (step 9), and the Gauge power design (step 9).
+Open on evidence, not decision: the STI signal set (step 2), the ESP-NOW channel (step 9), and the
+Gauge power design (step 9). The Hub's own log storage waits until the Hub has storage (D-095).
 
 ## What no test proves
+
+- **Layouts (step 7b)** have run on the host only: install, identify, the boot fallback and the
+  built-in layout notice have never run on a Gauge.
+- **Console recording (step 8)** has never run against a Hub.
+- **SRP6a** has never run on an S3 (V1-B0's bench measurement).
+- **V1 classes 10, 11, 12 and 16** are frozen with vectors and generators, but no TypeScript runner
+  or SRP client exists, no C runner exists for 10, 11 or 16, and class 12 runs only its SRP section.
 
 Read this before reporting anything as working.
 

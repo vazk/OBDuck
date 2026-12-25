@@ -2865,7 +2865,7 @@ Console records the log (D-095).
     generators no longer block edits.
 - **D-094, layouts.**
   - The foundation: the decision, `display.proto`, the object family `0x0060`–`0x0065`, class 14
-    with 60 cases, and an 18-scenario object corpus, with generators in `tools/vectors/`.
+    with 60 cases, and an object-transfer corpus (20 scenarios after the foreign-slot fix), with generators in `tools/vectors/`.
   - Then slices:
     - S2, the C++ decoder, validator and two-slot store. It always commits to the slot not on
       screen, fixing a path P1 found where a rollback could erase the layout in use;
