@@ -114,7 +114,7 @@ describe("the list of recordings", () => {
                 summary(),
                 summary({ recording_id: "20261224T140000Z-000000", problem: "the recording's dictionary text hashes to ab…", source: null, end: null, started_wall_utc: null, project_revision: null })
             ],
-            last_export: { recording_id: "20261224T150000Z-000001", csv_path: "/p/recordings/20261224T150000Z-000001.csv", rows: 247, columns: 30, torn_tail: false, ended: true }
+            last_export: { recording_id: "20261224T150000Z-000001", csv_path: "/p/recordings/20261224T150000Z-000001.csv", rows: 247, columns: 30, torn_tail: false, ended: true, corrupt_lines: 0 }
         });
         const rows = recording_display(state, { project_open: true, live: null }).rows;
         expect(rows.map((row) => row.can_export)).toEqual([false, true, true, false]);

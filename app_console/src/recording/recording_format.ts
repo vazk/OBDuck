@@ -26,7 +26,9 @@
 // A reader ignores a torn last line (a power cut during the last append), and refuses a file
 // whose header is missing, is not this format, or whose dictionary text does not hash to the
 // SHA-256 it names: a recording that cannot prove its dictionary is not decoded (invariant 1).
-// Any other line that does not read is corruption, and the file is refused.
+// Any other line that does not read is corruption of that line alone: it is skipped and counted
+// (`corrupt_lines`), and the records around it are read, so one bad line never costs the file.
+// A record after the end record is still refused: the file was not written by this recorder.
 
 import { createHash } from "node:crypto";
 
@@ -48,15 +50,17 @@ export const AGE_NEVER_HEARD = 0xffff;
  * live_view_ended   the live view it records stopped or failed.
  * project_closed    the project was closed, which stops its live views.
  * console_closed    the Console quit.
+ * source_changed    the live view reconnected to another unit than the header's source.
  */
-export type RecordingStopReason = "operator" | "storage_error" | "live_view_ended" | "project_closed" | "console_closed";
+export type RecordingStopReason = "operator" | "storage_error" | "live_view_ended" | "project_closed" | "console_closed" | "source_changed";
 
 export const RECORDING_STOP_REASONS: readonly RecordingStopReason[] = [
     "operator",
     "storage_error",
     "live_view_ended",
     "project_closed",
-    "console_closed"
+    "console_closed",
+    "source_changed"
 ];
 
 export type RecordingSourceRole = "hub" | "bridge";
@@ -405,8 +409,9 @@ export class LineSplitter {
 
 /**
  * Reads records line by line, in order. The first line must be the header; a record after the
- * `end` record is corruption. The last line, when the stream did not end with a newline, is the
- * one a power cut can tear: it is kept when it reads, and ignored (`torn_tail`) when it does not.
+ * `end` record is refused. The last line, when the stream did not end with a newline, is the one
+ * a power cut can tear: it is kept when it reads, and ignored (`torn_tail`) when it does not. Any
+ * other line that does not read is skipped and counted in `corrupt_lines`.
  */
 export class RecordingReader {
     #splitter = new LineSplitter();
@@ -414,6 +419,7 @@ export class RecordingReader {
     #line = 0;
     #ended = false;
     #torn_tail = false;
+    #corrupt_lines = 0;
     readonly #on_record: (record: RecordingRecord) => void;
 
     constructor(on_record: (record: RecordingRecord) => void) {
@@ -430,6 +436,11 @@ export class RecordingReader {
 
     get torn_tail(): boolean {
         return this.#torn_tail;
+    }
+
+    /** Lines after the header, other than a torn last one, that did not read and were skipped. */
+    get corrupt_lines(): number {
+        return this.#corrupt_lines;
     }
 
     push(chunk: string): void {
@@ -464,12 +475,13 @@ export class RecordingReader {
         let record: RecordingRecord;
         try {
             record = parse_record(line, where);
-        } catch (error: unknown) {
+        } catch {
             if (last_unterminated) {
                 this.#torn_tail = true;
-                return;
+            } else {
+                this.#corrupt_lines += 1;
             }
-            throw error;
+            return;
         }
         if (this.#ended) {
             throw new RecordingFormatError(`${where} follows the end record`);
@@ -488,6 +500,8 @@ export interface ParsedRecording {
     torn_tail: boolean;
     /** The recording has its end record. */
     ended: boolean;
+    /** Lines that did not read and were skipped, a torn last line not counted. */
+    corrupt_lines: number;
 }
 
 /** A whole recording held in memory: for tests and small files. Export streams instead. */
@@ -498,7 +512,7 @@ export const read_recording_text = (text: string): ParsedRecording => {
     });
     reader.push(text);
     const header = reader.finish();
-    return { header, records, torn_tail: reader.torn_tail, ended: reader.ended };
+    return { header, records, torn_tail: reader.torn_tail, ended: reader.ended, corrupt_lines: reader.corrupt_lines };
 };
 
 /** `20261224T153012Z` from a wall-clock instant. */

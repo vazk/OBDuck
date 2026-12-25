@@ -176,7 +176,7 @@ export const list_recording_files = async (project_directory: string): Promise<R
 export const scan_recording_file = async (
     path: string,
     on_records: (header: RecordingHeader, records: RecordingRecord[]) => Promise<void>
-): Promise<{ header: RecordingHeader; torn_tail: boolean; ended: boolean }> => {
+): Promise<{ header: RecordingHeader; torn_tail: boolean; ended: boolean; corrupt_lines: number }> => {
     let batch: RecordingRecord[] = [];
     const reader = new RecordingReader((record) => {
         batch.push(record);
@@ -200,7 +200,7 @@ export const scan_recording_file = async (
     }
     const header = reader.finish();
     await deliver();
-    return { header, torn_tail: reader.torn_tail, ended: reader.ended };
+    return { header, torn_tail: reader.torn_tail, ended: reader.ended, corrupt_lines: reader.corrupt_lines };
 };
 
 export interface CsvExport {
@@ -209,6 +209,8 @@ export interface CsvExport {
     columns: number;
     torn_tail: boolean;
     ended: boolean;
+    /** Lines that did not read, left out of the CSV. */
+    corrupt_lines: number;
 }
 
 /**
@@ -250,5 +252,5 @@ export const export_recording_csv = async (recording_path: string): Promise<CsvE
         throw error;
     }
     const written: RecordingCsv = csv;
-    return { csv_path, rows: written.rows, columns: written.columns.length, torn_tail: scanned.torn_tail, ended: scanned.ended };
+    return { csv_path, rows: written.rows, columns: written.columns.length, torn_tail: scanned.torn_tail, ended: scanned.ended, corrupt_lines: scanned.corrupt_lines };
 };

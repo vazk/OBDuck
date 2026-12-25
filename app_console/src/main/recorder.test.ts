@@ -125,12 +125,25 @@ beforeEach(async () => {
         secret_store,
         secret_store_available: () => true,
         list_usb_devices: () => Promise.resolve(groups),
+        // The unit behind a port is looked up on each call, so a test can put another unit on
+        // the same port while the Console holds it.
         make_link: (open_path) => {
-            const device = devices.get(open_path);
-            if (device === undefined) {
-                throw new Error(`no simulated device at ${open_path}`);
-            }
-            return device;
+            const device = (): SimulatedDevice => {
+                const found = devices.get(open_path);
+                if (found === undefined) {
+                    throw new Error(`no simulated device at ${open_path}`);
+                }
+                return found;
+            };
+            device();
+            return {
+                set_handlers: (link_handlers) => {
+                    device().set_handlers(link_handlers);
+                },
+                open: () => device().open(),
+                write: (bytes) => device().write(bytes),
+                close: () => device().close()
+            };
         },
         load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
         choose_directory: () => Promise.resolve(null),
@@ -320,6 +333,33 @@ describe("a recording of a live view", () => {
         const failed = await read_recording(directory, second.recording_id);
         // Nothing under the other dictionary was written.
         expect(failed.records.map((record) => record.type)).toEqual(["end"]);
+    });
+
+    it("stops when another unit of the project answers on its live view's port", async () => {
+        const { device, live_id, directory } = await live_bridge();
+        await ok("project_add_bridge", { name: "bridge-2" });
+        const other = attach("bridge-2", "bridge", 0x56);
+        await ok("device_provision", { device_handle: await handle_of("bridge-2"), role: "bridge", name: "bridge-2" });
+        const started = await ok("recording_start", { live_id });
+        device.send_telemetry(telemetry(1));
+        await wait_for(() => recording_states().some((status) => status.events === 1), "the first event recorded");
+
+        // The cable comes out, and bridge-2 is the one plugged into that port.
+        device.pull_cable();
+        await wait_for(() => live_states().includes("reconnecting"), "reconnecting");
+        devices.set("/dev/bridge", other);
+        await wait_for(() => recording_states().some((status) => status.state === "stopped"), "the recording to stop");
+        const stopped = recording_states().at(-1);
+        expect(stopped).toMatchObject({ recording_id: started.recording_id, stop_reason: "source_changed", events: 1 });
+        expect(stopped?.message).toContain(Buffer.from(other.device_id).toString("hex"));
+        // Nothing bridge-2 sends is written under bridge-1's header.
+        other.send_telemetry(telemetry(2));
+        await sleep(20);
+        const recording = await read_recording(directory, started.recording_id);
+        expect(recording.records.map((record) => record.type === "link" ? `link ${record.state}` : record.type)).toEqual([
+            "event", "link reconnecting", "end"
+        ]);
+        expect(recording.records.at(-1)).toMatchObject({ type: "end", reason: "source_changed", events: 1 });
     });
 
     it("ends when the project closes, and when the Console quits", async () => {

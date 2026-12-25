@@ -397,7 +397,8 @@ describe("recordings (D-095)", () => {
                 rows: 42,
                 columns: 30,
                 torn_tail: false,
-                ended: true
+                ended: true,
+                corrupt_lines: 0
             })
         });
         emit = bridge.emit;

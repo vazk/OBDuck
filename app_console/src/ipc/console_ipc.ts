@@ -503,6 +503,8 @@ export interface RecordingExportResponse {
     torn_tail: boolean;
     /** The recording has its end record. */
     ended: boolean;
+    /** Lines before the last that did not read: each was left out, and the rest exported. */
+    corrupt_lines: number;
 }
 
 // --- layouts on a Gauge (MVP step 7b, D-094) ---------------------------------------------------

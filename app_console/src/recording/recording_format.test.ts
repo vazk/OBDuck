@@ -159,11 +159,20 @@ describe("reading a recording", () => {
         expect(kept.torn_tail).toBe(false);
     });
 
-    it("refuses a header torn by a cut, and a bad line that is not the last", () => {
+    it("refuses a header torn by a cut, and skips and counts a bad line that is not the last", () => {
         const header_line = encode_record(header_of());
         expect(() => read_recording_text(header_line.slice(0, 100))).toThrow(/no complete header/u);
-        const corrupt = `${header_line}{"type":"event","sequ\n${encode_record(event_of(2))}`;
-        expect(() => read_recording_text(corrupt)).toThrow(/line 2 is not JSON/u);
+        // One bad line costs that line, not the file: the records around it are read, and the
+        // reader says how many it skipped.
+        const corrupt = `${header_line}{"type":"event","sequ\n${encode_record(event_of(2))}{"type":"nonsense"}\n${encode_record(end)}`;
+        const parsed = read_recording_text(corrupt);
+        expect(parsed.records.map((record) => record.type)).toEqual(["event", "end"]);
+        expect(parsed.corrupt_lines).toBe(2);
+        expect(parsed.torn_tail).toBe(false);
+        expect(parsed.ended).toBe(true);
+        expect(read_recording_text(file_of(header_of(), [event_of(1)])).corrupt_lines).toBe(0);
+        // The header is still all or nothing.
+        expect(() => read_recording_text(`{"type":"header"\n${encode_record(event_of(1))}`)).toThrow(RecordingFormatError);
         const after_end = file_of(header_of(), [end, event_of(9)]);
         expect(() => read_recording_text(after_end)).toThrow(/follows the end record/u);
     });
@@ -220,7 +229,7 @@ describe("CSV export", () => {
 
         const exported = await export_recording_csv(path);
         expect(exported.csv_path).toBe(join(scratch, "recordings", `${RECORDING_ID}.csv`));
-        expect(exported).toMatchObject({ rows: 3, torn_tail: true, ended: false });
+        expect(exported).toMatchObject({ rows: 3, torn_tail: true, ended: false, corrupt_lines: 0 });
         const lines = (await readFile(exported.csv_path, "utf8")).split("\r\n").filter((line) => line !== "");
         expect(lines).toHaveLength(4);
         expect(lines[0]?.startsWith("kind,console_ms")).toBe(true);
@@ -230,6 +239,10 @@ describe("CSV export", () => {
         expect(listed).toHaveLength(1);
         expect(listed[0]).toMatchObject({ recording_id: RECORDING_ID, problem: null, end: null });
         expect(listed[0]?.header?.source.record_name).toBe("bridge-1");
+
+        // A bad line in the middle is left out of the CSV and counted.
+        await writeFile(path, `${file_of(header_of(), [event_of(1)])}not a record\n${file_of(header_of(), [event_of(2)]).split("\n").slice(1).join("\n")}`);
+        expect(await export_recording_csv(path)).toMatchObject({ rows: 2, torn_tail: false, corrupt_lines: 1 });
 
         const forged = header_of();
         forged.dictionary.sha256_hex = "ab".repeat(32);

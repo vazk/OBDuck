@@ -572,7 +572,10 @@ export class ConsoleController {
             this.#notice("success", `Exported ${recording_id}`,
                 `${String(exported.rows)} rows, ${String(exported.columns)} columns, to ${exported.csv_path}.` +
                     (exported.ended ? "" : " The recording has no end record: it was cut short.") +
-                    (exported.torn_tail ? " Its torn last line was left out." : ""));
+                    (exported.torn_tail ? " Its torn last line was left out." : "") +
+                    (exported.corrupt_lines === 0
+                        ? ""
+                        : ` ${String(exported.corrupt_lines)} corrupt line(s) did not read and were left out.`));
             return true;
         });
     }

@@ -45,8 +45,10 @@
 // The operator starts a recording on a running live view of the Hub or a Bridge; it taps the
 // view before the window's coalescing (`recorder.ts`) and writes to the project's
 // `recordings/` directory. One at a time per project. It stops when the operator stops it, when
-// its storage fails, when its live view ends, when the project closes, or when the Console
-// quits; each stop writes the reason. Nothing a device sends starts, stops or marks one.
+// its storage fails, when its live view ends, when the project closes, when the Console quits,
+// or when the view reconnects to another unit than the one its header names (another device of
+// the project plugged into the same port); each stop writes the reason. Nothing a device sends
+// starts, stops or marks one.
 
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
@@ -671,7 +673,10 @@ export class ConsoleService {
             }, (started) => {
                 this.#recording = started;
                 live.view.set_tap((event) => {
-                    started.receive(event);
+                    // An event may arrive before the reconnect's `live` says who answered.
+                    if (!this.#stopped_for_another_source(started, live.view)) {
+                        started.receive(event);
+                    }
                 });
             });
         } catch (error: unknown) {
@@ -781,11 +786,32 @@ export class ConsoleService {
         if (recording === null || recording.live_id !== live_id) {
             return;
         }
+        if (state === "live" && this.#stopped_for_another_source(recording, this.#live.get(live_id)?.view ?? null)) {
+            return;
+        }
         if (state === "reconnecting" || state === "live") {
             recording.link(state, granted_hz, message);
         } else if (state === "stopped" || state === "failed") {
             void recording.stop("live_view_ended", state === "failed" ? message : null);
         }
+    }
+
+    /**
+     * A reconnect may reach another unit of the project on the same port, which the live view
+     * accepts. The recording is of the unit its header names and of no other, so it stops then,
+     * saying which unit answered. True when it stopped.
+     */
+    #stopped_for_another_source(recording: Recording, view: LiveView | null): boolean {
+        const device = view?.device ?? null;
+        const recorded = recording.status().source;
+        const answered = device === null ? "" : hex_of(device.device_id);
+        if (answered === recorded.device_id_hex) {
+            return false;
+        }
+        void recording.stop("source_changed",
+            `the live view reconnected to ${answered === "" ? "a unit with no stable ID" : answered}, not the ` +
+                `${recorded.role} ${recorded.record_name ?? recorded.device_id_hex} this recording is of`);
+        return true;
     }
 
     // --- layouts on a Gauge (MVP step 7b, D-094) -----------------------------------------------

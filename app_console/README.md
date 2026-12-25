@@ -204,21 +204,29 @@ JSON, one record per line, in this order:
 | `event` | `console_ms` (Console monotonic time since the start), the Hub's `sequence` and `hub_monotonic_us`, every group's age and staleness as the device reported them (a never-heard age is `null`), every signal's slot, name, group, value and validity (an invalid signal's value is `null`), the device's `dropped_since_last` (with the device's drops of any event the Console could not queue since the last event record added in, so no device drop goes unrecorded), and `console_dropped_since_last`: events the Console received but could not queue for the disk since the last event record |
 | `marker` | The operator's label, with `console_ms` and the wall clock |
 | `link` | The live view lost its link (`reconnecting`) or subscribed again (`live`, with the granted rate): a gap, and a Hub that may have restarted, are written down |
-| `end` | The stop reason (`operator`, `storage_error`, `live_view_ended`, `project_closed`, `console_closed`), its words when it has them, and the totals |
+| `end` | The stop reason (`operator`, `storage_error`, `live_view_ended`, `project_closed`, `console_closed`, `source_changed`), its words when it has them, and the totals |
 
 The header is fsynced before `recording_start` answers. After that the writer fsyncs whatever
 reached the file within a second of it, and again on stop, so a power cut on the laptop loses at
-most the last second. Its queue is bounded (4096 lines): an event that would overflow it is
+most the last second. On macOS that holds to the operating system, not past the drive's own
+write cache: Node's `fsync` is `fsync(2)`, which macOS does not make flush the drive, and Node
+offers no `F_FULLFSYNC`, so the Console does not ask for one. A power cut can lose what the drive
+still held in its cache. Its queue is bounded (4096 lines): an event that would overflow it is
 counted as the Console's drop, never the header, a marker or the end record, and the drops the
 device counted in it are carried into the next event record and the end record's totals. The first write or
 fsync that fails stops the recording as `storage_error`, keeping what reached the file before;
 the live view goes on. A live view that stops or fails ends its recording as `live_view_ended`,
 closing the project ends it as `project_closed`, and quitting the Console ends it as
-`console_closed`, waiting up to three seconds for its end record.
+`console_closed`, waiting up to three seconds for its end record. A live view that reconnects to
+another unit of the project on the same port (a different Bridge plugged in, say) goes on, but
+its recording, which is of the unit its header names, stops as `source_changed`, naming the unit
+that answered; nothing that unit sent is written.
 
 The reader ignores a torn last line, and refuses (`RECORDING_INVALID`) a file whose header is
 missing, torn or of another format or version, whose dictionary text does not hash to the SHA-256
-it names, or with a bad line anywhere but the last. `recording_list` checks each header and reads
+it names, or with a record after its end record. Any other line that does not read is skipped and
+counted, and the rest of the file is read: `recording_export` reports the count, and the CSV
+leaves those lines out. `recording_list` checks each header and reads
 the end record from the file's tail; a file with no end record was cut short. `recording_export`
 streams a stopped recording to `<recording ID>.csv` beside it, written under a temporary name and
 renamed whole: one row per record, the fixed columns `kind`, `console_ms`, `hub_monotonic_us`,
@@ -275,9 +283,10 @@ port: it checks that the preload lists exactly the contract's methods, that a ma
 is `INVALID_REQUEST`, the project, discovery, provisioning and live-view flows, and that no
 answer to the renderer carries one of the project's keys. `recorder.test.ts` drives the
 recording handlers the same way against a simulated Bridge: every event the window coalesced is
-still in the file, and a recording ends with its live view, the project, the Console or a
-storage error, saying which. The recording file's writer is tested on an injected clock for its
-fsync cadence, and its reader for the header, a round trip, a torn tail and a forged dictionary. The encryption backend is injected,
+still in the file, and a recording ends with its live view, the project, the Console, another
+unit on its port or a storage error, saying which. The recording file's writer is tested on an injected clock for its
+fsync cadence, and its reader for the header, a round trip, a torn tail, a corrupt line skipped
+and counted, and a forged dictionary. The encryption backend is injected,
 so the store's logic is tested against a fake and the real `safeStorage` never enters a unit
 test.
 

@@ -69,7 +69,8 @@ export const STOP_REASON_WORDS: Readonly<Record<RecordingStopReason, string>> = 
     storage_error: "stopped: the file could not be written",
     live_view_ended: "stopped: its live view ended",
     project_closed: "stopped: the project was closed",
-    console_closed: "stopped: the Console quit"
+    console_closed: "stopped: the Console quit",
+    source_changed: "stopped: another unit answered on its live view's port"
 };
 
 /** `12.3 s`, `4:05`, `1:02:03`. */
