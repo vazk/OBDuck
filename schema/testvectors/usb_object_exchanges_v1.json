@@ -4592,7 +4592,7 @@
     {
       "name": "boot_fallback",
       "item": 10,
-      "description": "The newest slot becomes unacceptable: the Gauge falls back to the other at boot, and the next commit writes over the refused slot, never the one in use.",
+      "description": "The newest slot becomes unacceptable for its content: the Gauge falls back to the other at boot, and the next commit writes over the refused slot, never the one in use.",
       "device": {},
       "steps": [
         {
@@ -4907,8 +4907,8 @@
         {
           "op": "replace_slot",
           "which": "newest",
-          "bundle": "FOREIGN",
-          "note": "The runner overwrites the newest display slot's payload with this bundle, digest recomputed, so the slot is intact and the bundle is for another device."
+          "bundle": "BAD",
+          "note": "The runner overwrites the newest display slot's payload with this bundle, digest recomputed, so the slot is intact and its bundle, for this Gauge, is refused at boot for its content."
         },
         {
           "op": "reboot",
@@ -4950,7 +4950,7 @@
               },
               "previous": null,
               "boot_outcome": 3,
-              "boot_detail": "DEVICE_MISMATCH",
+              "boot_detail": "STYLE_KIND_MISMATCH",
               "display": {
                 "display_profile": 2,
                 "dictionary_current": true,
@@ -4966,8 +4966,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 active { sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164 format_version: 1 } boot_outcome: 3 boot_detail: \"DEVICE_MISMATCH\" display { display_profile: 2 dictionary_current: true built_in_layout: false } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010120c6492a270a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610a40118013803420f4445564943455f4d49534d415443484a0408021001"
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 active { sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164 format_version: 1 } boot_outcome: 3 boot_detail: \"STYLE_KIND_MISMATCH\" display { display_profile: 2 dictionary_current: true built_in_layout: false } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c6492a270a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610a4011801380342135354594c455f4b494e445f4d49534d415443484a0408021001"
           }
         },
         {
@@ -5216,7 +5216,7 @@
     {
       "name": "boot_refused",
       "item": 10,
-      "description": "The only stored bundle becomes unacceptable: the Gauge shows its built-in layout and says so.",
+      "description": "The only stored bundle becomes unacceptable for its content: the Gauge shows its built-in layout and says so.",
       "device": {},
       "steps": [
         {
@@ -5343,7 +5343,7 @@
         {
           "op": "replace_slot",
           "which": "newest",
-          "bundle": "FOREIGN",
+          "bundle": "BAD",
           "note": "As in boot_fallback. The other slot was never written."
         },
         {
@@ -5382,6 +5382,821 @@
               "active": null,
               "previous": null,
               "boot_outcome": 4,
+              "boot_detail": "STYLE_KIND_MISMATCH",
+              "display": {
+                "display_profile": 2,
+                "dictionary_current": false,
+                "built_in_layout": true
+              },
+              "pending_transaction_id_hex": ""
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.GetObjectStatusResponse",
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 boot_outcome: 4 boot_detail: \"STYLE_KIND_MISMATCH\" display { display_profile: 2 dictionary_current: false built_in_layout: true } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c649380442135354594c455f4b494e445f4d49534d415443484a0408021801"
+          }
+        }
+      ]
+    },
+    {
+      "name": "boot_foreign_newest",
+      "item": 10,
+      "description": "The newest slot holds another Gauge's bundle. docs/17: such a slot is ignored, so the Gauge renders the other as ACTIVE, never FELL_BACK, and the next commit writes over the ignored slot.",
+      "device": {},
+      "steps": [
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "install_x_begin",
+          "message_type": 96,
+          "type_name": "BeginObjectTransfer",
+          "request_id": 2259475211,
+          "request": {
+            "message": "obduck.usb.BeginObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" manifest { object_id: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 1 encoded_size: 164 decoded_size_limit: 164 sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" }\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12760a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d313433280130a40138a40142206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+              "next_offset": 0,
+              "max_chunk_bytes": 1024,
+              "resumed": false
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+                "next_offset": 0
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.BeginObjectTransferResponse",
+            "protoc_text": "status { } transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" next_offset: 0 max_chunk_bytes: 1024 resumed: false\n",
+            "hex": "0a001210101112131415161718191a1b1c1d1e1f208008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_x_chunk_0",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 2711083711,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" offset: 0 data: \"\\x08\\x01\\x12\\x10\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\\x1a\\x14\\x77\\x61\\x76\\x65\\x73\\x68\\x61\\x72\\x65\\x2d\\x61\\x6d\\x6f\\x6c\\x65\\x64\\x2d\\x31\\x34\\x33\\x20\\x02\\x2a\\x20\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\\x42\\x18\\x08\\x02\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x4a\\x3a\\x0a\\x04\\x4d\\x61\\x69\\x6e\\x12\\x32\\x08\\x02\\x1a\\x03\\x52\\x50\\x4d\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\xc8\\x41\\x32\\x0a\\x08\\x53\\x10\\xb7\\x01\\x18\\xac\\x02\\x20\\x64\"\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f1aa40108011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180802121410e8ddc30718abcaa20720efe6c10328bfb6bd074a3a0a044d61696e123208021a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a085310b70118ac022064"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 164,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+                "next_offset": 164
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 164 duplicate_accepted: false\n",
+            "hex": "0a0010a401"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_x_commit",
+          "message_type": 99,
+          "type_name": "CommitObjectTransfer",
+          "request_id": 734411215,
+          "request": {
+            "message": "obduck.usb.CommitObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a618a401"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "reboot_required": true,
+              "already_active": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.CommitObjectTransferResponse",
+            "protoc_text": "status { } object_type: 3 active_sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" reboot_required: true already_active: false\n",
+            "hex": "0a0010031a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a62001"
+          }
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+            "previous_sha256_hex": "",
+            "staged": null
+          },
+          "note": "The restart the commit asked for, once its reply was queued."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "install_y_begin",
+          "message_type": 96,
+          "type_name": "BeginObjectTransfer",
+          "request_id": 2848367175,
+          "request": {
+            "message": "obduck.usb.BeginObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" manifest { object_id: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 1 encoded_size: 2567 decoded_size_limit: 2567 sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" }\n",
+            "payload_hex": "0a10202122232425262728292a2b2c2d2e2f12760a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d3134332801308714388714422092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "transaction_id_hex": "202122232425262728292a2b2c2d2e2f",
+              "next_offset": 0,
+              "max_chunk_bytes": 1024,
+              "resumed": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "202122232425262728292a2b2c2d2e2f",
+                "next_offset": 0
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.BeginObjectTransferResponse",
+            "protoc_text": "status { } transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" next_offset: 0 max_chunk_bytes: 1024 resumed: false\n",
+            "hex": "0a001210202122232425262728292a2b2c2d2e2f208008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_chunk_0",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 3417663879,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" offset: 0 data: \"\\x08\\x01\\x12\\x10\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\\x1a\\x14\\x77\\x61\\x76\\x65\\x73\\x68\\x61\\x72\\x65\\x2d\\x61\\x6d\\x6f\\x6c\\x65\\x64\\x2d\\x31\\x34\\x33\\x20\\x02\\x2a\\x20\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\\x42\\x18\\x08\\x01\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x02\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x03\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x04\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x30\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x30\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x30\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x30\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x30\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x30\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x30\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x30\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x30\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x31\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x31\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x31\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x31\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x31\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x31\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x31\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\"\n",
+            "payload_hex": "0a10202122232425262728292a2b2c2d2e2f1a800808011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180801121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180802121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180804121410e8ddc30718abcaa20720efe6c10328bfb6bd074ada030a06506167652030123708011a09573030204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573031204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573032204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573033204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573034204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573035204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573036204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573037204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652031123708011a09573130204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573131204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573132204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573133204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573134204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573135204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 1024,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "202122232425262728292a2b2c2d2e2f",
+                "next_offset": 1024
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 1024 duplicate_accepted: false\n",
+            "hex": "0a00108008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_chunk_1",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 652182565,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" offset: 1024 data: \"\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x31\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x31\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x32\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x32\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x32\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x32\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x32\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x32\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x32\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x32\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x32\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x33\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x33\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x33\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x33\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x33\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x33\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x33\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x33\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x33\\x37\\x20\"\n",
+            "payload_hex": "0a10202122232425262728292a2b2c2d2e2f1080081a8008080310021a09573136204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573137204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652032123708011a09573230204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573231204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573232204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573233204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573234204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573235204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573236204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573237204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652033123708011a09573330204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573331204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573332204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573333204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573334204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573335204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573336204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a0957333720"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 2048,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "202122232425262728292a2b2c2d2e2f",
+                "next_offset": 2048
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 2048 duplicate_accepted: false\n",
+            "hex": "0a00108010"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_chunk_2",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 4034868965,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" offset: 2048 data: \"\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x34\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x34\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x34\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x34\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x34\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x34\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x34\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x34\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x34\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\"\n",
+            "payload_hex": "0a10202122232425262728292a2b2c2d2e2f1080101a87044c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652034123708011a09573430204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573431204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573432204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573433204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573434204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573435204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573436204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573437204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c01"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 2567,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "202122232425262728292a2b2c2d2e2f",
+                "next_offset": 2567
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 2567 duplicate_accepted: false\n",
+            "hex": "0a00108714"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_commit",
+          "message_type": 99,
+          "type_name": "CommitObjectTransfer",
+          "request_id": 2605040821,
+          "request": {
+            "message": "obduck.usb.CommitObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x20\\x21\\x22\\x23\\x24\\x25\\x26\\x27\\x28\\x29\\x2a\\x2b\\x2c\\x2d\\x2e\\x2f\" sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" encoded_size: 2567\n",
+            "payload_hex": "0a10202122232425262728292a2b2c2d2e2f122092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2188714"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+              "reboot_required": true,
+              "already_active": false
+            },
+            "state_after": {
+              "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+              "previous_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.CommitObjectTransferResponse",
+            "protoc_text": "status { } object_type: 3 active_sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" reboot_required: true already_active: false\n",
+            "hex": "0a0010031a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d22001"
+          }
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+            "previous_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+            "staged": null
+          },
+          "note": "The restart the commit asked for, once its reply was queued."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "replace_slot",
+          "which": "newest",
+          "bundle": "FOREIGN",
+          "note": "The runner overwrites the newest display slot's payload with this bundle, digest recomputed, so the slot is intact and the bundle is for another device."
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+            "previous_sha256_hex": "",
+            "staged": null
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "status_ignored",
+          "message_type": 101,
+          "type_name": "GetObjectStatus",
+          "request_id": 198198721,
+          "request": {
+            "message": "obduck.usb.GetObjectStatusRequest",
+            "protoc_text": "object_type: 3\n",
+            "payload_hex": "0803"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "supported_formats": [
+                1
+              ],
+              "max_encoded_bytes": 9414,
+              "active": {
+                "sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+                "encoded_size": 164,
+                "format_version": 1
+              },
+              "previous": null,
+              "boot_outcome": 2,
+              "boot_detail": "",
+              "display": {
+                "display_profile": 2,
+                "dictionary_current": true,
+                "built_in_layout": false
+              },
+              "pending_transaction_id_hex": ""
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.GetObjectStatusResponse",
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 active { sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164 format_version: 1 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c6492a270a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610a401180138024a0408021001"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_again_begin",
+          "message_type": 96,
+          "type_name": "BeginObjectTransfer",
+          "request_id": 838026187,
+          "request": {
+            "message": "obduck.usb.BeginObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" manifest { object_id: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 1 encoded_size: 2567 decoded_size_limit: 2567 sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" }\n",
+            "payload_hex": "0a10303132333435363738393a3b3c3d3e3f12760a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d3134332801308714388714422092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+              "next_offset": 0,
+              "max_chunk_bytes": 1024,
+              "resumed": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+                "next_offset": 0
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.BeginObjectTransferResponse",
+            "protoc_text": "status { } transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" next_offset: 0 max_chunk_bytes: 1024 resumed: false\n",
+            "hex": "0a001210303132333435363738393a3b3c3d3e3f208008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_again_chunk_0",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 441757019,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" offset: 0 data: \"\\x08\\x01\\x12\\x10\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\\x1a\\x14\\x77\\x61\\x76\\x65\\x73\\x68\\x61\\x72\\x65\\x2d\\x61\\x6d\\x6f\\x6c\\x65\\x64\\x2d\\x31\\x34\\x33\\x20\\x02\\x2a\\x20\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\\x42\\x18\\x08\\x01\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x02\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x03\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x42\\x18\\x08\\x04\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x30\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x30\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x30\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x30\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x30\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x30\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x30\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x30\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x30\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x31\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x31\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x31\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x31\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x31\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x31\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x31\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\"\n",
+            "payload_hex": "0a10303132333435363738393a3b3c3d3e3f1a800808011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180801121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180802121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180804121410e8ddc30718abcaa20720efe6c10328bfb6bd074ada030a06506167652030123708011a09573030204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573031204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573032204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573033204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573034204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573035204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573036204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573037204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652031123708011a09573130204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573131204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573132204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573133204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573134204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573135204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 1024,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+                "next_offset": 1024
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 1024 duplicate_accepted: false\n",
+            "hex": "0a00108008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_again_chunk_1",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 1889841659,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" offset: 1024 data: \"\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x31\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x31\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x32\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x32\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x32\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x32\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x32\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x32\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x32\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x32\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x32\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x33\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x33\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x33\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x33\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x33\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x33\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x33\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x33\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x33\\x37\\x20\"\n",
+            "payload_hex": "0a10303132333435363738393a3b3c3d3e3f1080081a8008080310021a09573136204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573137204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652032123708011a09573230204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573231204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573232204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573233204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573234204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573235204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573236204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573237204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652033123708011a09573330204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573331204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573332204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573333204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573334204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573335204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573336204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a0957333720"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 2048,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+                "next_offset": 2048
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 2048 duplicate_accepted: false\n",
+            "hex": "0a00108010"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_again_chunk_2",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 2036219015,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" offset: 2048 data: \"\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x4a\\xda\\x03\\x0a\\x06\\x50\\x61\\x67\\x65\\x20\\x34\\x12\\x37\\x08\\x01\\x1a\\x09\\x57\\x34\\x30\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x0a\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x34\\x31\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x3c\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3b\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x34\\x32\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x09\\x08\\x6e\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x31\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x34\\x33\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0a\\x15\\x00\\x00\\x80\\x3f\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\xa0\\x01\\x10\\x3c\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x01\\x1a\\x09\\x57\\x34\\x34\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x0a\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3c\\x08\\x02\\x10\\x01\\x1a\\x09\\x57\\x34\\x35\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x09\\x63\\x6f\\x6f\\x6c\\x61\\x6e\\x74\\x5f\\x63\\x12\\x04\\x64\\x65\\x67\\x43\\x2a\\x0c\\x15\\x00\\x00\\xfa\\x45\\x18\\x02\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x3c\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x3a\\x08\\x03\\x10\\x02\\x1a\\x09\\x57\\x34\\x36\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\x00\\x3f\\x32\\x0a\\x08\\x6e\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\\x12\\x34\\x08\\x04\\x10\\x03\\x1a\\x09\\x57\\x34\\x37\\x20\\x4c\\x41\\x42\\x45\\x4c\\x22\\x08\\x0a\\x06\\x6d\\x69\\x6c\\x5f\\x6f\\x6e\\x2a\\x0c\\x15\\x00\\x00\\x80\\x3f\\x18\\x01\\x25\\x00\\x00\\x00\\x3f\\x32\\x0b\\x08\\xa0\\x01\\x10\\xdc\\x01\\x18\\x30\\x20\\x8c\\x01\"\n",
+            "payload_hex": "0a10303132333435363738393a3b3c3d3e3f1080101a87044c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c014ada030a06506167652034123708011a09573430204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573431204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573432204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573433204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573434204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573435204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451802250000003f320a083c10dc011830208c01123a080310021a09573436204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f320a086e10dc011830208c011234080410031a09573437204c4142454c22080a066d696c5f6f6e2a0c150000803f1801250000003f320b08a00110dc011830208c01"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 2567,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+                "next_offset": 2567
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 2567 duplicate_accepted: false\n",
+            "hex": "0a00108714"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_y_again_commit",
+          "message_type": 99,
+          "type_name": "CommitObjectTransfer",
+          "request_id": 638886347,
+          "request": {
+            "message": "obduck.usb.CommitObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x30\\x31\\x32\\x33\\x34\\x35\\x36\\x37\\x38\\x39\\x3a\\x3b\\x3c\\x3d\\x3e\\x3f\" sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" encoded_size: 2567\n",
+            "payload_hex": "0a10303132333435363738393a3b3c3d3e3f122092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2188714"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+              "reboot_required": true,
+              "already_active": false
+            },
+            "state_after": {
+              "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+              "previous_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.CommitObjectTransferResponse",
+            "protoc_text": "status { } object_type: 3 active_sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" reboot_required: true already_active: false\n",
+            "hex": "0a0010031a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d22001"
+          }
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+            "previous_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+            "staged": null
+          },
+          "note": "The restart the commit asked for, once its reply was queued."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "status_after",
+          "message_type": 101,
+          "type_name": "GetObjectStatus",
+          "request_id": 2722560577,
+          "request": {
+            "message": "obduck.usb.GetObjectStatusRequest",
+            "protoc_text": "object_type: 3\n",
+            "payload_hex": "0803"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "supported_formats": [
+                1
+              ],
+              "max_encoded_bytes": 9414,
+              "active": {
+                "sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+                "encoded_size": 2567,
+                "format_version": 1
+              },
+              "previous": {
+                "sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+                "encoded_size": 164,
+                "format_version": 1
+              },
+              "boot_outcome": 2,
+              "boot_detail": "",
+              "display": {
+                "display_profile": 2,
+                "dictionary_current": true,
+                "built_in_layout": false
+              },
+              "pending_transaction_id_hex": ""
+            },
+            "state_after": {
+              "active_sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+              "previous_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.GetObjectStatusResponse",
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 active { sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" encoded_size: 2567 format_version: 1 } previous { sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164 format_version: 1 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c6492a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2108714180132270a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610a401180138024a0408021001"
+          }
+        }
+      ]
+    },
+    {
+      "name": "boot_foreign_only",
+      "item": 10,
+      "description": "The only stored bundle is another Gauge's. docs/17: it is ignored, so nothing is stored for this device: NONE and the built-in layout, never REFUSED. boot_detail names the rule that set it aside.",
+      "device": {},
+      "steps": [
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "install_x_begin",
+          "message_type": 96,
+          "type_name": "BeginObjectTransfer",
+          "request_id": 2608427841,
+          "request": {
+            "message": "obduck.usb.BeginObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" manifest { object_id: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 1 encoded_size: 164 decoded_size_limit: 164 sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" }\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12760a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d313433280130a40138a40142206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+              "next_offset": 0,
+              "max_chunk_bytes": 1024,
+              "resumed": false
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+                "next_offset": 0
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.BeginObjectTransferResponse",
+            "protoc_text": "status { } transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" next_offset: 0 max_chunk_bytes: 1024 resumed: false\n",
+            "hex": "0a001210101112131415161718191a1b1c1d1e1f208008"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_x_chunk_0",
+          "message_type": 97,
+          "type_name": "WriteObjectChunk",
+          "request_id": 1501232679,
+          "request": {
+            "message": "obduck.usb.WriteObjectChunkRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" offset: 0 data: \"\\x08\\x01\\x12\\x10\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\\x1a\\x14\\x77\\x61\\x76\\x65\\x73\\x68\\x61\\x72\\x65\\x2d\\x61\\x6d\\x6f\\x6c\\x65\\x64\\x2d\\x31\\x34\\x33\\x20\\x02\\x2a\\x20\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\\x42\\x18\\x08\\x02\\x12\\x14\\x10\\xe8\\xdd\\xc3\\x07\\x18\\xab\\xca\\xa2\\x07\\x20\\xef\\xe6\\xc1\\x03\\x28\\xbf\\xb6\\xbd\\x07\\x4a\\x3a\\x0a\\x04\\x4d\\x61\\x69\\x6e\\x12\\x32\\x08\\x02\\x1a\\x03\\x52\\x50\\x4d\\x22\\x11\\x0a\\x0a\\x65\\x6e\\x67\\x69\\x6e\\x65\\x5f\\x72\\x70\\x6d\\x12\\x03\\x72\\x70\\x6d\\x2a\\x0a\\x15\\x00\\x00\\xfa\\x45\\x25\\x00\\x00\\xc8\\x41\\x32\\x0a\\x08\\x53\\x10\\xb7\\x01\\x18\\xac\\x02\\x20\\x64\"\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f1aa40108011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180802121410e8ddc30718abcaa20720efe6c10328bfb6bd074a3a0a044d61696e123208021a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a085310b70118ac022064"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "next_offset": 164,
+              "duplicate_accepted": false
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+                "next_offset": 164
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.WriteObjectChunkResponse",
+            "protoc_text": "status { } next_offset: 164 duplicate_accepted: false\n",
+            "hex": "0a0010a401"
+          }
+        },
+        {
+          "op": "request",
+          "name": "install_x_commit",
+          "message_type": 99,
+          "type_name": "CommitObjectTransfer",
+          "request_id": 1220012819,
+          "request": {
+            "message": "obduck.usb.CommitObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" encoded_size: 164\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a618a401"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "reboot_required": true,
+              "already_active": false
+            },
+            "state_after": {
+              "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.CommitObjectTransferResponse",
+            "protoc_text": "status { } object_type: 3 active_sha256: \"\\x69\\x22\\xe9\\xe9\\x8a\\x47\\xd0\\x45\\xf0\\x91\\x04\\x37\\x1b\\x2b\\x5b\\x18\\x75\\x83\\xf2\\x65\\xb9\\x2d\\x1b\\x84\\xc8\\xb8\\x69\\xdf\\x11\\x10\\xe3\\xa6\" reboot_required: true already_active: false\n",
+            "hex": "0a0010031a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a62001"
+          }
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+            "previous_sha256_hex": "",
+            "staged": null
+          },
+          "note": "The restart the commit asked for, once its reply was queued."
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "replace_slot",
+          "which": "newest",
+          "bundle": "FOREIGN",
+          "note": "As in boot_foreign_newest. The other slot was never written."
+        },
+        {
+          "op": "reboot",
+          "state_after": {
+            "active_sha256_hex": "",
+            "previous_sha256_hex": "",
+            "staged": null
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "status",
+          "message_type": 101,
+          "type_name": "GetObjectStatus",
+          "request_id": 2978640729,
+          "request": {
+            "message": "obduck.usb.GetObjectStatusRequest",
+            "protoc_text": "object_type: 3\n",
+            "payload_hex": "0803"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "supported_formats": [
+                1
+              ],
+              "max_encoded_bytes": 9414,
+              "active": null,
+              "previous": null,
+              "boot_outcome": 1,
               "boot_detail": "DEVICE_MISMATCH",
               "display": {
                 "display_profile": 2,
@@ -5398,8 +6213,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 boot_outcome: 4 boot_detail: \"DEVICE_MISMATCH\" display { display_profile: 2 dictionary_current: false built_in_layout: true } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010120c6493804420f4445564943455f4d49534d415443484a0408021801"
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 boot_outcome: 1 boot_detail: \"DEVICE_MISMATCH\" display { display_profile: 2 dictionary_current: false built_in_layout: true } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c6493801420f4445564943455f4d49534d415443484a0408021801"
           }
         }
       ]

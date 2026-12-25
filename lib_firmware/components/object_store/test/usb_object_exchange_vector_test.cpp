@@ -212,7 +212,10 @@ struct DisplaySlots {
     }
 };
 
-// docs/17 § At boot: the intact slots newest first, the first acceptable one used.
+// docs/17 § At boot: the intact slots newest first, the first acceptable one used. A slot
+// holding another Gauge's bundle is ignored ("they are ignored"): it is never the refused slot
+// that makes a boot FELL_BACK or REFUSED, and with only such slots nothing is stored for this
+// device, NONE, with the detail naming the rule that set the first aside.
 struct Selection {
     int active = -1;
     int previous = -1;
@@ -221,31 +224,49 @@ struct Selection {
     bool dictionary_current = false;
 };
 
+bool is_foreign(const Verdict& verdict) {
+    return std::strcmp(verdict.boot_reason, "DEVICE_MISMATCH") == 0;
+}
+
 Selection select_at_boot(const Fixture& fixture, const DisplaySlots& display, bool provisioned) {
     Selection selection;
     const int newest = display.newest();
     if (!provisioned || newest < 0) {
         return selection;   // FACTORY considers no layout; nothing stored is NONE
     }
-    const int other = 1 - newest;
-    const bool other_ok = display.slots[other].intact &&
-                          verdict_of(fixture, display.slots[other].bytes).boot_ok;
-    const Verdict& newest_verdict = verdict_of(fixture, display.slots[newest].bytes);
-    if (newest_verdict.boot_ok) {
-        selection.active = newest;
-        selection.previous = other_ok ? other : -1;
-        selection.outcome = OBJECT_BOOT_OUTCOME_ACTIVE;
-    } else if (other_ok) {
-        selection.active = other;
-        selection.outcome = OBJECT_BOOT_OUTCOME_FELL_BACK;
-        selection.detail = newest_verdict.boot_reason;
-    } else {
-        selection.outcome = OBJECT_BOOT_OUTCOME_REFUSED;
-        selection.detail = newest_verdict.boot_reason;
+    const int order[2] = {newest, 1 - newest};
+    const Verdict* first_refused = nullptr;
+    const Verdict* first_foreign = nullptr;
+    for (const int slot : order) {
+        if (!display.slots[slot].intact) {
+            continue;
+        }
+        const Verdict& verdict = verdict_of(fixture, display.slots[slot].bytes);
+        if (verdict.boot_ok) {
+            selection.active = slot;
+            break;
+        }
+        if (is_foreign(verdict)) {
+            first_foreign = first_foreign != nullptr ? first_foreign : &verdict;
+        } else if (first_refused == nullptr) {
+            first_refused = &verdict;
+        }
     }
     if (selection.active >= 0) {
+        const int other = 1 - selection.active;
+        const bool other_ok = display.slots[other].intact &&
+                              verdict_of(fixture, display.slots[other].bytes).boot_ok;
+        selection.previous = other_ok ? other : -1;
+        selection.outcome = first_refused != nullptr ? OBJECT_BOOT_OUTCOME_FELL_BACK
+                                                     : OBJECT_BOOT_OUTCOME_ACTIVE;
+        selection.detail = first_refused != nullptr ? first_refused->boot_reason : "";
         selection.dictionary_current =
             verdict_of(fixture, display.slots[selection.active].bytes).dictionary_current;
+    } else if (first_refused != nullptr) {
+        selection.outcome = OBJECT_BOOT_OUTCOME_REFUSED;
+        selection.detail = first_refused->boot_reason;
+    } else {
+        selection.detail = first_foreign != nullptr ? first_foreign->boot_reason : "";
     }
     return selection;
 }

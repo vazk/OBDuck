@@ -22,10 +22,7 @@
 // persisted slots, through the real boot selection, and staging from both the dispatcher and what
 // the staging flash records.
 //
-// KNOWN DIVERGENCES. Where the corpus and the real Gauge disagree, the step is named in
-// KNOWN_DIVERGENCES with what the Gauge answers instead. Such a step must still fail, and fail in
-// exactly that way: a divergence that changes, or stops, fails the run, so the table cannot
-// outlive the disagreement it records. Every other step must pass.
+// Every step must pass. There is no table of steps where the real Gauge may answer otherwise.
 
 #include "obduck/object_store/flash_object_staging_store.hpp"
 #include "obduck/product_stack/gauge_display.hpp"
@@ -101,44 +98,6 @@ std::size_t known_keys(const JsonValue& object, std::initializer_list<const char
         }
     }
     return found;
-}
-
-// --- known divergences ------------------------------------------------------------------------
-
-// A step where the corpus and the real Gauge disagree, with every fragment the step's failure
-// must contain. Recorded for the owner, never silently passed.
-struct Divergence {
-    const char* scenario;
-    const char* step;
-    const char* fragments[3];
-    const char* why;
-};
-
-// docs/17 § Object transfer and layout install: the display slots left after the provisioning
-// partitions are erased "target a stable ID the Gauge no longer has, so they are ignored", and
-// its boot table's "Nothing stored for this device" row is NONE. display_bundle follows that: a
-// slot naming another stable ID counts as nothing stored, and never makes a boot FELL_BACK or
-// REFUSED (display_store.hpp). The corpus instead puts FOREIGN, a bundle for another Gauge, in
-// the newest slot to produce FELL_BACK and REFUSED with boot_detail DEVICE_MISMATCH.
-const Divergence KNOWN_DIVERGENCES[] = {
-    {"boot_fallback",
-     "status_fell_back",
-     {"fields.boot_outcome is 2, expected 3", "fields.boot_detail is '', expected 'DEVICE_MISMATCH'",
-      nullptr},
-     "a foreign newest slot: the Gauge answers ACTIVE from the other slot, the corpus FELL_BACK"},
-    {"boot_refused",
-     "status",
-     {"fields.boot_outcome is 1, expected 4", nullptr, nullptr},
-     "a foreign only slot: the Gauge answers NONE with DEVICE_MISMATCH, the corpus REFUSED"},
-};
-
-const Divergence* divergence_for(const std::string& scenario, const std::string& step) {
-    for (const Divergence& divergence : KNOWN_DIVERGENCES) {
-        if (scenario == divergence.scenario && step == divergence.step) {
-            return &divergence;
-        }
-    }
-    return nullptr;
 }
 
 // --- the fixture ----------------------------------------------------------------------------
@@ -874,38 +833,10 @@ struct ScenarioRun {
     std::size_t steps = 0;
     std::size_t requests = 0;
     std::vector<std::string> failures;
-    // KNOWN_DIVERGENCES entries this scenario met exactly as recorded.
-    std::vector<const Divergence*> divergences;
 };
 
 std::string trimmed(const std::string& errors) {
     return errors.size() >= 2 ? errors.substr(0, errors.size() - 2) : errors;
-}
-
-// A request step's verdict. A step named in KNOWN_DIVERGENCES must fail with every recorded
-// fragment; any other step must pass.
-void judge_step(const std::string& scenario, const std::string& step, const std::string& errors,
-                ScenarioRun& run) {
-    const Divergence* divergence = divergence_for(scenario, step);
-    if (divergence == nullptr) {
-        if (!errors.empty()) {
-            run.failures.push_back(step + ": " + trimmed(errors));
-        }
-        return;
-    }
-    if (errors.empty()) {
-        run.failures.push_back(step + ": the recorded divergence no longer happens (" +
-                               divergence->why + "); remove it from KNOWN_DIVERGENCES");
-        return;
-    }
-    for (const char* fragment : divergence->fragments) {
-        if (fragment != nullptr && errors.find(fragment) == std::string::npos) {
-            run.failures.push_back(step + ": diverges otherwise than recorded: " +
-                                   trimmed(errors));
-            return;
-        }
-    }
-    run.divergences.push_back(divergence);
 }
 
 ScenarioRun run_scenario(const JsonValue& scenario, const Fixture& fixture) {
@@ -945,7 +876,9 @@ ScenarioRun run_scenario(const JsonValue& scenario, const Fixture& fixture) {
                      step.at("request").at("payload_hex").as_bytes_from_hex());
             errors += compare_answer(step, got);
             errors += compare_state(step.at("expect").at("state_after"), target);
-            judge_step(scenario.at("name").as_string(), step.at("name").as_string(), errors, run);
+            if (!errors.empty()) {
+                run.failures.push_back(step.at("name").as_string() + ": " + trimmed(errors));
+            }
             continue;
         }
 
@@ -998,7 +931,6 @@ void run_item(uint64_t item) {
     const JsonValue& scenarios = corpus().at("scenarios");
     std::size_t scenario_count = 0;
     std::size_t request_count = 0;
-    std::size_t divergence_count = 0;
     for (std::size_t index = 0; index < scenarios.size(); index = index + 1) {
         const JsonValue& scenario = scenarios.at(index);
         if (scenario.at("item").as_uint64() != item) {
@@ -1011,27 +943,9 @@ void run_item(uint64_t item) {
         for (const std::string& failure : run.failures) {
             obduck::test::report_failure(__FILE__, __LINE__, name + "/" + failure);
         }
-        for (const Divergence* divergence : run.divergences) {
-            divergence_count = divergence_count + 1;
-            std::printf("        KNOWN DIVERGENCE %s/%s: %s\n", divergence->scenario,
-                        divergence->step, divergence->why);
-        }
-        // An entry for this scenario that no step met names a step the corpus no longer has.
-        for (const Divergence& divergence : KNOWN_DIVERGENCES) {
-            bool met = false;
-            for (const Divergence* seen : run.divergences) {
-                met = met || seen == &divergence;
-            }
-            if (name == divergence.scenario && !met && run.failures.empty()) {
-                obduck::test::report_failure(__FILE__, __LINE__,
-                                             name + "/" + divergence.step +
-                                                 ": a recorded divergence for a step not run");
-            }
-        }
     }
-    std::printf("        item %llu: %zu scenarios, %zu requests, %zu known divergences\n",
-                static_cast<unsigned long long>(item), scenario_count, request_count,
-                divergence_count);
+    std::printf("        item %llu: %zu scenarios, %zu requests\n",
+                static_cast<unsigned long long>(item), scenario_count, request_count);
     OBDUCK_CHECK(scenario_count > 0);
 }
 

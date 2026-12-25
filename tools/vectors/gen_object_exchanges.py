@@ -7,7 +7,8 @@
 The scenarios of D-094 for USB message types 0x0060 to 0x0065 and IdentifyGauge (0x0023), on a
 Gauge built from `fixture`: install, resume, the chunk rules, every BeginObjectTransfer refusal,
 D-085's staging rules on a refused commit, content refusals, idempotent commits, abort, rollback
-by reinstalling, the boot fallback, a Hub and a Bridge, and identification.
+by reinstalling, the boot fallback and refusal for a bundle's content, a slot holding another
+Gauge's bundle ignored at boot, a Hub and a Bridge, and identification.
 
 Every expectation below is written by hand from docs/17-mvp-usb-protocol.md section "Object
 transfer and layout install", never computed: `state` arguments declare what a step leaves, and
@@ -627,9 +628,42 @@ def rollback_by_reinstall():
 
 
 def boot_fallback():
-    s = Scenario("boot_fallback", 10, "The newest slot becomes unacceptable: the Gauge falls "
-                 "back to the other at boot, and the next commit writes over the refused slot, "
-                 "never the one in use.")
+    s = Scenario("boot_fallback", 10, "The newest slot becomes unacceptable for its content: the "
+                 "Gauge falls back to the other at boot, and the next commit writes over the "
+                 "refused slot, never the one in use.")
+    s.hello()
+    s.install("install_x", "T1", "X", None)
+    s.install("install_y", "T2", "Y", "X")
+    s.op("replace_slot", which="newest", bundle="BAD",
+         note="The runner overwrites the newest display slot's payload with this bundle, "
+              "digest recomputed, so the slot is intact and its bundle, for this Gauge, is "
+              "refused at boot for its content.")
+    s.op("reboot", state={"active_sha256_hex": sha("X"), "previous_sha256_hex": ""})
+    s.hello()
+    s.object_status("status_fell_back", active="X", outcome=FELL_BACK,
+                    detail_text="STYLE_KIND_MISMATCH")
+    s.install("install_y_again", "T3", "Y", "X")
+    s.object_status("status_after", active="Y", previous="X")
+    return s.done()
+
+
+def boot_refused():
+    s = Scenario("boot_refused", 10, "The only stored bundle becomes unacceptable for its "
+                 "content: the Gauge shows its built-in layout and says so.")
+    s.hello()
+    s.install("install_x", "T1", "X", None)
+    s.op("replace_slot", which="newest", bundle="BAD",
+         note="As in boot_fallback. The other slot was never written.")
+    s.op("reboot", state={"active_sha256_hex": "", "previous_sha256_hex": ""})
+    s.hello()
+    s.object_status("status", outcome=REFUSED, detail_text="STYLE_KIND_MISMATCH")
+    return s.done()
+
+
+def boot_foreign_newest():
+    s = Scenario("boot_foreign_newest", 10, "The newest slot holds another Gauge's bundle. "
+                 "docs/17: such a slot is ignored, so the Gauge renders the other as ACTIVE, "
+                 "never FELL_BACK, and the next commit writes over the ignored slot.")
     s.hello()
     s.install("install_x", "T1", "X", None)
     s.install("install_y", "T2", "Y", "X")
@@ -638,23 +672,23 @@ def boot_fallback():
               "digest recomputed, so the slot is intact and the bundle is for another device.")
     s.op("reboot", state={"active_sha256_hex": sha("X"), "previous_sha256_hex": ""})
     s.hello()
-    s.object_status("status_fell_back", active="X", outcome=FELL_BACK,
-                    detail_text="DEVICE_MISMATCH")
+    s.object_status("status_ignored", active="X")
     s.install("install_y_again", "T3", "Y", "X")
     s.object_status("status_after", active="Y", previous="X")
     return s.done()
 
 
-def boot_refused():
-    s = Scenario("boot_refused", 10, "The only stored bundle becomes unacceptable: the Gauge "
-                 "shows its built-in layout and says so.")
+def boot_foreign_only():
+    s = Scenario("boot_foreign_only", 10, "The only stored bundle is another Gauge's. docs/17: "
+                 "it is ignored, so nothing is stored for this device: NONE and the built-in "
+                 "layout, never REFUSED. boot_detail names the rule that set it aside.")
     s.hello()
     s.install("install_x", "T1", "X", None)
     s.op("replace_slot", which="newest", bundle="FOREIGN",
-         note="As in boot_fallback. The other slot was never written.")
+         note="As in boot_foreign_newest. The other slot was never written.")
     s.op("reboot", state={"active_sha256_hex": "", "previous_sha256_hex": ""})
     s.hello()
-    s.object_status("status", outcome=REFUSED, detail_text="DEVICE_MISMATCH")
+    s.object_status("status", outcome=NONE_OUTCOME, detail_text="DEVICE_MISMATCH")
     return s.done()
 
 
@@ -749,7 +783,8 @@ def build():
             fresh_install(), resume_after_disconnect(), resume_after_reboot(), chunk_rules(),
             begin_refusals(), factory_gauge(), faulted_gauge(), display_unavailable(),
             commit_staging_rules(), content_refusals(), idempotent_commits(), abort(),
-            rollback_by_reinstall(), boot_fallback(), boot_refused(),
+            rollback_by_reinstall(), boot_fallback(), boot_refused(), boot_foreign_newest(),
+            boot_foreign_only(),
             not_a_gauge("hub_does_not_implement", 1, "Hub"),
             not_a_gauge("bridge_does_not_implement", 2, "Bridge"), identify(),
         ],

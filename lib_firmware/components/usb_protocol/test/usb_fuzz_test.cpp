@@ -2080,8 +2080,22 @@ OBDUCK_TEST(fuzzed_object_requests_activate_only_verified_transfers_once_per_com
     for (uint32_t iteration = 0; iteration < 12000; ++iteration) {
         const RequestSeed* seed = nullptr;
         bool mutated = true;
+        RequestSeed scripted_abort;
         if (random.below(2) == 0) {
             seed = &seeds[script[script_step]];
+            // The script's abort names whatever transaction is staged, as a Console does after
+            // GetObjectTransferStatus. A fuzzed begin can stage one under another ID, and with
+            // no replace_pending for objects nothing else would ever clear it: every later
+            // scripted begin would be BUSY, and whether the activator is reached at all would
+            // turn on the seed set's luck.
+            if (script[script_step] == seed_abort &&
+                !dispatcher.object_staged_transaction_id().empty()) {
+                AbortObjectTransferRequest staged_abort;
+                staged_abort.transaction_id = dispatcher.object_staged_transaction_id();
+                scripted_abort = {MessageType::ABORT_OBJECT_TRANSFER,
+                                  encoded(staged_abort, encode_abort_object_transfer_request)};
+                seed = &scripted_abort;
+            }
             script_step = (script_step + 1) % script.size();
             mutated = random.below(4) == 0;
         } else {

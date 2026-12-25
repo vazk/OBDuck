@@ -48,7 +48,7 @@ import {
 import type { ObjectRequestStep, ObjectScenario, ObjectStep } from "../protocol/object_corpus";
 import { DeviceRefusedError } from "../provisioning/provision_session";
 import type { DeviceLink, LinkHandlers } from "../provisioning/provision_session";
-import { DETAIL_CODE, FLAG_RESPONSE, MESSAGE_TYPE, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
+import { DETAIL_CODE, FLAG_RESPONSE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
 import { as_array, field_of, has_field, hex_from_bytes, string_field } from "../protocol/vector_corpus";
 import { build_install_plan } from "./install_plan";
 import type { InstallPlan } from "./install_plan";
@@ -610,7 +610,8 @@ const INSTALL_RUNS: InstallRun[] = [
         play: async (session) => {
             expect_installed(await session.install(plan_for("X", "T1")), "X");
             expect_installed(await session.install(plan_for("Y", "T2")), "Y");
-            // The newest slot is spoiled and the Gauge restarts on X: installing Y again sends it.
+            // The newest slot is refused for its content and the Gauge restarts on X: installing
+            // Y again sends it.
             expect_installed(await session.install(plan_for("Y", "T3")), "Y");
         }
     },
@@ -622,6 +623,33 @@ const INSTALL_RUNS: InstallRun[] = [
             expect_installed(await session.install(plan_for("X", "T1")), "X");
             const { status } = await session.layout_status();
             expect(status.active).toBeNull();
+            expect(status.boot_outcome).toBe(OBJECT_BOOT_OUTCOME.REFUSED);
+            expect(status.display?.built_in_layout).toBe(true);
+            expect(status.boot_detail.startsWith("STYLE_KIND_MISMATCH")).toBe(true);
+        }
+    },
+    {
+        scenario: "boot_foreign_newest",
+        extras: [FRESH_STATUS, X_ACTIVE, X_ACTIVE, Y_OVER_X],
+        complete: true,
+        play: async (session) => {
+            expect_installed(await session.install(plan_for("X", "T1")), "X");
+            expect_installed(await session.install(plan_for("Y", "T2")), "Y");
+            // The newest slot holds another Gauge's bundle, which the Gauge ignores: X is simply
+            // active, and installing Y again sends it.
+            expect_installed(await session.install(plan_for("Y", "T3")), "Y");
+        }
+    },
+    {
+        scenario: "boot_foreign_only",
+        extras: [FRESH_STATUS, X_ACTIVE],
+        complete: true,
+        play: async (session) => {
+            expect_installed(await session.install(plan_for("X", "T1")), "X");
+            // Another Gauge's bundle alone is nothing stored for this one: NONE, never REFUSED.
+            const { status } = await session.layout_status();
+            expect(status.active).toBeNull();
+            expect(status.boot_outcome).toBe(OBJECT_BOOT_OUTCOME.NONE);
             expect(status.display?.built_in_layout).toBe(true);
             expect(status.boot_detail.startsWith("DEVICE_MISMATCH")).toBe(true);
         }

@@ -156,15 +156,25 @@ class Gauge:
         self.in_use, self.outcome, self.boot_detail = None, NONE_OUTCOME, ""
         if self.device["provisioning_state"] not in (PROVISIONED, PENDING) or not stored:
             return
-        for position, index in enumerate(stored):
+        # docs/17: a slot holding another Gauge's bundle is ignored, so it is never the refused
+        # newest slot. With only such slots nothing is stored for this device: NONE, with
+        # boot_detail naming the rule that set the first aside.
+        refused_rule, foreign_rule = None, None
+        for index in stored:
             verdict, refusal = self.judge(self.slots[index]["data"], "boot")
             if verdict is not None:
                 self.in_use = index
-                self.outcome = ACTIVE if position == 0 else FELL_BACK
+                self.outcome = ACTIVE if refused_rule is None else FELL_BACK
+                self.boot_detail = refused_rule or ""
                 return
-            if position == 0:
-                self.boot_detail = refusal.rule
-        self.outcome = REFUSED
+            if refusal.rule == "DEVICE_MISMATCH":
+                foreign_rule = foreign_rule or refusal.rule
+            elif refused_rule is None:
+                refused_rule = refusal.rule
+        if refused_rule is not None:
+            self.outcome, self.boot_detail = REFUSED, refused_rule
+        else:
+            self.boot_detail = foreign_rule
 
     def reconnect(self):
         self.hello_done = False
