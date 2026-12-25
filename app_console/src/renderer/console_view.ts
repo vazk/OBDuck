@@ -448,6 +448,17 @@ export class ConsoleView {
             ...model.warnings.map((warning) => element("p", "device-warning", warning)),
             facts_list("project-facts device-facts", model.facts));
         card.dataset.handle = model.device_handle;
+        // Any Gauge that answered Hello can show its identify screen, a factory one included.
+        if (device.identification === "product" && device.hello?.role === "gauge") {
+            const identify = element("button", "button quiet", "Identify");
+            identify.type = "button";
+            // The controller refuses it, with a notice, while another Gauge request is in flight.
+            identify.disabled = device.busy;
+            identify.addEventListener("click", () => {
+                void this.#controller.identify_unit(device.device_handle);
+            });
+            card.append(identify);
+        }
         return card;
     }
 

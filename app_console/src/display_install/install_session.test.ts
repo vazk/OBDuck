@@ -8,6 +8,7 @@ import { SimulatedGauge } from "../main/simulated_gauge";
 import { OBJECT_TYPE } from "../protocol/usb_constants";
 import { sha256_of } from "./install_plan";
 import type { InstallPlan } from "./install_plan";
+import { LinkLostError } from "../provisioning/provision_session";
 import { DisplayInstallSession, InstallCancelledError } from "./install_session";
 
 const HARDWARE = "waveshare-amoled-143";
@@ -48,6 +49,26 @@ const plan_of = (size: number): InstallPlan => {
 
 const session_on = (gauge: SimulatedGauge, signal: AbortSignal): DisplayInstallSession =>
     new DisplayInstallSession(gauge, { request_timeout_ms: 50, reconnect_attempts: 3, reconnect_delay_ms: 1, slcan_probe_ms: 1, signal });
+
+describe("a Gauge that never comes back", () => {
+    it("is given up after the session's silence limit, however many retries each loop allows", async () => {
+        const gauge = provisioned_gauge();
+        gauge.pull_cable_after_chunks = 2;
+        gauge.replug_after_ms = null;
+        // Nested, these retries alone would hold the port for 25 x 25 opens x 5 ms, over 3 s.
+        const session = new DisplayInstallSession(gauge, {
+            request_timeout_ms: 50, reconnect_attempts: 25, reconnect_delay_ms: 5, slcan_probe_ms: 1, give_up_after_ms: 150
+        });
+        const started = Date.now();
+        const caught = await session.install(plan_of(200)).catch((error: unknown) => error);
+        const took = Date.now() - started;
+        expect(caught).toBeInstanceOf(LinkLostError);
+        expect((caught as Error).message).toMatch(/has not answered for/u);
+        expect(took).toBeLessThan(1000);
+        // What the Gauge staged stays staged for a later install to resume.
+        expect(gauge.staging?.staged.length).toBe(64);
+    });
+});
 
 describe("a cancelled install session", () => {
     it("stops mid-transfer at the chunk it was waiting on, and sends the Gauge nothing more", async () => {

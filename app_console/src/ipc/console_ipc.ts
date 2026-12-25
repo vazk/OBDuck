@@ -126,6 +126,9 @@ export type IpcErrorDetail =
     | { kind: "device_refused"; stage: string; status: number; detail_code: number; human_detail: string }
     | { kind: "version_mismatch"; device_major: number; device_minor: number }
     | { kind: "layout_refused"; refusal: InstallRefusal }
+    /** A cancelled layout install: whether CommitObjectTransfer had gone out, so the Gauge may
+     * have activated the layout. */
+    | { kind: "install_cancelled"; commit_sent: boolean }
     | {
           kind: "hub_command";
           command: HubCommandKind;
@@ -558,17 +561,23 @@ export interface DisplayLayoutStatus {
     reinstall_previous: StoredLayout | null;
 }
 
-export interface DisplayIdentifyRequest {
-    device_id_hex: string;
-    /** 0 ends identification; otherwise 1 to 30000. */
-    duration_ms: number;
-}
+/** A project Gauge by its stable ID, or any attached Gauge by the handle the last discovery gave
+ * it, so one not yet provisioned can be identified too. */
+export type DisplayIdentifyRequest =
+    | {
+          device_id_hex: string;
+          /** 0 ends identification; otherwise 1 to 30000. */
+          duration_ms: number;
+      }
+    | { device_handle: string; duration_ms: number };
 
 export interface DisplayIdentifyResponse {
+    /** Empty for a Gauge not yet provisioned. */
     device_id_hex: string;
     /** What the Gauge will show, clamped to 30 s; 0 when identification ended. */
     duration_ms: number;
-    /** The first 8 hex digits of the stable ID, which the Gauge's identify screen shows. */
+    /** What the Gauge's identify screen shows: the first 8 hex digits of its stable ID, or, not
+     * yet provisioned, the last 6 of its factory MAC. */
     shown_id: string;
 }
 
@@ -826,6 +835,7 @@ export interface IpcMethods {
             | "NOT_IN_PROJECT"
             | "WRONG_DEVICE_KIND"
             | "DEVICE_NOT_ATTACHED"
+            | "UNKNOWN_DEVICE_HANDLE"
             | "DEVICE_BUSY"
             | "NOT_PRODUCT_PORT"
             | "LINK_LOST"

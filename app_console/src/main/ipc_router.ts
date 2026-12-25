@@ -327,10 +327,16 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
     display_status: (service, raw) => service.display_status({ device_id_hex: device_id_of(object_of(raw)) }),
     display_identify: (service, raw) => {
         const fields = object_of(raw);
-        return service.display_identify({
-            device_id_hex: device_id_of(fields),
-            duration_ms: integer_of(fields, "duration_ms", 0, MAX_IDENTIFY_DURATION_MS)
-        });
+        const duration_ms = integer_of(fields, "duration_ms", 0, MAX_IDENTIFY_DURATION_MS);
+        // A project Gauge by its stable ID, or any attached unit by its discovery handle, so a
+        // Gauge not yet provisioned can be identified too; one or the other, never both.
+        if ("device_handle" in fields) {
+            if ("device_id_hex" in fields) {
+                throw new InvalidRequest("name the Gauge by device_id_hex or by device_handle, not both");
+            }
+            return service.display_identify({ device_handle: string_of(fields, "device_handle", 64), duration_ms });
+        }
+        return service.display_identify({ device_id_hex: device_id_of(fields), duration_ms });
     },
     display_install_plan: (service, raw) => {
         const fields = object_of(raw);

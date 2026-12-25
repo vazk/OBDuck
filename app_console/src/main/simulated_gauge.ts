@@ -134,6 +134,8 @@ export class SimulatedGauge implements DeviceLink {
     holds_other_dictionary: Uint8Array | null = null;
     /** The next slot write fails: `CONFIGURATION_STORE_FAILED`, staging dropped. */
     fail_next_store = false;
+    /** Answers the next request of this type with this preamble alone, and changes nothing. */
+    refuse_next: { message_type: number; status: ResponseStatus } | null = null;
     #chunks_accepted = 0;
 
     constructor(options: SimulatedGaugeOptions = {}) {
@@ -349,6 +351,12 @@ export class SimulatedGauge implements DeviceLink {
             message_type === MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER || message_type === MESSAGE_TYPE.ABORT_OBJECT_TRANSFER;
         if (state_changing && !this.#hello_done) {
             preamble_only(refusal(STATUS_CODE.WRONG_STATE, DETAIL_CODE.HELLO_REQUIRED));
+            return;
+        }
+        if (this.refuse_next !== null && this.refuse_next.message_type === message_type) {
+            const { status } = this.refuse_next;
+            this.refuse_next = null;
+            preamble_only(status);
             return;
         }
         switch (message_type) {

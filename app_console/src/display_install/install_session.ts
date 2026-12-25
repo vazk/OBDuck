@@ -27,6 +27,11 @@
 // no codec of its own: `../protocol/object_messages.ts`, `UsbClient` and the framing are the
 // Console's protocol code.
 //
+// However many retries each loop allows, the session gives up once the Gauge has answered nothing
+// for `give_up_after_ms` (a minute by default), so a Gauge that never comes back holds the port
+// for about that long, not for the product of the nested retry counts. A commit it never
+// confirms within that limit is reported unconfirmed, never installed.
+//
 // Cancel is the `signal` option. Once it aborts, the session stops at its next await, whatever it
 // was waiting for, and throws `InstallCancelledError`: it never sends another request, opens the
 // port again or retries, so it can never abort or replace a transfer after the cancel. What the
@@ -162,6 +167,9 @@ export interface InstallSessionOptions {
     random_request_id: (() => number) | null;
     /** Cancels the session for good. Null: it runs until it ends by itself. */
     signal: AbortSignal | null;
+    /** The longest the session goes on with no answer from the Gauge before it gives up, ms,
+     * across every retry loop it is in. */
+    give_up_after_ms: number;
 }
 
 const DEFAULT_OPTIONS: InstallSessionOptions = {
@@ -171,7 +179,8 @@ const DEFAULT_OPTIONS: InstallSessionOptions = {
     reconnect_delay_ms: 500,
     slcan_probe_ms: 300,
     random_request_id: null,
-    signal: null
+    signal: null,
+    give_up_after_ms: 60_000
 };
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -202,6 +211,8 @@ export class DisplayInstallSession {
     } | null = null;
     #probe_bytes: number[] | null = null;
     #connected = false;
+    /** When the Gauge last answered, or the session began: what `give_up_after_ms` counts from. */
+    #last_heard_ms = Date.now();
 
     constructor(link: DeviceLink, options: Partial<InstallSessionOptions> = {}) {
         this.#link = link;
@@ -226,6 +237,7 @@ export class DisplayInstallSession {
             return;
         }
         for (const arrival of this.#client.consume(chunk)) {
+            this.#last_heard_ms = Date.now();
             if (arrival.kind === "response" && this.#waiter !== null && arrival.request_id === this.#waiter.request_id) {
                 const waiter = this.#waiter;
                 this.#waiter = null;
@@ -302,6 +314,7 @@ export class DisplayInstallSession {
                     throw error;
                 }
                 last = error;
+                this.#give_up_if_silent();
                 await this.#sleep(this.#options.reconnect_delay_ms);
             }
         }
@@ -386,6 +399,24 @@ export class DisplayInstallSession {
                 signal?.addEventListener("abort", on_abort, { once: true });
             }
         });
+    }
+
+    // --- the silence limit ----------------------------------------------------------------
+
+    #silent_too_long(): boolean {
+        return Date.now() - this.#last_heard_ms > this.#options.give_up_after_ms;
+    }
+
+    #silence_error(): LinkLostError {
+        return new LinkLostError(
+            `the Gauge has not answered for ${String(Math.round((Date.now() - this.#last_heard_ms) / 1000))} s; giving up`
+        );
+    }
+
+    #give_up_if_silent(): void {
+        if (this.#silent_too_long()) {
+            throw this.#silence_error();
+        }
     }
 
     // --- cancel ------------------------------------------------------------------------
@@ -639,6 +670,9 @@ export class DisplayInstallSession {
                     throw error;
                 }
                 await this.close();
+                if (this.#silent_too_long()) {
+                    return { kind: "committed_unconfirmed", commit, reason: this.#silence_error().message };
+                }
                 if (attempt + 1 >= this.#options.reconnect_attempts) {
                     return { kind: "committed_unconfirmed", commit, reason: error.message };
                 }
@@ -648,6 +682,7 @@ export class DisplayInstallSession {
 
     /** The whole install, reconnecting across cable bumps and the restart it causes. */
     async install(plan: InstallPlan): Promise<InstallOutcome> {
+        this.#last_heard_ms = Date.now();
         let reconnects = 0;
         let resumed = false;
         let preflight_done = false;
@@ -699,6 +734,9 @@ export class DisplayInstallSession {
                     throw error;
                 }
                 reconnects += 1;
+                if (this.#silent_too_long()) {
+                    throw this.#silence_error();
+                }
                 if (reconnects > this.#options.reconnect_attempts) {
                     throw error;
                 }
@@ -716,7 +754,8 @@ export class DisplayInstallSession {
             if (!(error instanceof DeviceRefusedError)) {
                 throw error;
             }
-            if (error.detail_code === DETAIL_CODE.CONFIGURATION_STORE_FAILED) {
+            // D-090 part 1: the detail is read only with its status.
+            if (error.status === STATUS_CODE.INTERNAL_ERROR && error.detail_code === DETAIL_CODE.CONFIGURATION_STORE_FAILED) {
                 // docs/17: after a store failure the Console trusts GetObjectStatus.
                 const status = await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
                 throw new InstallRefusedError(

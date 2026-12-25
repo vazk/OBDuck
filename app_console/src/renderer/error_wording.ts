@@ -209,6 +209,11 @@ export const describe_error_detail = (detail: IpcErrorDetail | null): string | n
     if (detail.kind === "layout_refused") {
         return `${detail.refusal}: ${LAYOUT_REFUSAL_WORDING[detail.refusal] ?? "a refusal this Console has no words for."}`;
     }
+    if (detail.kind === "install_cancelled") {
+        return detail.commit_sent
+            ? "The commit had been sent: the Gauge may have activated the layout. Read its status."
+            : "Stopped before the commit: the Gauge's active layout is unchanged.";
+    }
     return `The device speaks protocol ${String(detail.device_major)}.${String(detail.device_minor)}`;
 };
 

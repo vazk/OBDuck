@@ -132,7 +132,8 @@ methods (`project_create`, `project_open`, `project_migrate`, `project_close`, `
 `hub_execute_command`, step 8's `recording_start`, `recording_stop`, `recording_mark`,
 `recording_list` and `recording_export`, and step 7b's `display_status`, `display_identify`,
 `display_install_plan`, `display_install` and `display_install_cancel`, which name a Gauge by
-the stable device ID of its project record rather than by a handle. Provisioning reports progress lines as
+the stable device ID of its project record rather than by a handle (`display_identify` also takes
+a handle, for a Gauge not yet provisioned). Provisioning reports progress lines as
 `provision_progress` events; the live view reports `live_state` and at most one
 `live_telemetry` event per flush interval, the latest, counting the ones it replaced, so
 backpressure stays visible; a recording reports `recording_state` when it starts, takes a
@@ -168,24 +169,36 @@ not find is `DEVICE_NOT_ATTACHED`.
   `DEVICE_BUSY`, and they are refused while an install holds it. Before Begin the transfer's
   transaction ID is written to the project, so a pulled cable or a crash leaves a resumable record.
   The session reconnects by itself across cable bumps and the Gauge's restart, and declares success
-  only from the reconnecting Gauge's `GetObjectStatus`. When it gives up (`LINK_LOST`), Install
-  again resumes from the Gauge's own staging under the same transaction ID. After a refused commit
-  the session reads `GetObjectTransferStatus` (D-090): a transfer still staged is resumed by the
-  next install, one the Gauge dropped is begun again. A bundle already active is not sent again.
-- **Cancel** (`display_install_cancel`) stops the session at its next step, so no request
-  leaves after it, and answers once the session has stopped and released the port. What the Gauge staged stays staged, and the window offers Resume.
-  Cancelled after the commit was sent, the Gauge may have activated the layout; its status says.
+  only from the reconnecting Gauge's `GetObjectStatus`. It gives up (`LINK_LOST`) once the Gauge
+  has answered nothing for a minute, whatever retries each of its loops would still allow, so a
+  Gauge that never comes back holds the port for about that long; a commit it never confirms in
+  that time is reported unconfirmed. Install again then resumes from the Gauge's own staging under
+  the same transaction ID. After a refused commit the session reads `GetObjectTransferStatus`
+  (D-090): a transfer still staged is resumed by the next install, one the Gauge dropped is begun
+  again. A refusal's detail code is read only with its status (D-090 part 1): a store failure is
+  `INTERNAL_ERROR` with `CONFIGURATION_STORE_FAILED`, and the same detail under another status is
+  that status's general refusal. A bundle already active is not sent again.
+- **Cancel** (`display_install_cancel`) is taken from the moment the install is asked for: one
+  that arrives before the install holds the port stops it there, and nothing is sent. Later it
+  stops the session at its next step, so no request leaves after it. It answers once the session
+  has stopped and released the port. What the Gauge staged stays staged, and the window offers
+  Resume. The refusal says (`install_cancelled`, `commit_sent`) whether the commit had gone out;
+  if it had, the window says the Gauge may have activated the layout and to read its status,
+  rather than that Resume continues the transfer.
 - **Status** (`display_status`) reads `GetObjectStatus`: the panel, the active and previous slots
   (named by the document they came from when the project keeps them), the boot outcome (active,
   fell back, built-in, refused) with the rule that refused, whether the active layout was compiled
   against the dictionary the Gauge holds, and any staged transfer. **Identify**
-  (`display_identify`) asks the Gauge to show its identify screen, with the first 8 hex digits of
-  its stable ID, for ten seconds.
+  (`display_identify`) asks the Gauge to show its identify screen for ten seconds, with the first 8
+  hex digits of its stable ID. It names a project Gauge by its stable ID, or any attached Gauge by
+  its discovery handle, so a Gauge not yet provisioned can be identified from its card in the scan;
+  that one shows the last 6 hex digits of its factory MAC.
 - **Kept bundles.** Every bundle installed is kept in `layouts/bundles/<sha256>.bin` in the project
   directory, with `<sha256>.json` beside it naming the document, revision, profile and dictionary
   it was compiled from and its bundle model. `layouts/assignments.json` records per stable device
   ID the document assigned, the bundles installed newest first, and any transfer begun and not
-  seen to finish. A bundle holds no secret. Rollback is a reinstall (D-094 Q9): "Reinstall
+  seen to finish. Its read-change-write runs one at a time per project, so two Gauges installing
+  at once never write over each other's record. A bundle holds no secret. Rollback is a reinstall (D-094 Q9): "Reinstall
   previous" installs the Gauge's other slot when the project keeps it, otherwise the newest earlier
   bundle the project recorded on that Gauge. A kept bundle is sent only when its bytes hash to its
   name and its model encodes to exactly those bytes, so a file changed on disk is refused

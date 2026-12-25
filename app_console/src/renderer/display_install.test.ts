@@ -157,6 +157,7 @@ const run = (change: Partial<DisplayInstallRun> = {}): DisplayInstallRun => ({
     error: null,
     resumed: false,
     reconnects: 0,
+    commit_sent: false,
     ...change
 });
 
@@ -213,6 +214,22 @@ describe("the install pane's view model", () => {
         expect(install_target(newer)).toStrictEqual({ sha256_hex: OLD_SHA, title: "Road", resume: false });
         expect(install_display(newer, context).install_label).toBe("Install");
         expect(install_display(chosen({ install: failed_with("INSTALL_CANCELLED") }), context).progress.text).toMatch(/^Cancelled at 1024 bytes of 2567 bytes/u);
+    });
+
+    it("says a cancel after the commit went out may have left the layout active, and does not promise a resume", () => {
+        for (const phase of ["committing", "restarting", "confirming"] as const) {
+            const cancelled = run({ ...failed_with("INSTALL_CANCELLED"), phase, acknowledged_bytes: 2567 });
+            const shown = install_display(chosen({ install: cancelled }), context).progress;
+            expect(shown.text).toBe("Cancelled after the commit was sent: the Gauge may have activated Road. Read its status.");
+            expect(shown.text).not.toMatch(/Resume/u);
+            expect(shown.tone).toBe("warn");
+        }
+        // The commit went out and its answer was lost: the reconnect is "connecting" again, and
+        // the main process's word that the commit was sent still decides.
+        const lost_answer = run({ ...failed_with("INSTALL_CANCELLED"), phase: "connecting", commit_sent: true });
+        expect(install_display(chosen({ install: lost_answer }), context).progress.text).toMatch(/^Cancelled after the commit was sent/u);
+        const before = run({ ...failed_with("INSTALL_CANCELLED"), phase: "transferring" });
+        expect(install_display(chosen({ install: before }), context).progress.text).toMatch(/Resume continues the transfer\.$/u);
     });
 
     it("words the Gauge's status, and offers Reinstall previous for a bundle the project keeps", () => {
@@ -323,6 +340,16 @@ describe("the controller's install pane rules", () => {
         await controller.initialize();
         return { controller, bridge };
     };
+
+    it("identifies an attached unit by its discovery handle, with no record chosen", async () => {
+        const { controller, bridge } = await opened({
+            display_identify: () => ({ ok: true, value: { device_id_hex: "", duration_ms: 10000, shown_id: "abcdef" } })
+        });
+        expect(await controller.identify_unit("usb-7")).toBe(true);
+        expect(bridge.calls.filter((call) => call.method === "display_identify").map((call) => call.request))
+            .toStrictEqual([{ device_handle: "usb-7", duration_ms: 10000 }]);
+        expect(controller.state.notices.at(-1)?.text).toContain("abcdef, the end of its factory MAC");
+    });
 
     it("asks nothing before a Gauge is chosen, and a stale plan is never installed", async () => {
         const { controller, bridge } = await opened({

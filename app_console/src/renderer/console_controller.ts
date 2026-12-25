@@ -649,6 +649,22 @@ export class ConsoleController {
         });
     }
 
+    /** An attached Gauge, by the handle the last scan gave it, shows its identify screen for ten
+     * seconds: how an operator tells which unit is which before it is provisioned. */
+    async identify_unit(device_handle: string): Promise<boolean> {
+        return this.#display_request("identify", async () => {
+            const result = await this.#call("display_identify", { device_handle, duration_ms: IDENTIFY_DURATION_MS });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            const what = result.value.device_id_hex === "" ? "the end of its factory MAC" : "the start of its stable ID";
+            this.#notice("info", "Identifying the Gauge",
+                `For ${String(Math.round(result.value.duration_ms / 1000))} s the Gauge shows IDENTIFY and ${result.value.shown_id}, ${what}.`);
+            return true;
+        });
+    }
+
     /** Installs the accepted plan, or resumes the install the Gauge may still stage. */
     async install_display(): Promise<boolean> {
         const target = install_target(this.#state.display);
@@ -706,7 +722,8 @@ export class ConsoleController {
                     lines: [],
                     error: null,
                     resumed: false,
-                    reconnects: 0
+                    reconnects: 0,
+                    commit_sent: false
                 }
             });
             const result = await this.#call("display_install", { device_id_hex, sha256_hex });
@@ -718,7 +735,12 @@ export class ConsoleController {
                 const words = describe_ipc_error(result.error);
                 this.#set_display({
                     ...this.#state.display,
-                    install: { ...run, state: result.error.code === "INSTALL_CANCELLED" ? "cancelled" : "failed", error: words }
+                    install: {
+                        ...run,
+                        state: result.error.code === "INSTALL_CANCELLED" ? "cancelled" : "failed",
+                        error: words,
+                        commit_sent: result.error.detail?.kind === "install_cancelled" && result.error.detail.commit_sent
+                    }
                 });
                 this.#error(result.error);
                 return false;

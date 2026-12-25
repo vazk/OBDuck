@@ -19,11 +19,13 @@
 // those bytes again, so a file changed on disk is refused rather than sent.
 //
 // Every write goes to a temporary name in the same folder and is renamed into place, so a crash
-// leaves the old file or the new one, never half of either.
+// leaves the old file or the new one, never half of either. The assignments file is one file for
+// every Gauge, so its read-change-write runs one at a time per project: two Gauges installing at
+// once never write over each other's record. Only this process writes it (D-088).
 
 import { createHash, randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import type { DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
 import { encode_display_bundle } from "../display_studio/compiler/encode";
@@ -148,6 +150,10 @@ const write_whole = async (path: string, data: Uint8Array | string): Promise<voi
     await rename(temporary, path);
 };
 
+/** The last queued update of each project's assignments file, by its layouts directory. A
+ * `LayoutStore` is made per call, so the queue is the module's, not the store's. */
+const assignment_writes = new Map<string, Promise<void>>();
+
 const storage_error = (what: string, error: unknown): LayoutStorageError =>
     error instanceof LayoutStorageError ? error : new LayoutStorageError(`${what}: ${error instanceof Error ? error.message : String(error)}`);
 
@@ -270,11 +276,26 @@ export class LayoutStore {
         return (await this.#read_assignments())[device_id_hex] ?? empty_assignment();
     }
 
-    /** Reads, changes and writes back one Gauge's assignment. */
+    /** Reads, changes and writes back one Gauge's assignment. Updates to one project's file run
+     * one at a time, whichever store asks, so two Gauges installing at once never lose a record. */
     async update(device_id_hex: string, change: (assignment: LayoutAssignment) => LayoutAssignment): Promise<LayoutAssignment> {
         if (!DEVICE_ID_HEX_PATTERN.test(device_id_hex)) {
             throw new LayoutStorageError("a Gauge is named by its 16-byte stable device ID");
         }
+        const key = resolve(this.#directory);
+        const before = assignment_writes.get(key) ?? Promise.resolve();
+        const run = before.then(() => this.#update(device_id_hex, change));
+        const settled = run.then(() => undefined, () => undefined);
+        assignment_writes.set(key, settled);
+        void settled.then(() => {
+            if (assignment_writes.get(key) === settled) {
+                assignment_writes.delete(key);
+            }
+        });
+        return run;
+    }
+
+    async #update(device_id_hex: string, change: (assignment: LayoutAssignment) => LayoutAssignment): Promise<LayoutAssignment> {
         const all = await this.#read_assignments();
         const next = change(all[device_id_hex] ?? empty_assignment());
         all[device_id_hex] = { ...next, installed: next.installed.slice(0, MAX_ASSIGNMENT_HISTORY) };

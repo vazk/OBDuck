@@ -834,8 +834,12 @@ export class ConsoleService {
         });
     }
 
-    /** `IdentifyGauge`: the attached project Gauge shows its identify screen. */
+    /** `IdentifyGauge`: the attached Gauge shows its identify screen. A project Gauge is named by
+     * its stable ID; any attached Gauge, an unprovisioned one included, by its discovery handle. */
     async display_identify(request: DisplayIdentifyRequest): Promise<DisplayIdentifyResponse> {
+        if ("device_handle" in request) {
+            return this.#identify_unit(request.device_handle, request.duration_ms);
+        }
         const store = this.#require_store();
         const record = this.#gauge_record(store, request.device_id_hex);
         const entry = this.#attached_gauge(request.device_id_hex);
@@ -850,6 +854,35 @@ export class ConsoleService {
                     throw this.#object_refusal(error);
                 }
                 return { device_id_hex: record.device_id_hex, duration_ms: answer.duration_ms, shown_id: record.device_id_hex.slice(0, 8) };
+            } finally {
+                await session.close();
+            }
+        });
+    }
+
+    /** A Gauge by the handle the last scan gave it: whatever Hello says it is, as long as it is a
+     * Gauge. docs/17: an unprovisioned one shows the last 6 hex digits of its factory MAC. */
+    async #identify_unit(device_handle: string, duration_ms: number): Promise<DisplayIdentifyResponse> {
+        const entry = this.#require_handle(device_handle);
+        return this.#with_device(entry.open_path, async () => {
+            const session = this.#display_session(this.#deps.make_link(entry.open_path), () => undefined);
+            try {
+                const hello = await session.connect();
+                if (hello.device_kind !== DEVICE_ROLE.GAUGE) {
+                    throw new ConsoleError("WRONG_DEVICE_KIND", "the unit on that port is not a Gauge, and only a Gauge has an identify screen");
+                }
+                let answer;
+                try {
+                    answer = await session.identify(clamp_identify_duration(duration_ms));
+                } catch (error: unknown) {
+                    throw this.#object_refusal(error);
+                }
+                const device_id_hex = hex_of(hello.device_id);
+                return {
+                    device_id_hex,
+                    duration_ms: answer.duration_ms,
+                    shown_id: device_id_hex === "" ? hex_of(hello.factory_wifi_mac).slice(-6) : device_id_hex.slice(0, 8)
+                };
             } finally {
                 await session.close();
             }
@@ -914,27 +947,55 @@ export class ConsoleService {
         const store = this.#require_store();
         const record = this.#gauge_record(store, request.device_id_hex);
         const entry = this.#attached_gauge(request.device_id_hex);
-        const layouts = new LayoutStore(store.directory);
-        const planned = this.#plans.get(request.sha256_hex) ?? null;
-        const bundle: KeptBundle | null = planned ?? await layouts.read(request.sha256_hex);
-        if (bundle === null) {
-            throw new ConsoleError("LAYOUT_NOT_FOUND",
-                `no layout ${request.sha256_hex.slice(0, 12)}… was compiled in this session or is kept in the project; compile it again`);
-        }
-        if (hex_of(bundle.model.target_device_id) !== record.device_id_hex) {
-            throw this.#layout_refused("WRONG_DEVICE", `that bundle was compiled for ${hex_of(bundle.model.target_device_id)}, not ${record.name}`);
+        if (this.#installs.has(record.device_id_hex)) {
+            throw new ConsoleError("DEVICE_BUSY", `an install on ${record.name} is already running`);
         }
         // Settles once the install has stopped and the port is released: what a cancel waits for.
         let release = (): void => undefined;
         const released = new Promise<void>((done) => {
             release = done;
         });
+        // Cancel is taken from the moment the install is asked for, before its first await: a
+        // cancel that comes before the port is held stops it there, and nothing is sent.
+        const abort = new AbortController();
+        let link: InstallLink | null = null;
+        this.#installs.set(record.device_id_hex, {
+            cancel: async () => {
+                // The session stops at its next await and sends nothing more; the closed link
+                // fails whatever port call it was waiting on. The answer waits until the install
+                // has stopped and the port is released, so the next operation on this port can
+                // never overlap it.
+                abort.abort();
+                await link?.cancel();
+                await released;
+            }
+        });
+        const stop_if_cancelled = (): void => {
+            if (abort.signal.aborted) {
+                throw new ConsoleError("INSTALL_CANCELLED",
+                    "cancelled before the install reached the Gauge: nothing was sent, and the Gauge's active layout is unchanged.",
+                    { kind: "install_cancelled", commit_sent: false });
+            }
+        };
         try {
+            const layouts = new LayoutStore(store.directory);
+            const planned = this.#plans.get(request.sha256_hex) ?? null;
+            const bundle: KeptBundle | null = planned ?? await layouts.read(request.sha256_hex);
+            if (bundle === null) {
+                throw new ConsoleError("LAYOUT_NOT_FOUND",
+                    `no layout ${request.sha256_hex.slice(0, 12)}… was compiled in this session or is kept in the project; compile it again`);
+            }
+            if (hex_of(bundle.model.target_device_id) !== record.device_id_hex) {
+                throw this.#layout_refused("WRONG_DEVICE", `that bundle was compiled for ${hex_of(bundle.model.target_device_id)}, not ${record.name}`);
+            }
+            stop_if_cancelled();
             return await this.#with_device(entry.open_path, async () => {
+                stop_if_cancelled();
                 if (planned !== null) {
                     await layouts.keep(planned);
                 }
                 const assignment = await layouts.assignment(record.device_id_hex);
+                stop_if_cancelled();
                 const resuming = assignment.pending?.sha256_hex === bundle.sha256_hex;
                 const transaction_id = resuming && assignment.pending !== null
                     ? bytes_of_hex(assignment.pending.transaction_id_hex)
@@ -959,36 +1020,27 @@ export class ConsoleService {
                         line
                     });
                 };
-                const link = new InstallLink(this.#deps.make_link(entry.open_path), (moved) => {
+                const install_link = new InstallLink(this.#deps.make_link(entry.open_path), (moved) => {
                     phase = moved.phase;
                     acknowledged_bytes = moved.acknowledged_bytes;
                     progress(null);
                 });
-                const abort = new AbortController();
-                this.#installs.set(record.device_id_hex, {
-                    cancel: async () => {
-                        // The session stops at its next await and sends nothing more; the closed
-                        // link fails whatever port call it was waiting on. The answer waits until
-                        // the install has stopped and the port is released, so the next operation
-                        // on this port can never overlap it.
-                        abort.abort();
-                        await link.cancel();
-                        await released;
-                    }
-                });
-                const session = this.#display_session(link, progress, abort.signal);
+                link = install_link;
+                // A cancel from here on also closes the link; one that came before has aborted
+                // the signal, and the session stops before its first request.
+                const session = this.#display_session(install_link, progress, abort.signal);
                 progress(resuming ? "resuming the transfer this Console began on this Gauge" : null);
                 try {
                     const outcome = await session.install(plan);
                     return await this.#installed(store, layouts, record, session, bundle, outcome);
                 } catch (error: unknown) {
-                    throw await this.#install_failed(layouts, record, link, error);
+                    throw await this.#install_failed(layouts, record, install_link, error);
                 } finally {
-                    this.#installs.delete(record.device_id_hex);
                     await session.close();
                 }
             });
         } finally {
+            this.#installs.delete(record.device_id_hex);
             release();
         }
     }
@@ -1049,7 +1101,8 @@ export class ConsoleService {
         if (error instanceof InstallCancelledError) {
             return new ConsoleError("INSTALL_CANCELLED", link.commit_sent
                 ? "cancelled after the commit was sent: the Gauge may have activated the layout. Read its status to see what it runs."
-                : "cancelled before the commit: the Gauge's active layout is unchanged, and Install resumes the staged transfer.");
+                : "cancelled before the commit: the Gauge's active layout is unchanged, and Install resumes the staged transfer.",
+            { kind: "install_cancelled", commit_sent: link.commit_sent });
         }
         if (error instanceof ObjectCommitRefusedError) {
             // D-090: the status read after the refusal decides between resuming and beginning again.
@@ -1153,10 +1206,12 @@ export class ConsoleService {
         if (error.status === STATUS_CODE.UNSUPPORTED && error.what !== "BeginObjectTransfer") {
             return this.#layout_refused("OBJECT_TRANSFER_UNSUPPORTED", `${error.message}: this Gauge's firmware takes no layout; update it`);
         }
-        if (error.detail_code === DETAIL_CODE.DISPLAY_UNAVAILABLE) {
+        // D-090 part 1: a detail is read only together with its status. Under any other status it
+        // leaves that status's general handling in place.
+        if (error.status === STATUS_CODE.WRONG_STATE && error.detail_code === DETAIL_CODE.DISPLAY_UNAVAILABLE) {
             return this.#layout_refused("DISPLAY_UNAVAILABLE", `${error.message}: the Gauge's display did not start`);
         }
-        if (error.detail_code === DETAIL_CODE.NOT_PROVISIONED) {
+        if (error.status === STATUS_CODE.WRONG_STATE && error.detail_code === DETAIL_CODE.NOT_PROVISIONED) {
             return this.#layout_refused("NOT_PROVISIONED", `${error.message}: provision the Gauge first`);
         }
         return error;

@@ -50,6 +50,8 @@ export interface DisplayInstallRun {
     error: OperatorMessage | null;
     resumed: boolean;
     reconnects: number;
+    /** A cancelled install's CommitObjectTransfer had gone out, as the main process said. */
+    commit_sent: boolean;
 }
 
 export interface DisplayPanelState {
@@ -82,6 +84,10 @@ export const initial_display_state = (): DisplayPanelState => ({
 const RESUMABLE_CODES: readonly IpcErrorCode[] = ["LINK_LOST", "INSTALL_CANCELLED", "DEVICE_REFUSED", "DEVICE_BUSY"];
 
 export const is_resumable = (code: IpcErrorCode): boolean => RESUMABLE_CODES.includes(code);
+
+/** The phases from the moment CommitObjectTransfer went out: a cancel then may come after the
+ * Gauge activated the layout, so only its status says what it runs. */
+const COMMIT_SENT_PHASES: readonly DisplayInstallPhase[] = ["committing", "restarting", "confirming"];
 
 export interface DisplayGaugeChoice {
     device_id_hex: string;
@@ -359,7 +365,9 @@ export const install_display = (state: DisplayPanelState, context: InstallContex
             already_installed: [`${run.title} was already active on this Gauge: nothing was sent`, "good"],
             unconfirmed: [`${run.title} was committed, and the Gauge did not come back to confirm it. Read its status.`, "warn"],
             failed: [`${run.title} was not installed: ${run.error?.title ?? "failed"}` + (resumable ? ". Resume continues the transfer." : ""), "bad"],
-            cancelled: [`Cancelled at ${counts}. Resume continues the transfer.`, "warn"]
+            cancelled: run.commit_sent || COMMIT_SENT_PHASES.includes(run.phase)
+                ? [`Cancelled after the commit was sent: the Gauge may have activated ${run.title}. Read its status.`, "warn"]
+                : [`Cancelled at ${counts}. Resume continues the transfer.`, "warn"]
         };
         const [text, tone] = texts[run.state];
         progress = { visible: true, percent: run.state === "installed" || run.state === "already_installed" ? 100 : percent, text, tone };

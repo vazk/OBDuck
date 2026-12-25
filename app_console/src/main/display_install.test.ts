@@ -324,6 +324,7 @@ describe("installing a layout from Display Studio", () => {
         if (!cancelled.ok) {
             expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
             expect(cancelled.error.message).toContain("before the commit");
+            expect(cancelled.error.detail).toStrictEqual({ kind: "install_cancelled", commit_sent: false });
         }
         expect(gauge.staging).not.toBeNull();
         expect(gauge.active).toBeNull();
@@ -335,6 +336,26 @@ describe("installing a layout from Display Studio", () => {
         const resumed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
         expect(resumed.outcome).toBe("installed");
         expect(resumed.resumed).toBe(true);
+    });
+
+    it("takes a cancel sent the moment an install was asked for, before it reached the port", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 32 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        const received_before = gauge.received.length;
+        const running = call("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        const cancel = call("display_install_cancel", { device_id_hex: id });
+        expect(await cancel).toStrictEqual({ ok: true, value: { cancelled: true } });
+        const cancelled = await running;
+        expect(cancelled.ok).toBe(false);
+        if (!cancelled.ok) {
+            expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
+            expect(cancelled.error.detail).toStrictEqual({ kind: "install_cancelled", commit_sent: false });
+        }
+        // Nothing reached the Gauge, and nothing is left running.
+        expect(gauge.received.length).toBe(received_before);
+        expect(gauge.staging).toBeNull();
+        expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: false });
+        expect((await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! })).outcome).toBe("installed");
     });
 
     it("reads what is staged after a refused commit, and resumes or begins again from that (D-090)", async () => {
@@ -422,5 +443,60 @@ describe("installing a layout from Display Studio", () => {
         gauge.object_service = false;
         const old_firmware = await failure("display_status", { device_id_hex: id });
         expect([old_firmware.code, old_firmware.refusal]).toStrictEqual(["LAYOUT_REFUSED", "OBJECT_TRANSFER_UNSUPPORTED"]);
+    });
+
+    it("identifies a Gauge by its discovery handle, an unprovisioned one included", async () => {
+        const path = "/dev/factory-gauge";
+        const gauge = new SimulatedGauge({ factory_mac: Uint8Array.of(0x02, 0, 0, 0xab, 0xcd, 0xef) });
+        gauges.set(path, gauge);
+        groups.push(espressif_group("factory-gauge", path));
+        const handle = await handle_of("factory-gauge");
+        // No record names it, so it is reached by the handle the last scan gave it, and shows the
+        // end of its factory MAC.
+        const identified = await ok("display_identify", { device_handle: handle, duration_ms: 5000 });
+        expect(identified).toStrictEqual({ device_id_hex: "", duration_ms: 5000, shown_id: "abcdef" });
+        expect(gauge.identify_until_ms).toBeGreaterThan(Date.now());
+
+        // A provisioned Gauge by its handle shows the start of its stable ID.
+        const { id } = await provisioned_gauge("gauge-1");
+        expect(await ok("display_identify", { device_handle: await handle_of("gauge-1"), duration_ms: 0 }))
+            .toStrictEqual({ device_id_hex: id, duration_ms: 0, shown_id: id.slice(0, 8) });
+
+        // Only a Gauge has an identify screen; a handle no scan gave is refused; one way to name it.
+        await ok("project_add_bridge", { name: "bridge-1" });
+        gauges.set("/dev/bridge", new SimulatedGauge({ role: "bridge", factory_mac: Uint8Array.of(0x02, 0, 0, 0, 0, 0x99) }));
+        groups.push(espressif_group("bridge", "/dev/bridge"));
+        expect((await failure("display_identify", { device_handle: await handle_of("bridge"), duration_ms: 1000 })).code).toBe("WRONG_DEVICE_KIND");
+        expect((await failure("display_identify", { device_handle: "usb-nowhere", duration_ms: 1000 })).code).toBe("UNKNOWN_DEVICE_HANDLE");
+        expect((await failure("display_identify", { device_handle: handle, device_id_hex: id, duration_ms: 1000 })).code).toBe("INVALID_REQUEST");
+    });
+
+    it("reads a detail code only together with its status (D-090 part 1)", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const refused = (status: number, detail_code: number): { status: number; detail_code: number; human_detail: string } =>
+            ({ status, detail_code, human_detail: "" });
+        // The detail with the status docs/17 gives it is the Gauge's state, in the contract's words.
+        gauge.refuse_next = { message_type: MESSAGE_TYPE.IDENTIFY_GAUGE, status: refused(STATUS_CODE.WRONG_STATE, DETAIL_CODE.DISPLAY_UNAVAILABLE) };
+        const dark = await failure("display_identify", { device_id_hex: id, duration_ms: 1000 });
+        expect([dark.code, dark.refusal]).toStrictEqual(["LAYOUT_REFUSED", "DISPLAY_UNAVAILABLE"]);
+        gauge.refuse_next = { message_type: MESSAGE_TYPE.GET_OBJECT_STATUS, status: refused(STATUS_CODE.WRONG_STATE, DETAIL_CODE.NOT_PROVISIONED) };
+        const unprovisioned = await failure("display_status", { device_id_hex: id });
+        expect([unprovisioned.code, unprovisioned.refusal]).toStrictEqual(["LAYOUT_REFUSED", "NOT_PROVISIONED"]);
+
+        // The same detail under another status is that status's general refusal.
+        gauge.refuse_next = { message_type: MESSAGE_TYPE.IDENTIFY_GAUGE, status: refused(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.DISPLAY_UNAVAILABLE) };
+        expect(await failure("display_identify", { device_id_hex: id, duration_ms: 1000 })).toMatchObject({ code: "DEVICE_REFUSED", refusal: null });
+        gauge.refuse_next = { message_type: MESSAGE_TYPE.GET_OBJECT_STATUS, status: refused(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.NOT_PROVISIONED) };
+        expect(await failure("display_status", { device_id_hex: id })).toMatchObject({ code: "DEVICE_REFUSED", refusal: null });
+
+        // A store failure is INTERNAL_ERROR with its detail; the detail alone is not one, and the
+        // status read after the refusal decides as for any refused commit.
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        gauge.refuse_next_commit = { status: refused(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.CONFIGURATION_STORE_FAILED), keep_staging: true };
+        const not_a_store_failure = await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(not_a_store_failure).toMatchObject({ code: "DEVICE_REFUSED", refusal: null });
+        expect(not_a_store_failure.message).toContain("still stages the transfer");
+        gauge.refuse_next_commit = { status: refused(STATUS_CODE.INTERNAL_ERROR, DETAIL_CODE.CONFIGURATION_STORE_FAILED), keep_staging: false };
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! })).refusal).toBe("STORE_FAILED");
     });
 });
