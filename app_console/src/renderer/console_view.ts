@@ -11,6 +11,7 @@ import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
 import { is_live_active, live_display, values_expire_at_ms } from "./live_model";
 import { build_wizard, display_name, step_address_text } from "./provision_wizard";
+import { recording_display } from "./recording_model";
 import type { WizardStep } from "./provision_wizard";
 
 export type ConsoleMode = "fleet" | "live" | "studio";
@@ -196,6 +197,30 @@ export class ConsoleView {
             void controller.stop_live();
         });
 
+        by_id<HTMLButtonElement>("recording_start_button").addEventListener("click", () => {
+            void controller.start_recording();
+        });
+        by_id<HTMLButtonElement>("recording_stop_button").addEventListener("click", () => {
+            void controller.stop_recording();
+        });
+        const marker_label = by_id<HTMLInputElement>("recording_marker_label");
+        const add_marker = (): void => {
+            void controller.mark_recording(marker_label.value).then((marked) => {
+                if (marked) {
+                    marker_label.value = "";
+                }
+            });
+        };
+        by_id<HTMLButtonElement>("recording_mark_button").addEventListener("click", add_marker);
+        marker_label.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                add_marker();
+            }
+        });
+        by_id<HTMLButtonElement>("recordings_refresh_button").addEventListener("click", () => {
+            void controller.refresh_recordings();
+        });
+
         const hub = (): string => by_id<HTMLSelectElement>("hub_device").value;
         const plan_id = (): number | null => this.#hub_plan_id;
         by_id<HTMLButtonElement>("hub_status_button").addEventListener("click", () => {
@@ -259,6 +284,9 @@ export class ConsoleView {
         }
         if (project_changed || devices_changed || drawn.hub !== state.hub || mode_changed) {
             this.#draw_hub(state);
+        }
+        if (project_changed || live_changed || drawn.recording !== state.recording || mode_changed) {
+            this.#draw_recording(state);
         }
         if (drawn.notices !== state.notices) {
             this.#draw_notices(state.notices);
@@ -548,6 +576,42 @@ export class ConsoleView {
                 element("th", null, signal.name),
                 element("td", "live-value", signal.value_text),
                 element("td", "live-unit", signal.no_data ? "" : signal.unit)))))));
+    }
+
+    #draw_recording(state: ConsoleState): void {
+        const display = recording_display(state.recording, { project_open: state.project !== null, live: state.live });
+        const phase = by_id("recording_phase");
+        phase.textContent = display.state_label;
+        phase.className = `phase-badge tone-${display.tone}`;
+        by_id("recording_explanation").textContent = display.explanation;
+        by_id("recording_duration").textContent = display.duration_text;
+        by_id("recording_counts").textContent = display.counts_text;
+        const file = by_id("recording_file");
+        file.textContent = display.file_text;
+        file.title = display.file_text;
+        by_id<HTMLButtonElement>("recording_start_button").disabled = !display.can_start;
+        by_id<HTMLButtonElement>("recording_stop_button").disabled = !display.can_stop;
+        by_id<HTMLButtonElement>("recording_mark_button").disabled = !display.can_mark;
+        by_id<HTMLInputElement>("recording_marker_label").disabled = !display.can_mark;
+        by_id<HTMLButtonElement>("recordings_refresh_button").disabled = !display.can_refresh;
+        by_id("recording_blocked").textContent = display.start_blocked ?? "";
+        const list = by_id("recording_list");
+        if (display.rows.length === 0) {
+            list.replaceChildren(element("li", "recording-empty", state.project === null ? "Open a project to see its recordings." : "No recordings yet."));
+            return;
+        }
+        list.replaceChildren(...display.rows.map((row) => {
+            const item = element("li", `recording-row${row.recording_now ? " is-recording" : ""}`,
+                element("div", "recording-row-text",
+                    element("strong", null, row.title),
+                    element("span", null, row.detail),
+                    row.problem === null ? null : element("span", "tone-text-bad", row.problem),
+                    row.exported_to === null ? null : element("span", "recording-exported", `CSV: ${row.exported_to}`)),
+                button("Export CSV", "button quiet compact-button", () => {
+                    void this.#controller.export_recording(row.recording_id);
+                }, !row.can_export));
+            return item;
+        }));
     }
 
     #draw_hub(state: ConsoleState): void {

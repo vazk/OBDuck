@@ -93,6 +93,14 @@ export const release_project_lock_now = (): void => {
     console_service?.release_project_lock_now();
 };
 
+/** D-095: whether quitting must first end a recording. */
+export const recording_running = (): boolean => console_service?.recording_running === true;
+
+/** Ends the running recording as `console_closed`: its end record written and flushed. */
+export const stop_recording_for_quit = async (): Promise<void> => {
+    await console_service?.stop_recording_for_quit();
+};
+
 export const register_ipc_handlers = (): void => {
     if (registered) {
         return;
@@ -119,7 +127,8 @@ export const register_ipc_handlers = (): void => {
         command_attempts: COMMAND_ATTEMPTS,
         probe_options: { request_timeout_ms: PROBE_TIMEOUT_MS, reconnect_attempts: 1, reconnect_delay_ms: 100 },
         live_flush_interval_ms: LIVE_FLUSH_INTERVAL_MS,
-        live_reconnect_delay_ms: LIVE_RECONNECT_DELAY_MS
+        live_reconnect_delay_ms: LIVE_RECONNECT_DELAY_MS,
+        recording: { console_version: app.getVersion() }
     });
     console_service = service;
 

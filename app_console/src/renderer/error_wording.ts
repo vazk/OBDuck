@@ -117,7 +117,7 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     },
     NEEDS_STORAGE: {
         title: "This Hub has no log storage yet",
-        advice: "Logging needs storage, which this Hub build does not have (it arrives with step 8). Nothing was started, stopped or marked."
+        advice: "The Hub logs only once it has storage, which this Hub build does not have. Nothing was started, stopped or marked. In MVP the Console records the log: use Record in the live view (D-095)."
     },
     REQUEST_ID_CONFLICT: {
         title: "The Hub holds a different command under this request ID",
@@ -128,6 +128,26 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         title: "The Hub did not answer the command",
         advice: "The same bytes went out more than once without an answer, so it may or may not have run. " +
             "Every command sets a state, so sending it again is safe; read the status to see what the Hub holds."
+    },
+    NO_LIVE_VIEW: {
+        title: "There is no live view to record",
+        advice: "A recording is of a running live view of the Hub or a Bridge. Start the live view, wait until it is live, then record."
+    },
+    RECORDING_ACTIVE: {
+        title: "A recording is running",
+        advice: "One recording at a time per project. Stop it first; a running recording is exported once it is stopped."
+    },
+    RECORDING_NOT_FOUND: {
+        title: "That recording is not there",
+        advice: "It has stopped already, or its file is gone from the project's recordings folder. Refresh the list."
+    },
+    RECORDING_INVALID: {
+        title: "The Console cannot read that recording",
+        advice: "Its header is missing or not this format, or its dictionary text does not match the hash it names, so nothing in it is decoded. The file was not changed."
+    },
+    RECORDING_STORAGE: {
+        title: "The recording's file could not be written or read",
+        advice: "Check the disk has room and the project folder is writable. A recording stopped by a storage error keeps what was flushed before it."
     },
     INTERNAL: {
         title: "Something failed inside the Console",

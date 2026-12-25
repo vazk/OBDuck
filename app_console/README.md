@@ -13,8 +13,9 @@ CAN-mode, or poller changes. MVP sends those operations directly over product US
 relay end-to-end Console/A command envelopes through B.
 
 **MVP scope** is a focused project, provisioning and live-view tool delivered first in step 6
-of [`../rollout/MVP-PLAN.md`](../rollout/MVP-PLAN.md). Step 7 adds Hub command/status UX and
-step 8 adds log control and retrieval. Use SavvyCAN and python-can for generic reverse
+of [`../rollout/MVP-PLAN.md`](../rollout/MVP-PLAN.md). Step 7 adds Hub command/status UX. In
+step 8 the Console records the log, because the MVP Hub has no log storage (D-095); the Hub's
+own log waits until it has storage. Use SavvyCAN and python-can for generic reverse
 engineering; do not clone them.
 
 TypeScript implements the Console side of the direct product USB protocol and must pass G2's
@@ -50,7 +51,10 @@ store's health, attached serial devices):
   the smallest `max_age_ms` its members declare, and shows no data once that passes; after
   500 ms with no event at all, nothing shows a value; a reconnect forgets every value. The Hub
   pane reads the Hub's status and sends the MVP commands, each with its in-flight, done or
-  refused state.
+  refused state. Record, Stop recording and Add marker record the live view to the project's
+  `recordings/` folder (see [Recordings](#recordings)), showing the recording's state, duration,
+  event count and both drop counts, and why it stopped when the operator did not stop it; the
+  list of the project's recordings exports each to CSV.
 - **Display Studio.** Exact round and portrait AMOLED canvases, gauge/style/view editing,
   simulated states, local draft persistence, and editable JSON import/export. Installing a
   compiled display bundle on physical hardware remains a later phase; Save draft is local only.
@@ -71,9 +75,10 @@ from another host is never reclaimed automatically.
 
 | Path | What it is |
 |---|---|
-| `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `preload.ts` exposes the bridge |
+| `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `recorder.ts` is one recording of it; `preload.ts` exposes the bridge |
 | `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
-| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
+| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
+| `src/recording/` | The recording file (D-095): its format and reader (`recording_format.ts`), the writer that flushes at least once a second (`recording_writer.ts`), the files on disk, listing and export (`recording_files.ts`), and the CSV (`recording_csv.ts`) |
 | `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, independent of the window |
 | `src/provisioning/` | The project model (`project_store.ts`), the D-068 bundle builder, the provisioning transaction (`provision_session.ts`, `provision_flow.ts`), the serial `DeviceLink`, the telemetry printer, and the bench tool `provision_cli.ts` |
 | `src/protocol/` | The Console end of the MVP USB product protocol (gate G2), and step 7's `ExecuteCommand` client; see its README |
@@ -109,17 +114,63 @@ The renderer names a device by the opaque `device_handle` the last discovery ret
 the main process knows which port that is. The methods are `choose_directory`, the project
 methods (`project_create`, `project_open`, `project_migrate`, `project_close`, `project_get`,
 `project_add_gauge`, `project_add_bridge`, `project_replace_gauge`, `project_remove_device`),
-`devices_discover`, `device_provision`, `live_start` and `live_stop`. Provisioning reports
-progress lines as `provision_progress` events; the live view reports `live_state` and at most
-one `live_telemetry` event per flush interval, the latest, counting the ones it replaced, so
-backpressure stays visible. Two W0 channels, `list-usb-devices` and `secret-store-status`,
-remain beside the contract for the window's adapter checks.
+`devices_discover`, `device_provision`, `live_start`, `live_stop`, step 7's `hub_get_status` and
+`hub_execute_command`, and step 8's `recording_start`, `recording_stop`, `recording_mark`,
+`recording_list` and `recording_export`. Provisioning reports progress lines as
+`provision_progress` events; the live view reports `live_state` and at most one
+`live_telemetry` event per flush interval, the latest, counting the ones it replaced, so
+backpressure stays visible; a recording reports `recording_state` when it starts, takes a
+marker or stops, and about once a second while it runs. Two W0 channels, `list-usb-devices`
+and `secret-store-status`, remain beside the contract for the window's adapter checks.
 
 Provisioning over IPC runs the same `prepare_provision`/`run_provision` and `ProvisionSession`
 as the bench tool, so resume, confirm-by-Hello and D-085's spent transaction ID are one
 implementation. A pending transaction on the device that the record names is resumed; any other
 was left by a crash or a lost record, and is aborted and replaced without asking the operator
 (D-088).
+
+### Recordings
+
+The MVP Hub has no log storage, so the Console records the log (D-095). The operator starts a
+recording on a live view of the open project's Hub or a Bridge, once it is live; nothing a device
+sends starts, stops or marks one, so a Gauge cannot, and a live view of a Gauge is refused
+`WRONG_DEVICE_KIND`. One recording runs at a time per project. The main process taps the live
+view after its dictionary check and before the window's 50 ms coalescing, so the file holds every
+event the view received, not only the ones the window was shown. It is a record of what the
+Console received at the rate it subscribed, not a lossless capture: a dropped event is counted,
+never invented, and raw CAN is never in it.
+
+A recording is `recordings/<UTC start>-<6 hex>.obrec` in the project directory (for example
+`recordings/20261224T153012Z-a1b2c3.obrec`), created exclusively, 0600. It is newline-delimited
+JSON, one record per line, in this order:
+
+| Record | What it holds |
+|---|---|
+| `header` | `format` `obduck-console-recording`, `version` 1, the recording ID, the project's ID, name and revision, the Hub's stable ID, the Console ID and version, the source device (role, ID, record name, hardware, firmware), the Console's wall clock (UTC and epoch ms) and monotonic time at the start, the requested and granted rates, and the dictionary: its name, its SHA-256, and its full canonical text (invariant 11) |
+| `event` | `console_ms` (Console monotonic time since the start), the Hub's `sequence` and `hub_monotonic_us`, every group's age and staleness as the device reported them (a never-heard age is `null`), every signal's slot, name, group, value and validity (an invalid signal's value is `null`), the device's `dropped_since_last`, and `console_dropped_since_last`: events the Console received but could not queue for the disk since the last event record |
+| `marker` | The operator's label, with `console_ms` and the wall clock |
+| `link` | The live view lost its link (`reconnecting`) or subscribed again (`live`, with the granted rate): a gap, and a Hub that may have restarted, are written down |
+| `end` | The stop reason (`operator`, `storage_error`, `live_view_ended`, `project_closed`, `console_closed`), its words when it has them, and the totals |
+
+The header is fsynced before `recording_start` answers. After that the writer fsyncs whatever
+reached the file within a second of it, and again on stop, so a power cut on the laptop loses at
+most the last second. Its queue is bounded (4096 lines): an event that would overflow it is
+counted as the Console's drop, never the header, a marker or the end record. The first write or
+fsync that fails stops the recording as `storage_error`, keeping what reached the file before;
+the live view goes on. A live view that stops or fails ends its recording as `live_view_ended`,
+closing the project ends it as `project_closed`, and quitting the Console ends it as
+`console_closed`, waiting up to three seconds for its end record.
+
+The reader ignores a torn last line, and refuses (`RECORDING_INVALID`) a file whose header is
+missing, torn or of another format or version, whose dictionary text does not hash to the SHA-256
+it names, or with a bad line anywhere but the last. `recording_list` checks each header and reads
+the end record from the file's tail; a file with no end record was cut short. `recording_export`
+streams a stopped recording to `<recording ID>.csv` beside it, written under a temporary name and
+renamed whole: one row per record, the fixed columns `kind`, `console_ms`, `hub_monotonic_us`,
+`sequence`, `device_dropped_since_last`, `console_dropped_since_last` and `note`, then one column
+per active slot of the recording's own dictionary, named by signal. A cell holds a value only when
+the signal was valid, its group was not stale, had an age, and was within its group's max age;
+anything else is an empty cell.
 
 ## Commands
 
@@ -161,7 +212,11 @@ pseudo-terminal; the protocol module (see its README); Display Studio; and the m
 process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
 port: it checks that the preload lists exactly the contract's methods, that a malformed request
 is `INVALID_REQUEST`, the project, discovery, provisioning and live-view flows, and that no
-answer to the renderer carries one of the project's keys. The encryption backend is injected,
+answer to the renderer carries one of the project's keys. `recorder.test.ts` drives the
+recording handlers the same way against a simulated Bridge: every event the window coalesced is
+still in the file, and a recording ends with its live view, the project, the Console or a
+storage error, saying which. The recording file's writer is tested on an injected clock for its
+fsync cadence, and its reader for the header, a round trip, a torn tail and a forged dictionary. The encryption backend is injected,
 so the store's logic is tested against a fake and the real `safeStorage` never enters a unit
 test.
 

@@ -38,12 +38,14 @@ import {
     NotProductPortError,
     VersionMismatchError
 } from "../provisioning/provision_session";
+import { RECORDING_ID_PATTERN, RecordingFormatError } from "../recording/recording_format";
 import { SecretsFileFormatError } from "../secret_store/headless_file_secrets";
 import { MissingSecretError } from "../secret_store/project_secrets";
 import { ConsoleError } from "./console_service";
 import type { ConsoleService } from "./console_service";
 import { MAX_LOG_LABEL } from "./hub_commands";
 import { DictionaryMismatchError } from "./live_view";
+import { MAX_MARKER_LABEL } from "./recorder";
 
 class InvalidRequest extends Error {}
 
@@ -124,6 +126,15 @@ const hub_command_of = (raw: unknown): HubCommand => {
     }
 };
 
+/** A recording's ID names a file in the project, so it is held to its pattern: no path in it. */
+const recording_id_of = (fields: Fields): string => {
+    const value = string_of(fields, "recording_id", 64);
+    if (!RECORDING_ID_PATTERN.test(value)) {
+        throw new InvalidRequest("recording_id is not a recording's ID");
+    }
+    return value;
+};
+
 type Handler<M extends IpcMethod> = (service: ConsoleService, raw: unknown) => Promise<IpcResponse<M>>;
 
 /** One validator-and-call per method; the mapped type makes a missing method a compile error. */
@@ -178,7 +189,18 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
             device_handle: string_of(fields, "device_handle", 64),
             command: hub_command_of(fields["command"])
         });
-    }
+    },
+    recording_start: (service, raw) => service.start_recording(string_of(object_of(raw), "live_id", 64)),
+    recording_stop: (service, raw) => service.stop_recording(recording_id_of(object_of(raw))),
+    recording_mark: (service, raw) => {
+        const fields = object_of(raw);
+        return service.mark_recording(recording_id_of(fields), string_of(fields, "label", MAX_MARKER_LABEL));
+    },
+    recording_list: (service, raw) => {
+        object_of(raw);
+        return service.list_recordings();
+    },
+    recording_export: (service, raw) => service.export_recording(recording_id_of(object_of(raw)))
 };
 
 const error_of = (code: IpcErrorCode, error: Error): IpcError => ({ code, message: error.message, detail: null });
@@ -224,7 +246,8 @@ export const to_ipc_error = (error: unknown): IpcError => {
         [RecordConflictError, "RECORD_CONFLICT"],
         [MissingSecretError, "PROJECT_INVALID"],
         [SecretsFileFormatError, "PROJECT_INVALID"],
-        [DictionaryMismatchError, "NOT_IN_PROJECT"]
+        [DictionaryMismatchError, "NOT_IN_PROJECT"],
+        [RecordingFormatError, "RECORDING_INVALID"]
     ];
     for (const [type, code] of table) {
         if (error instanceof type) {

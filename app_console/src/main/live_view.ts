@@ -29,6 +29,10 @@
 //
 // A stop is final. Whatever a reconnect was doing when it came, it sends no SubscribeTelemetry
 // after it, says nothing after `stopped`, and a failure it then meets is not reported.
+//
+// A recording (D-095) taps the view: `set_tap` hands it every event as it arrives, after the
+// dictionary check and before the coalescing, so it holds every event the view received, not
+// only the ones the window was shown.
 
 import type { ConsoleEvent, LiveGroup, LiveState, LiveTelemetry } from "../ipc/console_ipc";
 import type { HelloResponse, SubscribeTelemetryResponse, TelemetryEvent } from "../protocol/messages";
@@ -122,9 +126,39 @@ export class LiveView {
     #coalesced = 0;
     #flush_timer: ReturnType<typeof setTimeout> | null = null;
     #reconnecting = false;
+    #phase: LiveState = "connecting";
+    #tap: ((event: TelemetryEvent) => void) | null = null;
 
     constructor(options: LiveViewOptions) {
         this.#options = options;
+    }
+
+    /** The state the view last reported. */
+    get phase(): LiveState {
+        return this.#phase;
+    }
+
+    /** The rate the device granted the last subscription, or null before one. */
+    get granted_hz(): number | null {
+        return this.#granted_hz;
+    }
+
+    get requested_hz(): number {
+        return this.#options.requested_hz;
+    }
+
+    /** The device's Hello on the view's connection, or null while it has none. */
+    get device(): HelloResponse | null {
+        return this.#options.session.device;
+    }
+
+    get labels(): DictionaryLabels {
+        return this.#options.labels;
+    }
+
+    /** Every event the view accepts, as it arrives and before coalescing; null removes it. */
+    set_tap(tap: ((event: TelemetryEvent) => void) | null): void {
+        this.#tap = tap;
     }
 
     #now_ms(): number {
@@ -251,6 +285,8 @@ export class LiveView {
             ));
             return;
         }
+        // Before the coalescing: a recording holds every event, not the window's latest.
+        this.#tap?.(event);
         if (this.#pending !== null) {
             this.#coalesced += 1;
         }
@@ -289,6 +325,10 @@ export class LiveView {
     }
 
     #state(state: LiveState, message: string | null): void {
+        this.#phase = state;
+        if (state === "stopped" || state === "failed") {
+            this.#tap = null;
+        }
         this.#options.emit({
             type: "live_state",
             live_id: this.#options.live_id,

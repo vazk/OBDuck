@@ -23,7 +23,8 @@ import type {
     IpcMethod,
     IpcMethodResult,
     IpcRequest,
-    ProjectSummary
+    ProjectSummary,
+    RecordingStatus
 } from "../ipc/console_ipc";
 import { ConsoleService } from "../main/console_service";
 import { register_console_ipc } from "../main/ipc_router";
@@ -151,7 +152,11 @@ const provisioned = (project: ProjectSummary, name: string) => ok({
 
 const started = async (script: Script, confirm: (question: string) => boolean = () => true) => {
     const questions: string[] = [];
-    const bridge = fake_bridge({ project_get: () => ok(summary([record("left", "gauge")])), ...script });
+    const bridge = fake_bridge({
+        project_get: () => ok(summary([record("left", "gauge")])),
+        recording_list: () => ok({ active: null, recordings: [] }),
+        ...script
+    });
     const controller = new ConsoleController({
         client: bridge.client,
         confirm: (question) => {
@@ -351,6 +356,127 @@ describe("the live view", () => {
         expect(await controller.start_live("usb-1", 10)).toBe(false);
         expect(controller.state.live?.phase).toBe("failed");
         expect(controller.state.notices[0]?.error).toMatchObject({ code: "NOT_IN_PROJECT" });
+    });
+});
+
+describe("recordings (D-095)", () => {
+    const dictionary = { name: "obduck/sigdict-canonical/v1", sha256_hex: "5a".repeat(32) };
+    const recording = (change: Partial<RecordingStatus> = {}): RecordingStatus => ({
+        recording_id: "20261224T153012Z-a1b2c3",
+        live_id: "live-9",
+        file_name: "20261224T153012Z-a1b2c3.obrec",
+        source: { role: "hub", device_id_hex: HUB_ID, record_name: "hub" },
+        state: "recording",
+        started_wall_utc: "2026-12-24T15:30:12.000Z",
+        duration_ms: 0,
+        events: 0,
+        device_dropped: 0,
+        console_dropped: 0,
+        markers: 0,
+        bytes_written: 2700,
+        stop_reason: null,
+        message: null,
+        ...change
+    });
+
+    it("records only a live view that is live, marks it, says why it stopped, and exports it", async () => {
+        let emit: (event: ConsoleEvent) => void = () => undefined;
+        let listed: RecordingStatus | null = null;
+        const { bridge, controller } = await started({
+            devices_discover: () => ok([attached("usb-1", "hub", { relation: "this_project", record_name: "hub" })]),
+            live_start: () => {
+                emit({ type: "live_state", live_id: "live-9", state: "live", message: null, dictionary, granted_hz: 20 });
+                return ok({ live_id: "live-9" });
+            },
+            recording_start: () => ok(recording()),
+            recording_mark: (request) => ok(recording({ markers: 1, events: 40, duration_ms: 2000 + request.label.length })),
+            recording_list: () => ok({ active: listed, recordings: [] }),
+            recording_export: (request) => ok({
+                recording_id: request.recording_id,
+                csv_path: `/projects/sti/recordings/${request.recording_id}.csv`,
+                rows: 42,
+                columns: 30,
+                torn_tail: false,
+                ended: true
+            })
+        });
+        emit = bridge.emit;
+
+        // No live view yet: refused here, before any call.
+        expect(await controller.start_recording()).toBe(false);
+        expect(controller.state.notices[0]?.error?.code).toBe("NO_LIVE_VIEW");
+        expect(methods(bridge)).not.toContain("recording_start");
+
+        await controller.discover();
+        await controller.start_live("usb-1", 20);
+        expect(await controller.start_recording()).toBe(true);
+        expect(bridge.calls.find((call) => call.method === "recording_start")?.request).toEqual({ live_id: "live-9" });
+        expect(controller.state.recording.current).toMatchObject({ state: "recording", recording_id: "20261224T153012Z-a1b2c3" });
+        // One at a time.
+        expect(await controller.start_recording()).toBe(false);
+        expect(methods(bridge).filter((method) => method === "recording_start")).toHaveLength(1);
+
+        expect(await controller.mark_recording("   ")).toBe(false);
+        expect(await controller.mark_recording("x".repeat(201))).toBe(false);
+        expect(await controller.mark_recording("  launch  ")).toBe(true);
+        expect(bridge.calls.find((call) => call.method === "recording_mark")?.request).toEqual({
+            recording_id: "20261224T153012Z-a1b2c3", label: "launch"
+        });
+        expect(controller.state.recording.current).toMatchObject({ markers: 1, events: 40 });
+
+        bridge.emit({ type: "recording_state", recording: recording({ events: 60, duration_ms: 3000 }) });
+        expect(controller.state.recording.current?.events).toBe(60);
+
+        // The live view ended it: the operator is told why, and the list is read again.
+        const list_calls = methods(bridge).filter((method) => method === "recording_list").length;
+        bridge.emit({ type: "recording_state", recording: recording({ state: "stopped", stop_reason: "live_view_ended", events: 61 }) });
+        expect(controller.state.recording.current?.state).toBe("stopped");
+        expect(controller.state.notices[0]).toMatchObject({ tone: "warn", title: "The recording stopped: its live view ended" });
+        expect(controller.state.notices[0]?.text).toContain("holds 61 events");
+        await new Promise((done) => setTimeout(done, 0));
+        expect(methods(bridge).filter((method) => method === "recording_list").length).toBe(list_calls + 1);
+        // Its last tick, arriving late, does not bring it back.
+        bridge.emit({ type: "recording_state", recording: recording({ events: 60 }) });
+        expect(controller.state.recording.current?.state).toBe("stopped");
+
+        expect(await controller.export_recording("20261224T153012Z-a1b2c3")).toBe(true);
+        expect(controller.state.notices[0]).toMatchObject({ tone: "success" });
+        expect(controller.state.notices[0]?.text).toContain("42 rows, 30 columns, to /projects/sti/recordings/20261224T153012Z-a1b2c3.csv");
+        expect(controller.state.recording.last_export?.rows).toBe(42);
+
+        // A storage error is an error notice; a reloaded window learns of a running recording.
+        listed = recording({ recording_id: "20261224T160000Z-ffffff" });
+        expect(await controller.refresh_recordings()).toBe(true);
+        expect(controller.state.recording.current?.recording_id).toBe("20261224T160000Z-ffffff");
+        bridge.emit({ type: "recording_state", recording: recording({ recording_id: "20261224T160000Z-ffffff", state: "stopped", stop_reason: "storage_error", message: "the recording could not be written: ENOSPC" }) });
+        expect(controller.state.notices[0]).toMatchObject({ tone: "error", title: "The recording stopped: the file could not be written" });
+        expect(controller.state.notices[0]?.text).toContain("ENOSPC");
+    });
+
+    it("shows the main process's refusal, and forgets the recordings of a closed project", async () => {
+        let emit: (event: ConsoleEvent) => void = () => undefined;
+        const { bridge, controller } = await started({
+            devices_discover: () => ok([attached("usb-1", "bridge", { relation: "this_project", record_name: "bridge-1" })]),
+            live_start: () => {
+                emit({ type: "live_state", live_id: "live-9", state: "live", message: null, dictionary, granted_hz: 20 });
+                return ok({ live_id: "live-9" });
+            },
+            recording_start: () => fail("RECORDING_STORAGE", "the recording's file could not be created: EACCES"),
+            recording_list: () => ok({ active: null, recordings: [] }),
+            project_close: () => ok(null)
+        });
+        emit = bridge.emit;
+        await controller.discover();
+        await controller.start_live("usb-1", 20);
+        expect(await controller.start_recording()).toBe(false);
+        expect(controller.state.notices[0]?.error).toMatchObject({ code: "RECORDING_STORAGE", message: "the recording's file could not be created: EACCES" });
+        expect(controller.state.recording.current).toBeNull();
+        expect(controller.state.recording.in_flight).toBeNull();
+
+        bridge.emit({ type: "recording_state", recording: recording() });
+        expect(controller.state.recording.current).not.toBeNull();
+        await controller.close_project();
+        expect(controller.state.recording).toEqual({ current: null, recordings: [], in_flight: null, last_export: null });
     });
 });
 

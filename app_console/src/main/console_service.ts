@@ -28,8 +28,16 @@
 // detail `NONE` reads the status again and says whether the Hub restarted or holds another
 // revision, the log commands' `WRONG_STATE` says the Hub has no log storage, and
 // `REQUEST_ID_CONFLICT` is never taken for success. Nothing branches on `human_detail`.
+//
+// Step 8's recordings (D-095): the MVP Hub has no log storage, so the Console records the log.
+// The operator starts a recording on a running live view of the Hub or a Bridge; it taps the
+// view before the window's coalescing (`recorder.ts`) and writes to the project's
+// `recordings/` directory. One at a time per project. It stops when the operator stops it, when
+// its storage fails, when its live view ends, when the project closes, or when the Console
+// quits; each stop writes the reason. Nothing a device sends starts, stops or marks one.
 
 import { randomBytes } from "node:crypto";
+import { basename } from "node:path";
 
 import type {
     DeviceHello,
@@ -45,6 +53,7 @@ import type {
     IpcErrorCode,
     IpcErrorDetail,
     LiveStartRequest,
+    LiveState,
     ProjectMigrateResponse,
     ProjectSummary,
     ProtocolCompatibility,
@@ -52,6 +61,10 @@ import type {
     ProvisionRequest,
     ProvisionResponse,
     ConsoleEvent,
+    RecordingExportResponse,
+    RecordingListResponse,
+    RecordingStatus,
+    RecordingSummary,
     TelemetryPlan
 } from "../ipc/console_ipc";
 import { wildcard_boot_nonce } from "../protocol/commands";
@@ -70,6 +83,12 @@ import {
 import type { DeviceLink, SessionOptions } from "../provisioning/provision_session";
 import { read_dictionary_labels } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
+import { export_recording_csv, list_recording_files, open_recording_file, recording_path_of } from "../recording/recording_files";
+import type { RecordingFileSummary } from "../recording/recording_files";
+import { RecordingFormatError } from "../recording/recording_format";
+import type { RecordingSourceRole, RecordingStopReason } from "../recording/recording_format";
+import { system_recording_clock } from "../recording/recording_writer";
+import type { RecordingClock, RecordingFile } from "../recording/recording_writer";
 import type { SecretStore } from "../secret_store/secret_store";
 import { select_probe_candidates } from "../serial/port_discovery";
 import type { SerialPortDescriptor, UsbDeviceGroup } from "../serial/serial_types";
@@ -90,6 +109,7 @@ import {
 } from "./hub_commands";
 import { provisioned_hub_roster } from "./hub_roster";
 import { LiveView } from "./live_view";
+import { Recording } from "./recorder";
 
 /** Espressif's USB vendor ID: the Hub's TinyUSB device and the Gauge's USB-Serial-JTAG. */
 export const ESPRESSIF_VENDOR_ID = "303a";
@@ -125,6 +145,18 @@ export interface ConsoleServiceDependencies {
     probe_options: Partial<SessionOptions>;
     live_flush_interval_ms: number;
     live_reconnect_delay_ms: number;
+    /** The recorder's clock, file and cadence; the real ones unless a test gives its own. */
+    recording?: Partial<RecordingDependencies>;
+}
+
+export interface RecordingDependencies {
+    clock: RecordingClock;
+    open_file: (path: string) => Promise<RecordingFile>;
+    /** Written into every header beside the device's firmware. */
+    console_version: string;
+    sync_interval_ms: number;
+    progress_interval_ms: number;
+    max_queued_lines: number;
 }
 
 interface HandleEntry {
@@ -200,6 +232,39 @@ const refusal_of = (answer: ExecuteCommandResponse): Refused | null => {
     return null;
 };
 
+/** The view stopped or failed. A function, so each call reads the phase afresh. */
+const view_ended = (view: LiveView): boolean => view.phase === "stopped" || view.phase === "failed";
+
+/** A recording file as the window lists it. */
+const recording_summary_of = (file: RecordingFileSummary, running_id: string | null): RecordingSummary => {
+    const header = file.header;
+    const end = file.end;
+    return {
+        recording_id: file.recording_id,
+        file_name: basename(file.path),
+        bytes: file.bytes,
+        recording_now: file.recording_id === running_id,
+        problem: file.problem,
+        started_wall_utc: header?.started.wall_utc ?? null,
+        source: header === null
+            ? null
+            : { role: header.source.role, device_id_hex: header.source.device_id_hex, record_name: header.source.record_name },
+        project_revision: header?.project.revision ?? null,
+        dictionary: header === null ? null : { name: header.dictionary.name, sha256_hex: header.dictionary.sha256_hex },
+        granted_hz: header?.granted_hz ?? null,
+        end: end === null
+            ? null
+            : {
+                reason: end.reason,
+                duration_ms: Math.round(end.console_ms),
+                events: end.events,
+                device_dropped: end.device_dropped,
+                console_dropped: end.console_dropped,
+                markers: end.markers
+            }
+    };
+};
+
 export class ConsoleService {
     readonly #deps: ConsoleServiceDependencies;
     #store: ProjectStore | null = null;
@@ -215,6 +280,12 @@ export class ConsoleService {
     #live = new Map<string, { view: LiveView; open_path: string }>();
     #plan: TelemetryPlan | null = null;
     #next_handle = 1;
+    /** The canonical text `#labels` was read from: what a recording's header carries. */
+    #dictionary_text: Uint8Array | null = null;
+    /** The project's one recording, while it runs (D-095). */
+    #recording: Recording | null = null;
+    /** A `recording_start` is creating its file. */
+    #recording_starting = false;
 
     constructor(deps: ConsoleServiceDependencies) {
         this.#deps = deps;
@@ -275,6 +346,8 @@ export class ConsoleService {
     }
 
     async close_project(): Promise<null> {
+        // Before its live view stops, so the recording says why it ended.
+        await this.#end_recording("project_closed", null);
         for (const live_id of Array.from(this.#live.keys())) {
             await this.stop_live(live_id);
         }
@@ -430,7 +503,12 @@ export class ConsoleService {
             session,
             labels,
             requested_hz: request.requested_hz,
-            emit: this.#deps.emit,
+            emit: (event) => {
+                this.#deps.emit(event);
+                if (event.type === "live_state") {
+                    this.#live_state_changed(live_id, event.state, event.granted_hz, event.message);
+                }
+            },
             check_device: async (checked) => {
                 const device = checked.device;
                 if (device === null || hex_of(device.project_id) !== store.document.project_id_hex ||
@@ -462,7 +540,196 @@ export class ConsoleService {
         }
         this.#live.delete(live_id);
         await live.view.stop();
+        // The view's `stopped` has begun the recording's stop; this waits for its end record.
+        if (this.#recording?.live_id === live_id) {
+            await this.#end_recording("live_view_ended", null);
+        }
         return null;
+    }
+
+    // --- recordings (MVP step 8, D-095) --------------------------------------------------------
+
+    /** Starts recording a running live view of the Hub or a Bridge. Only the operator asks. */
+    async start_recording(live_id: string): Promise<RecordingStatus> {
+        const store = this.#require_store();
+        const live = this.#live.get(live_id);
+        if (live === undefined || view_ended(live.view)) {
+            throw new ConsoleError("NO_LIVE_VIEW", `no live view ${live_id} is running; start one first`);
+        }
+        if (this.#recording !== null || this.#recording_starting) {
+            throw new ConsoleError(
+                "RECORDING_ACTIVE",
+                this.#recording === null
+                    ? "a recording is starting; one at a time per project"
+                    : `recording ${this.#recording.recording_id} is running; one at a time per project`
+            );
+        }
+        const device = live.view.device;
+        if (live.view.phase !== "live" || device === null) {
+            throw new ConsoleError("NO_LIVE_VIEW", `live view ${live_id} is ${live.view.phase}; record once it is live`);
+        }
+        let role: RecordingSourceRole;
+        if (device.device_kind === DEVICE_ROLE.HUB) {
+            role = "hub";
+        } else if (device.device_kind === DEVICE_ROLE.BRIDGE) {
+            role = "bridge";
+        } else {
+            throw new ConsoleError("WRONG_DEVICE_KIND", "a recording is of the Hub or a Bridge, and this live view is of neither");
+        }
+        const labels = live.view.labels;
+        const dictionary_text = this.#dictionary_text;
+        if (dictionary_text === null || this.#labels !== labels) {
+            throw new ConsoleError("INTERNAL", "the dictionary the live view proved is not the one the Console holds");
+        }
+        const options = this.#deps.recording ?? {};
+        const device_id_hex = hex_of(device.device_id);
+        this.#recording_starting = true;
+        let recording: Recording;
+        try {
+            recording = await Recording.start({
+                project_directory: store.directory,
+                project: { project_id_hex: store.document.project_id_hex, name: store.document.name, revision: store.revision },
+                hub_device_id_hex: store.document.hub_device_id_hex,
+                console_id_hex: store.document.console_id_hex,
+                console_version: options.console_version ?? "unknown",
+                live_id,
+                source: {
+                    role,
+                    device_id_hex,
+                    record_name: store.device_by_id(device_id_hex)?.name ?? null,
+                    hardware: device.hardware_revision,
+                    firmware: device.firmware_version
+                },
+                requested_hz: live.view.requested_hz,
+                granted_hz: live.view.granted_hz,
+                dictionary_text,
+                labels,
+                clock: options.clock ?? system_recording_clock,
+                open_file: options.open_file ?? open_recording_file,
+                ...(options.sync_interval_ms === undefined ? {} : { sync_interval_ms: options.sync_interval_ms }),
+                ...(options.progress_interval_ms === undefined ? {} : { progress_interval_ms: options.progress_interval_ms }),
+                ...(options.max_queued_lines === undefined ? {} : { max_queued_lines: options.max_queued_lines }),
+                on_state: (status) => {
+                    this.#recording_state_changed(status);
+                }
+            }, (started) => {
+                this.#recording = started;
+                live.view.set_tap((event) => {
+                    started.receive(event);
+                });
+            });
+        } catch (error: unknown) {
+            throw new ConsoleError("RECORDING_STORAGE", `the recording's file could not be created: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            this.#recording_starting = false;
+        }
+        const stopping = recording.stopping;
+        if (stopping !== null) {
+            const status = await stopping;
+            if (status.stop_reason === "storage_error") {
+                throw new ConsoleError("RECORDING_STORAGE", status.message ?? "the recording's header could not be written");
+            }
+            return status;
+        }
+        // The view may have ended, or the project closed, while the header was written.
+        if (this.#store !== store) {
+            return recording.stop("project_closed", null);
+        }
+        if (!this.#live.has(live_id) || view_ended(live.view)) {
+            return recording.stop("live_view_ended", null);
+        }
+        return recording.status();
+    }
+
+    async stop_recording(recording_id: string): Promise<RecordingStatus> {
+        const recording = this.#running_recording(recording_id);
+        return recording.stop("operator", null);
+    }
+
+    async mark_recording(recording_id: string, label: string): Promise<RecordingStatus> {
+        return Promise.resolve(this.#running_recording(recording_id).mark(label));
+    }
+
+    async list_recordings(): Promise<RecordingListResponse> {
+        const store = this.#require_store();
+        let files: RecordingFileSummary[];
+        try {
+            files = await list_recording_files(store.directory);
+        } catch (error: unknown) {
+            throw new ConsoleError("RECORDING_STORAGE", `the project's recordings could not be listed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        const active = this.#recording?.running === true ? this.#recording.status() : null;
+        return {
+            active,
+            recordings: files.map((file) => recording_summary_of(file, active?.recording_id ?? null))
+        };
+    }
+
+    async export_recording(recording_id: string): Promise<RecordingExportResponse> {
+        const store = this.#require_store();
+        if (this.#recording?.recording_id === recording_id) {
+            throw new ConsoleError("RECORDING_ACTIVE", `recording ${recording_id} is still running; stop it, then export it`);
+        }
+        const path = recording_path_of(store.directory, recording_id);
+        try {
+            const exported = await export_recording_csv(path);
+            return { recording_id, ...exported };
+        } catch (error: unknown) {
+            if (error instanceof RecordingFormatError) {
+                throw error;
+            }
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                throw new ConsoleError("RECORDING_NOT_FOUND", `the project has no recording ${recording_id}`);
+            }
+            throw new ConsoleError("RECORDING_STORAGE", `recording ${recording_id} could not be exported: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    /** Whether a recording is running: the Console waits for its end record before quitting. */
+    get recording_running(): boolean {
+        return this.#recording?.running === true;
+    }
+
+    /** For the Console quitting: ends the recording with its reason, flushed and closed. */
+    async stop_recording_for_quit(): Promise<void> {
+        await this.#end_recording("console_closed", null);
+    }
+
+    #running_recording(recording_id: string): Recording {
+        const recording = this.#recording;
+        if (recording === null || !recording.running || recording.recording_id !== recording_id) {
+            throw new ConsoleError("RECORDING_NOT_FOUND", `no recording ${recording_id} is running`);
+        }
+        return recording;
+    }
+
+    async #end_recording(reason: RecordingStopReason, message: string | null): Promise<RecordingStatus | null> {
+        const recording = this.#recording;
+        if (recording === null) {
+            return null;
+        }
+        return recording.stop(reason, message);
+    }
+
+    #recording_state_changed(status: RecordingStatus): void {
+        if (status.state === "stopped" && this.#recording?.recording_id === status.recording_id) {
+            this.#recording = null;
+            this.#live.get(status.live_id)?.view.set_tap(null);
+        }
+        this.#deps.emit({ type: "recording_state", recording: status });
+    }
+
+    /** The recording follows its live view: a gap is written as one, and its end ends it. */
+    #live_state_changed(live_id: string, state: LiveState, granted_hz: number | null, message: string | null): void {
+        const recording = this.#recording;
+        if (recording === null || recording.live_id !== live_id) {
+            return;
+        }
+        if (state === "reconnecting" || state === "live") {
+            recording.link(state, granted_hz, message);
+        } else if (state === "stopped" || state === "failed") {
+            void recording.stop("live_view_ended", state === "failed" ? message : null);
+        }
     }
 
     // --- Hub commands (MVP step 7) -------------------------------------------------------------
@@ -744,7 +1011,9 @@ export class ConsoleService {
 
     async #dictionary_labels(): Promise<DictionaryLabels> {
         if (this.#labels === null) {
-            this.#labels = read_dictionary_labels(await this.#deps.load_dictionary());
+            const text = await this.#deps.load_dictionary();
+            this.#labels = read_dictionary_labels(text);
+            this.#dictionary_text = text;
         }
         return this.#labels;
     }

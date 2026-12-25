@@ -21,12 +21,14 @@
 
 import type { SecretStoreStatus } from "../main/ipc_channels";
 import type { DeviceRoleName } from "../provisioning/project_store";
+import type { RecordingStopReason } from "../recording/recording_format";
 import type { SecretStoreKind } from "../secret_store/project_secrets";
 import type { UsbDeviceGroup } from "../serial/serial_types";
 
 // Type-only re-exports: erased from both bundles, so no Node module reaches the renderer.
 export type { SecretStoreStatus } from "../main/ipc_channels";
 export type { DeviceRoleName } from "../provisioning/project_store";
+export type { RecordingStopReason } from "../recording/recording_format";
 export type { SecretStoreKind } from "../secret_store/project_secrets";
 
 export const IPC_CHANNEL_PREFIX = "obduck:";
@@ -89,6 +91,18 @@ export type IpcErrorCode =
     /** No answer came after every retry of the same bytes. The command may or may not have
      * run; each sets a state, so sending it again is safe. */
     | "COMMAND_UNANSWERED"
+    /** No live view by that ID is running, so there is nothing to record. */
+    | "NO_LIVE_VIEW"
+    /** One recording at a time per project, and one is running (or the recording is still
+     * running, so it cannot be exported yet). */
+    | "RECORDING_ACTIVE"
+    /** No recording by that ID: none running for stop and mark, no file for export. */
+    | "RECORDING_NOT_FOUND"
+    /** The file is not a recording this Console reads: no header, another format, or a
+     * dictionary whose text does not hash to the SHA-256 its header names. */
+    | "RECORDING_INVALID"
+    /** The recording's file could not be created, read or written. */
+    | "RECORDING_STORAGE"
     | "INTERNAL";
 
 export type IpcErrorDetail =
@@ -384,6 +398,95 @@ export interface HubCommandResponse {
     hub_status: HubStatus | null;
 }
 
+// --- recordings (MVP step 8, D-095) ------------------------------------------------------------
+
+/** One recording's progress, as the main process last reported it. */
+export interface RecordingStatus {
+    recording_id: string;
+    /** The live view it records. */
+    live_id: string;
+    file_name: string;
+    source: { role: "hub" | "bridge"; device_id_hex: string; record_name: string | null };
+    state: "recording" | "stopped";
+    started_wall_utc: string;
+    /** On the main process's monotonic clock, from the start to now or to the stop. */
+    duration_ms: number;
+    /** Event records queued for the file: every event the live view received, less `console_dropped`. */
+    events: number;
+    /** The device's `dropped_since_last`, summed over the recorded events. */
+    device_dropped: number;
+    /** Events the live view received that the Console could not write (its queue was full). */
+    console_dropped: number;
+    markers: number;
+    bytes_written: number;
+    /** Set once stopped. */
+    stop_reason: RecordingStopReason | null;
+    /** Why, when the stop had a reason worth words (a storage error, a failed live view). */
+    message: string | null;
+}
+
+/** A recording file in the project, from its header and, when it has one, its end record. */
+export interface RecordingSummary {
+    recording_id: string;
+    file_name: string;
+    bytes: number;
+    /** The recording that is running now. */
+    recording_now: boolean;
+    /** Null when the header was read and its dictionary proven; otherwise why not. */
+    problem: string | null;
+    started_wall_utc: string | null;
+    source: { role: "hub" | "bridge"; device_id_hex: string; record_name: string | null } | null;
+    project_revision: number | null;
+    dictionary: { name: string; sha256_hex: string } | null;
+    granted_hz: number | null;
+    /** Null when the file has no end record: it is running, or it was cut short. */
+    end: {
+        reason: RecordingStopReason;
+        duration_ms: number;
+        events: number;
+        device_dropped: number;
+        console_dropped: number;
+        markers: number;
+    } | null;
+}
+
+export interface RecordingStartRequest {
+    live_id: string;
+}
+
+export interface RecordingStopRequest {
+    recording_id: string;
+}
+
+export interface RecordingMarkRequest {
+    recording_id: string;
+    /** The operator's words, 1 to 200 characters. */
+    label: string;
+}
+
+export interface RecordingListResponse {
+    active: RecordingStatus | null;
+    /** Newest first. */
+    recordings: RecordingSummary[];
+}
+
+export interface RecordingExportRequest {
+    recording_id: string;
+}
+
+export interface RecordingExportResponse {
+    recording_id: string;
+    /** Beside the recording, the same name with `.csv`. */
+    csv_path: string;
+    /** Data rows, one per record after the header. */
+    rows: number;
+    columns: number;
+    /** The last line was torn by a cut and was left out. */
+    torn_tail: boolean;
+    /** The recording has its end record. */
+    ended: boolean;
+}
+
 /** Every method: its request, its answer, and the error codes it may return. */
 export interface IpcMethods {
     choose_directory: { request: ChooseDirectoryRequest; response: string | null; errors: "INVALID_REQUEST" | "INTERNAL" };
@@ -513,6 +616,43 @@ export interface IpcMethods {
             | "COMMAND_UNANSWERED"
             | "INTERNAL";
     };
+    /** Starts recording every event a running live view of the Hub or a Bridge receives, to a
+     * file in the project's directory. Only the operator starts one; one at a time. */
+    recording_start: {
+        request: RecordingStartRequest;
+        response: RecordingStatus;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "NO_LIVE_VIEW"
+            | "RECORDING_ACTIVE"
+            | "WRONG_DEVICE_KIND"
+            | "RECORDING_STORAGE"
+            | "INTERNAL";
+    };
+    /** Stops the running recording: writes its end record and flushes it to disk. */
+    recording_stop: { request: RecordingStopRequest; response: RecordingStatus; errors: "INVALID_REQUEST" | "RECORDING_NOT_FOUND" | "INTERNAL" };
+    /** Adds the operator's marker to the running recording. */
+    recording_mark: { request: RecordingMarkRequest; response: RecordingStatus; errors: "INVALID_REQUEST" | "RECORDING_NOT_FOUND" | "INTERNAL" };
+    /** The running recording, and every recording file in the project with its header summary. */
+    recording_list: {
+        request: EmptyRequest;
+        response: RecordingListResponse;
+        errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORDING_STORAGE" | "INTERNAL";
+    };
+    /** Writes a recording as CSV beside it: one column per signal, no data as an empty cell. */
+    recording_export: {
+        request: RecordingExportRequest;
+        response: RecordingExportResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "RECORDING_ACTIVE"
+            | "RECORDING_NOT_FOUND"
+            | "RECORDING_INVALID"
+            | "RECORDING_STORAGE"
+            | "INTERNAL";
+    };
 }
 
 export type IpcMethod = keyof IpcMethods;
@@ -540,7 +680,12 @@ export const IPC_METHODS = [
     "live_start",
     "live_stop",
     "hub_get_status",
-    "hub_execute_command"
+    "hub_execute_command",
+    "recording_start",
+    "recording_stop",
+    "recording_mark",
+    "recording_list",
+    "recording_export"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof IPC_METHODS)[number]>;
@@ -597,7 +742,9 @@ export type ConsoleEvent =
           dictionary: { name: string; sha256_hex: string };
           granted_hz: number | null;
       }
-    | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry };
+    | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry }
+    /** A recording started, stopped, took a marker, or ticked: about once a second while running. */
+    | { type: "recording_state"; recording: RecordingStatus };
 
 // --- the preload bridge ----------------------------------------------------------------------
 

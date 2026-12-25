@@ -341,7 +341,7 @@ export const hub_display = (state: HubPanelState, context: HubContext): HubDispl
         },
         plan: status?.telemetry_plan ?? null,
         log_note: state.log_storage === "absent"
-            ? "This Hub answered that it has no log storage, so it refuses every log command until a build with storage (step 8)."
+            ? "This Hub answered that it has no log storage, so it refuses every log command. In MVP the Console records the log: use Record in the live view (D-095)."
             : "Log commands need log storage on the Hub. A Hub build without it refuses them, and the Console says so.",
         lines
     };

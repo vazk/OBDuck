@@ -22,6 +22,9 @@
 //     and `live` while starting), so they are held until the answer names the view.
 //   - Hub commands go one at a time, only to a Hub of the latest discovery, and each shows its
 //     in-flight, done or refused state (`hub_model.ts`). A refusal is never shown as done.
+//   - A recording (D-095) starts only on the running live view, when it is live, one at a time;
+//     one recording request goes at a time; a recording that stops for any reason but the
+//     operator says why in a notice (`recording_model.ts`).
 
 import type {
     ConsoleBridge,
@@ -34,7 +37,8 @@ import type {
     IpcMethod,
     IpcMethodResult,
     IpcRequest,
-    ProjectSummary
+    ProjectSummary,
+    RecordingStatus
 } from "../ipc/console_ipc";
 import { describe_device } from "./device_view";
 import { describe_ipc_error, rejected_call_error } from "./error_wording";
@@ -44,6 +48,8 @@ import type { HubPanelState } from "./hub_model";
 import { apply_live_event, begin_live, is_live_active } from "./live_model";
 import type { LiveViewState } from "./live_model";
 import { describe_project_change, display_name, hub_blocked_reason } from "./provision_wizard";
+import { initial_recording_state, is_recording, MAX_MARKER_LENGTH, recording_reported, STOP_REASON_WORDS } from "./recording_model";
+import type { RecordingPanelState, RecordingRequest } from "./recording_model";
 import type { ProjectChange, ProjectChangeKind } from "./provision_wizard";
 
 export type ConsoleClient = Pick<ConsoleBridge, "api" | "on_event">;
@@ -83,6 +89,7 @@ export interface ConsoleState {
     last_change: ProjectChange | null;
     live: LiveViewState | null;
     hub: HubPanelState;
+    recording: RecordingPanelState;
     notices: Notice[];
 }
 
@@ -112,6 +119,7 @@ export const initial_console_state = (): ConsoleState => ({
     last_change: null,
     live: null,
     hub: initial_hub_state(),
+    recording: initial_recording_state(),
     notices: []
 });
 
@@ -158,6 +166,10 @@ export class ConsoleController {
         const result = await this.#call("project_get", {});
         if (result.ok) {
             this.#set({ project: result.value });
+            if (result.value !== null) {
+                // A recording may be running from before the window was reloaded.
+                await this.refresh_recordings();
+            }
         } else {
             this.#error(result.error);
         }
@@ -450,10 +462,113 @@ export class ConsoleController {
         return true;
     }
 
+    // --- recordings (MVP step 8, D-095) --------------------------------------------------------
+
+    /** Records the running live view: every event it receives, written in the main process. */
+    async start_recording(): Promise<boolean> {
+        const live = this.#state.live;
+        if (this.#state.project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        if (is_recording(this.#state.recording)) {
+            this.#notice("warn", "A recording is running", "One at a time. Stop it before starting another.");
+            return false;
+        }
+        if (live === null || live.live_id === null || live.phase !== "live") {
+            this.#error(local_error("NO_LIVE_VIEW", "start a live view of the Hub or a Bridge, and record once it is live"));
+            return false;
+        }
+        const live_id = live.live_id;
+        return this.#recording_request("start", async () => {
+            const result = await this.#call("recording_start", { live_id });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#recording_status(result.value);
+            await this.#list_recordings();
+            return true;
+        });
+    }
+
+    async stop_recording(): Promise<boolean> {
+        const current = this.#state.recording.current;
+        if (current === null || current.state !== "recording") {
+            return false;
+        }
+        return this.#recording_request("stop", async () => {
+            const result = await this.#call("recording_stop", { recording_id: current.recording_id });
+            if (!result.ok) {
+                this.#error(result.error);
+                // It may have stopped on its own meanwhile; the list says what is on disk.
+                await this.#list_recordings();
+                return false;
+            }
+            this.#recording_status(result.value);
+            await this.#list_recordings();
+            return true;
+        });
+    }
+
+    async mark_recording(label: string): Promise<boolean> {
+        const current = this.#state.recording.current;
+        if (current === null || current.state !== "recording") {
+            this.#notice("warn", "No recording is running", "A marker goes into the running recording; start one first.");
+            return false;
+        }
+        const trimmed = label.trim();
+        if (trimmed.length === 0 || trimmed.length > MAX_MARKER_LENGTH) {
+            this.#notice("warn", "Write the marker", `A marker is 1 to ${String(MAX_MARKER_LENGTH)} characters.`);
+            return false;
+        }
+        return this.#recording_request("mark", async () => {
+            const result = await this.#call("recording_mark", { recording_id: current.recording_id, label: trimmed });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#recording_status(result.value);
+            return true;
+        });
+    }
+
+    async refresh_recordings(): Promise<boolean> {
+        if (this.#state.project === null) {
+            return false;
+        }
+        return this.#recording_request("list", () => this.#list_recordings());
+    }
+
+    async export_recording(recording_id: string): Promise<boolean> {
+        if (this.#state.project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        return this.#recording_request("export", async () => {
+            const result = await this.#call("recording_export", { recording_id });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            const exported = result.value;
+            this.#set({ recording: { ...this.#state.recording, last_export: exported } });
+            this.#notice("success", `Exported ${recording_id}`,
+                `${String(exported.rows)} rows, ${String(exported.columns)} columns, to ${exported.csv_path}.` +
+                    (exported.ended ? "" : " The recording has no end record: it was cut short.") +
+                    (exported.torn_tail ? " Its torn last line was left out." : ""));
+            return true;
+        });
+    }
+
     /** One main-process event. Public so a test can deliver one directly. */
     handle_event(event: ConsoleEvent): void {
         if (event.type === "provision_progress") {
             this.#progress(event.device_handle, event.line);
+            return;
+        }
+        if (event.type === "recording_state") {
+            this.#recording_status(event.recording);
             return;
         }
         const live = this.#state.live;
@@ -476,6 +591,58 @@ export class ConsoleController {
     }
 
     // --- internals -----------------------------------------------------------------------------
+
+    async #recording_request(request: RecordingRequest, work: () => Promise<boolean>): Promise<boolean> {
+        if (this.#state.recording.in_flight !== null) {
+            this.#notice("warn", "Wait for the recording's last request", "One recording request at a time.");
+            return false;
+        }
+        this.#set({ recording: { ...this.#state.recording, in_flight: request } });
+        try {
+            return await work();
+        } finally {
+            this.#set({ recording: { ...this.#state.recording, in_flight: null } });
+        }
+    }
+
+    async #list_recordings(): Promise<boolean> {
+        const result = await this.#call("recording_list", {});
+        if (!result.ok) {
+            this.#error(result.error);
+            return false;
+        }
+        let recording: RecordingPanelState = { ...this.#state.recording, recordings: result.value.recordings };
+        if (result.value.active !== null) {
+            recording = recording_reported(recording, result.value.active);
+        }
+        this.#set({ recording });
+        return true;
+    }
+
+    /** A report on a recording: an answer or a `recording_state`. A stop the operator did not
+     * ask for is told in a notice, and the list is read again so it shows the finished file. */
+    #recording_status(status: RecordingStatus): void {
+        const before = this.#state.recording;
+        const next = recording_reported(before, status);
+        if (next === before) {
+            return;
+        }
+        this.#set({ recording: next });
+        const newly_stopped = status.state === "stopped" && before.current?.state === "recording" &&
+            before.current.recording_id === status.recording_id;
+        if (!newly_stopped) {
+            return;
+        }
+        if (status.stop_reason !== null && status.stop_reason !== "operator") {
+            const words = STOP_REASON_WORDS[status.stop_reason];
+            this.#notice(status.stop_reason === "storage_error" ? "error" : "warn", `The recording ${words}`,
+                `${status.file_name} holds ${String(status.events)} event${status.events === 1 ? "" : "s"}.` +
+                    (status.message === null ? "" : ` ${status.message}`));
+        }
+        if (this.#state.recording.in_flight === null && this.#state.project !== null) {
+            void this.refresh_recordings();
+        }
+    }
 
     async #call<M extends IpcMethod>(method: M, request: IpcRequest<M>): Promise<IpcMethodResult<M>> {
         try {
@@ -564,8 +731,12 @@ export class ConsoleController {
             last_change: null,
             provisioning: null,
             hub: initial_hub_state(),
+            recording: initial_recording_state(),
             discovery: { ...this.#state.discovery, devices: [] }
         });
+        if (project !== null) {
+            void this.refresh_recordings();
+        }
     }
 
     #progress(device_handle: string, line: string): void {

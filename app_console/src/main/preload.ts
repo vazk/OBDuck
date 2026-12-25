@@ -40,7 +40,12 @@ const METHODS = [
     "live_start",
     "live_stop",
     "hub_get_status",
-    "hub_execute_command"
+    "hub_execute_command",
+    "recording_start",
+    "recording_stop",
+    "recording_mark",
+    "recording_list",
+    "recording_export"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof METHODS)[number]>;

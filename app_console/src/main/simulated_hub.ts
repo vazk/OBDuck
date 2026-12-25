@@ -292,7 +292,7 @@ export class SimulatedHub implements DeviceLink {
                 this.#deliver(answer(STATUS_CODE.WRONG_STATE, DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD, "NO_LOG_STORAGE"));
                 return;
             default:
-                // As the firmware before step 8: no storage, so no log to start, stop or mark.
+                // As the MVP firmware: no storage, so no log to start, stop or mark (D-095).
                 response = answer(STATUS_CODE.WRONG_STATE, DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD, "NO_LOG_STORAGE");
                 break;
         }

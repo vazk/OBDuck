@@ -167,7 +167,7 @@ export const refusal_words = (kind: HubCommandKind, status: number, detail_code:
             }
             if (detail_code === DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD) {
                 return is_log_command(kind)
-                    ? `This Hub build has no log storage, so it refuses ${what}. Logging needs storage, which arrives with step 8. ${NOTHING_APPLIED}`
+                    ? `This Hub build has no log storage, so it refuses ${what}. In MVP the Console records the log instead (D-095). ${NOTHING_APPLIED}`
                     : `This Hub build does not implement ${what}. ${NOTHING_APPLIED}`;
             }
             if (detail_code === DETAIL_CODE.HELLO_REQUIRED) {

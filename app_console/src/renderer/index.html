@@ -165,6 +165,34 @@
                         <button id="live_discover_button" class="button quiet" type="button">Scan</button>
                     </div>
                     <p id="live_device_note" class="pane-note"></p>
+
+                    <div class="recording-block" aria-labelledby="recording_heading">
+                        <h3 id="recording_heading" class="subheading">Recording</h3>
+                        <p class="pane-note">The Hub has no log storage yet, so the Console records: every event this live view receives, to the project's recordings folder.</p>
+                        <div class="live-status-head">
+                            <span id="recording_phase" class="phase-badge tone-neutral" role="status">Not recording</span>
+                        </div>
+                        <p id="recording_explanation" class="pane-note"></p>
+                        <dl class="project-facts recording-facts">
+                            <dt>Duration</dt><dd id="recording_duration">—</dd>
+                            <dt>Counts</dt><dd id="recording_counts">—</dd>
+                            <dt>File</dt><dd id="recording_file">—</dd>
+                        </dl>
+                        <div class="live-actions">
+                            <button id="recording_start_button" class="button primary" type="button">Record</button>
+                            <button id="recording_stop_button" class="button quiet" type="button">Stop recording</button>
+                        </div>
+                        <p id="recording_blocked" class="pane-note"></p>
+                        <div class="input-with-button recording-marker">
+                            <input id="recording_marker_label" type="text" maxlength="200" autocomplete="off" placeholder="Marker, e.g. launch in 2nd" aria-label="Marker label" />
+                            <button id="recording_mark_button" class="button quiet" type="button">Add marker</button>
+                        </div>
+                        <div class="recording-list-head">
+                            <h3 class="subheading">Recordings</h3>
+                            <button id="recordings_refresh_button" class="button quiet compact-button" type="button">Refresh</button>
+                        </div>
+                        <ul id="recording_list" class="recording-list" aria-live="polite"></ul>
+                    </div>
                 </section>
 
                 <section class="live-main" aria-label="Live values">
