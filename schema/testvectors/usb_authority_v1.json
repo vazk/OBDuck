@@ -1,6 +1,6 @@
 {
   "spec": "OBDuck MVP Console USB dispatcher authority v1",
-  "source": "docs/17-mvp-usb-protocol.md Local-only safety surfaces; D-047; D-048",
+  "source": "docs/17-mvp-usb-protocol.md Local-only safety surfaces; D-047; D-048; D-094 (the object transfer and IdentifyGauge)",
   "note": "`types` is the frozen registry with the properties a dispatcher enforces. `served_by` names the device kinds that serve a type: every kind serves a type that is not `hub_only`, the Hub serves every type, and the receive-only Bridge also serves the telemetry subscription from the Hub's radio broadcast (D-069, D-090). `checks` are dispatcher outcomes: firmware runs them against its real dispatcher, and the Console runs them against the client guard that refuses to emit a local-USB-only type on a transport that is not local. Neither endpoint may carry its own copy of this table.",
   "status_codes": {
     "OK": 0,
@@ -41,7 +41,10 @@
     "INVALID_IDENTIFIER": 21,
     "UNKNOWN_MESSAGE_TYPE": 22,
     "BUNDLE_CONTENT_INVALID": 23,
-    "CONFIGURATION_STORE_FAILED": 24
+    "CONFIGURATION_STORE_FAILED": 24,
+    "OBJECT_TYPE_UNSUPPORTED": 25,
+    "NOT_PROVISIONED": 26,
+    "DISPLAY_UNAVAILABLE": 27
   },
   "types": [
     {
@@ -174,7 +177,7 @@
     {
       "message_type": 35,
       "name": "IdentifyGauge",
-      "local_usb_only": false,
+      "local_usb_only": true,
       "mutates_hub_state": false,
       "hub_only": false,
       "implemented_in_g2": false,
@@ -271,6 +274,54 @@
       "served_by": [
         "hub"
       ]
+    },
+    {
+      "message_type": 96,
+      "name": "BeginObjectTransfer",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 97,
+      "name": "WriteObjectChunk",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 98,
+      "name": "GetObjectTransferStatus",
+      "local_usb_only": true,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 99,
+      "name": "CommitObjectTransfer",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 100,
+      "name": "AbortObjectTransfer",
+      "local_usb_only": true,
+      "mutates_hub_state": true,
+      "hub_only": false,
+      "implemented_in_g2": false
+    },
+    {
+      "message_type": 101,
+      "name": "GetObjectStatus",
+      "local_usb_only": true,
+      "mutates_hub_state": false,
+      "hub_only": false,
+      "implemented_in_g2": false
     }
   ],
   "checks": [
@@ -411,6 +462,91 @@
         "state_changed": false
       },
       "note": "ListLogs is in the frozen registry and closes in step 8. A receiver never treats a type it cannot execute as a success."
+    },
+    {
+      "name": "identify_gauge_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 35,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "begin_object_transfer_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 96,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      },
+      "note": "D-094: the object transfer and IdentifyGauge are local-USB-only, as provisioning is. MVP's authority is physical possession of the USB port, and V1's radio delivery is its own path."
+    },
+    {
+      "name": "write_object_chunk_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 97,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "get_object_transfer_status_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 98,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "commit_object_transfer_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 99,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "abort_object_transfer_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 100,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
+    },
+    {
+      "name": "get_object_status_refused_on_radio_dispatcher",
+      "origin": "radio",
+      "peer_role": "console",
+      "transport_authenticated": true,
+      "message_type": 101,
+      "expect": {
+        "status": 4,
+        "detail_code": 1,
+        "state_changed": false
+      }
     }
   ]
 }
