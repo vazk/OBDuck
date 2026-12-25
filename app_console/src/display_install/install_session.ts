@@ -28,9 +28,11 @@
 // Console's protocol code.
 //
 // However many retries each loop allows, the session gives up once the Gauge has answered nothing
-// for `give_up_after_ms` (a minute by default), so a Gauge that never comes back holds the port
-// for about that long, not for the product of the nested retry counts. A commit it never
-// confirms within that limit is reported unconfirmed, never installed.
+// for `give_up_after_ms` (a minute by default, counted on the monotonic clock, so a wall-clock
+// step does not end or prolong it), so a Gauge that never comes back holds the port for about
+// that long, not for the product of the nested retry counts. Once the commit has been sent, giving
+// up is `committed_unconfirmed`, never a failure: whether its answer came back or was lost, the
+// Gauge may have activated the bundle, and only its own status can say.
 //
 // Cancel is the `signal` option. Once it aborts, the session stops at its next await, whatever it
 // was waiting for, and throws `InstallCancelledError`: it never sends another request, opens the
@@ -150,10 +152,12 @@ export type InstallOutcome =
       }
     | { kind: "already_installed"; status: GetObjectStatusResponse }
     | {
-          /** The commit was answered, and the device did not come back to say what is active.
-           * The caller asks again later; nothing here is evidence of success. */
+          /** The commit was sent, and the device did not come back to say what is active: the
+           * Gauge may have activated the bundle. The caller asks again later; nothing here is
+           * evidence of success, or of failure. */
           kind: "committed_unconfirmed";
-          commit: CommitObjectTransferResponse;
+          /** The commit's answer, or null when it was lost. */
+          commit: CommitObjectTransferResponse | null;
           reason: string;
       };
 
@@ -211,8 +215,9 @@ export class DisplayInstallSession {
     } | null = null;
     #probe_bytes: number[] | null = null;
     #connected = false;
-    /** When the Gauge last answered, or the session began: what `give_up_after_ms` counts from. */
-    #last_heard_ms = Date.now();
+    /** When the Gauge last answered, or the session began, on the monotonic clock: what
+     * `give_up_after_ms` counts from. */
+    #last_heard_ms = performance.now();
 
     constructor(link: DeviceLink, options: Partial<InstallSessionOptions> = {}) {
         this.#link = link;
@@ -237,7 +242,7 @@ export class DisplayInstallSession {
             return;
         }
         for (const arrival of this.#client.consume(chunk)) {
-            this.#last_heard_ms = Date.now();
+            this.#last_heard_ms = performance.now();
             if (arrival.kind === "response" && this.#waiter !== null && arrival.request_id === this.#waiter.request_id) {
                 const waiter = this.#waiter;
                 this.#waiter = null;
@@ -404,12 +409,12 @@ export class DisplayInstallSession {
     // --- the silence limit ----------------------------------------------------------------
 
     #silent_too_long(): boolean {
-        return Date.now() - this.#last_heard_ms > this.#options.give_up_after_ms;
+        return performance.now() - this.#last_heard_ms > this.#options.give_up_after_ms;
     }
 
     #silence_error(): LinkLostError {
         return new LinkLostError(
-            `the Gauge has not answered for ${String(Math.round((Date.now() - this.#last_heard_ms) / 1000))} s; giving up`
+            `the Gauge has not answered for ${String(Math.round((performance.now() - this.#last_heard_ms) / 1000))} s; giving up`
         );
     }
 
@@ -682,7 +687,7 @@ export class DisplayInstallSession {
 
     /** The whole install, reconnecting across cable bumps and the restart it causes. */
     async install(plan: InstallPlan): Promise<InstallOutcome> {
-        this.#last_heard_ms = Date.now();
+        this.#last_heard_ms = performance.now();
         let reconnects = 0;
         let resumed = false;
         let preflight_done = false;
@@ -734,11 +739,16 @@ export class DisplayInstallSession {
                     throw error;
                 }
                 reconnects += 1;
-                if (this.#silent_too_long()) {
-                    throw this.#silence_error();
-                }
-                if (reconnects > this.#options.reconnect_attempts) {
-                    throw error;
+                const gave_up = this.#silent_too_long()
+                    ? this.#silence_error()
+                    : reconnects > this.#options.reconnect_attempts ? error : null;
+                if (gave_up !== null) {
+                    if (commit_sent) {
+                        // The commit went out and nothing since says what the Gauge did with it:
+                        // it may have activated the bundle, so this is never "not installed".
+                        return { kind: "committed_unconfirmed", commit: null, reason: gave_up.message };
+                    }
+                    throw gave_up;
                 }
                 this.#options.report(`link lost (${error.message}); reconnecting`);
                 await this.close();

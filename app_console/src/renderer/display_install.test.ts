@@ -32,7 +32,8 @@ import type {
 } from "../ipc/console_ipc";
 import { ConsoleService } from "../main/console_service";
 import { register_console_ipc } from "../main/ipc_router";
-import { SimulatedGauge } from "../main/simulated_gauge";
+import { SilentAfterCommitLink, SimulatedGauge } from "../main/simulated_gauge";
+import type { DeviceLink } from "../provisioning/provision_session";
 import { SecretStore } from "../secret_store/secret_store";
 import type { EncryptionBackend } from "../secret_store/secret_store";
 import type { UsbDeviceGroup } from "../serial/serial_types";
@@ -449,42 +450,53 @@ const group_of = (key: string, path: string): UsbDeviceGroup => ({
     ports: [{ path, open_path: path, vendor_id: "303a", product_id: "1001", serial_number: key, manufacturer: "Espressif", location_id: null, pnp_id: null, usb_interface_number: null }]
 });
 
+/** The controller over the real main process (the IPC router, `ConsoleService`, the project
+ * store, provisioning, the shipped install session) and one attached `SimulatedGauge`, reached
+ * through `link_of` each time the main process opens its port. */
+const real_console = async (
+    gauge: SimulatedGauge,
+    link_of: () => DeviceLink = () => gauge
+): Promise<{ controller: ConsoleController; scratch: string }> => {
+    const scratch = await mkdtemp(join(tmpdir(), "obduck-studio-"));
+    scratch_directories.push(scratch);
+    const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
+    await secret_store.load();
+    const listeners = new Set<(event: ConsoleEvent) => void>();
+    const service = new ConsoleService({
+        secret_store,
+        secret_store_available: () => true,
+        list_usb_devices: () => Promise.resolve([group_of("gauge", "/dev/gauge")]),
+        make_link: link_of,
+        load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
+        choose_directory: () => Promise.resolve(null),
+        emit: (event) => {
+            for (const listener of listeners) {
+                listener(event);
+            }
+        },
+        session_options: { request_timeout_ms: 300, reconnect_attempts: 3, reconnect_delay_ms: 5, slcan_probe_ms: 2 },
+        command_attempts: 3,
+        probe_options: { request_timeout_ms: 100, reconnect_attempts: 1, reconnect_delay_ms: 1, slcan_probe_ms: 2 },
+        live_flush_interval_ms: 20,
+        live_reconnect_delay_ms: 10
+    });
+    const handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
+    register_console_ipc({ handle: (channel, listener) => handlers.set(channel, listener) }, service);
+    const api: Partial<Record<IpcMethod, unknown>> = {};
+    for (const method of IPC_METHODS) {
+        api[method] = (request: unknown) => handlers.get(ipc_channel_of(method))?.(null, request);
+    }
+    const controller = new ConsoleController({
+        client: { api: api as ConsoleApi, on_event: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } },
+        confirm: () => true
+    });
+    return { controller, scratch };
+};
+
 describe("against the real main process", () => {
     it("provisions a Gauge, compiles and installs a layout by its stable ID, reinstalls the previous one, and resumes after a cancel", async () => {
-        const scratch = await mkdtemp(join(tmpdir(), "obduck-studio-"));
-        scratch_directories.push(scratch);
-        const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
-        await secret_store.load();
         const gauge = new SimulatedGauge({ max_chunk_bytes: 48 });
-        const listeners = new Set<(event: ConsoleEvent) => void>();
-        const service = new ConsoleService({
-            secret_store,
-            secret_store_available: () => true,
-            list_usb_devices: () => Promise.resolve([group_of("gauge", "/dev/gauge")]),
-            make_link: () => gauge,
-            load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
-            choose_directory: () => Promise.resolve(null),
-            emit: (event) => {
-                for (const listener of listeners) {
-                    listener(event);
-                }
-            },
-            session_options: { request_timeout_ms: 300, reconnect_attempts: 3, reconnect_delay_ms: 5, slcan_probe_ms: 2 },
-            command_attempts: 3,
-            probe_options: { request_timeout_ms: 100, reconnect_attempts: 1, reconnect_delay_ms: 1, slcan_probe_ms: 2 },
-            live_flush_interval_ms: 20,
-            live_reconnect_delay_ms: 10
-        });
-        const handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
-        register_console_ipc({ handle: (channel, listener) => handlers.set(channel, listener) }, service);
-        const api: Partial<Record<IpcMethod, unknown>> = {};
-        for (const method of IPC_METHODS) {
-            api[method] = (request: unknown) => handlers.get(ipc_channel_of(method))?.(null, request);
-        }
-        const controller = new ConsoleController({
-            client: { api: api as ConsoleApi, on_event: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } },
-            confirm: () => true
-        });
+        const { controller, scratch } = await real_console(gauge);
         try {
             await controller.initialize();
             expect(await controller.create_project(join(scratch, "sti"), "STI", 6)).toBe(true);
@@ -539,6 +551,46 @@ describe("against the real main process", () => {
             expect(gauge.received.length).toBe(received_by_cancel);
             expect(await controller.install_display()).toBe(true);
             expect(controller.state.display.install).toMatchObject({ state: "installed", resumed: true });
+        } finally {
+            await controller.close_project();
+            controller.dispose();
+        }
+    });
+    it("says a commit whose answer was lost may have activated the layout, and never that it was not installed", async () => {
+        const gauge = new SimulatedGauge({ max_chunk_bytes: 48 });
+        // The Gauge acts on the commit and restarts, its answer is lost, and it does not come back.
+        let lose_commit_answer = false;
+        const { controller, scratch } = await real_console(gauge, () => lose_commit_answer ? new SilentAfterCommitLink(gauge, false) : gauge);
+        try {
+            await controller.initialize();
+            expect(await controller.create_project(join(scratch, "sti"), "STI", 6)).toBe(true);
+            expect(await controller.add_gauge("left")).toBe(true);
+            expect(await controller.discover()).toBe(true);
+            expect(await controller.provision(controller.state.discovery.devices[0]?.device_handle ?? "none", "gauge", "left")).toBe(true);
+            const gauge_id = controller.state.project?.devices.find((device) => device.name === "left")?.device_id_hex ?? "";
+            controller.choose_display_gauge(gauge_id);
+            expect(await controller.plan_display_install(document("LOST"))).toBe(true);
+            const planned = controller.state.display.plan?.sha256_hex;
+
+            lose_commit_answer = true;
+            gauge.replug_after_ms = null;
+            expect(await controller.install_display()).toBe(false);
+            expect(gauge.commits).toBe(1);
+            expect(controller.state.display.install?.state).toBe("unconfirmed");
+            const shown = install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices, operation: null });
+            expect(shown.progress).toMatchObject({
+                text: "The commit was sent, and the Gauge did not come back to confirm it: it may have activated Road. Read its status.",
+                tone: "warn"
+            });
+            expect(shown.progress.text).not.toMatch(/not installed|Resume/u);
+            const notice = controller.state.notices.find((entry) => entry.title === "Road is not confirmed");
+            expect(notice?.text).toMatch(/^the commit was sent and its answer was lost, .*It may have activated the layout: read its status\.$/u);
+
+            // The Gauge's own status, once it is back, says what it runs: the layout was activated.
+            lose_commit_answer = false;
+            gauge.plug();
+            expect(await controller.read_display_status()).toBe(true);
+            expect(controller.state.display.status?.active?.sha256_hex).toBe(planned);
         } finally {
             await controller.close_project();
             controller.dispose();

@@ -1,15 +1,16 @@
 // The install session's cancel: once its signal aborts, it stops at its next await and nothing
 // more reaches the Gauge. The Gauge is a `SimulatedGauge` used directly as the session's link,
-// with no `InstallLink` around it, so only the session's own hook can stop it.
+// with no `InstallLink` around it, so only the session's own hook can stop it. Also its silence
+// limit: counted on the monotonic clock, and after the commit went out, an unconfirmed commit.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SimulatedGauge } from "../main/simulated_gauge";
-import { OBJECT_TYPE } from "../protocol/usb_constants";
+import { SilentAfterCommitLink, SimulatedGauge } from "../main/simulated_gauge";
+import { MESSAGE_TYPE, OBJECT_TYPE } from "../protocol/usb_constants";
 import { sha256_of } from "./install_plan";
 import type { InstallPlan } from "./install_plan";
 import { LinkLostError } from "../provisioning/provision_session";
-import { DisplayInstallSession, InstallCancelledError } from "./install_session";
+import { DisplayInstallSession, InstallCancelledError, ObjectCommitRefusedError } from "./install_session";
 
 const HARDWARE = "waveshare-amoled-143";
 const DEVICE_ID = new Uint8Array(16).fill(0x1f);
@@ -67,6 +68,68 @@ describe("a Gauge that never comes back", () => {
         expect(took).toBeLessThan(1000);
         // What the Gauge staged stays staged for a later install to resume.
         expect(gauge.staging?.staged.length).toBe(64);
+    });
+});
+
+describe("a commit whose answer is lost, from a Gauge that stays silent", () => {
+    it("is unconfirmed, never a lost link, when the silence limit ends the session", async () => {
+        const gauge = provisioned_gauge();
+        const link = new SilentAfterCommitLink(gauge, false);
+        const session = new DisplayInstallSession(link, {
+            request_timeout_ms: 30, reconnect_attempts: 25, reconnect_delay_ms: 5, slcan_probe_ms: 1, give_up_after_ms: 150
+        });
+        const outcome = await session.install(plan_of(200)).catch((error: unknown) => error);
+        expect(link.commit_sent).toBe(true);
+        expect(outcome).toMatchObject({ kind: "committed_unconfirmed", commit: null });
+        expect((outcome as { reason: string }).reason).toMatch(/has not answered for/u);
+    });
+
+    it("is unconfirmed, never a lost link, when the reconnect limit ends the session", async () => {
+        const gauge = provisioned_gauge();
+        const link = new SilentAfterCommitLink(gauge, true);
+        const session = new DisplayInstallSession(link, {
+            request_timeout_ms: 30, reconnect_attempts: 3, reconnect_delay_ms: 1, slcan_probe_ms: 1, give_up_after_ms: 60_000
+        });
+        const outcome = await session.install(plan_of(200)).catch((error: unknown) => error);
+        expect(link.commit_sent).toBe(true);
+        expect(outcome).toMatchObject({ kind: "committed_unconfirmed", commit: null });
+        expect((outcome as { reason: string }).reason).toMatch(/could not open the port/u);
+    });
+
+    it("is still a lost link when the Gauge falls silent before the commit", async () => {
+        const gauge = provisioned_gauge();
+        gauge.pull_cable_after_chunks = 2;
+        gauge.replug_after_ms = null;
+        const session = new DisplayInstallSession(gauge, {
+            request_timeout_ms: 30, reconnect_attempts: 3, reconnect_delay_ms: 1, slcan_probe_ms: 1, give_up_after_ms: 60_000
+        });
+        expect(await session.install(plan_of(200)).catch((error: unknown) => error)).toBeInstanceOf(LinkLostError);
+    });
+});
+
+describe("the silence limit's clock", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("is monotonic: a wall clock that steps forward between readings does not end it", async () => {
+        const gauge = provisioned_gauge();
+        gauge.pull_cable_after_chunks = 2;
+        gauge.replug_after_ms = 20;
+        const session = new DisplayInstallSession(gauge, {
+            request_timeout_ms: 200, reconnect_attempts: 25, reconnect_delay_ms: 5, slcan_probe_ms: 1, give_up_after_ms: 60_000
+        });
+        // NTP, a sleep or the operator steps the wall clock: here two minutes forward between any
+        // two readings, so any silence measured on it is past the minute's limit.
+        const wall = Date.now.bind(Date);
+        let stepped = 0;
+        vi.spyOn(Date, "now").mockImplementation(() => wall() + (stepped += 120_000));
+        const outcome = await session.install(plan_of(200)).catch((error: unknown) => error);
+        // The cable pull is survived and the transfer resumed: the bytes need not decode, so the
+        // commit is refused, but the session got that far.
+        expect(outcome).not.toBeInstanceOf(LinkLostError);
+        expect(outcome).toBeInstanceOf(ObjectCommitRefusedError);
+        expect(gauge.received.filter((type) => type === MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER)).toHaveLength(1);
     });
 });
 

@@ -1072,7 +1072,10 @@ export class ConsoleService {
                 sha256_hex: bundle.sha256_hex,
                 resumed: false,
                 reconnects: 0,
-                message: `the Gauge accepted the commit and did not come back to confirm it: ${outcome.reason}. Read its status.`,
+                message: (outcome.commit === null
+                    ? "the commit was sent and its answer was lost, and the Gauge did not come back to confirm it"
+                    : "the Gauge accepted the commit and did not come back to confirm it") +
+                    `: ${outcome.reason}. It may have activated the layout: read its status.`,
                 status: null
             };
         }

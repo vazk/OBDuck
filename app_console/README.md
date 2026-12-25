@@ -169,11 +169,13 @@ not find is `DEVICE_NOT_ATTACHED`.
   `DEVICE_BUSY`, and they are refused while an install holds it. Before Begin the transfer's
   transaction ID is written to the project, so a pulled cable or a crash leaves a resumable record.
   The session reconnects by itself across cable bumps and the Gauge's restart, and declares success
-  only from the reconnecting Gauge's `GetObjectStatus`. It gives up (`LINK_LOST`) once the Gauge
-  has answered nothing for a minute, whatever retries each of its loops would still allow, so a
-  Gauge that never comes back holds the port for about that long; a commit it never confirms in
-  that time is reported unconfirmed. Install again then resumes from the Gauge's own staging under
-  the same transaction ID. After a refused commit the session reads `GetObjectTransferStatus`
+  only from the reconnecting Gauge's `GetObjectStatus`. It gives up once the Gauge has answered
+  nothing for a minute on the monotonic clock, whatever retries each of its loops would still
+  allow, so a Gauge that never comes back holds the port for about that long. Before the commit
+  goes out, giving up is `LINK_LOST`, and Install again resumes from the Gauge's own staging under
+  the same transaction ID. Once the commit has gone out, giving up is `committed_unconfirmed`,
+  whether the commit's answer came back or was lost: the window says the Gauge may have activated
+  the layout and reads its status, never that it was not installed. After a refused commit the session reads `GetObjectTransferStatus`
   (D-090): a transfer still staged is resumed by the next install, one the Gauge dropped is begun
   again. A refusal's detail code is read only with its status (D-090 part 1): a store failure is
   `INTERNAL_ERROR` with `CONFIGURATION_STORE_FAILED`, and the same detail under another status is

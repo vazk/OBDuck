@@ -626,8 +626,9 @@ export interface DisplayInstallRequest {
 
 export interface DisplayInstallResponse {
     /** installed: the reconnecting Gauge reports it active. already_installed: it was active, so
-     * nothing was sent. committed_unconfirmed: the commit was answered and the Gauge did not come
-     * back to say what it runs; read the status. */
+     * nothing was sent. committed_unconfirmed: the commit was sent (answered, or its answer lost)
+     * and the Gauge did not come back to say what it runs: it may have activated the layout; read
+     * the status. */
     outcome: "installed" | "already_installed" | "committed_unconfirmed";
     sha256_hex: string;
     resumed: boolean;

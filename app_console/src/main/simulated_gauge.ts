@@ -11,7 +11,8 @@
 //
 // Knobs let a test pull the cable after a chunk, stall the chunk answers, refuse the next commit,
 // fail the next slot write, spoil the newest slot so the next boot falls back, or build the Gauge
-// with firmware that has no object service at all.
+// with firmware that has no object service at all. `SilentAfterCommitLink` puts it behind a link
+// that loses the commit's answer and everything after it.
 //
 // Its refusals are docs/17 § "Refusal codes" as D-090 settles them, in the order the tables list:
 // a chunk with nothing staged is NOT_FOUND, a manifest of zero bytes MALFORMED_PAYLOAD, a commit
@@ -41,6 +42,7 @@ import {
 } from "../protocol/object_messages";
 import {
     DETAIL_CODE,
+    FLAG_REQUEST,
     FLAG_RESPONSE,
     MAX_IDENTIFY_DURATION_MS,
     MESSAGE_TYPE,
@@ -732,5 +734,60 @@ export class SimulatedGauge implements DeviceLink {
         this.slots[target] = { bytes: staging.staged, sha256: staging.sha256, sequence: this.#sequence, refused_detail: null };
         this.commits += 1;
         reply(staging.sha256, true, false);
+    }
+}
+
+/** A Gauge behind a link on which it falls silent once a CommitObjectTransfer request is written:
+ * the commit reaches it and is acted on, and nothing it sends from then on, on this connection or
+ * any later one, reaches the Console. The commit's answer is lost. With `pull_cable`, the cable is
+ * also pulled for good right after the commit, so the port cannot even be opened again. */
+export class SilentAfterCommitLink implements DeviceLink {
+    readonly #gauge: SimulatedGauge;
+    readonly #pull_cable: boolean;
+    #handlers: LinkHandlers = { data: () => undefined, lost: () => undefined };
+    #outbound = new RecordReader();
+    commit_sent = false;
+
+    constructor(gauge: SimulatedGauge, pull_cable: boolean) {
+        this.#gauge = gauge;
+        this.#pull_cable = pull_cable;
+        gauge.set_handlers({
+            data: (chunk) => {
+                if (!this.commit_sent) {
+                    this.#handlers.data(chunk);
+                }
+            },
+            lost: () => this.#handlers.lost()
+        });
+    }
+
+    set_handlers(handlers: LinkHandlers): void {
+        this.#handlers = handlers;
+    }
+
+    async open(): Promise<void> {
+        this.#outbound = new RecordReader();
+        await this.#gauge.open();
+    }
+
+    async write(bytes: Uint8Array): Promise<void> {
+        let commit = false;
+        for (const outcome of this.#outbound.push_chunk(bytes)) {
+            const header = outcome.validation.header;
+            if (outcome.status === "record" && header !== null && header.message_type === MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER &&
+                (header.flags & FLAG_REQUEST) !== 0) {
+                commit = true;
+                this.commit_sent = true;
+            }
+        }
+        await this.#gauge.write(bytes);
+        if (commit && this.#pull_cable) {
+            this.#gauge.replug_after_ms = null;
+            this.#gauge.pull_cable();
+        }
+    }
+
+    async close(): Promise<void> {
+        await this.#gauge.close();
     }
 }
