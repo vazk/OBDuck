@@ -18,9 +18,9 @@
 // boot() runs once, inside product_stack::start(), after the configuration loads and before the
 // product task exists, so no commit can run while the slots are read.
 //
-// A FACTORY Gauge, and a FAULTED one (D-087), hand boot() no configuration: no stable ID for a
-// bundle to name, so nothing is considered and nothing is chosen, and the application shows its
-// waiting screen. A provisioned Gauge with no acceptable bundle is told to show its built-in
+// A FACTORY Gauge, and a FAULTED one (D-087), have no configuration: boot(state, bundle, ...)
+// decides so, and hands the display no stable ID for a bundle to name, so nothing is considered
+// and nothing is chosen, and the application shows its waiting screen. A provisioned Gauge with no acceptable bundle is told to show its built-in
 // layout with a notice (Q8).
 //
 // MEMORY. Nothing here allocates. The workspace (about 34 KB), the parsed dictionary and the
@@ -31,6 +31,7 @@
 #include "obduck/gauge_ui/identify.hpp"
 #include "obduck/gauge_ui/layout.hpp"
 #include "obduck/object_store/flash_object_staging_store.hpp"
+#include "obduck/provisioning/bundle.hpp"
 #include "obduck/provisioning/config_store.hpp"
 #include "obduck/provisioning/staging_store.hpp"
 #include "obduck/usb_protocol/object_service.hpp"
@@ -77,6 +78,15 @@ public:
     // NUL terminated, and must outlive this object.
     void boot(const uint8_t* device_id, const char* hardware, const uint8_t* dictionary_text,
               std::size_t dictionary_length);
+
+    // The same, from what product_stack::start() loaded: the device's state and the decoded
+    // active bundle, or null. This is where FACTORY and FAULTED become "no configuration": the
+    // display is handed a stable ID and a dictionary only when a bundle is given, the state
+    // names a project and a 16-byte stable ID, and the configuration did not fail at this boot
+    // (D-087). A FAULTED device keeps its identities (D-086) and its decoded bundle may be
+    // whole, so the fault itself is what refuses it.
+    void boot(const usb_protocol::DeviceState& state, const provisioning::Bundle* active_bundle,
+              const char* hardware);
 
     // Step 5: the panel's obduck.display.DisplayProfile. Until it is set, every display bundle
     // and IdentifyGauge are refused DISPLAY_UNAVAILABLE. Callable from any task.

@@ -696,8 +696,8 @@ valid newest first, by sequence, under the format's boot rules, and uses the fir
 
 | State at boot | The Gauge | `boot_outcome` |
 |---|---|---|
-| `FACTORY` | considers no layout, renders nothing, and waits for provisioning | `NONE` |
-| `FAULTED` (D-087) | renders nothing | as selected |
+| `FACTORY` | considers no layout, renders nothing, and waits for provisioning; `built_in_layout` false | `NONE` |
+| `FAULTED` (D-087) | has no valid configuration, so considers no layout, even one stored, and renders nothing; `built_in_layout` false | `NONE` |
 | Nothing stored for this device | shows its built-in layout with a notice, `built_in_layout` | `NONE` |
 | The newest slot is acceptable | renders it from its default view | `ACTIVE` |
 | The newest slot was torn during its commit | uses the other, which the commit never replaced | `ACTIVE` |

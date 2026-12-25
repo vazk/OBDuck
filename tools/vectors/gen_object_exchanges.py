@@ -499,9 +499,11 @@ def begin_refusals():
 
 
 def factory_gauge():
-    s = Scenario("factory_gauge", 4, "A Gauge with no configuration takes no layout. It can "
+    s = Scenario("factory_gauge", 4, "A Gauge with no configuration takes no layout: its status "
+                 "is NONE without the built-in layout, which is a provisioned Gauge's. It can "
                  "still identify itself.", device={"provisioning_state": 1})
     s.hello()
+    s.object_status("status", outcome=NONE_OUTCOME, built_in=False)
     s.begin("begin", "T1", "X", "WRONG_STATE", "NOT_PROVISIONED")
     s.request("identify", "IdentifyGauge", {"duration_ms": 1000},
               response={"duration_ms": 1000})
@@ -510,8 +512,10 @@ def factory_gauge():
 
 def faulted_gauge():
     s = Scenario("faulted_gauge", 4, "A Gauge whose stored configuration failed at boot (D-087) "
-                 "takes no layout.", device={"provisioning_state": 4})
+                 "has no configuration: it considers no layout, its status is NONE without the "
+                 "built-in layout, and it takes none.", device={"provisioning_state": 4})
     s.hello()
+    s.object_status("status", outcome=NONE_OUTCOME, built_in=False)
     s.begin("begin", "T1", "X", "WRONG_STATE", "NOT_PROVISIONED")
     return s.done()
 

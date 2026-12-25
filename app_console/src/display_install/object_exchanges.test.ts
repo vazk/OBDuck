@@ -656,7 +656,8 @@ const INSTALL_RUNS: InstallRun[] = [
     },
     {
         scenario: "factory_gauge",
-        roles: { begin: "must_not_send" },
+        // The session refuses from Hello's provisioning state and need not ask the status.
+        roles: { status: "may_send", begin: "must_not_send" },
         complete: true,
         play: async (session) => {
             await expect_refused(session.install(plan_for("X", "T1")), "NOT_PROVISIONED");
@@ -665,7 +666,7 @@ const INSTALL_RUNS: InstallRun[] = [
     },
     {
         scenario: "faulted_gauge",
-        roles: { begin: "must_not_send" },
+        roles: { status: "may_send", begin: "must_not_send" },
         complete: true,
         play: async (session) => {
             await expect_refused(session.install(plan_for("X", "T1")), "NOT_PROVISIONED");

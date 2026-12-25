@@ -358,8 +358,12 @@ private:
 class FakeStatus : public ObjectStatusSource {
 public:
     FakeStatus(const Fixture& fixture, const DisplaySlots& display, const Selection& selection,
-               uint32_t panel)
-        : fixture_(fixture), display_(display), selection_(selection), panel_(panel) {}
+               uint32_t panel, bool provisioned)
+        : fixture_(fixture),
+          display_(display),
+          selection_(selection),
+          panel_(panel),
+          provisioned_(provisioned) {}
 
     bool accepts(uint32_t object_type) const override {
         return object_type == OBJECT_TYPE_DISPLAY_BUNDLE;
@@ -382,7 +386,9 @@ public:
         out.has_display = true;
         out.display_profile = panel_;
         out.dictionary_current = selection_.dictionary_current;
-        out.built_in_layout = selection_.active < 0;
+        // docs/17 § At boot: the built-in layout is a provisioned Gauge's. FACTORY and FAULTED
+        // render nothing.
+        out.built_in_layout = provisioned_ && selection_.active < 0;
     }
 
 private:
@@ -402,6 +408,7 @@ private:
     // what this one reports: the restart is what starts using it.
     Selection selection_;
     uint32_t panel_ = 0;
+    bool provisioned_ = false;
 };
 
 class FakeIdentify : public IdentifyTarget {
@@ -439,7 +446,7 @@ public:
           digest_(digest_buffer_.data(), digest_buffer_.size()),
           selection_(select_at_boot(fixture, display, device.provisioned())),
           activator_(fixture, display, selection_.active, device.panel),
-          status_(fixture, display, selection_, device.panel),
+          status_(fixture, display, selection_, device.panel, device.provisioned()),
           identify_(device.panel != DISPLAY_PROFILE_UNSPECIFIED) {
         staging_.boot();
 

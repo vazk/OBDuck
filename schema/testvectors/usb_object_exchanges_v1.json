@@ -2153,13 +2153,58 @@
     {
       "name": "factory_gauge",
       "item": 4,
-      "description": "A Gauge with no configuration takes no layout. It can still identify itself.",
+      "description": "A Gauge with no configuration takes no layout: its status is NONE without the built-in layout, which is a provisioned Gauge's. It can still identify itself.",
       "device": {
         "provisioning_state": 1
       },
       "steps": [
         {
           "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "status",
+          "message_type": 101,
+          "type_name": "GetObjectStatus",
+          "request_id": 3016313163,
+          "request": {
+            "message": "obduck.usb.GetObjectStatusRequest",
+            "protoc_text": "object_type: 3\n",
+            "payload_hex": "0803"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "supported_formats": [
+                1
+              ],
+              "max_encoded_bytes": 9414,
+              "active": null,
+              "previous": null,
+              "boot_outcome": 1,
+              "boot_detail": "",
+              "display": {
+                "display_profile": 2,
+                "dictionary_current": false,
+                "built_in_layout": false
+              },
+              "pending_transaction_id_hex": ""
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.GetObjectStatusResponse",
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c64938014a020802"
+          }
         },
         {
           "op": "request",
@@ -2226,13 +2271,58 @@
     {
       "name": "faulted_gauge",
       "item": 4,
-      "description": "A Gauge whose stored configuration failed at boot (D-087) takes no layout.",
+      "description": "A Gauge whose stored configuration failed at boot (D-087) has no configuration: it considers no layout, its status is NONE without the built-in layout, and it takes none.",
       "device": {
         "provisioning_state": 4
       },
       "steps": [
         {
           "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "status",
+          "message_type": 101,
+          "type_name": "GetObjectStatus",
+          "request_id": 1026333431,
+          "request": {
+            "message": "obduck.usb.GetObjectStatusRequest",
+            "protoc_text": "object_type: 3\n",
+            "payload_hex": "0803"
+          },
+          "expect": {
+            "status": 0,
+            "status_name": "OK",
+            "detail_code": 0,
+            "detail_name": "NONE",
+            "fields": {
+              "object_type": 3,
+              "supported_formats": [
+                1
+              ],
+              "max_encoded_bytes": 9414,
+              "active": null,
+              "previous": null,
+              "boot_outcome": 1,
+              "boot_detail": "",
+              "display": {
+                "display_profile": 2,
+                "dictionary_current": false,
+                "built_in_layout": false
+              },
+              "pending_transaction_id_hex": ""
+            },
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": null
+            }
+          },
+          "response": {
+            "message": "obduck.usb.GetObjectStatusResponse",
+            "protoc_text": "status { } object_type: 3 supported_formats: 1 max_encoded_bytes: 9414 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010120c64938014a020802"
+          }
         },
         {
           "op": "request",

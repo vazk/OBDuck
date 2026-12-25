@@ -402,6 +402,9 @@ class Gauge:
             bundle = display.decode("DisplayBundle", active)
             current = bundle["dictionary_sha256"].hex() == self.device["dictionary_sha256_hex"]
         pending = "" if self.staging is None else self.staging["tid"]
+        # docs/17 § At boot: FACTORY and FAULTED render nothing, NONE without the built-in
+        # layout, which only a configured Gauge with no acceptable bundle shows.
+        configured = self.device["provisioning_state"] in (PROVISIONED, PENDING)
         return self.ok({
             "object_type": DISPLAY_BUNDLE,
             "supported_formats": list(self.device["supported_formats"]),
@@ -411,7 +414,7 @@ class Gauge:
             "boot_outcome": self.outcome,
             "boot_detail": self.boot_detail,
             "display": {"display_profile": self.device["panel"], "dictionary_current": current,
-                        "built_in_layout": self.in_use is None},
+                        "built_in_layout": configured and self.in_use is None},
             "pending_transaction_id_hex": pending,
         })
 

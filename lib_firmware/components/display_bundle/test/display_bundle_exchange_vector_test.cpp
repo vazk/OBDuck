@@ -235,23 +235,13 @@ public:
           dictionary_(new obduck::gauge_ui::SignalDictionary()),
           layout_(new obduck::gauge_ui::DisplayLayout()),
           digest_buffer_(DISPLAY_DIGEST_BYTES, 0),
-          digest_(digest_buffer_.data(), digest_buffer_.size()) {
+          digest_(digest_buffer_.data(), digest_buffer_.size()),
+          bundle_(new obduck::provisioning::Bundle()) {
         GaugeDisplayMemory memory;
         memory.workspace = workspace_.get();
         memory.dictionary = dictionary_.get();
         memory.layout = layout_.get();
         display_.reset(new GaugeDisplay(flash.failing, flash.staging, memory, &clock_ms));
-        // product_stack hands the display a configuration only when it validated: never in
-        // FACTORY, and never in FAULTED, whose identities remain but whose dictionary failed.
-        const bool configured = device.provisioned();
-        display_->boot(configured ? fixture.device_id.data() : nullptr, fixture.hardware.c_str(),
-                       configured ? reinterpret_cast<const uint8_t*>(fixture.dictionary.data())
-                                  : nullptr,
-                       configured ? fixture.dictionary.size() : 0);
-        // app_main, once the panel identified. Panel 0 is a display that did not start.
-        if (device.panel != DISPLAY_PROFILE_UNSPECIFIED) {
-            display_->set_display_profile(device.panel);
-        }
 
         DeviceState state;
         state.kind = device.kind;
@@ -268,6 +258,21 @@ public:
             state.dictionary_sha256.assign(identity.data(), identity.size());
         }
         state.configuration_fault = device.provisioning_state == PROVISIONING_STATE_FAULTED;
+
+        // As product_stack::start() boots the display from the state and the decoded bundle.
+        // The bundle is whole in every state: GaugeDisplay decides that FACTORY and FAULTED are
+        // no configuration.
+        *bundle_ = obduck_provisioning_ProvisioningBundle_init_zero;
+        if (fixture.dictionary.size() <= sizeof(bundle_->signal_dictionary.bytes)) {
+            std::memcpy(bundle_->signal_dictionary.bytes, fixture.dictionary.data(),
+                        fixture.dictionary.size());
+            bundle_->signal_dictionary.size = static_cast<pb_size_t>(fixture.dictionary.size());
+        }
+        display_->boot(state, bundle_.get(), fixture.hardware.c_str());
+        // app_main, once the panel identified. Panel 0 is a display that did not start.
+        if (device.panel != DISPLAY_PROFILE_UNSPECIFIED) {
+            display_->set_display_profile(device.panel);
+        }
 
         DispatcherConfig config;
         config.origin = TransportOrigin::LOCAL_USB;
@@ -295,6 +300,7 @@ private:
     std::unique_ptr<obduck::gauge_ui::DisplayLayout> layout_;
     std::vector<uint8_t> digest_buffer_;
     obduck::provisioning::BufferedSha256Digest digest_;
+    std::unique_ptr<obduck::provisioning::Bundle> bundle_;
     std::unique_ptr<GaugeDisplay> display_;
     std::unique_ptr<Dispatcher> dispatcher_;
 };

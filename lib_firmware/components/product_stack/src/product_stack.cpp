@@ -188,12 +188,8 @@ GaugeDisplay* start_display(const Config& config, const usb_protocol::DeviceStat
     auto* gauge = new (object) GaugeDisplay(*slots, *flash, memory, &now_ms);
 
     // Steps 2 to 4. Only a configuration that validated names a stable ID and a dictionary;
-    // FACTORY and FAULTED consider no layout.
-    const bool configured = active_bundle != nullptr &&
-                            state.device_id.length() == display_bundle::DEVICE_ID_BYTES;
-    gauge->boot(configured ? state.device_id.data() : nullptr, config.hardware,
-                configured ? active_bundle->signal_dictionary.bytes : nullptr,
-                configured ? active_bundle->signal_dictionary.size : 0);
+    // FACTORY and FAULTED consider no layout. GaugeDisplay decides which, host-tested.
+    gauge->boot(state, active_bundle, config.hardware);
 
     const display_bundle::DisplayBundleStore& store = gauge->store();
     ESP_LOGI(TAG, "display bundles: boot outcome %u%s%s, %s",

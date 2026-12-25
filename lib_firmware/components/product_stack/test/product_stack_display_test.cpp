@@ -89,7 +89,8 @@ public:
           workspace_(new obduck::display_bundle::DisplayBundleWorkspace()),
           dictionary_(new obduck::gauge_ui::SignalDictionary()),
           layout_(new obduck::gauge_ui::DisplayLayout()),
-          digest_buffer_(digest_bytes, 0) {
+          digest_buffer_(digest_bytes, 0),
+          bundle_(new obduck::provisioning::Bundle()) {
         const JsonValue& device = ds::fixture().device("gauge_143_co5300");
         device_id_ = ds::hex_bytes(device.at("device_id_hex").as_string());
         hardware_ = device.at("hardware").as_string();
@@ -106,15 +107,6 @@ public:
         memory.layout = layout_.get();
         display_.reset(new GaugeDisplay(slots_, flash_, memory, &test_clock));
 
-        const std::string& text = dictionary != nullptr ? *dictionary : ds::fixture().canonical;
-        const bool configured = provisioning == Provisioning::PROVISIONED;
-        display_->boot(configured ? device_id_.data() : nullptr, hardware_.c_str(),
-                       configured ? reinterpret_cast<const uint8_t*>(text.data()) : nullptr,
-                       configured ? text.size() : 0);
-        if (panel != usb::DISPLAY_PROFILE_UNSPECIFIED) {
-            display_->set_display_profile(panel);
-        }
-
         usb::DeviceState state;
         state.kind = usb::DEVICE_ROLE_GAUGE;
         state.hardware_revision.assign(hardware_.c_str());
@@ -130,6 +122,18 @@ public:
             state.dictionary_sha256.assign(identity.data(), identity.size());
         }
         state.configuration_fault = provisioning == Provisioning::FAULTED;
+
+        // The decoded bundle is handed over in every state, whole: GaugeDisplay alone decides
+        // that FACTORY (no project) and FAULTED (the fault) are no configuration.
+        const std::string& text = dictionary != nullptr ? *dictionary : ds::fixture().canonical;
+        *bundle_ = obduck_provisioning_ProvisioningBundle_init_zero;
+        expect(text.size() <= sizeof(bundle_->signal_dictionary.bytes), "a dictionary that fits");
+        std::memcpy(bundle_->signal_dictionary.bytes, text.data(), text.size());
+        bundle_->signal_dictionary.size = static_cast<pb_size_t>(text.size());
+        display_->boot(state, bundle_.get(), hardware_.c_str());
+        if (panel != usb::DISPLAY_PROFILE_UNSPECIFIED) {
+            display_->set_display_profile(panel);
+        }
 
         digest_.reset(new obduck::provisioning::BufferedSha256Digest(digest_buffer_.data(),
                                                                      digest_buffer_.size()));
@@ -288,6 +292,8 @@ private:
     std::unique_ptr<obduck::gauge_ui::DisplayLayout> layout_;
     std::vector<uint8_t> digest_buffer_;
     std::unique_ptr<obduck::provisioning::BufferedSha256Digest> digest_;
+    // What product_stack::start() decoded from the active slot.
+    std::unique_ptr<obduck::provisioning::Bundle> bundle_;
     std::unique_ptr<GaugeDisplay> display_;
     std::unique_ptr<Dispatcher> dispatcher_;
     std::vector<uint8_t> device_id_;
@@ -345,10 +351,17 @@ OBDUCK_TEST(a_faulted_gauge_considers_no_layout_even_with_one_stored) {
     OBDUCK_CHECK_EQ(gauge.install(encode_case("encode", "minimal"), 0x11).status,
                     code(StatusCode::OK));
     // D-087: the stored configuration failed validation at this boot. Its identities remain,
-    // but product_stack hands the display no configuration, so nothing renders.
+    // and its decoded bundle is handed over whole, but GaugeDisplay takes no configuration
+    // from a FAULTED state, so nothing renders.
     gauge.reboot(Provisioning::FAULTED, CO5300);
+    OBDUCK_CHECK(!gauge.display().configured());
     OBDUCK_CHECK(gauge.display().installed_layout() == nullptr);
     OBDUCK_CHECK(!gauge.display().built_in_layout());
+    // docs/17 § At boot: NONE, not the stored bundle and not the built-in layout.
+    const usb::GetObjectStatusResponse status = gauge.object_status();
+    OBDUCK_CHECK_EQ(status.boot_outcome, usb::OBJECT_BOOT_OUTCOME_NONE);
+    OBDUCK_CHECK(!status.built_in_layout);
+    OBDUCK_CHECK(!status.active.present);
     const Answer begun = gauge.begin(encode_case("encode", "all_black_style"), 0x22);
     OBDUCK_CHECK_EQ(begun.detail, code(DetailCode::NOT_PROVISIONED));
 }

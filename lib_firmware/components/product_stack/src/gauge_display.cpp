@@ -41,6 +41,16 @@ void GaugeDisplay::boot(const uint8_t* device_id, const char* hardware,
     staging_.boot();
 }
 
+void GaugeDisplay::boot(const usb_protocol::DeviceState& state,
+                        const provisioning::Bundle* active_bundle, const char* hardware) {
+    const bool configured = active_bundle != nullptr && !state.configuration_fault &&
+                            !state.project_id.empty() &&
+                            state.device_id.length() == display_bundle::DEVICE_ID_BYTES;
+    boot(configured ? state.device_id.data() : nullptr, hardware,
+         configured ? active_bundle->signal_dictionary.bytes : nullptr,
+         configured ? active_bundle->signal_dictionary.size : 0);
+}
+
 usb_protocol::ObjectService GaugeDisplay::service() {
     usb_protocol::ObjectService service;
     service.staging = &staging_;
