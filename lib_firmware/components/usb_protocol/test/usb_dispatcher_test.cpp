@@ -2079,6 +2079,50 @@ OBDUCK_TEST(a_dispatcher_refusal_is_not_recorded_so_the_same_request_runs_after_
     OBDUCK_CHECK(fixture.dispatcher().staging_active());
 }
 
+OBDUCK_TEST(a_handler_refusal_is_recorded_so_the_same_request_replays_it_byte_for_byte) {
+    // The handler ran and refused: INCOMPLETE_BUNDLE is the commit's own answer, not a gate in
+    // front of it. Recorded, the same request ID and payload replay it even once the bundle is
+    // complete, where running the commit again would activate the configuration.
+    Fixture fixture;
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+    const std::vector<uint8_t> commit_payload = encode_commit(transaction, manifest, false);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 40,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             41, encode_chunk(transaction, 0, bundle.data(), 100), console_peer());
+    const Answer refused = exchange(fixture.dispatcher(),
+                                    static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 42,
+                                    commit_payload, console_peer());
+    check_refusal(refused, StatusCode::WRONG_STATE, DetailCode::INCOMPLETE_BUNDLE);
+
+    // The rest of the bundle arrives: the commit would now succeed if it ran.
+    const Answer rest = exchange(
+        fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 43,
+        encode_chunk(transaction, 100, bundle.data() + 100, bundle.size() - 100), console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(rest.status), static_cast<uint64_t>(StatusCode::OK));
+
+    const Answer replayed = exchange(fixture.dispatcher(),
+                                     static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 42,
+                                     commit_payload, console_peer());
+    OBDUCK_CHECK_EQ(obduck::vectors::hex_from_bytes(replayed.payload),
+                    obduck::vectors::hex_from_bytes(refused.payload));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(replayed.request_id), static_cast<uint64_t>(42));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(replayed.flags), static_cast<uint64_t>(refused.flags));
+    check_refusal(replayed, StatusCode::WRONG_STATE, DetailCode::INCOMPLETE_BUNDLE);
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+
+    // A new request ID runs the commit.
+    const Answer committed = exchange(fixture.dispatcher(),
+                                      static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 44,
+                                      commit_payload, console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(committed.status),
+                    static_cast<uint64_t>(StatusCode::OK));
+}
+
 OBDUCK_TEST(a_conflict_leaves_the_recorded_entry_in_place) {
     Fixture fixture;
     fixture.complete_hello();

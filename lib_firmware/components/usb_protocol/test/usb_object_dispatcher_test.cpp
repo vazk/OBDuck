@@ -1525,6 +1525,31 @@ OBDUCK_TEST(an_activator_refusal_on_the_devices_state_keeps_staging_and_the_tran
     }
 }
 
+OBDUCK_TEST(an_activator_refusal_that_does_not_say_whether_it_looked_drops_staging) {
+    // ObjectActivationResult's bytes_examined is true unless the activator sets it: a refusal
+    // that forgets to say drops staging rather than keeping bytes no retry can make acceptable.
+    // The code is a device-state one, the kind an activator refusing before it looked would use.
+    Gauge device;
+    device.hello();
+    const std::vector<uint8_t> bytes = object_bytes(700, 62);
+    const ObjectManifest manifest = manifest_for(bytes);
+    const TransactionId id = transaction(0x10);
+    device.begin(id, manifest);
+    device.stage(id, bytes, MAX_OBJECT_CHUNK_BYTES);
+    ObjectActivationResult silent;
+    silent.status = StatusCode::WRONG_STATE;
+    silent.detail_code = static_cast<uint32_t>(DetailCode::DISPLAY_UNAVAILABLE);
+    silent.reason = "PANEL_NOT_RUNNING";
+    device.activator.result = silent;
+
+    const Answer refused = device.commit(id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(refused.status, code(StatusCode::WRONG_STATE));
+    OBDUCK_CHECK_EQ(refused.detail, code(DetailCode::DISPLAY_UNAVAILABLE));
+    OBDUCK_CHECK_EQ(device.activator.calls, 1);
+    OBDUCK_CHECK(!device.dispatcher->object_staging_active());
+    OBDUCK_CHECK(!device.staging.has_record);
+}
+
 OBDUCK_TEST(staging_follows_the_activators_bytes_examined_flag_never_its_detail_code) {
     // D-085 by what the activator says it did, not by which code it chose. A device-state code
     // after the bytes were judged drops staging; any code before they were looked at keeps it.
