@@ -3581,6 +3581,12 @@ addresses → `E8` values, `B8` writes, `7F` negatives. The 2014 USDM STI calibr
 AE5Q100V / AE5Q200V (ECU IDs 8F12783007 / 8F12787007), SH7058, EcuFlash `subarucan`. The
 report and its notes are on the laptop under `reports/` and `research_notes/`, uncommitted.
 
+**The owner's Accessport reports Logging Type: CAN** (2026-12-24, read from Tune → Show
+Custom Features). So the installed map is a COBB Custom Features map, the ECU's ROM is the
+patched CCF ROM, and the Accessport's logging is on the CAN diagnostic pair, where a
+listen-only Hub sees all of it; no K-line tap is needed. It also means every capture from
+this car describes the CCF ROM under that map, not a stock 2014 STI, and must be labelled so.
+
 Since OBD, SSM and UDS share the CAN IDs, the question is settled by the first payload byte
 after the ISO-TP PCI, and the Hub as built can see it: listen-only, SLCAN, tapped on the bus
 beside the Accessport. Two host tools were added so the car visit produces an answer rather
