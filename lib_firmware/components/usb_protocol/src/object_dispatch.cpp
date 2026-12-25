@@ -230,9 +230,13 @@ Dispatcher::Reply Dispatcher::handle_begin_object(const ValidationResult& valida
                                  detail(DetailCode::DISPLAY_UNAVAILABLE));
     }
 
-    // 8. The size, against the advertised maximum and the slot that will hold it.
-    if (manifest.encoded_size == 0 ||
-        manifest.encoded_size > static_cast<uint64_t>(status.max_encoded_bytes) ||
+    // 8. The size: a manifest declaring no bytes is malformed (D-090), then the advertised
+    //    maximum and the slot that will hold it.
+    if (manifest.encoded_size == 0) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 detail(DetailCode::MALFORMED_PAYLOAD));
+    }
+    if (manifest.encoded_size > static_cast<uint64_t>(status.max_encoded_bytes) ||
         manifest.encoded_size > static_cast<uint64_t>(objects_.staging->capacity())) {
         return make_status_reply(type, request_id, StatusCode::OUT_OF_SPACE,
                                  detail(DetailCode::BUNDLE_TOO_LARGE));
@@ -296,17 +300,22 @@ Dispatcher::Reply Dispatcher::handle_write_object_chunk(const ValidationResult& 
     const uint16_t type = static_cast<uint16_t>(MessageType::WRITE_OBJECT_CHUNK);
     const uint32_t request_id = validation.header.request_id;
 
-    // docs/17 § WriteObjectChunk refusals: provisioning's rules and codes. A refused chunk leaves
-    // staging as it was.
+    // docs/17 § WriteObjectChunk refusals: provisioning's rules, codes and order (D-090 rows C1
+    // to C3). A refused chunk leaves staging as it was.
     WriteObjectChunkRequest request;
     if (!decode_write_object_chunk_request(validation.payload, validation.payload_length,
                                            request)) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  detail(DetailCode::MALFORMED_PAYLOAD));
     }
+    // Nothing staged is NOT_FOUND, as a commit answers it.
     if (!object_staging_active_) {
-        return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
+        return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
                                  detail(DetailCode::NO_TRANSACTION));
+    }
+    if (request.transaction_id.length() != IDENTIFIER_BYTES) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 detail(DetailCode::INVALID_IDENTIFIER));
     }
     if (!object_transaction_id_.equals(request.transaction_id)) {
         return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
@@ -435,6 +444,12 @@ Dispatcher::Reply Dispatcher::handle_commit_object(const ValidationResult& valid
                                  detail(DetailCode::MALFORMED_PAYLOAD));
     }
 
+    // An identifier of the wrong length, wherever it appears (D-090 row K1).
+    if (request.transaction_id.length() != IDENTIFIER_BYTES) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 detail(DetailCode::INVALID_IDENTIFIER));
+    }
+
     CommitObjectTransferResponse response;
     response.status.status = static_cast<uint32_t>(StatusCode::OK);
     bool activated = false;
@@ -453,9 +468,14 @@ Dispatcher::Reply Dispatcher::handle_commit_object(const ValidationResult& valid
     } else if (!object_transaction_id_.equals(request.transaction_id)) {
         return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
                                  detail(DetailCode::TRANSACTION_MISMATCH));
-    } else if (request.encoded_size != object_manifest_.encoded_size ||
-               static_cast<uint64_t>(object_next_offset_) != object_manifest_.encoded_size) {
+    } else if (request.encoded_size != object_manifest_.encoded_size) {
+        // Before completeness (D-090): another size is wrong whatever was transferred, and
+        // INCOMPLETE_BUNDLE would send the Console to resume a transfer that may be complete.
         // Refused before the staged bytes are examined: staging is kept (D-085).
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 detail(DetailCode::DECLARED_SIZE_MISMATCH));
+    } else if (static_cast<uint64_t>(object_next_offset_) != object_manifest_.encoded_size) {
+        // Kept, as above.
         return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
                                  detail(DetailCode::INCOMPLETE_BUNDLE));
     } else if (!request.sha256.equals(object_manifest_.sha256)) {
@@ -532,7 +552,14 @@ Dispatcher::Reply Dispatcher::handle_abort_object(const ValidationResult& valida
                                  detail(DetailCode::MALFORMED_PAYLOAD));
     }
 
-    // Always OK. It erases only the transaction it names, and never touches the active object.
+    // An identifier of the wrong length, wherever it appears (D-090).
+    if (request.transaction_id.length() != IDENTIFIER_BYTES) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 detail(DetailCode::INVALID_IDENTIFIER));
+    }
+
+    // Otherwise OK. It erases only the transaction it names, and never touches the active
+    // object.
     AbortObjectTransferResponse response;
     response.status.status = static_cast<uint32_t>(StatusCode::OK);
     if (object_staging_active_ && object_transaction_id_.equals(request.transaction_id)) {

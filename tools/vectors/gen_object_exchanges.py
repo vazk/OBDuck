@@ -431,7 +431,7 @@ def chunk_rules():
                  "another transaction and a chunk past the declared size.",
                  device={"max_chunk_bytes": 512})
     s.hello()
-    s.write("no_transaction", "T1", "Y", 0, 512, "WRONG_STATE", "NO_TRANSACTION")
+    s.write("no_transaction", "T1", "Y", 0, 512, "NOT_FOUND", "NO_TRANSACTION")
     s.begin("begin", "T1", "Y", chunk=512)
     s.write("chunk_0", "T1", "Y", 0, 512)
     s.write("duplicate", "T1", "Y", 0, 512, duplicate=True, staged_after=512)
@@ -481,7 +481,7 @@ def begin_refusals():
             target_device_id_hex=fx.STRANGER_DEVICE_ID_HEX)
     s.begin("another_hardware", "T1", "X", "INVALID_ARGUMENT", "WRONG_TARGET",
             target_hw=fx.HARDWARE_164)
-    s.begin("size_0", "T1", "X", "OUT_OF_SPACE", "BUNDLE_TOO_LARGE", encoded_size=0,
+    s.begin("size_0", "T1", "X", "INVALID_ARGUMENT", "MALFORMED_PAYLOAD", encoded_size=0,
             decoded_size_limit=0)
     s.begin("size_over_maximum", "T1", "X", "OUT_OF_SPACE", "BUNDLE_TOO_LARGE",
             encoded_size=MAX_ENCODED_BYTES + 1, decoded_size_limit=MAX_ENCODED_BYTES + 1)
@@ -533,9 +533,11 @@ def commit_staging_rules():
     s.begin("begin", "T1", "Y")
     s.write("chunk_0", "T1", "Y", 0, 1024)
     s.commit("early", "T1", "Y", "WRONG_STATE", "INCOMPLETE_BUNDLE")
+    s.commit("early_wrong_size", "T1", "Y", "INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH",
+             encoded_size=size("Y") - 1)
     s.write("chunk_1", "T1", "Y", 1024, 2048)
     s.write("chunk_2", "T1", "Y", 2048, size("Y"))
-    s.commit("wrong_size", "T1", "Y", "WRONG_STATE", "INCOMPLETE_BUNDLE",
+    s.commit("wrong_size", "T1", "Y", "INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH",
              encoded_size=size("Y") - 1)
     s.commit("other_transaction", "T2", "Y", "NOT_FOUND", "TRANSACTION_MISMATCH")
     s.commit("wrong_digest", "T1", "Y", "INVALID_ARGUMENT", "DIGEST_MISMATCH",
@@ -727,7 +729,8 @@ def build():
         "spec": "OBDuck MVP Console USB typed object transfer exchanges v1",
         "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object "
                   "transfer and layout install; docs/14-wire-format.md section Display bundle "
-                  "format 1 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088.",
+                  "format 1 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088, "
+                  "D-090.",
         "generated_by": "tools/vectors/gen_object_exchanges.py. Do not edit by hand: change the "
                         "generator and run it. make schema-test fails while this file is stale.",
         "note": "Every expectation is written from the documents. payload_hex and every "

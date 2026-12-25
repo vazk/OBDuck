@@ -1,6 +1,6 @@
 {
   "spec": "OBDuck MVP Console USB typed object transfer exchanges v1",
-  "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object transfer and layout install; docs/14-wire-format.md section Display bundle format 1 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088.",
+  "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object transfer and layout install; docs/14-wire-format.md section Display bundle format 1 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088, D-090.",
   "generated_by": "tools/vectors/gen_object_exchanges.py. Do not edit by hand: change the generator and run it. make schema-test fails while this file is stale.",
   "note": "Every expectation is written from the documents. payload_hex and every response hex are protoc --encode of the protoc_text beside them, except where payload_note says otherwise. Enum values are numbers: object_type 3 is OBJECT_TYPE_DISPLAY_BUNDLE, display_profile 2 is the CO5300 panel, and boot_outcome 1 to 4 are NONE, ACTIVE, FELL_BACK and REFUSED.",
   "how_to_run": {
@@ -1059,8 +1059,8 @@
             "payload_hex": "0a10101112131415161718191a1b1c1d1e1f1a800408011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180801121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180802121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180804121410e8ddc30718abcaa20720efe6c10328bfb6bd074ada030a06506167652030123708011a09573030204c4142454c22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000003f3209080a103c1830208c01123b080210011a09573031204c4142454c22110a09636f6f6c616e745f631204646567432a0c150000fa451801250000003f3209083c103c1830208c01123b080310021a09573032204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451802250000003f3209086e103c1830208c011231080410031a09573033204c4142454c22080a066d696c5f6f6e2a0a150000803f250000003f320a08a001103c1830208c01123a08011a09573034204c4142454c22110a0a656e67696e655f72706d120372706d2a0c150000fa451801250000003f320a080a10dc011830208c01123c080210011a09573035204c4142454c22110a09636f6f6c616e745f"
           },
           "expect": {
-            "status": 3,
-            "status_name": "WRONG_STATE",
+            "status": 6,
+            "status_name": "NOT_FOUND",
             "detail_code": 12,
             "detail_name": "NO_TRANSACTION",
             "fields": {},
@@ -1072,8 +1072,8 @@
           },
           "response": {
             "message": "obduck.usb.WriteObjectChunkResponse",
-            "protoc_text": "status { status: 3 detail_code: 12 }\n",
-            "hex": "0a040803100c"
+            "protoc_text": "status { status: 6 detail_code: 12 }\n",
+            "hex": "0a040806100c"
           }
         },
         {
@@ -1895,10 +1895,10 @@
             "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12700a206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a610031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d313433280142206922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6"
           },
           "expect": {
-            "status": 8,
-            "status_name": "OUT_OF_SPACE",
-            "detail_code": 10,
-            "detail_name": "BUNDLE_TOO_LARGE",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 6,
+            "detail_name": "MALFORMED_PAYLOAD",
             "fields": {},
             "state_after": {
               "active_sha256_hex": "",
@@ -1908,8 +1908,8 @@
           },
           "response": {
             "message": "obduck.usb.BeginObjectTransferResponse",
-            "protoc_text": "status { status: 8 detail_code: 10 }\n",
-            "hex": "0a040808100a"
+            "protoc_text": "status { status: 1 detail_code: 6 }\n",
+            "hex": "0a0408011006"
           }
         },
         {
@@ -2496,6 +2496,38 @@
         },
         {
           "op": "request",
+          "name": "early_wrong_size",
+          "message_type": 99,
+          "type_name": "CommitObjectTransfer",
+          "request_id": 698597733,
+          "request": {
+            "message": "obduck.usb.CommitObjectTransferRequest",
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" sha256: \"\\x92\\xa8\\xd1\\x1a\\xc7\\xc7\\xc0\\xf8\\x8b\\xae\\xe7\\xce\\xb0\\xf3\\x91\\x95\\xa6\\xfa\\xc9\\xe6\\x66\\x1c\\xea\\xf6\\x5f\\xc6\\x38\\xb6\\xfb\\x4c\\x40\\xd2\" encoded_size: 2566\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f122092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2188614"
+          },
+          "expect": {
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 18,
+            "detail_name": "DECLARED_SIZE_MISMATCH",
+            "fields": {},
+            "state_after": {
+              "active_sha256_hex": "",
+              "previous_sha256_hex": "",
+              "staged": {
+                "transaction_id_hex": "101112131415161718191a1b1c1d1e1f",
+                "next_offset": 1024
+              }
+            }
+          },
+          "response": {
+            "message": "obduck.usb.CommitObjectTransferResponse",
+            "protoc_text": "status { status: 1 detail_code: 18 }\n",
+            "hex": "0a0408011012"
+          }
+        },
+        {
+          "op": "request",
           "name": "chunk_1",
           "message_type": 97,
           "type_name": "WriteObjectChunk",
@@ -2576,10 +2608,10 @@
             "payload_hex": "0a10101112131415161718191a1b1c1d1e1f122092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2188614"
           },
           "expect": {
-            "status": 3,
-            "status_name": "WRONG_STATE",
-            "detail_code": 16,
-            "detail_name": "INCOMPLETE_BUNDLE",
+            "status": 1,
+            "status_name": "INVALID_ARGUMENT",
+            "detail_code": 18,
+            "detail_name": "DECLARED_SIZE_MISMATCH",
             "fields": {},
             "state_after": {
               "active_sha256_hex": "",
@@ -2592,8 +2624,8 @@
           },
           "response": {
             "message": "obduck.usb.CommitObjectTransferResponse",
-            "protoc_text": "status { status: 3 detail_code: 16 }\n",
-            "hex": "0a0408031010"
+            "protoc_text": "status { status: 1 detail_code: 18 }\n",
+            "hex": "0a0408011012"
           }
         },
         {

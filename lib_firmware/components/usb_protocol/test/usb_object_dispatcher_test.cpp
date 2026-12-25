@@ -847,11 +847,13 @@ OBDUCK_TEST(begin_refuses_each_condition_with_its_code_and_stages_nothing) {
     expect_begin_refused({"no panel", StatusCode::WRONG_STATE, DetailCode::DISPLAY_UNAVAILABLE},
                          none, gauge_state(), &panel_down.status);
 
+    // D-090: a manifest declaring zero bytes is malformed, not too large.
+    expect_begin_refused({"size 0", StatusCode::INVALID_ARGUMENT, DetailCode::MALFORMED_PAYLOAD},
+                         [](BeginObjectTransferRequest& request) {
+                             request.manifest.encoded_size = 0;
+                             request.manifest.decoded_size_limit = 0;
+                         });
     const BeginCase too_large = {"size", StatusCode::OUT_OF_SPACE, DetailCode::BUNDLE_TOO_LARGE};
-    expect_begin_refused(too_large, [](BeginObjectTransferRequest& request) {
-        request.manifest.encoded_size = 0;
-        request.manifest.decoded_size_limit = 0;
-    });
     expect_begin_refused(too_large, [](BeginObjectTransferRequest& request) {
         request.manifest.encoded_size = MAX_DISPLAY_BUNDLE_BYTES + 1;
         request.manifest.decoded_size_limit = MAX_DISPLAY_BUNDLE_BYTES + 1;
@@ -913,6 +915,10 @@ OBDUCK_TEST(begin_checks_its_refusals_in_the_documented_order) {
         [](BeginObjectTransferRequest& request) {
             request.manifest.encoded_size = MAX_DISPLAY_BUNDLE_BYTES + 1;
         });
+    expect_begin_refused(
+        {"zero size before decoded limit", StatusCode::INVALID_ARGUMENT,
+         DetailCode::MALFORMED_PAYLOAD},
+        [](BeginObjectTransferRequest& request) { request.manifest.encoded_size = 0; });
 }
 
 OBDUCK_TEST(a_second_transaction_is_busy_and_the_same_one_resumes) {
@@ -949,8 +955,9 @@ OBDUCK_TEST(chunks_follow_provisionings_rules_at_the_advertised_size) {
     const ObjectManifest manifest = manifest_for(bytes);
     const TransactionId id = transaction(0x10);
 
+    // D-090: nothing staged is NOT_FOUND, as a commit answers it.
     const Answer none = device.chunk(id, 0, bytes, 512);
-    OBDUCK_CHECK_EQ(none.status, code(StatusCode::WRONG_STATE));
+    OBDUCK_CHECK_EQ(none.status, code(StatusCode::NOT_FOUND));
     OBDUCK_CHECK_EQ(none.detail, code(DetailCode::NO_TRANSACTION));
 
     const Answer begin = device.begin(id, manifest);
@@ -1007,6 +1014,53 @@ OBDUCK_TEST(chunks_follow_provisionings_rules_at_the_advertised_size) {
     OBDUCK_CHECK(device.activator.staged == bytes);
 }
 
+OBDUCK_TEST(a_transaction_id_of_the_wrong_length_is_an_invalid_identifier_in_chunk_commit_and_abort) {
+    // D-090: an identifier of the wrong length is INVALID_IDENTIFIER wherever it appears, in
+    // provisioning's order: a chunk asks whether anything is staged first (C1 before C2), a
+    // commit and an abort read the identifier first (K1 before K2).
+    Gauge device;
+    device.hello();
+    const std::vector<uint8_t> bytes = object_bytes(1500, 41);
+    const ObjectManifest manifest = manifest_for(bytes);
+    const TransactionId id = transaction(0x10);
+    TransactionId short_id;
+    short_id.assign(id.data(), 15);
+
+    const Answer chunk_unstaged =
+        exchange(*device.dispatcher, type_of(MessageType::WRITE_OBJECT_CHUNK), 90,
+                 chunk_payload(short_id, 0, bytes.data(), 100));
+    OBDUCK_CHECK_EQ(chunk_unstaged.status, code(StatusCode::NOT_FOUND));
+    OBDUCK_CHECK_EQ(chunk_unstaged.detail, code(DetailCode::NO_TRANSACTION));
+    const Answer commit_unstaged = device.commit(short_id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(commit_unstaged.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(commit_unstaged.detail, code(DetailCode::INVALID_IDENTIFIER));
+    const Answer abort_unstaged = device.abort(short_id);
+    OBDUCK_CHECK_EQ(abort_unstaged.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(abort_unstaged.detail, code(DetailCode::INVALID_IDENTIFIER));
+
+    device.begin(id, manifest);
+    device.chunk(id, 0, bytes, 1024);
+    const Answer chunk = exchange(*device.dispatcher, type_of(MessageType::WRITE_OBJECT_CHUNK), 91,
+                                  chunk_payload(short_id, 1024, bytes.data() + 1024, 476));
+    OBDUCK_CHECK_EQ(chunk.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(chunk.detail, code(DetailCode::INVALID_IDENTIFIER));
+    device.chunk(id, 1024, bytes, 476);
+    const Answer commit = device.commit(short_id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(commit.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(commit.detail, code(DetailCode::INVALID_IDENTIFIER));
+    const Answer abort = device.abort(short_id);
+    OBDUCK_CHECK_EQ(abort.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(abort.detail, code(DetailCode::INVALID_IDENTIFIER));
+
+    // Each left staging as it was, and the same transfer commits.
+    OBDUCK_CHECK(device.dispatcher->object_staging_active());
+    OBDUCK_CHECK_EQ(device.dispatcher->object_staged_next_offset(), 1500u);
+    OBDUCK_CHECK_EQ(device.activator.calls, 0);
+    const Answer committed = device.commit(id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(committed.status, code(StatusCode::OK));
+    OBDUCK_CHECK(committed.configuration_activated);
+}
+
 // --- CommitObjectTransfer and D-085 -----------------------------------------------------------
 
 OBDUCK_TEST(a_commit_refused_before_the_bytes_are_examined_keeps_staging) {
@@ -1021,12 +1075,17 @@ OBDUCK_TEST(a_commit_refused_before_the_bytes_are_examined_keeps_staging) {
     const Answer early = device.commit(id, manifest.sha256, manifest.encoded_size);
     OBDUCK_CHECK_EQ(early.status, code(StatusCode::WRONG_STATE));
     OBDUCK_CHECK_EQ(early.detail, code(DetailCode::INCOMPLETE_BUNDLE));
+    // D-090: another size is wrong whatever was transferred, so it answers before the
+    // transfer's completeness: INCOMPLETE_BUNDLE would send the Console to resume.
+    const Answer early_size = device.commit(id, manifest.sha256, manifest.encoded_size - 1);
+    OBDUCK_CHECK_EQ(early_size.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(early_size.detail, code(DetailCode::DECLARED_SIZE_MISMATCH));
     device.chunk(id, 1024, bytes, 1024);
     device.chunk(id, 2048, bytes, 519);
 
     const Answer size = device.commit(id, manifest.sha256, manifest.encoded_size - 1);
-    OBDUCK_CHECK_EQ(size.status, code(StatusCode::WRONG_STATE));
-    OBDUCK_CHECK_EQ(size.detail, code(DetailCode::INCOMPLETE_BUNDLE));
+    OBDUCK_CHECK_EQ(size.status, code(StatusCode::INVALID_ARGUMENT));
+    OBDUCK_CHECK_EQ(size.detail, code(DetailCode::DECLARED_SIZE_MISMATCH));
     const Answer other = device.commit(transaction(0x20), manifest.sha256, manifest.encoded_size);
     OBDUCK_CHECK_EQ(other.status, code(StatusCode::NOT_FOUND));
     OBDUCK_CHECK_EQ(other.detail, code(DetailCode::TRANSACTION_MISMATCH));

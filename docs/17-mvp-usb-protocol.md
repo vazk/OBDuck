@@ -616,20 +616,23 @@ Checked in this order. Nothing is written to staging before every check has pass
 | 5 | A format not in `supported_formats` | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` |
 | 6 | `target_device_id` or `target_hw` is not this device's | `INVALID_ARGUMENT` | `WRONG_TARGET` |
 | 7 | A display bundle on a Gauge whose panel did not identify | `WRONG_STATE` | `DISPLAY_UNAVAILABLE` |
-| 8 | `encoded_size` 0 or above the maximum | `OUT_OF_SPACE` | `BUNDLE_TOO_LARGE` |
-| 9 | `decoded_size_limit` other than `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
-| 10 | Another transaction is staged, or the same ID with another manifest | `BUSY` | `TRANSACTION_BUSY` |
+| 8 | `encoded_size` 0 | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+| 9 | `encoded_size` above the maximum | `OUT_OF_SPACE` | `BUNDLE_TOO_LARGE` |
+| 10 | `decoded_size_limit` other than `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
+| 11 | Another transaction is staged, or the same ID with another manifest | `BUSY` | `TRANSACTION_BUSY` |
 
 `GetObjectStatus` for a type the device does not accept is refused as check 4.
 
 ### `WriteObjectChunk` refusals
 
-Provisioning's rules and codes. A refused chunk leaves staging as it was.
+Provisioning's rules, codes and order (§ *Refusal codes*, C1 to C7). A refused chunk leaves
+staging as it was.
 
-| Condition | Status | Detail |
+| Condition, in order | Status | Detail |
 |---|---|---|
 | The payload does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
-| Nothing staged | `WRONG_STATE` | `NO_TRANSACTION` |
+| Nothing staged | `NOT_FOUND` | `NO_TRANSACTION` |
+| A transaction ID that is not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` |
 | Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` |
 | No data, or more than the advertised `max_chunk_bytes` | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
 | Data past the manifest's `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
@@ -645,10 +648,12 @@ as it was.
 | Condition, in order | Status | Detail, and `human_detail` | Staging after |
 |---|---|---|---|
 | The payload does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` | kept |
+| A transaction ID that is not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` | kept |
 | Nothing staged, and the request names the active object's SHA-256 and size | `OK`, `already_active`, no restart | — | — |
 | Nothing staged otherwise | `NOT_FOUND` | `NO_TRANSACTION` | — |
 | Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` | kept |
-| Transfer incomplete, or a size other than the manifest's | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
+| A size other than the manifest's, complete or not | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` | kept |
+| Transfer incomplete | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
 | A SHA-256 other than the manifest's | `INVALID_ARGUMENT` | `DIGEST_MISMATCH` | kept |
 | The device cannot judge the bytes now: an object type it does not take, no active configuration, or a panel that did not identify | `UNSUPPORTED` or `WRONG_STATE` | `OBJECT_TYPE_UNSUPPORTED`, `NOT_PROVISIONED` or `DISPLAY_UNAVAILABLE` | kept |
 | The staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` | `DIGEST_MISMATCH`, `STAGED_BYTES_MISMATCH` | dropped |
@@ -663,7 +668,8 @@ as it was.
 
 The dictionary refusal is `WRONG_STATE` because the bundle is valid; what disagrees is the
 dictionary the device holds. After a store failure the Console trusts `GetObjectStatus` after
-the reconnect. `AbortObjectTransfer` is always `OK`: it erases staging and answers
+the reconnect. `AbortObjectTransfer` refuses only a transaction ID that is not 16 bytes,
+`INVALID_ARGUMENT` (`INVALID_IDENTIFIER`). Otherwise it is `OK`: it erases staging and answers
 `staging_cleared` true only when it names the staged transaction.
 
 ### Interruptions

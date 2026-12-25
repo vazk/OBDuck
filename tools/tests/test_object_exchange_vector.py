@@ -240,7 +240,10 @@ class Gauge:
         if self.device["panel"] == 0:
             return self.refuse("WRONG_STATE", "DISPLAY_UNAVAILABLE")
         encoded = manifest.get("encoded_size", 0)
-        if encoded == 0 or encoded > self.device["max_encoded_bytes"]:
+        # D-090: a manifest declaring no bytes is malformed, not too large.
+        if encoded == 0:
+            return self.refuse("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
+        if encoded > self.device["max_encoded_bytes"]:
             return self.refuse("OUT_OF_SPACE", "BUNDLE_TOO_LARGE")
         if manifest.get("decoded_size_limit", 0) != encoded:
             return self.refuse("INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH")
@@ -257,8 +260,12 @@ class Gauge:
         return self.ok(answer)
 
     def on_WriteObjectChunk(self, request):
+        # D-090, provisioning's rows C1 to C3: nothing staged is NOT_FOUND, as a commit answers
+        # it, and only then is the identifier's length read.
         if self.staging is None:
-            return self.refuse("WRONG_STATE", "NO_TRANSACTION")
+            return self.refuse("NOT_FOUND", "NO_TRANSACTION")
+        if len(request.get("transaction_id_hex", "")) != 32:
+            return self.refuse("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if request.get("transaction_id_hex", "") != self.staging["tid"]:
             return self.refuse("NOT_FOUND", "TRANSACTION_MISMATCH")
         chunk = bytes.fromhex(request.get("data_hex", ""))
@@ -298,6 +305,9 @@ class Gauge:
         sha = request.get("sha256_hex", "")
         size = request.get("encoded_size", 0)
         active = self.active()
+        # D-090 row K1: the identifier first, wherever it appears.
+        if len(request.get("transaction_id_hex", "")) != 32:
+            return self.refuse("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if self.staging is None:
             if (active is not None and sha == hashlib.sha256(active).hexdigest() and
                     size == len(active)):
@@ -307,7 +317,10 @@ class Gauge:
         manifest = staged["manifest"]
         if request.get("transaction_id_hex", "") != staged["tid"]:
             return self.refuse("NOT_FOUND", "TRANSACTION_MISMATCH")
-        if staged["next"] != manifest["encoded_size"] or size != manifest["encoded_size"]:
+        # D-090: another size before completeness, which would send the Console to resume.
+        if size != manifest["encoded_size"]:
+            return self.refuse("INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH")
+        if staged["next"] != manifest["encoded_size"]:
             return self.refuse("WRONG_STATE", "INCOMPLETE_BUNDLE")
         if sha != manifest["sha256_hex"]:
             return self.refuse("INVALID_ARGUMENT", "DIGEST_MISMATCH")
@@ -339,6 +352,8 @@ class Gauge:
         return self.committed(False)
 
     def on_AbortObjectTransfer(self, request):
+        if len(request.get("transaction_id_hex", "")) != 32:
+            return self.refuse("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if self.staging is not None and request.get("transaction_id_hex", "") == self.staging["tid"]:
             self.staging = None
             return self.ok({"staging_cleared": True})
