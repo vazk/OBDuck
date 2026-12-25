@@ -23,9 +23,10 @@ display_store.hpp  DisplayBundleStore (boot selection, commit to the slot not in
 | `ConfigStore::commit()` writes "the slot that is not the newest", which after a fallback is the one on screen | `commit()` writes the slot not in use | `display_bundle_store_test`, with a power cut at every byte |
 | A panel that did not identify | a commit is refused `DISPLAY_UNAVAILABLE`; step 3 never skips the panel check | `a_commit_with_no_panel_running_is_display_unavailable` |
 
-Two things nanopb lets through and docs/14 does not are caught by a scan of the accepted bytes:
-an enum varint wider than 32 bits (nanopb truncates it, so `2^32 + 1` would read as a dial) is
-`DECODE_FAILED`, and a NUL inside a string (which a C string then hides) fails the text grammar.
+A NUL inside a string, which nanopb keeps and a C string then hides, is caught by a scan of the
+accepted bytes and fails the text grammar. An enum varint wider than 32 bits needs no scan: every
+display.proto enum is generated `UENUM`, whose decoder refuses it, so the bundle is
+`DECODE_FAILED` (D-091). `tools/tests/test_proto.py` fails if an enum stops being `UENUM`.
 
 ## Boot
 

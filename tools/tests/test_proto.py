@@ -138,8 +138,8 @@ class ProtoContentTests(unittest.TestCase):
 # whose decoder casts to int32_t first and keeps the low bits of a ten-byte varint. A signed
 # integer field takes that path too. These keep every enum of schema/ on the unsigned path.
 
-PROTOS = ("control.proto", "usb.proto", "provisioning.proto")
-GENERATED_HEADERS = ("control.pb.h", "usb.pb.h", "provisioning.pb.h")
+PROTOS = ("control.proto", "usb.proto", "provisioning.proto", "display.proto")
+GENERATED_HEADERS = ("control.pb.h", "usb.pb.h", "provisioning.pb.h", "display.pb.h")
 SIGNED_TYPES = ("int32", "sint32", "sfixed32", "int64", "sint64", "sfixed64")
 
 
@@ -167,6 +167,14 @@ def signed_fields(text):
 
 
 class EnumWidthTests(unittest.TestCase):
+    def test_every_schema_and_generated_header_is_guarded(self):
+        # A schema left out of these lists is a schema whose enums nothing checks.
+        protos = sorted(name for name in os.listdir(support.SCHEMA_DIR) if name.endswith(".proto"))
+        self.assertEqual(sorted(PROTOS), protos)
+        generated = os.path.join(support.SCHEMA_DIR, "generated")
+        headers = sorted(name for name in os.listdir(generated) if name.endswith(".pb.h"))
+        self.assertEqual(sorted(GENERATED_HEADERS), headers)
+
     def test_no_enum_declares_a_negative_value(self):
         for name in PROTOS:
             text = support.read(os.path.join(support.SCHEMA_DIR, name))
@@ -190,7 +198,7 @@ class EnumWidthTests(unittest.TestCase):
             text = support.read(os.path.join(support.SCHEMA_DIR, "generated", name))
             self.assertNotRegex(text, r"X\(a,\s*\w+,\s*\w+,\s*ENUM,", name)
             unsigned += len(re.findall(r"X\(a,\s*\w+,\s*\w+,\s*UENUM,", text))
-        self.assertGreaterEqual(unsigned, 12)
+        self.assertGreaterEqual(unsigned, 21)
 
 
 if __name__ == "__main__":

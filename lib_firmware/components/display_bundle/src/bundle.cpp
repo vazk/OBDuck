@@ -28,13 +28,9 @@ constexpr uint32_t MAX_NARROW_U16 = 0xFFFFu;
 
 // The tag numbers the wire scan below needs, from schema/display.proto.
 constexpr uint32_t BUNDLE_TARGET_HARDWARE = 3;
-constexpr uint32_t BUNDLE_DISPLAY_PROFILE = 4;
-constexpr uint32_t BUNDLE_STYLES = 8;
 constexpr uint32_t BUNDLE_VIEWS = 9;
-constexpr uint32_t STYLE_KIND = 1;
 constexpr uint32_t VIEW_NAME = 1;
 constexpr uint32_t VIEW_WIDGETS = 2;
-constexpr uint32_t WIDGET_KIND = 1;
 constexpr uint32_t WIDGET_LABEL = 3;
 constexpr uint32_t WIDGET_SIGNAL = 4;
 constexpr uint32_t BINDING_SIGNAL_NAME = 1;
@@ -62,12 +58,14 @@ uint32_t enum_number(const Enum& field) {
 
 // --- the wire scan ------------------------------------------------------------------------
 //
-// Two things nanopb's decode cannot report, read from the bytes after nanopb has accepted them:
+// What nanopb's decode cannot report, read from the bytes after nanopb has accepted them: a NUL
+// byte inside a string, which nanopb keeps and which a C string then hides.
 //
-//   - An enum varint wider than 32 bits. nanopb truncates it to its low 32 bits (its issue 97
-//     compatibility rule), so widget kind 2^32 + 1 would read back as a dial. docs/14 makes any
-//     value wider than 32 bits a decode failure.
-//   - A NUL byte inside a string, which nanopb keeps and which a C string then hides.
+// An enum varint wider than 32 bits needs no scan. Every enum in display.proto has no negative
+// value, so nanopb generates its fields as UENUM and decodes them through its unsigned path,
+// which refuses a varint wider than the field (D-091): the decode fails before this runs.
+// tools/tests/test_proto.py fails if an enum in schema/ stops being UENUM, and
+// display_bundle_vector_test pins the refusal.
 //
 // It walks only the fields it needs and skips the rest by wire type. nanopb has already proved
 // the structure, so a structural failure here is a contradiction and is reported as one.
@@ -84,21 +82,13 @@ public:
             if (!tag(field, wire)) {
                 return false;
             }
-            if (wire == WIRE_VARINT && field == BUNDLE_DISPLAY_PROFILE) {
-                if (!enum_varint()) {
-                    return false;
-                }
-            } else if (wire == WIRE_LENGTH && field == BUNDLE_TARGET_HARDWARE) {
+            if (wire == WIRE_LENGTH && field == BUNDLE_TARGET_HARDWARE) {
                 std::size_t start = 0;
                 std::size_t length = 0;
                 if (!delimited(start, length)) {
                     return false;
                 }
                 text.hardware_has_nul = has_nul(start, length);
-            } else if (wire == WIRE_LENGTH && field == BUNDLE_STYLES) {
-                if (!nested([this]() { return scan_style(); })) {
-                    return false;
-                }
             } else if (wire == WIRE_LENGTH && field == BUNDLE_VIEWS) {
                 const uint8_t index = view_index;
                 view_index = static_cast<uint8_t>(view_index + 1);
@@ -116,24 +106,6 @@ public:
     }
 
 private:
-    bool scan_style() {
-        while (position_ < end_) {
-            uint32_t field = 0;
-            uint32_t wire = 0;
-            if (!tag(field, wire)) {
-                return false;
-            }
-            if (wire == WIRE_VARINT && field == STYLE_KIND) {
-                if (!enum_varint()) {
-                    return false;
-                }
-            } else if (!skip(wire)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     bool scan_view(WireText& text, uint8_t view) {
         uint8_t widget_index = 0;
         while (position_ < end_) {
@@ -175,11 +147,7 @@ private:
             if (!tag(field, wire)) {
                 return false;
             }
-            if (wire == WIRE_VARINT && field == WIDGET_KIND) {
-                if (!enum_varint()) {
-                    return false;
-                }
-            } else if (wire == WIRE_LENGTH && field == WIDGET_LABEL) {
+            if (wire == WIRE_LENGTH && field == WIDGET_LABEL) {
                 std::size_t start = 0;
                 std::size_t length = 0;
                 if (!delimited(start, length)) {
@@ -254,11 +222,6 @@ private:
             }
         }
         return false;
-    }
-
-    bool enum_varint() {
-        uint64_t value = 0;
-        return varint(value) && value <= 0xFFFFFFFFull;
     }
 
     bool tag(uint32_t& field, uint32_t& wire) {

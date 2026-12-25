@@ -503,11 +503,13 @@ OBDUCK_TEST(fields_out_of_order_is_a_different_object_with_the_same_model) {
     OBDUCK_CHECK(false);
 }
 
-// --- beyond the vectors: what nanopb alone would let through -------------------------------
+// --- beyond the vectors: wide enums and NULs -------------------------------------------------
 //
-// nanopb truncates an enum varint to 32 bits and keeps a NUL inside a string. docs/14 refuses
-// both: a value wider than 32 bits is DECODE_FAILED, and text is printable ASCII. Class 14 has
-// no case for either, so these splice the `minimal` case by hand.
+// docs/14 makes a value wider than 32 bits DECODE_FAILED and text printable ASCII. nanopb keeps
+// a NUL inside a string, which the wire scan catches. It refuses a wide enum varint itself: every
+// display.proto enum is generated UENUM, whose decoder refuses a varint wider than the field
+// (D-091), so the wide-enum case below pins nanopb, and tools/tests/test_proto.py pins UENUM.
+// Class 14 has no case for either, so these splice the `minimal` case by hand.
 
 namespace {
 
