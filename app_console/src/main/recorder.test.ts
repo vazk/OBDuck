@@ -457,4 +457,70 @@ describe("the recorder alone", () => {
         expect(parsed.records.at(-1)).toMatchObject({ type: "end", events: 4, console_dropped: 1 });
         expect(statuses.at(-1)).toEqual(stopped);
     });
+
+    it("carries the device's drops of an event it could not queue into the next record and the totals", async () => {
+        const text = Uint8Array.from(await readFile(DICTIONARY_PATH));
+        const labels = read_dictionary_labels(text);
+        let written = "";
+        let release: (() => void) | null = null;
+        let holding = false;
+        const recording = await Recording.start({
+            project_directory: scratch,
+            project: { project_id_hex: "11".repeat(16), name: "bench", revision: 2 },
+            hub_device_id_hex: "22".repeat(16),
+            console_id_hex: "33".repeat(16),
+            console_version: "test-console",
+            live_id: "live-000000000002",
+            source: { role: "hub", device_id_hex: "22".repeat(16), record_name: "hub", hardware: "sim-hw", firmware: "0.3.0" },
+            requested_hz: 50,
+            granted_hz: 50,
+            dictionary_text: text,
+            labels,
+            clock: system_recording_clock,
+            open_file: () => Promise.resolve({
+                write: async (chunk: string) => {
+                    if (holding) {
+                        await new Promise<void>((done) => {
+                            release = done;
+                        });
+                    }
+                    written += chunk;
+                },
+                sync: () => Promise.resolve(),
+                close: () => Promise.resolve()
+            }),
+            max_queued_lines: 1,
+            on_state: () => undefined
+        }, () => undefined);
+        const event = (sequence: number, dropped_since_last: number): TelemetryEvent =>
+            ({ ...telemetry(sequence, { dropped_since_last }), dictionary_sha256: labels.identity });
+        holding = true;
+        recording.receive(event(1, 1));
+        await sleep(5);
+        // Event 1 is at the disk and 2 waits behind it; 3 and 4 do not fit, and each carried
+        // device drops of its own.
+        recording.receive(event(2, 2));
+        recording.receive(event(3, 4));
+        recording.receive(event(4, 8));
+        holding = false;
+        (release as (() => void) | null)?.();
+        await sleep(5);
+        recording.receive(event(5, 16));
+        // Dropped at the end, with nothing after it: only the totals can carry its drops.
+        holding = true;
+        recording.receive(event(6, 32));
+        await sleep(5);
+        recording.receive(event(7, 64));
+        recording.receive(event(8, 128));
+        holding = false;
+        (release as (() => void) | null)?.();
+        const stopped = await recording.stop("operator");
+        const parsed = read_recording_text(written);
+        const recorded = parsed.records.filter((record): record is EventRecord => record.type === "event");
+        expect(recorded.map((record) => [record.sequence, record.dropped_since_last, record.console_dropped_since_last]))
+            .toEqual([[1, 1, 0], [2, 2, 0], [5, 4 + 8 + 16, 2], [6, 32, 0], [7, 64, 0]]);
+        // Every drop the device counted is in the totals, the last event's included.
+        expect(stopped).toMatchObject({ events: 5, device_dropped: 255, console_dropped: 3 });
+        expect(parsed.records.at(-1)).toMatchObject({ type: "end", events: 5, device_dropped: 255, console_dropped: 3 });
+    });
 });

@@ -8,8 +8,10 @@
 //
 // The header is written and fsynced before `start` answers, so a recording that started exists
 // on disk with the dictionary that decodes it (invariant 11). An event the writer's queue cannot
-// take is counted as the Console's drop and carried by the next event record; nothing is
-// invented to fill the gap.
+// take is counted as the Console's drop and carried by the next event record, and so are the
+// drops the device counted in it: the next record's `dropped_since_last` adds them to its own,
+// and the totals hold every drop the device reported, a dropped last event's included. Nothing
+// is invented to fill the gap, and no count is lost with it (D-095).
 //
 // A recording stops for one of five reasons: the operator, a storage error, the live view ending,
 // the project closing, or the Console quitting. Every stop writes an end record with the reason
@@ -80,6 +82,8 @@ export class Recording {
     #device_dropped = 0;
     #console_dropped = 0;
     #dropped_since_record = 0;
+    /** The device's drops carried by events the Console dropped since the last event record. */
+    #device_dropped_since_record = 0;
     #markers = 0;
     #stop: Promise<RecordingStatus> | null = null;
     #stop_reason: RecordingStopReason | null = null;
@@ -203,7 +207,7 @@ export class Recording {
             console_ms: this.#since_start(),
             sequence: event.sequence,
             hub_monotonic_us: event.monotonic_us,
-            dropped_since_last: event.dropped_since_last,
+            dropped_since_last: event.dropped_since_last + this.#device_dropped_since_record,
             console_dropped_since_last: this.#dropped_since_record,
             groups: event.ages.map((age) => ({
                 group: age.acquisition_group,
@@ -219,13 +223,16 @@ export class Recording {
                 valid: signal.valid
             }))
         };
+        // Every drop the device reported is in the totals, whether or not its event was written.
+        this.#device_dropped += event.dropped_since_last;
         if (this.#writer.append(encode_record(record), true)) {
             this.#events += 1;
-            this.#device_dropped += event.dropped_since_last;
             this.#dropped_since_record = 0;
+            this.#device_dropped_since_record = 0;
         } else {
             this.#console_dropped += 1;
             this.#dropped_since_record += 1;
+            this.#device_dropped_since_record += event.dropped_since_last;
         }
     }
 

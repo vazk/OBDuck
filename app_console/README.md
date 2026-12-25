@@ -201,7 +201,7 @@ JSON, one record per line, in this order:
 | Record | What it holds |
 |---|---|
 | `header` | `format` `obduck-console-recording`, `version` 1, the recording ID, the project's ID, name and revision, the Hub's stable ID, the Console ID and version, the source device (role, ID, record name, hardware, firmware), the Console's wall clock (UTC and epoch ms) and monotonic time at the start, the requested and granted rates, and the dictionary: its name, its SHA-256, and its full canonical text (invariant 11) |
-| `event` | `console_ms` (Console monotonic time since the start), the Hub's `sequence` and `hub_monotonic_us`, every group's age and staleness as the device reported them (a never-heard age is `null`), every signal's slot, name, group, value and validity (an invalid signal's value is `null`), the device's `dropped_since_last`, and `console_dropped_since_last`: events the Console received but could not queue for the disk since the last event record |
+| `event` | `console_ms` (Console monotonic time since the start), the Hub's `sequence` and `hub_monotonic_us`, every group's age and staleness as the device reported them (a never-heard age is `null`), every signal's slot, name, group, value and validity (an invalid signal's value is `null`), the device's `dropped_since_last` (with the device's drops of any event the Console could not queue since the last event record added in, so no device drop goes unrecorded), and `console_dropped_since_last`: events the Console received but could not queue for the disk since the last event record |
 | `marker` | The operator's label, with `console_ms` and the wall clock |
 | `link` | The live view lost its link (`reconnecting`) or subscribed again (`live`, with the granted rate): a gap, and a Hub that may have restarted, are written down |
 | `end` | The stop reason (`operator`, `storage_error`, `live_view_ended`, `project_closed`, `console_closed`), its words when it has them, and the totals |
@@ -209,7 +209,8 @@ JSON, one record per line, in this order:
 The header is fsynced before `recording_start` answers. After that the writer fsyncs whatever
 reached the file within a second of it, and again on stop, so a power cut on the laptop loses at
 most the last second. Its queue is bounded (4096 lines): an event that would overflow it is
-counted as the Console's drop, never the header, a marker or the end record. The first write or
+counted as the Console's drop, never the header, a marker or the end record, and the drops the
+device counted in it are carried into the next event record and the end record's totals. The first write or
 fsync that fails stops the recording as `storage_error`, keeping what reached the file before;
 the live view goes on. A live view that stops or fails ends its recording as `live_view_ended`,
 closing the project ends it as `project_closed`, and quitting the Console ends it as

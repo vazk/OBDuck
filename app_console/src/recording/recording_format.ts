@@ -12,8 +12,9 @@
 //
 //   event   one TelemetryEvent: the Hub's sequence and monotonic time, every signal's slot,
 //           name, group, value and validity, every group's age and staleness as the device
-//           reported them, the device's `dropped_since_last`, and the events the Console
-//           itself could not write since the last record (`console_dropped_since_last`).
+//           reported them, the device's `dropped_since_last` (plus the device's drops carried
+//           by events the Console could not write since the last event record), and the events
+//           the Console itself could not write since then (`console_dropped_since_last`).
 //   marker  the operator's label, with Console time.
 //   link    the live view lost its link (`reconnecting`) or subscribed again (`live`): a gap
 //           in the events, and a Hub that may have restarted, are explained, not guessed at.
