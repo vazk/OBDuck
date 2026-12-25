@@ -5,7 +5,8 @@
 // resumable chunks into a staging slot, then a commit that verifies the whole-object SHA-256
 // before anything judges the bytes - and D-085's rule on what a refused commit keeps:
 //
-//   * a commit refused before the staged bytes are examined leaves staging as it was;
+//   * a commit refused before the staged bytes are examined leaves staging as it was, whether
+//     the dispatcher refused it or the activator did on the device's state (detail 25 to 27);
 //   * staged bytes that fail verification drop it (their SHA-256, a content rule, the store);
 //   * every refusal leaves the active object as it was, because only the activator touches it
 //     and it does so only when it reports activated.
@@ -56,6 +57,23 @@ bool same_manifest(const ObjectManifest& left, const ObjectManifest& right) {
            left.format_version == right.format_version &&
            left.encoded_size == right.encoded_size &&
            left.decoded_size_limit == right.decoded_size_limit && left.sha256.equals(right.sha256);
+}
+
+// Whether an activator refusal was made before it examined the staged bytes, which keeps
+// staging under D-085. ObjectActivationResult does not say so itself, so the detail code does:
+// 25 to 27 are about the device's state, not the object - its type is not accepted, it holds no
+// valid configuration, or its panel is not running (display_bundle answers the last before it
+// decodes anything). Every other refusal judged the bytes: a decode, format, target,
+// dictionary or content rule, or the store that could not keep them.
+bool refused_before_examining_bytes(const ObjectActivationResult& activation) {
+    switch (static_cast<DetailCode>(activation.detail_code)) {
+        case DetailCode::OBJECT_TYPE_UNSUPPORTED:
+        case DetailCode::NOT_PROVISIONED:
+        case DetailCode::DISPLAY_UNAVAILABLE:
+            return true;
+        default:
+            return false;
+    }
 }
 
 bool supports_format(const ObjectStatus& status, uint32_t format_version) {
@@ -460,11 +478,16 @@ Dispatcher::Reply Dispatcher::handle_commit_object(const ValidationResult& valid
         const ObjectActivationResult activation = objects_.activator->activate(
             *objects_.staging, static_cast<std::size_t>(object_next_offset_), object_manifest_);
 
-        // The transaction is over whatever the outcome: refused bytes do not become acceptable
-        // on a retry, accepted ones are kept, and after a store failure only the reconnect's
-        // GetObjectStatus can say what runs (D-085).
+        // D-085. The transaction is over when the bytes were judged: refused bytes do not become
+        // acceptable on a retry, accepted ones are kept, and after a store failure only the
+        // reconnect's GetObjectStatus can say what runs. An activator refusal made before it
+        // examined the bytes - the device cannot take an object right now - keeps them, so the
+        // same transfer commits once the device can.
         const ObjectManifest committed = object_manifest_;
-        drop_object_staging();
+        if (activation.activated || activation.already_active ||
+            !refused_before_examining_bytes(activation)) {
+            drop_object_staging();
+        }
         if (activation.already_active) {
             // The staged bytes are the active object: no slot written, no restart.
             response.object_type = committed.object_type;

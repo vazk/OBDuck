@@ -1427,3 +1427,39 @@ OBDUCK_TEST(an_object_installs_over_the_memory_slot_and_a_reboot_forgets_the_tra
     OBDUCK_CHECK(!staging.read(OBJECT_CAPACITY - 1, &byte, 2));
     OBDUCK_CHECK(!staging.record_progress(OBJECT_CAPACITY + 1));
 }
+
+OBDUCK_TEST(an_activator_refusal_on_the_devices_state_keeps_staging_and_the_transfer_commits_later) {
+    // display_bundle refuses a commit with no panel running before it decodes the bytes. D-085:
+    // a refusal made before the staged bytes are examined keeps them. So do the other two codes
+    // about the device's state rather than the object.
+    const DetailCode codes[] = {DetailCode::DISPLAY_UNAVAILABLE, DetailCode::NOT_PROVISIONED,
+                                DetailCode::OBJECT_TYPE_UNSUPPORTED};
+    for (const DetailCode detail : codes) {
+        Gauge device;
+        device.hello();
+        const std::vector<uint8_t> bytes = object_bytes(1500, 53);
+        const ObjectManifest manifest = manifest_for(bytes);
+        const TransactionId id = transaction(0x10);
+        device.begin(id, manifest);
+        device.stage(id, bytes, MAX_OBJECT_CHUNK_BYTES);
+
+        device.activator.result = FakeActivator::refused(
+            detail == DetailCode::OBJECT_TYPE_UNSUPPORTED ? StatusCode::UNSUPPORTED
+                                                          : StatusCode::WRONG_STATE,
+            detail, "");
+        const Answer refused = device.commit(id, manifest.sha256, manifest.encoded_size);
+        OBDUCK_CHECK_EQ(refused.detail, code(detail));
+        OBDUCK_CHECK(!refused.configuration_activated);
+        OBDUCK_CHECK(device.dispatcher->object_staging_active());
+        OBDUCK_CHECK_EQ(device.dispatcher->object_staged_next_offset(), 1500u);
+        OBDUCK_CHECK(device.staging.has_record);
+
+        // The panel comes up; the same transfer commits without being sent again.
+        device.activator.result = FakeActivator::accepted();
+        const Answer commit = device.commit(id, manifest.sha256, manifest.encoded_size);
+        OBDUCK_CHECK_EQ(commit.status, code(StatusCode::OK));
+        OBDUCK_CHECK(commit.configuration_activated);
+        OBDUCK_CHECK(device.activator.staged == bytes);
+        OBDUCK_CHECK(!device.dispatcher->object_staging_active());
+    }
+}
