@@ -124,6 +124,9 @@ export class SimulatedGauge implements DeviceLink {
     replug_after_ms: number | null = 20;
     /** After this many accepted chunks no chunk is answered any more. */
     stall_after_chunks: number | null = null;
+    /** Called each time a chunk is accepted and left unanswered, so a test waits for the stall
+     * itself instead of for a time. */
+    on_stall: (() => void) | null = null;
     /** Refuses the next commit with this status. `keep_staging` as docs/17's table says for it. */
     refuse_next_commit: { status: ResponseStatus; keep_staging: boolean } | null = null;
     /** The dictionary hash the Gauge holds instead of its bundle's, as after another project's
@@ -569,6 +572,7 @@ export class SimulatedGauge implements DeviceLink {
         }
         this.#chunks_accepted += 1;
         if (this.stall_after_chunks !== null && this.#chunks_accepted > this.stall_after_chunks) {
+            this.on_stall?.();
             return;
         }
         if (this.pull_cable_after_chunks !== null && this.#chunks_accepted === this.pull_cable_after_chunks) {

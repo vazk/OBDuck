@@ -37,7 +37,9 @@
 // installed is kept by its hash in the project's `layouts/` folder with the record of what each
 // Gauge was given (`layout_store.ts`), so "Reinstall previous" is a reinstall (D-094 Q9). A
 // transfer the Console began is written down before Begin, so the next install of the same
-// bundle resumes it, and after a refused commit the status read decides (D-090).
+// bundle resumes it, and after a refused commit the status read decides (D-090). Cancel stops
+// the session and answers only once it has stopped and the port is released, so a cancelled
+// install never overlaps the next operation on that port.
 //
 // Step 8's recordings (D-095): the MVP Hub has no log storage, so the Console records the log.
 // The operator starts a recording on a running live view of the Hub or a Bridge; it taps the
@@ -89,7 +91,7 @@ import type {
     TelemetryPlan
 } from "../ipc/console_ipc";
 import { build_install_plan, new_transaction_id } from "../display_install/install_plan";
-import { DisplayInstallSession, InstallRefusedError, ObjectCommitRefusedError } from "../display_install/install_session";
+import { DisplayInstallSession, InstallCancelledError, InstallRefusedError, ObjectCommitRefusedError } from "../display_install/install_session";
 import type { InstallOutcome } from "../display_install/install_session";
 import { wildcard_boot_nonce } from "../protocol/commands";
 import type { Command, ExecuteCommandResponse } from "../protocol/commands";
@@ -145,7 +147,7 @@ import {
     what_changed
 } from "./hub_commands";
 import { provisioned_hub_roster } from "./hub_roster";
-import { InstallCancelledError, InstallLink } from "./install_link";
+import { InstallLink } from "./install_link";
 import { LayoutStore, record_installed } from "./layout_store";
 import type { KeptBundle } from "./layout_store";
 import { LiveView } from "./live_view";
@@ -896,77 +898,77 @@ export class ConsoleService {
         if (hex_of(bundle.model.target_device_id) !== record.device_id_hex) {
             throw this.#layout_refused("WRONG_DEVICE", `that bundle was compiled for ${hex_of(bundle.model.target_device_id)}, not ${record.name}`);
         }
-        return this.#with_device(entry.open_path, async () => {
-            if (planned !== null) {
-                await layouts.keep(planned);
-            }
-            const assignment = await layouts.assignment(record.device_id_hex);
-            const resuming = assignment.pending?.sha256_hex === bundle.sha256_hex;
-            const transaction_id = resuming && assignment.pending !== null
-                ? bytes_of_hex(assignment.pending.transaction_id_hex)
-                : new_transaction_id();
-            const plan = build_install_plan(bundle.bytes, bundle.model, transaction_id);
-            // Written down before Begin, so a crash or a pulled cable leaves a resumable record.
-            await layouts.update(record.device_id_hex, (current) => ({
-                ...current,
-                pending: { transaction_id_hex: hex_of(transaction_id), sha256_hex: bundle.sha256_hex }
-            }));
-            const total_bytes = bundle.bytes.length;
-            let phase: DisplayInstallPhase = "connecting";
-            let acknowledged_bytes = 0;
-            const progress = (line: string | null): void => {
-                this.#deps.emit({
-                    type: "display_install_progress",
-                    device_id_hex: record.device_id_hex,
-                    sha256_hex: bundle.sha256_hex,
-                    phase,
-                    acknowledged_bytes,
-                    total_bytes,
-                    line
-                });
-            };
-            const link = new InstallLink(this.#deps.make_link(entry.open_path), (moved) => {
-                phase = moved.phase;
-                acknowledged_bytes = moved.acknowledged_bytes;
-                progress(null);
-            });
-            let cancel = (): void => undefined;
-            const cancelled = new Promise<never>((_resolve, reject) => {
-                cancel = () => {
-                    reject(new InstallCancelledError("cancelled by the operator"));
-                };
-            });
-            this.#installs.set(record.device_id_hex, {
-                cancel: async () => {
-                    cancel();
-                    await link.cancel();
-                }
-            });
-            const session = this.#display_session(link, (line) => {
-                if (link.cancelled) {
-                    // The answer has gone already. Thrown from the session's next report, this ends
-                    // its reconnect loop sooner; it cannot reach the port either way.
-                    throw new InstallCancelledError("cancelled by the operator");
-                }
-                progress(line);
-            });
-            progress(resuming ? "resuming the transfer this Console began on this Gauge" : null);
-            const running = session.install(plan);
-            // A cancel answers at once; the session then runs out against a link that is closed.
-            running.catch(() => undefined);
-            try {
-                const outcome = await Promise.race([running, cancelled]);
-                return await this.#installed(store, layouts, record, session, bundle, outcome);
-            } catch (error: unknown) {
-                throw await this.#install_failed(layouts, record, link, error);
-            } finally {
-                this.#installs.delete(record.device_id_hex);
-                await session.close();
-            }
+        // Settles once the install has stopped and the port is released: what a cancel waits for.
+        let release = (): void => undefined;
+        const released = new Promise<void>((done) => {
+            release = done;
         });
+        try {
+            return await this.#with_device(entry.open_path, async () => {
+                if (planned !== null) {
+                    await layouts.keep(planned);
+                }
+                const assignment = await layouts.assignment(record.device_id_hex);
+                const resuming = assignment.pending?.sha256_hex === bundle.sha256_hex;
+                const transaction_id = resuming && assignment.pending !== null
+                    ? bytes_of_hex(assignment.pending.transaction_id_hex)
+                    : new_transaction_id();
+                const plan = build_install_plan(bundle.bytes, bundle.model, transaction_id);
+                // Written down before Begin, so a crash or a pulled cable leaves a resumable record.
+                await layouts.update(record.device_id_hex, (current) => ({
+                    ...current,
+                    pending: { transaction_id_hex: hex_of(transaction_id), sha256_hex: bundle.sha256_hex }
+                }));
+                const total_bytes = bundle.bytes.length;
+                let phase: DisplayInstallPhase = "connecting";
+                let acknowledged_bytes = 0;
+                const progress = (line: string | null): void => {
+                    this.#deps.emit({
+                        type: "display_install_progress",
+                        device_id_hex: record.device_id_hex,
+                        sha256_hex: bundle.sha256_hex,
+                        phase,
+                        acknowledged_bytes,
+                        total_bytes,
+                        line
+                    });
+                };
+                const link = new InstallLink(this.#deps.make_link(entry.open_path), (moved) => {
+                    phase = moved.phase;
+                    acknowledged_bytes = moved.acknowledged_bytes;
+                    progress(null);
+                });
+                const abort = new AbortController();
+                this.#installs.set(record.device_id_hex, {
+                    cancel: async () => {
+                        // The session stops at its next await and sends nothing more; the closed
+                        // link fails whatever port call it was waiting on. The answer waits until
+                        // the install has stopped and the port is released, so the next operation
+                        // on this port can never overlap it.
+                        abort.abort();
+                        await link.cancel();
+                        await released;
+                    }
+                });
+                const session = this.#display_session(link, progress, abort.signal);
+                progress(resuming ? "resuming the transfer this Console began on this Gauge" : null);
+                try {
+                    const outcome = await session.install(plan);
+                    return await this.#installed(store, layouts, record, session, bundle, outcome);
+                } catch (error: unknown) {
+                    throw await this.#install_failed(layouts, record, link, error);
+                } finally {
+                    this.#installs.delete(record.device_id_hex);
+                    await session.close();
+                }
+            });
+        } finally {
+            release();
+        }
     }
 
-    /** Stops the install running on that Gauge. Its staging stays for Install to resume. */
+    /** Stops the install running on that Gauge, and answers once it has stopped and released the
+     * port. Its staging stays for Install to resume. */
     async display_install_cancel(request: DisplayGaugeRequest): Promise<DisplayInstallCancelResponse> {
         const running = this.#installs.get(request.device_id_hex);
         if (running === undefined) {
@@ -1058,10 +1060,11 @@ export class ConsoleService {
         return error;
     }
 
-    #display_session(link: DeviceLink, report: (line: string) => void): DisplayInstallSession {
+    #display_session(link: DeviceLink, report: (line: string) => void, signal: AbortSignal | null = null): DisplayInstallSession {
         const session = this.#deps.session_options;
         return new DisplayInstallSession(link, {
             report,
+            signal,
             ...(session.request_timeout_ms === undefined ? {} : { request_timeout_ms: session.request_timeout_ms }),
             ...(session.reconnect_attempts === undefined ? {} : { reconnect_attempts: session.reconnect_attempts }),
             ...(session.reconnect_delay_ms === undefined ? {} : { reconnect_delay_ms: session.reconnect_delay_ms }),

@@ -26,6 +26,12 @@
 // drive the session step by step through the same readers its install uses. The session holds
 // no codec of its own: `../protocol/object_messages.ts`, `UsbClient` and the framing are the
 // Console's protocol code.
+//
+// Cancel is the `signal` option. Once it aborts, the session stops at its next await, whatever it
+// was waiting for, and throws `InstallCancelledError`: it never sends another request, opens the
+// port again or retries, so it can never abort or replace a transfer after the cancel. What the
+// Gauge staged stays staged for a later install to resume. A link that refuses with
+// `InstallCancelledError` stops the session the same way.
 
 import {
     DeviceRefusedError,
@@ -103,6 +109,9 @@ export type InstallRefusal =
     | "STORE_FAILED"
     | "NOT_CONFIRMED";
 
+/** The install was cancelled: the session stopped, and sent nothing after the cancel. */
+export class InstallCancelledError extends Error {}
+
 export class InstallRefusedError extends Error {
     readonly refusal: InstallRefusal;
 
@@ -151,6 +160,8 @@ export interface InstallSessionOptions {
     slcan_probe_ms: number;
     /** Null: the client's own CSPRNG (D-064). A test injects one to force a played corpus's ids. */
     random_request_id: (() => number) | null;
+    /** Cancels the session for good. Null: it runs until it ends by itself. */
+    signal: AbortSignal | null;
 }
 
 const DEFAULT_OPTIONS: InstallSessionOptions = {
@@ -159,7 +170,8 @@ const DEFAULT_OPTIONS: InstallSessionOptions = {
     reconnect_attempts: 40,
     reconnect_delay_ms: 500,
     slcan_probe_ms: 300,
-    random_request_id: null
+    random_request_id: null,
+    signal: null
 };
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -168,6 +180,8 @@ const same = (left: Uint8Array, right: Uint8Array): boolean =>
     left.length === right.length && left.every((byte, index) => byte === right[index]);
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const cancelled_error = (): InstallCancelledError => new InstallCancelledError("the install was cancelled");
 
 const KNOWN_PROVISIONING_STATES: readonly number[] = [
     PROVISIONING_STATE.FACTORY,
@@ -246,11 +260,14 @@ export class DisplayInstallSession {
     async connect(): Promise<HelloResponse> {
         await this.#open_with_retry();
         this.#client.connection_reset();
-        this.#probe_bytes = [];
-        await this.#write_or_lost(SLCAN_VERSION_QUERY);
-        await sleep(this.#options.slcan_probe_ms);
-        const replied = this.#probe_bytes;
-        this.#probe_bytes = null;
+        const replied: number[] = [];
+        this.#probe_bytes = replied;
+        try {
+            await this.#write_or_lost(SLCAN_VERSION_QUERY);
+            await this.#sleep(this.#options.slcan_probe_ms);
+        } finally {
+            this.#probe_bytes = null;
+        }
         if (replied.length > 0 && classify_slcan_reply(Uint8Array.from(replied)) === "slcan") {
             throw new NotProductPortError("this port answered the SLCAN version query: it is a Hub's SLCAN interface, not a Gauge");
         }
@@ -278,11 +295,14 @@ export class DisplayInstallSession {
         let last: unknown = null;
         for (let attempt = 0; attempt < Math.max(1, this.#options.reconnect_attempts); attempt += 1) {
             try {
-                await this.#link.open();
+                await this.#step(() => this.#link.open());
                 return;
             } catch (error: unknown) {
+                if (error instanceof InstallCancelledError) {
+                    throw error;
+                }
                 last = error;
-                await sleep(this.#options.reconnect_delay_ms);
+                await this.#sleep(this.#options.reconnect_delay_ms);
             }
         }
         throw new LinkLostError(`could not open the port: ${String(last)}`);
@@ -290,50 +310,118 @@ export class DisplayInstallSession {
 
     async #write_or_lost(bytes: Uint8Array): Promise<void> {
         try {
-            await this.#link.write(bytes);
+            await this.#step(() => this.#link.write(bytes));
         } catch (error: unknown) {
+            if (error instanceof InstallCancelledError) {
+                throw error;
+            }
             this.#on_lost();
             throw new LinkLostError(`write failed: ${String(error)}`);
         }
     }
 
     async #exchange(message_type: number, payload: Uint8Array, what: string): Promise<ResponseArrival> {
+        // Nothing is awaited between this check and the write: no request leaves after a cancel.
+        this.#stop_if_cancelled();
         const outbound = this.#client.begin_request(message_type, payload);
         if (!outbound.ok) {
             throw new Error(`${what} could not be sent: ${outbound.reason}`);
         }
         const response = this.#await_response(outbound.request_id, what);
         try {
-            await this.#link.write(outbound.record);
+            await this.#step(() => this.#link.write(outbound.record));
         } catch (error: unknown) {
-            this.#on_lost();
             void response.catch(() => undefined);
+            if (error instanceof InstallCancelledError) {
+                throw error;
+            }
+            this.#on_lost();
             throw new LinkLostError(`write failed: ${String(error)}`);
         }
-        return await response;
+        const arrival = await response;
+        this.#stop_if_cancelled();
+        return arrival;
     }
 
+    /** The answer to `request_id`. A cancel rejects it at once, never waiting out the timeout. */
     #await_response(request_id: number, what: string): Promise<ResponseArrival> {
         return new Promise<ResponseArrival>((resolve, reject) => {
-            const timer = setTimeout(() => {
+            const signal = this.#options.signal;
+            const forget = (): void => {
                 if (this.#waiter?.request_id === request_id) {
                     this.#waiter = null;
                     this.#client.abandon_request(request_id);
+                }
+            };
+            const settle = (): void => {
+                clearTimeout(timer);
+                signal?.removeEventListener("abort", on_abort);
+            };
+            const on_abort = (): void => {
+                forget();
+                settle();
+                reject(cancelled_error());
+            };
+            const timer = setTimeout(() => {
+                if (this.#waiter?.request_id === request_id) {
+                    forget();
+                    settle();
                     reject(new LinkLostError(`${what} timed out after ${String(this.#options.request_timeout_ms)} ms`));
                 }
             }, this.#options.request_timeout_ms);
             this.#waiter = {
                 request_id,
                 resolve: (arrival) => {
-                    clearTimeout(timer);
+                    settle();
                     resolve(arrival);
                 },
                 reject: (error) => {
-                    clearTimeout(timer);
+                    settle();
                     reject(error);
                 }
             };
+            if (signal?.aborted === true) {
+                on_abort();
+            } else {
+                signal?.addEventListener("abort", on_abort, { once: true });
+            }
         });
+    }
+
+    // --- cancel ------------------------------------------------------------------------
+
+    #stop_if_cancelled(): void {
+        if (this.#options.signal?.aborted === true) {
+            throw cancelled_error();
+        }
+    }
+
+    /** Starts `work` only when not cancelled, and stops waiting for it the moment a cancel comes,
+     * so a cancelled session goes no further than the await it was at. */
+    async #step<T>(work: () => Promise<T>): Promise<T> {
+        this.#stop_if_cancelled();
+        const signal = this.#options.signal;
+        if (signal === null) {
+            return await work();
+        }
+        let on_abort = (): void => undefined;
+        const cancelled = new Promise<never>((_resolve, reject) => {
+            on_abort = () => {
+                reject(cancelled_error());
+            };
+            signal.addEventListener("abort", on_abort, { once: true });
+        });
+        try {
+            const result = await Promise.race([work(), cancelled]);
+            this.#stop_if_cancelled();
+            return result;
+        } finally {
+            signal.removeEventListener("abort", on_abort);
+        }
+    }
+
+    async #sleep(ms: number): Promise<void> {
+        await this.#step(() => sleep(ms));
     }
 
     // --- one request each ----------------------------------------------------------
@@ -534,7 +622,7 @@ export class DisplayInstallSession {
         await this.close();
         for (let attempt = 0; ; attempt += 1) {
             try {
-                await sleep(this.#options.reconnect_delay_ms);
+                await this.#sleep(this.#options.reconnect_delay_ms);
                 this.#check_identity(await this.connect(), plan);
                 const status = await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
                 if (!this.#holds(status, plan)) {
@@ -566,6 +654,7 @@ export class DisplayInstallSession {
         let commit_sent = false;
         for (;;) {
             try {
+                this.#stop_if_cancelled();
                 let pending: Uint8Array = new Uint8Array(0);
                 if (!this.#connected) {
                     this.#check_identity(await this.connect(), plan);
@@ -615,7 +704,7 @@ export class DisplayInstallSession {
                 }
                 this.#options.report(`link lost (${error.message}); reconnecting`);
                 await this.close();
-                await sleep(this.#options.reconnect_delay_ms);
+                await this.#sleep(this.#options.reconnect_delay_ms);
             }
         }
     }
@@ -653,6 +742,9 @@ export class DisplayInstallSession {
             this.#options.report(kept ? "the refused transaction is still staged" : "the refused transaction is no longer staged");
             return kept;
         } catch (error: unknown) {
+            if (error instanceof InstallCancelledError) {
+                throw error;
+            }
             this.#options.report(`GetObjectTransferStatus after the refused commit failed: ${String(error)}`);
             return null;
         }

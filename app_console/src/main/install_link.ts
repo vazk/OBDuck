@@ -8,18 +8,20 @@
 //     framing, so this reads a copy of each: which request went out names the phase, and each
 //     `WriteObjectChunk` answer's `next_offset` is the count of bytes the Gauge took. Nothing is
 //     inferred from the session's report lines.
-//   - Cancel. Once cancelled, the port is closed, every write and every open is refused, and the
-//     session is told the link was lost. It can never reach the port again, so the port is free
-//     for the next operation at once, whatever the session's own retries still do. What the
-//     Gauge staged stays staged: a later install of the same bundle resumes it.
+//   - Cancel's second guard. The session's own signal stops it (`install_session.ts`); this link
+//     closes the port, so a write or an open the session was waiting on fails at once, refuses
+//     every later write and open with `InstallCancelledError`, and tells the session the link
+//     was lost. Nothing reaches the port through it after the cancel. What the Gauge staged stays
+//     staged: a later install of the same bundle resumes it.
 
+import { InstallCancelledError } from "../display_install/install_session";
 import { RecordReader } from "../protocol/framing";
 import { decode_commit_object_transfer_response, decode_write_object_chunk_response } from "../protocol/object_messages";
 import { FLAG_RESPONSE, MESSAGE_TYPE, STATUS_CODE } from "../protocol/usb_constants";
 import type { DeviceLink, LinkHandlers } from "../provisioning/provision_session";
 import type { DisplayInstallPhase } from "../ipc/console_ipc";
 
-export class InstallCancelledError extends Error {}
+export { InstallCancelledError };
 
 const PHASE_OF_REQUEST: ReadonlyMap<number, DisplayInstallPhase> = new Map([
     [MESSAGE_TYPE.HELLO, "connecting"],
@@ -110,7 +112,7 @@ export class InstallLink implements DeviceLink {
         }
     }
 
-    /** Stops the install for good: the port closes and the session hears the link go. */
+    /** Closes the port for good, and the session hears the link go. */
     async cancel(): Promise<void> {
         if (this.#cancelled) {
             return;

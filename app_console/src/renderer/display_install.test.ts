@@ -490,17 +490,26 @@ describe("against the real main process", () => {
             expect(await controller.reinstall_previous_display()).toBe(true);
             expect(controller.state.display.status?.active?.sha256_hex).toBe(first);
 
-            // Cancel mid-transfer, then resume from what the Gauge staged.
+            // Cancel mid-transfer, then resume from what the Gauge staged. The cancel waits for the
+            // stalled chunk, not for a time, and answers only once the install has stopped, so the
+            // resume never shares the Gauge with it.
             expect(await controller.plan_display_install(document("THIRD"))).toBe(true);
             gauge.stall_after_chunks = 1;
+            const stalled = new Promise<void>((done) => {
+                gauge.on_stall = done;
+            });
             const installing = controller.install_display();
-            await new Promise((done) => setTimeout(done, 40));
+            await stalled;
+            gauge.on_stall = null;
             expect(controller.state.display.install?.state).toBe("running");
             expect(await controller.cancel_display_install()).toBe(true);
             expect(await installing).toBe(false);
             expect(controller.state.display.install?.state).toBe("cancelled");
+            const received_by_cancel = gauge.received.length;
             gauge.stall_after_chunks = null;
             expect(install_target(controller.state.display)?.resume).toBe(true);
+            // Nothing reached the Gauge between the cancel's answer and the resume.
+            expect(gauge.received.length).toBe(received_by_cancel);
             expect(await controller.install_display()).toBe(true);
             expect(controller.state.display.install).toMatchObject({ state: "installed", resumed: true });
         } finally {
