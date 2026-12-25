@@ -358,17 +358,6 @@ const named = (entries: JsonValue[]): [string, JsonValue][] =>
  */
 const DOCUMENT_PATH_CASES = new Set(["minimal", "console_golden", "portrait_edge", "float_rounding", "all_black_style"]);
 
-/**
- * Refused cases whose `console_issue` the document form does not raise, and why. Each is still
- * refused at the desk: the bundle rules refuse it, which the refused suite checks for every case.
- */
-const DOCUMENT_FORM_GAPS: Readonly<Record<string, string>> = {
-    // The case's 17 styles are 3 used ones and 14 unused copies of one bar style. D-067 counts
-    // only used, semantically distinct styles against the bound, so the document form is a
-    // valid 3-style document; the compiler never emits the 17.
-    seventeen_styles: "STYLE_LIMIT_EXCEEDED counts used, distinct styles (D-067)"
-};
-
 // --- the suites ------------------------------------------------------------------
 
 describe("class 14: the fixture", () => {
@@ -538,12 +527,6 @@ describe("class 14: refused cases", () => {
             const base = document_form(model, name);
             expect(base, `${name} has a document form`).not.toBeNull();
             const document = with_console_document(base as DisplayDocument, entry);
-            const gap = DOCUMENT_FORM_GAPS[name];
-            if (gap !== undefined) {
-                expect(document_errors(document), gap).not.toContain(issue);
-                expect(validate_bundle_model(model)[0]?.rule).toBe("DECODE_FAILED");
-                return;
-            }
             expect(document_errors(document)).toContain(issue);
         }
     );

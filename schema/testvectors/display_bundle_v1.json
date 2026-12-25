@@ -3123,7 +3123,7 @@
     },
     {
       "name": "seventeen_styles",
-      "description": "17 styles, one over the bound.",
+      "description": "17 used, distinct styles, one over the bound.",
       "device": "gauge_143_co5300",
       "model": {
         "format_version": 1,
@@ -3167,7 +3167,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 1,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3177,7 +3177,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 2,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3187,7 +3187,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 3,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3197,7 +3197,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 4,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3207,7 +3207,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 5,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3217,7 +3217,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 6,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3227,7 +3227,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 7,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3237,7 +3237,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 8,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3247,7 +3247,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 9,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3257,7 +3257,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 10,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3267,7 +3267,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 11,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3277,7 +3277,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 12,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3287,7 +3287,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 13,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3297,7 +3297,7 @@
           {
             "kind": "WIDGET_KIND_BAR",
             "colors": {
-              "background_rgb": 0,
+              "background_rgb": 14,
               "foreground_rgb": 15789800,
               "accent_rgb": 15246635,
               "muted_rgb": 7369583,
@@ -3378,13 +3378,317 @@
                 }
               }
             ]
+          },
+          {
+            "name": "Bars 1",
+            "widgets": [
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 3,
+                "label": "BAR 3",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 33,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 4,
+                "label": "BAR 4",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 90,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 5,
+                "label": "BAR 5",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 147,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 6,
+                "label": "BAR 6",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 204,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 7,
+                "label": "BAR 7",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 261,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 8,
+                "label": "BAR 8",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 318,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 9,
+                "label": "BAR 9",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 375,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              }
+            ]
+          },
+          {
+            "name": "Bars 2",
+            "widgets": [
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 10,
+                "label": "BAR 10",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 33,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 11,
+                "label": "BAR 11",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 90,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 12,
+                "label": "BAR 12",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 147,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 13,
+                "label": "BAR 13",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 204,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 14,
+                "label": "BAR 14",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 261,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 15,
+                "label": "BAR 15",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 318,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              },
+              {
+                "kind": "WIDGET_KIND_BAR",
+                "style_index": 16,
+                "label": "BAR 16",
+                "signal": {
+                  "signal_name": "engine_rpm",
+                  "expected_unit": "rpm"
+                },
+                "scale": {
+                  "minimum": 0.0,
+                  "maximum": 8000.0,
+                  "decimals": 0,
+                  "dirty_epsilon": 25.0
+                },
+                "bounds": {
+                  "x": 375,
+                  "y": 183,
+                  "width": 50,
+                  "height": 100
+                }
+              }
+            ]
           }
         ]
       },
-      "protoc_text": "format_version: 1\ntarget_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\ntarget_hardware: \"waveshare-amoled-143\"\ndisplay_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300\ndictionary_sha256: \"\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\"\nstyles { kind: WIDGET_KIND_DIAL colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_NUMBER colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_LAMP colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nviews { name: \"Engine\" widgets { kind: WIDGET_KIND_DIAL label: \"RPM\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { width: 466 height: 466 } } }\nviews { name: \"Status\" widgets { kind: WIDGET_KIND_NUMBER style_index: 1 label: \"COOLANT\" signal { signal_name: \"coolant_c\" expected_unit: \"degC\" } scale { minimum: -40 maximum: 160 decimals: 1 dirty_epsilon: 0.5 } bounds { x: 33 y: 100 width: 400 height: 150 } } widgets { kind: WIDGET_KIND_LAMP style_index: 2 label: \"MIL\" signal { signal_name: \"mil_on\" } scale { maximum: 1 } bounds { x: 183 y: 300 width: 100 height: 100 } } }\n",
-      "hex": "08011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180801121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180802121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180804121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180803121410e8ddc30718abcaa20720efe6c10328bfb6bd074a380a06456e67696e65122e08011a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320618d20320d2034a710a06537461747573123f080210011a07434f4f4c414e5422110a09636f6f6c616e745f631204646567432a110d000020c215000020431801250000003f320a082110641890032096011226080410021a034d494c22080a066d696c5f6f6e2a05150000803f320a08b70110ac0218642064",
-      "encoded_size": 693,
-      "sha256_hex": "b6f27985cb95303eb2289318495ef07e29e405d31a31fad529da8750d58724f5",
+      "protoc_text": "format_version: 1\ntarget_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\ntarget_hardware: \"waveshare-amoled-143\"\ndisplay_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300\ndictionary_sha256: \"\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\"\nstyles { kind: WIDGET_KIND_DIAL colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_NUMBER colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_LAMP colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 1 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 2 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 3 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 4 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 5 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 6 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 7 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 8 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 9 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 10 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 11 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 12 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 13 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nstyles { kind: WIDGET_KIND_BAR colors { background_rgb: 14 foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nviews { name: \"Engine\" widgets { kind: WIDGET_KIND_DIAL label: \"RPM\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { width: 466 height: 466 } } }\nviews { name: \"Status\" widgets { kind: WIDGET_KIND_NUMBER style_index: 1 label: \"COOLANT\" signal { signal_name: \"coolant_c\" expected_unit: \"degC\" } scale { minimum: -40 maximum: 160 decimals: 1 dirty_epsilon: 0.5 } bounds { x: 33 y: 100 width: 400 height: 150 } } widgets { kind: WIDGET_KIND_LAMP style_index: 2 label: \"MIL\" signal { signal_name: \"mil_on\" } scale { maximum: 1 } bounds { x: 183 y: 300 width: 100 height: 100 } } }\nviews { name: \"Bars 1\" widgets { kind: WIDGET_KIND_BAR style_index: 3 label: \"BAR 3\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 33 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 4 label: \"BAR 4\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 90 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 5 label: \"BAR 5\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 147 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 6 label: \"BAR 6\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 204 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 7 label: \"BAR 7\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 261 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 8 label: \"BAR 8\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 318 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 9 label: \"BAR 9\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 375 y: 183 width: 50 height: 100 } } }\nviews { name: \"Bars 2\" widgets { kind: WIDGET_KIND_BAR style_index: 10 label: \"BAR 10\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 33 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 11 label: \"BAR 11\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 90 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 12 label: \"BAR 12\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 147 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 13 label: \"BAR 13\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 204 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 14 label: \"BAR 14\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 261 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 15 label: \"BAR 15\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 318 y: 183 width: 50 height: 100 } } widgets { kind: WIDGET_KIND_BAR style_index: 16 label: \"BAR 16\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 375 y: 183 width: 50 height: 100 } } }\n",
+      "hex": "08011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180801121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180802121410e8ddc30718abcaa20720efe6c10328bfb6bd0742180804121410e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080110e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080210e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080310e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080410e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080510e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080610e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080710e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080810e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080910e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080a10e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080b10e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080c10e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080d10e8ddc30718abcaa20720efe6c10328bfb6bd07421a08031216080e10e8ddc30718abcaa20720efe6c10328bfb6bd074a380a06456e67696e65122e08011a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320618d20320d2034a710a06537461747573123f080210011a07434f4f4c414e5422110a09636f6f6c616e745f631204646567432a110d000020c215000020431801250000003f320a082110641890032096011226080410021a034d494c22080a066d696c5f6f6e2a05150000803f320a08b70110ac02186420644a8e030a064261727320311235080310031a05424152203322110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c8413209082110b701183220641235080310041a05424152203422110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c8413209085a10b701183220641236080310051a05424152203522110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08930110b701183220641236080310061a05424152203622110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08cc0110b701183220641236080310071a05424152203722110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08850210b701183220641236080310081a05424152203822110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08be0210b701183220641236080310091a05424152203922110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08f70210b701183220644a95030a0642617273203212360803100a1a0642415220313022110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c8413209082110b7011832206412360803100b1a0642415220313122110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c8413209085a10b7011832206412370803100c1a0642415220313222110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08930110b7011832206412370803100d1a0642415220313322110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08cc0110b7011832206412370803100e1a0642415220313422110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08850210b7011832206412370803100f1a0642415220313522110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08be0210b701183220641237080310101a0642415220313622110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a08f70210b70118322064",
+      "encoded_size": 1530,
+      "sha256_hex": "93dadcc99c2ebfa2c56a46fd650b0d9d95ae2449deead83a229b5beaf6d830ac",
       "verdicts": {
         "install": {
           "accepted": false,

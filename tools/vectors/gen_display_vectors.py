@@ -331,9 +331,24 @@ def refused_cases():
         refused("DECODE_FAILED"), console_issue="WIDGET_LIMIT_EXCEEDED")
 
     def seventeen_styles(model):
-        model["styles"] = model["styles"] + [fx.style("WIDGET_KIND_BAR") for _ in range(14)]
-    add("seventeen_styles", "17 styles, one over the bound.", mutate(rich, seventeen_styles),
-        refused("DECODE_FAILED"), console_issue="STYLE_LIMIT_EXCEEDED")
+        # D-067 counts only used, semantically distinct styles against the bound, so each of
+        # the 14 added bar styles has its own background and is drawn by its own bar widget:
+        # the document form is 17 used, distinct styles, which the Console refuses too.
+        for index in range(14):
+            colors = dict(fx.PALETTE)
+            colors["background_rgb"] = index + 1
+            model["styles"].append(fx.style("WIDGET_KIND_BAR", colors))
+        for view in range(2):
+            widgets = []
+            for slot in range(7):
+                style_index = 3 + view * 7 + slot
+                widgets.append(fx.widget(
+                    "WIDGET_KIND_BAR", style_index, "BAR {0}".format(style_index),
+                    "engine_rpm", "rpm", 0.0, 8000.0, 0, 25.0, 33 + slot * 57, 183, 50, 100))
+            model["views"].append({"name": "Bars {0}".format(view + 1), "widgets": widgets})
+    add("seventeen_styles", "17 used, distinct styles, one over the bound.",
+        mutate(rich, seventeen_styles), refused("DECODE_FAILED"),
+        console_issue="STYLE_LIMIT_EXCEEDED")
 
     def long_signal(model):
         w(model, 1, 0)["signal"]["signal_name"] = "c" * 40
