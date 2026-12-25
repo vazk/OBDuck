@@ -91,7 +91,10 @@ Date of this record: 2026-12-24. `main` is at `212b036` or later, and nothing is
   pending transaction aborted and replaced without asking.
 - **D-089:** installing a layout is step 7b, over USB.
 
-**The next decision is D-090.**
+- **D-095:** in MVP the Console records the log; the Hub's own log waits for its storage.
+
+**The next decision is D-090.** D-090 to D-094 and D-096 are being written in the current batch;
+D-095 is recorded.
 
 ## Nothing is in flight
 

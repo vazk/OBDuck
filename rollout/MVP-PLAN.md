@@ -655,27 +655,27 @@ previous bundle to roll back to. Radio delivery is V1 (V1-B5).
 
 ---
 
-## Step 8 — Explicit start/stop logging and retrieval over USB
+## Step 8 — Explicit start/stop recording in the Console
 
-*Entry: step 7. Confirms open question 4.*
+*Entry: step 7 (D-095).*
 
-Per [`../docs/13-logging.md`](../docs/13-logging.md) and `MVP.md`: logging starts only on
-Console `StartLog` and ends on Console `StopLog`, storage error, or safe shutdown. It is never
-enabled because the bus or engine became active, and a Gauge cannot start, stop, or mark it.
-
-Each log records the selected decoded signal samples plus project and schema content hashes,
-an embedded copy of the exact telemetry plan and dictionary, monotonic start time and any
-wall-clock mapping, firmware versions, explicit markers, and the stop reason.
+The MVP Hub has no log storage, so the Console records the log. The operator starts and stops a
+recording; nothing else does, and a Gauge cannot start, stop or mark one. The Console's main
+process writes every `TelemetryEvent` it receives from the Hub over USB, or from a Bridge, as it
+arrives, before the window's coalescing. The Hub's own log, on storage it holds, waits until the
+Hub has that storage.
 
 **Exit**
 
-- **Invariant 11**: the log carries the dictionary itself, not only its hash.
-- A log survives abrupt power removal mid-write with at most the current chunk lost.
-- Retrieval works over direct USB.
-- Firmware C/C++ and Console TypeScript pass the log list/open/read/close, arbitrary-offset
-  resume, active-log rejection, and whole-object-hash corpus.
-- Raw CAN is confirmed absent from the product log; it stays a development capture path
-  through the USB CAN interface.
+- **Invariant 11**: a recording carries the dictionary itself, with its hash, the project and
+  revision, the Hub's stable ID and the Console ID, not only a hash.
+- Every record carries the Hub's acquisition times, values, validity and group ages, and the
+  counts of events dropped on the device and in the Console. Markers and the stop reason are
+  records.
+- A power cut on the laptop loses at most the last second; a reader ignores a torn last record.
+- The Console can list, open and export recordings.
+- Raw CAN is confirmed absent from the recording; it stays a development capture path through the
+  USB CAN interface.
 
 ---
 

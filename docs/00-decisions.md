@@ -2537,3 +2537,31 @@ owner chose on 2026-12-24 to make it **step 7b, after step 7: a layout bundle is
 directly attached Gauge over its product USB port, from Display Studio, with staging,
 verification, atomic activation and rollback.** Radio delivery stays V1 (V1-B5, D-032). The
 bundle's wire format is frozen by its own decision before it is implemented (D-067).
+
+## D-095 — In MVP the Console records the log; the Hub's own log waits for its storage
+
+The MVP Hub has no SD card or other log storage, and the owner chose on 2026-12-24 not to add
+one for MVP. Step 8 assumed the Hub logged to microSD and served the log over USB.
+
+**In MVP the Console records the log.** The operator starts and stops a recording in the
+Console, and may add markers. The Console's main process writes every `TelemetryEvent` it
+receives from the Hub, or from a Bridge, to a file on the laptop, as it arrives and before the
+window's coalescing. **The Hub's own log, on storage it holds, is deferred until the Hub has
+that storage,** as V1's production Hub plans (`rollout/V1.md`). It is not rejected.
+
+- **Invariant 11 holds:** the recording begins with a header naming the project, its revision,
+  the Hub's stable ID, the Console ID, the Console's wall clock at the start, the granted rate,
+  and the full canonical dictionary text with its SHA-256. A record carries the Hub's acquisition
+  times, every signal's value and validity, every group's age, and the device's and the
+  Console's counts of events they dropped. Markers and the stop reason are records too.
+- **What it is.** A record of what the Console received, at the rate it subscribed. A dropped
+  event is counted, never invented. It is not a lossless capture, and raw CAN stays the separate
+  development path.
+- **Durability.** The file is appended and flushed to disk at least once a second, so a power
+  cut on the laptop loses at most the last second. A reader ignores a torn last record.
+- **Nothing starts a recording but the operator.** A Gauge cannot start, stop or mark one.
+- **The Hub's log commands.** `StartLog`, `StopLog`, `AddLogMarker` and `GetLogStatus` stay
+  unsupported on the Hub until it has storage (D-093). P2's proposal for the Hub's log format
+  and its USB retrieval is kept as analysis for that step.
+
+`rollout/MVP.md` § *Logging* and `rollout/MVP-PLAN.md` step 8 are rewritten to match.

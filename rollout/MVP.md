@@ -286,10 +286,14 @@ request-ID checks remain required even when component security is enabled.
 
 ## Logging
 
-Logging begins only after a Console `StartLog` succeeds and ends on Console `StopLog`, storage
-error, or safe shutdown. It is never enabled merely because the bus or engine becomes active.
+In MVP the Console records the log (D-095): the Hub has no log storage. A recording begins only
+when the operator starts it in the Console and ends when the operator stops it, on a storage
+error, or when the Console closes. It is never started because the bus or engine became active,
+and a Gauge cannot start, stop or mark one. The Console writes every `TelemetryEvent` it receives
+from the Hub, or a Bridge, as it arrives, and flushes at least once a second. The Hub's own log
+waits until the Hub has storage.
 
-MVP stores the selected decoded signal samples plus:
+MVP records the decoded signal samples the Console received, with:
 
 - project and schema content hashes;
 - an embedded copy of the exact telemetry plan/dictionary;
@@ -346,7 +350,8 @@ step 4b (D-069).
 - Three displays operate with only power wiring and show the configured STI signals.
 - Adding a new signal/layout requires project reprovisioning but no display firmware rebuild.
 - Device A powers up unable to transmit CAN and exposes its current CAN mode.
-- Console streaming and logging start/stop commands are idempotent and visibly acknowledged.
+- Console streaming commands are idempotent and visibly acknowledged, and a Console recording
+  starts and stops only on the operator's action.
 - Gauges receive RT after a normal Hub power cycle without a Console or Bridge present;
   a previous current-boot streaming stop is not persisted.
 - The system passes the RT size/performance gates and RF validation above.
