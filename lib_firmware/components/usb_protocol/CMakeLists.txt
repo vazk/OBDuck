@@ -18,6 +18,8 @@ if(ESP_PLATFORM)
             "src/message_types.cpp"
             "src/messages.cpp"
             "src/dispatcher.cpp"
+            "src/object_messages.cpp"
+            "src/object_dispatch.cpp"
             "src/telemetry.cpp"
         INCLUDE_DIRS "include"
         REQUIRES boot_identity
@@ -31,6 +33,8 @@ obduck_host_library(obduck_usb_protocol
     src/message_types.cpp
     src/messages.cpp
     src/dispatcher.cpp
+    src/object_messages.cpp
+    src/object_dispatch.cpp
     src/telemetry.cpp
 )
 
@@ -50,6 +54,12 @@ obduck_add_host_test(usb_messages_test
 
 obduck_add_host_test(usb_dispatcher_test
     SOURCES test/usb_dispatcher_test.cpp
+    LIBRARIES obduck_usb_protocol obduck_vectors
+)
+
+# The object transfer and IdentifyGauge (D-094) against fakes of the three object seams.
+obduck_add_host_test(usb_object_dispatcher_test
+    SOURCES test/usb_object_dispatcher_test.cpp
     LIBRARIES obduck_usb_protocol obduck_vectors
 )
 
@@ -77,4 +87,5 @@ target_include_directories(usb_framing_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
 target_include_directories(usb_messages_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
 target_include_directories(usb_dispatcher_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
 target_include_directories(usb_command_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+target_include_directories(usb_object_dispatcher_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
 target_include_directories(usb_fuzz_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")

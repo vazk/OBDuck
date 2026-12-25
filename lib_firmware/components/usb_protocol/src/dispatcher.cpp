@@ -142,7 +142,9 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
       activator_(config.activator),
       status_source_(config.status_source),
       command_target_(config.command_target),
-      command_executor_(config.command_executor) {
+      command_executor_(config.command_executor),
+      objects_(config.objects),
+      max_object_chunk_bytes_(config.max_object_chunk_bytes) {
     if (staging_ != nullptr && device_.max_bundle_bytes == 0) {
         device_.max_bundle_bytes = static_cast<uint32_t>(staging_->capacity());
     }
@@ -160,6 +162,7 @@ Dispatcher::Dispatcher(const DispatcherConfig& config)
             staging_active_ = true;
         }
     }
+    recover_object_transaction();
 }
 
 void Dispatcher::connection_reset() {
@@ -325,7 +328,8 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
     // ExecuteCommand is step 7's, not G2's, and needs its CommandTarget and executor.
     const bool execute_command =
         message_type == static_cast<uint16_t>(MessageType::EXECUTE_COMMAND);
-    if (!is_implemented_in_g2(message_type) && !(execute_command && commands_available())) {
+    if (!is_implemented_in_g2(message_type) && !(execute_command && commands_available()) &&
+        !serves_object_family(message_type)) {
         return make_status_reply(
             message_type, request_id, StatusCode::UNSUPPORTED,
             static_cast<uint32_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
@@ -389,6 +393,27 @@ Dispatcher::Reply Dispatcher::handle(const ReceiveOutcome& outcome, const PeerCo
             break;
         case MessageType::EXECUTE_COMMAND:
             reply = handle_execute_command(validation);
+            break;
+        case MessageType::BEGIN_OBJECT_TRANSFER:
+            reply = handle_begin_object(validation);
+            break;
+        case MessageType::WRITE_OBJECT_CHUNK:
+            reply = handle_write_object_chunk(validation);
+            break;
+        case MessageType::GET_OBJECT_TRANSFER_STATUS:
+            reply = handle_object_transfer_status(validation);
+            break;
+        case MessageType::COMMIT_OBJECT_TRANSFER:
+            reply = handle_commit_object(validation);
+            break;
+        case MessageType::ABORT_OBJECT_TRANSFER:
+            reply = handle_abort_object(validation);
+            break;
+        case MessageType::GET_OBJECT_STATUS:
+            reply = handle_object_status(validation);
+            break;
+        case MessageType::IDENTIFY_GAUGE:
+            reply = handle_identify(validation);
             break;
         default:
             reply = make_status_reply(

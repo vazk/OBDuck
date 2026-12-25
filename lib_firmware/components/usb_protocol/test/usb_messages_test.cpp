@@ -8,6 +8,7 @@
 
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_protocol/messages.hpp"
+#include "obduck/usb_protocol/object_messages.hpp"
 
 #include "usb_test_support.hpp"
 
@@ -103,6 +104,39 @@ bool decode_then_encode(const std::string& message_name, const std::vector<uint8
                 decode_unsubscribe_telemetry_response, encode_unsubscribe_telemetry_response)
     OBDUCK_CASE("obduck.usb.TelemetryEvent", TelemetryEvent, decode_telemetry_event,
                 encode_telemetry_event)
+    // The object transfer and IdentifyGauge (D-094).
+    OBDUCK_CASE("obduck.ctl.ObjectManifest", ObjectManifest, decode_object_manifest,
+                encode_object_manifest)
+    OBDUCK_CASE("obduck.usb.BeginObjectTransferRequest", BeginObjectTransferRequest,
+                decode_begin_object_transfer_request, encode_begin_object_transfer_request)
+    OBDUCK_CASE("obduck.usb.BeginObjectTransferResponse", BeginObjectTransferResponse,
+                decode_begin_object_transfer_response, encode_begin_object_transfer_response)
+    OBDUCK_CASE("obduck.usb.WriteObjectChunkRequest", WriteObjectChunkRequest,
+                decode_write_object_chunk_request, encode_write_object_chunk_request)
+    OBDUCK_CASE("obduck.usb.WriteObjectChunkResponse", WriteObjectChunkResponse,
+                decode_write_object_chunk_response, encode_write_object_chunk_response)
+    OBDUCK_CASE("obduck.usb.GetObjectTransferStatusRequest", GetObjectTransferStatusRequest,
+                decode_get_object_transfer_status_request,
+                encode_get_object_transfer_status_request)
+    OBDUCK_CASE("obduck.usb.GetObjectTransferStatusResponse", GetObjectTransferStatusResponse,
+                decode_get_object_transfer_status_response,
+                encode_get_object_transfer_status_response)
+    OBDUCK_CASE("obduck.usb.CommitObjectTransferRequest", CommitObjectTransferRequest,
+                decode_commit_object_transfer_request, encode_commit_object_transfer_request)
+    OBDUCK_CASE("obduck.usb.CommitObjectTransferResponse", CommitObjectTransferResponse,
+                decode_commit_object_transfer_response, encode_commit_object_transfer_response)
+    OBDUCK_CASE("obduck.usb.AbortObjectTransferRequest", AbortObjectTransferRequest,
+                decode_abort_object_transfer_request, encode_abort_object_transfer_request)
+    OBDUCK_CASE("obduck.usb.AbortObjectTransferResponse", AbortObjectTransferResponse,
+                decode_abort_object_transfer_response, encode_abort_object_transfer_response)
+    OBDUCK_CASE("obduck.usb.GetObjectStatusRequest", GetObjectStatusRequest,
+                decode_get_object_status_request, encode_get_object_status_request)
+    OBDUCK_CASE("obduck.usb.GetObjectStatusResponse", GetObjectStatusResponse,
+                decode_get_object_status_response, encode_get_object_status_response)
+    OBDUCK_CASE("obduck.usb.IdentifyGaugeRequest", IdentifyGaugeRequest,
+                decode_identify_gauge_request, encode_identify_gauge_request)
+    OBDUCK_CASE("obduck.usb.IdentifyGaugeResponse", IdentifyGaugeResponse,
+                decode_identify_gauge_response, encode_identify_gauge_response)
 
 #undef OBDUCK_CASE
 
@@ -345,4 +379,94 @@ OBDUCK_TEST(a_bounded_field_one_byte_over_its_limit_is_refused_not_shortened) {
     encoded.pop_back();
     OBDUCK_CHECK(decode_hello_response(encoded.data(), encoded.size(), message));
     OBDUCK_CHECK_EQ(message.device_id.length(), static_cast<std::size_t>(16));
+}
+
+// usb_messages_v1.json has no object-transfer case yet (D-094 names them; the corpus has not
+// caught up). Until it does, every request and response in usb_object_exchanges_v1.json -
+// each protoc's encoding of the text beside it - is the protoc check for the new codecs: it
+// decodes and re-encodes byte for byte, refusals included. A payload the corpus marks as
+// written by hand is malformed on purpose and must not decode.
+OBDUCK_TEST(every_object_exchange_payload_re_encodes_to_protocs_exact_bytes) {
+    const JsonValue scenarios = load_vector("usb_object_exchanges_v1.json").at("scenarios");
+    std::size_t checked = 0;
+    std::size_t malformed = 0;
+    for (std::size_t scenario = 0; scenario < scenarios.size(); ++scenario) {
+        const JsonValue& steps = scenarios.at(scenario).at("steps");
+        const std::string scenario_name = scenarios.at(scenario).at("name").as_string();
+        for (std::size_t index = 0; index < steps.size(); ++index) {
+            const JsonValue& step = steps.at(index);
+            if (step.at("op").as_string() != "request") {
+                continue;
+            }
+            const std::string name = scenario_name + "/" + step.at("name").as_string();
+            const JsonValue& request = step.at("request");
+            const std::vector<uint8_t> payload = hex_bytes(request.at("payload_hex"));
+            std::vector<uint8_t> re_encoded;
+            bool decoded_ok = false;
+            const bool known = decode_then_encode(request.at("message").as_string(), payload,
+                                                  re_encoded, decoded_ok);
+            OBDUCK_CHECK_EQ(name + (known ? " request executed" : " request NOT executed"),
+                            name + " request executed");
+            if (request.has("payload_note")) {
+                OBDUCK_CHECK_EQ(name + (decoded_ok ? " decoded" : " was rejected"),
+                                name + " was rejected");
+                malformed = malformed + 1;
+            } else {
+                OBDUCK_CHECK_EQ(name + ":" + hex_text(re_encoded),
+                                name + ":" + hex_text(payload));
+            }
+
+            const JsonValue& response = step.at("response");
+            const std::vector<uint8_t> answer = hex_bytes(response.at("hex"));
+            re_encoded.clear();
+            const bool response_known = decode_then_encode(response.at("message").as_string(),
+                                                           answer, re_encoded, decoded_ok);
+            OBDUCK_CHECK_EQ(
+                name + (response_known ? " response executed" : " response NOT executed"),
+                name + " response executed");
+            OBDUCK_CHECK_EQ(name + ":" + hex_text(re_encoded), name + ":" + hex_text(answer));
+            checked = checked + 1;
+        }
+    }
+    OBDUCK_CHECK(checked > 100);
+    OBDUCK_CHECK(malformed >= 2);
+}
+
+OBDUCK_TEST(an_object_payload_over_its_bounds_is_refused_not_shortened) {
+    // A chunk of 1,025 bytes, then of 1,024.
+    std::vector<uint8_t> chunk = {static_cast<uint8_t>((3u << 3) | 2u), 0x81, 0x08};
+    chunk.insert(chunk.end(), 1025, 0x5a);
+    WriteObjectChunkRequest request;
+    OBDUCK_CHECK(!decode_write_object_chunk_request(chunk.data(), chunk.size(), request));
+    chunk[1] = 0x80;
+    chunk.pop_back();
+    OBDUCK_CHECK(decode_write_object_chunk_request(chunk.data(), chunk.size(), request));
+    OBDUCK_CHECK_EQ(request.data.length(), static_cast<std::size_t>(1024));
+
+    // Five supported formats where the bound is four, then four.
+    std::vector<uint8_t> formats = {static_cast<uint8_t>((3u << 3) | 2u), 5, 1, 2, 3, 4, 5};
+    GetObjectStatusResponse status;
+    OBDUCK_CHECK(!decode_get_object_status_response(formats.data(), formats.size(), status));
+    formats[1] = 4;
+    formats.pop_back();
+    OBDUCK_CHECK(decode_get_object_status_response(formats.data(), formats.size(), status));
+    OBDUCK_CHECK_EQ(status.supported_format_count, static_cast<std::size_t>(4));
+
+    // A boot_detail of 33 characters where the bound is 32.
+    std::vector<uint8_t> detail = {static_cast<uint8_t>((8u << 3) | 2u), 33};
+    detail.insert(detail.end(), 33, 'A');
+    OBDUCK_CHECK(!decode_get_object_status_response(detail.data(), detail.size(), status));
+
+    // A 17-byte transaction ID.
+    std::vector<uint8_t> abort = {static_cast<uint8_t>((1u << 3) | 2u), 17};
+    abort.insert(abort.end(), 17, 0x11);
+    AbortObjectTransferRequest abort_request;
+    OBDUCK_CHECK(!decode_abort_object_transfer_request(abort.data(), abort.size(), abort_request));
+
+    // An encoder refuses a count the bound cannot hold.
+    GetObjectStatusResponse too_many;
+    too_many.supported_format_count = MAX_SUPPORTED_OBJECT_FORMATS + 1;
+    uint8_t buffer[MAX_GET_OBJECT_STATUS_RESPONSE_ENCODED] = {};
+    std::size_t length = 0;
+    OBDUCK_CHECK(!encode_get_object_status_response(too_many, buffer, sizeof(buffer), length));
 }

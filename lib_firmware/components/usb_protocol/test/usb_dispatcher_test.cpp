@@ -1805,6 +1805,9 @@ OBDUCK_TEST(the_detail_registry_agrees_with_the_authority_corpus_in_both_directi
         {"UNKNOWN_MESSAGE_TYPE", DetailCode::UNKNOWN_MESSAGE_TYPE},
         {"BUNDLE_CONTENT_INVALID", DetailCode::BUNDLE_CONTENT_INVALID},
         {"CONFIGURATION_STORE_FAILED", DetailCode::CONFIGURATION_STORE_FAILED},
+        {"OBJECT_TYPE_UNSUPPORTED", DetailCode::OBJECT_TYPE_UNSUPPORTED},
+        {"NOT_PROVISIONED", DetailCode::NOT_PROVISIONED},
+        {"DISPLAY_UNAVAILABLE", DetailCode::DISPLAY_UNAVAILABLE},
     };
     const JsonValue codes = load_vector("usb_authority_v1.json").at("detail_codes");
     for (const Entry& entry : entries) {

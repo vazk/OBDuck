@@ -25,6 +25,26 @@ bool is_registered_type(uint16_t message_type) {
         case MessageType::SET_CAN_MODE:
         case MessageType::SET_DIAGNOSTIC_POLLER:
         case MessageType::EXECUTE_COMMAND:
+        case MessageType::BEGIN_OBJECT_TRANSFER:
+        case MessageType::WRITE_OBJECT_CHUNK:
+        case MessageType::GET_OBJECT_TRANSFER_STATUS:
+        case MessageType::COMMIT_OBJECT_TRANSFER:
+        case MessageType::ABORT_OBJECT_TRANSFER:
+        case MessageType::GET_OBJECT_STATUS:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool is_object_transfer_type(uint16_t message_type) {
+    switch (static_cast<MessageType>(message_type)) {
+        case MessageType::BEGIN_OBJECT_TRANSFER:
+        case MessageType::WRITE_OBJECT_CHUNK:
+        case MessageType::GET_OBJECT_TRANSFER_STATUS:
+        case MessageType::COMMIT_OBJECT_TRANSFER:
+        case MessageType::ABORT_OBJECT_TRANSFER:
+        case MessageType::GET_OBJECT_STATUS:
             return true;
         default:
             return false;
@@ -50,6 +70,16 @@ bool is_local_usb_only(uint16_t message_type) {
         case MessageType::GET_PROVISION_STATUS:
         case MessageType::COMMIT_PROVISION:
         case MessageType::ABORT_PROVISION:
+        // D-094: the object transfer and IdentifyGauge are local-USB-only, as provisioning is.
+        // MVP's authority is physical possession of the USB port; V1's radio delivery is its
+        // own path, not an alias of these types.
+        case MessageType::IDENTIFY_GAUGE:
+        case MessageType::BEGIN_OBJECT_TRANSFER:
+        case MessageType::WRITE_OBJECT_CHUNK:
+        case MessageType::GET_OBJECT_TRANSFER_STATUS:
+        case MessageType::COMMIT_OBJECT_TRANSFER:
+        case MessageType::ABORT_OBJECT_TRANSFER:
+        case MessageType::GET_OBJECT_STATUS:
             return true;
         default:
             return false;
@@ -67,9 +97,14 @@ bool mutates_hub_state(uint16_t message_type) {
         case MessageType::SET_CAN_MODE:
         case MessageType::SET_DIAGNOSTIC_POLLER:
         case MessageType::EXECUTE_COMMAND:
+        case MessageType::BEGIN_OBJECT_TRANSFER:
+        case MessageType::WRITE_OBJECT_CHUNK:
+        case MessageType::COMMIT_OBJECT_TRANSFER:
+        case MessageType::ABORT_OBJECT_TRANSFER:
             return true;
-        // GetStatus, GetProvisionStatus, GetCanMode, Hello and the log reads are queries. A
-        // Gauge may ask; it may not change anything (D-048).
+        // GetStatus, GetProvisionStatus, GetCanMode, Hello, the log reads, the two object
+        // status queries and IdentifyGauge are queries. A Gauge may ask; it may not change
+        // anything (D-048).
         default:
             return false;
     }

@@ -24,6 +24,8 @@
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_protocol/message_types.hpp"
 #include "obduck/usb_protocol/messages.hpp"
+#include "obduck/usb_protocol/object_messages.hpp"
+#include "obduck/usb_protocol/object_service.hpp"
 #include "obduck/usb_protocol/telemetry.hpp"
 
 #include <cstddef>
@@ -77,7 +79,13 @@ enum class DetailCode : uint32_t {
     BUNDLE_CONTENT_INVALID = 23,
     // The bundle was acceptable and could not be persisted. The previous configuration is still
     // active in this boot; a reconnecting Hello reports which revision the next boot runs.
-    CONFIGURATION_STORE_FAILED = 24
+    CONFIGURATION_STORE_FAILED = 24,
+    // D-094, the object transfer. A device does not accept this object type at all.
+    OBJECT_TYPE_UNSUPPORTED = 25,
+    // An object needs an active, valid configuration: a FACTORY or FAULTED device takes none.
+    NOT_PROVISIONED = 26,
+    // A display bundle or IdentifyGauge on a Gauge whose panel did not identify.
+    DISPLAY_UNAVAILABLE = 27
 };
 
 // The bundle format this build understands.
@@ -301,6 +309,13 @@ struct DispatcherConfig {
     // the radio's ctl dispatch may share; whoever shares it serialises the calls.
     boot_identity::CommandTarget* command_target = nullptr;
     CommandExecutor* command_executor = nullptr;
+    // The typed object transfer, 0x0060 to 0x0065, and IdentifyGauge (D-094). Without one -
+    // the Hub's and the Bridge's dispatchers in MVP - all seven are answered UNSUPPORTED /
+    // NOT_IMPLEMENTED_IN_THIS_BUILD. Its staging slot is its own, never `staging` above.
+    ObjectService objects;
+    // The chunk size BeginObjectTransfer advertises, 1 to MAX_OBJECT_CHUNK_BYTES. A larger
+    // chunk is refused MALFORMED_PAYLOAD, as one over 1024 is.
+    uint32_t max_object_chunk_bytes = static_cast<uint32_t>(MAX_OBJECT_CHUNK_BYTES);
 };
 
 // Bounded idempotency cache. docs/17-mvp-usb-protocol.md: during one USB connection the
@@ -320,10 +335,14 @@ public:
         // Diagnostics for tests and logs; never sent on the wire.
         uint32_t status = 0;
         uint16_t message_type = 0;
-        // True for the response to a CommitProvision that just activated a new configuration
-        // (not an idempotent repeat). The transport must queue this record, and may restart
-        // the device only after it has (docs/17 transaction step 6).
+        // True for the response to a CommitProvision that just activated a new configuration,
+        // or a CommitObjectTransfer that just activated a new object (not an idempotent repeat
+        // of either). The transport must queue this record, and may restart the device only
+        // after it has (docs/17 transaction step 6; § Object transfer, sequence step 6). The
+        // name predates the object transfer; it means "restart once this is queued".
         bool configuration_activated = false;
+        // Diagnostics: the activation above was an object's, not a configuration's.
+        bool object_activated = false;
     };
 
     explicit Dispatcher(const DispatcherConfig& config);
@@ -358,6 +377,19 @@ public:
         return staged_next_offset_;
     }
 
+    // The object transfer's staging, separate from provisioning's.
+    bool object_staging_active() const {
+        return object_staging_active_;
+    }
+
+    uint32_t object_staged_next_offset() const {
+        return object_next_offset_;
+    }
+
+    const TransactionId& object_staged_transaction_id() const {
+        return object_transaction_id_;
+    }
+
     const DeviceState& device() const {
         return device_;
     }
@@ -390,6 +422,27 @@ private:
     Reply handle_subscribe(const ValidationResult& validation);
     Reply handle_unsubscribe(const ValidationResult& validation);
     Reply handle_execute_command(const ValidationResult& validation);
+
+    // The object transfer and IdentifyGauge (D-094). Called only when the family is served.
+    Reply handle_begin_object(const ValidationResult& validation);
+    Reply handle_write_object_chunk(const ValidationResult& validation);
+    Reply handle_object_transfer_status(const ValidationResult& validation);
+    Reply handle_commit_object(const ValidationResult& validation);
+    Reply handle_abort_object(const ValidationResult& validation);
+    Reply handle_object_status(const ValidationResult& validation);
+    Reply handle_identify(const ValidationResult& validation);
+
+    // At construction: a transaction the object staging slot kept across a reboot is pending
+    // again, as a provisioning one is.
+    void recover_object_transaction();
+    // Whether this build serves the type: an object-transfer type with an ObjectService,
+    // IdentifyGauge with an identify target.
+    bool serves_object_family(uint16_t message_type) const;
+    // The one type this build's activator keeps, for a commit answered with nothing staged.
+    uint32_t accepted_object_type() const;
+    bool staged_object_digest_matches(const Sha256& expected, std::size_t length);
+    // Ends the staged object transaction, whether it committed, was aborted or was refused.
+    void drop_object_staging();
 
     // An ExecuteCommandResponse whose preamble and CommandResult say the same thing, with the
     // StatusReport for GetStatus. A refusal reports state revision 0.
@@ -443,6 +496,17 @@ private:
     uint32_t last_chunk_length_ = 0;
     // The last drop_staging() could not erase the slot.
     bool staging_fault_ = false;
+
+    ObjectService objects_;
+    uint32_t max_object_chunk_bytes_ = static_cast<uint32_t>(MAX_OBJECT_CHUNK_BYTES);
+    bool object_staging_active_ = false;
+    TransactionId object_transaction_id_;
+    ObjectManifest object_manifest_;
+    uint32_t object_next_offset_ = 0;
+    uint32_t object_last_chunk_offset_ = 0;
+    uint32_t object_last_chunk_length_ = 0;
+    // The last drop_object_staging() could not erase the slot.
+    bool object_staging_fault_ = false;
 
     TelemetryPublisher telemetry_;
     uint32_t telemetry_sequence_ = 0;

@@ -39,7 +39,15 @@ enum class MessageType : uint16_t {
     SET_CAN_MODE = 0x0041,
     SET_DIAGNOSTIC_POLLER = 0x0042,
 
-    EXECUTE_COMMAND = 0x0050
+    EXECUTE_COMMAND = 0x0050,
+
+    // The typed object transfer (D-094, docs/17 § Object transfer and layout install).
+    BEGIN_OBJECT_TRANSFER = 0x0060,
+    WRITE_OBJECT_CHUNK = 0x0061,
+    GET_OBJECT_TRANSFER_STATUS = 0x0062,
+    COMMIT_OBJECT_TRANSFER = 0x0063,
+    ABORT_OBJECT_TRANSFER = 0x0064,
+    GET_OBJECT_STATUS = 0x0065
 };
 
 // docs/17-mvp-usb-protocol.md § Request, response, and event rules. The same numbers as
@@ -69,9 +77,15 @@ bool is_registered_type(uint16_t message_type);
 // radio-facing dispatcher refuses them whatever the peer's credentials say.
 bool is_local_usb_only(uint16_t message_type);
 
+// One of the six object-transfer types, 0x0060 to 0x0065 (D-094). A dispatcher serves them
+// only when it was built with an ObjectService (object_service.hpp).
+bool is_object_transfer_type(uint16_t message_type);
+
 // Types that change Hub state. D-048: Hub firmware refuses one of these from a Gauge even
 // when its pairwise transport authentication is valid. Authority is granted, never claimed
-// (invariant 6).
+// (invariant 6). The object transfer's Begin, Write, Commit and Abort are here too: the
+// registry calls the property "mutates_hub_state" and it is what makes a type state-changing
+// everywhere - the Hello gate, the per-connection result cache and the Gauge refusal.
 bool mutates_hub_state(uint16_t message_type);
 
 // Types only a Hub implements. A Gauge answers UNSUPPORTED rather than pretending.

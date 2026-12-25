@@ -21,11 +21,16 @@
 // at lengths up to the 2048-byte payload cap. The dispatcher is fuzzed with mutated request
 // payloads re-framed with a valid CRC, so they reach the handlers, against a rig in which a
 // commit could activate: staging, SHA-256 and a counting activator are all present.
+//
+// The object transfer (D-094) gets the same two treatments: every object payload decoder from
+// the exchange corpus's requests and responses, and a Gauge's dispatcher with object staging,
+// SHA-256 and an activator that checks its own precondition on every call.
 
 #include "obduck/crypto/crypto.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_protocol/messages.hpp"
+#include "obduck/usb_protocol/object_messages.hpp"
 
 #include "usb_test_support.hpp"
 
@@ -1442,4 +1447,713 @@ OBDUCK_TEST(a_gauge_flooding_a_radio_dispatcher_changes_nothing) {
     OBDUCK_CHECK(!dispatcher.staging_active());
     OBDUCK_CHECK_EQ(static_cast<uint64_t>(dispatcher.device().state_revision),
                     static_cast<uint64_t>(0));
+}
+
+// --- the object transfer (D-094; P1 § 5.6 items 2 and 3) ---------------------------------------
+
+namespace {
+
+enum class ObjectPayload : uint8_t {
+    MANIFEST,
+    BEGIN_REQUEST,
+    BEGIN_RESPONSE,
+    WRITE_REQUEST,
+    WRITE_RESPONSE,
+    TRANSFER_STATUS_REQUEST,
+    TRANSFER_STATUS_RESPONSE,
+    COMMIT_REQUEST,
+    COMMIT_RESPONSE,
+    ABORT_REQUEST,
+    ABORT_RESPONSE,
+    STATUS_REQUEST,
+    STATUS_RESPONSE,
+    IDENTIFY_REQUEST,
+    IDENTIFY_RESPONSE,
+};
+
+const char* const OBJECT_PAYLOAD_NAMES[] = {
+    "obduck.ctl.ObjectManifest",
+    "obduck.usb.BeginObjectTransferRequest",
+    "obduck.usb.BeginObjectTransferResponse",
+    "obduck.usb.WriteObjectChunkRequest",
+    "obduck.usb.WriteObjectChunkResponse",
+    "obduck.usb.GetObjectTransferStatusRequest",
+    "obduck.usb.GetObjectTransferStatusResponse",
+    "obduck.usb.CommitObjectTransferRequest",
+    "obduck.usb.CommitObjectTransferResponse",
+    "obduck.usb.AbortObjectTransferRequest",
+    "obduck.usb.AbortObjectTransferResponse",
+    "obduck.usb.GetObjectStatusRequest",
+    "obduck.usb.GetObjectStatusResponse",
+    "obduck.usb.IdentifyGaugeRequest",
+    "obduck.usb.IdentifyGaugeResponse",
+};
+
+constexpr std::size_t OBJECT_PAYLOAD_COUNT =
+    sizeof(OBJECT_PAYLOAD_NAMES) / sizeof(OBJECT_PAYLOAD_NAMES[0]);
+
+struct ObjectSeed {
+    ObjectPayload payload = ObjectPayload::MANIFEST;
+    std::vector<uint8_t> bytes;
+};
+
+bool object_payload_named(const std::string& name, ObjectPayload& out) {
+    for (std::size_t index = 0; index < OBJECT_PAYLOAD_COUNT; ++index) {
+        if (name == OBJECT_PAYLOAD_NAMES[index]) {
+            out = static_cast<ObjectPayload>(index);
+            return true;
+        }
+    }
+    return false;
+}
+
+// Every request and response in usb_object_exchanges_v1.json under its own message, and each
+// Begin's manifest on its own.
+std::vector<ObjectSeed> object_payload_seeds() {
+    std::vector<ObjectSeed> seeds;
+    const JsonValue scenarios = load_vector("usb_object_exchanges_v1.json").at("scenarios");
+    for (std::size_t scenario = 0; scenario < scenarios.size(); ++scenario) {
+        const JsonValue& steps = scenarios.at(scenario).at("steps");
+        for (std::size_t index = 0; index < steps.size(); ++index) {
+            const JsonValue& step = steps.at(index);
+            if (step.at("op").as_string() != "request") {
+                continue;
+            }
+            const std::vector<uint8_t> request = hex_bytes(step.at("request").at("payload_hex"));
+            ObjectPayload payload = ObjectPayload::MANIFEST;
+            if (object_payload_named(step.at("request").at("message").as_string(), payload)) {
+                seeds.push_back({payload, request});
+                BeginObjectTransferRequest begin;
+                if (payload == ObjectPayload::BEGIN_REQUEST &&
+                    decode_begin_object_transfer_request(request.data(), request.size(), begin) &&
+                    begin.has_manifest) {
+                    seeds.push_back({ObjectPayload::MANIFEST,
+                                     encoded(begin.manifest, encode_object_manifest)});
+                }
+            }
+            if (object_payload_named(step.at("response").at("message").as_string(), payload)) {
+                seeds.push_back({payload, hex_bytes(step.at("response").at("hex"))});
+            }
+        }
+    }
+    return seeds;
+}
+
+bool object_status_within(const ResponseStatus& status) {
+    return status.human_detail.length() <= HumanDetail::MAX_CHARS;
+}
+
+bool manifest_within(const ObjectManifest& manifest) {
+    return manifest.object_id.length() <= 32 && manifest.target_device_id.length() <= 16 &&
+           manifest.target_hw.length() <= HardwareString::MAX_CHARS &&
+           manifest.sha256.length() <= 32;
+}
+
+DecodeCheck decode_object_checked(ObjectPayload payload, const uint8_t* data, std::size_t length) {
+    DecodeCheck check;
+    switch (payload) {
+        case ObjectPayload::MANIFEST: {
+            ObjectManifest message;
+            check.decoded = decode_object_manifest(data, length, message);
+            check.bounds_held = manifest_within(message);
+            break;
+        }
+        case ObjectPayload::BEGIN_REQUEST: {
+            BeginObjectTransferRequest message;
+            check.decoded = decode_begin_object_transfer_request(data, length, message);
+            check.bounds_held =
+                message.transaction_id.length() <= 16 && manifest_within(message.manifest);
+            break;
+        }
+        case ObjectPayload::BEGIN_RESPONSE: {
+            BeginObjectTransferResponse message;
+            check.decoded = decode_begin_object_transfer_response(data, length, message);
+            check.bounds_held =
+                object_status_within(message.status) && message.transaction_id.length() <= 16;
+            break;
+        }
+        case ObjectPayload::WRITE_REQUEST: {
+            WriteObjectChunkRequest message;
+            check.decoded = decode_write_object_chunk_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16 &&
+                                message.data.length() <= MAX_OBJECT_CHUNK_BYTES;
+            check.chunk_bytes = message.data.length();
+            break;
+        }
+        case ObjectPayload::WRITE_RESPONSE: {
+            WriteObjectChunkResponse message;
+            check.decoded = decode_write_object_chunk_response(data, length, message);
+            check.bounds_held = object_status_within(message.status);
+            break;
+        }
+        case ObjectPayload::TRANSFER_STATUS_REQUEST: {
+            GetObjectTransferStatusRequest message;
+            check.decoded = decode_get_object_transfer_status_request(data, length, message);
+            check.bounds_held = true;
+            break;
+        }
+        case ObjectPayload::TRANSFER_STATUS_RESPONSE: {
+            GetObjectTransferStatusResponse message;
+            check.decoded = decode_get_object_transfer_status_response(data, length, message);
+            check.bounds_held = object_status_within(message.status) &&
+                                message.transaction_id.length() <= 16 &&
+                                message.manifest_sha256.length() <= 32;
+            break;
+        }
+        case ObjectPayload::COMMIT_REQUEST: {
+            CommitObjectTransferRequest message;
+            check.decoded = decode_commit_object_transfer_request(data, length, message);
+            check.bounds_held =
+                message.transaction_id.length() <= 16 && message.sha256.length() <= 32;
+            break;
+        }
+        case ObjectPayload::COMMIT_RESPONSE: {
+            CommitObjectTransferResponse message;
+            check.decoded = decode_commit_object_transfer_response(data, length, message);
+            check.bounds_held =
+                object_status_within(message.status) && message.active_sha256.length() <= 32;
+            break;
+        }
+        case ObjectPayload::ABORT_REQUEST: {
+            AbortObjectTransferRequest message;
+            check.decoded = decode_abort_object_transfer_request(data, length, message);
+            check.bounds_held = message.transaction_id.length() <= 16;
+            break;
+        }
+        case ObjectPayload::ABORT_RESPONSE: {
+            AbortObjectTransferResponse message;
+            check.decoded = decode_abort_object_transfer_response(data, length, message);
+            check.bounds_held = object_status_within(message.status);
+            break;
+        }
+        case ObjectPayload::STATUS_REQUEST: {
+            GetObjectStatusRequest message;
+            check.decoded = decode_get_object_status_request(data, length, message);
+            check.bounds_held = true;
+            break;
+        }
+        case ObjectPayload::STATUS_RESPONSE: {
+            GetObjectStatusResponse message;
+            check.decoded = decode_get_object_status_response(data, length, message);
+            check.bounds_held = object_status_within(message.status) &&
+                                message.supported_format_count <= MAX_SUPPORTED_OBJECT_FORMATS &&
+                                message.active.sha256.length() <= 32 &&
+                                message.previous.sha256.length() <= 32 &&
+                                message.boot_detail.length() <= MAX_BOOT_DETAIL_CHARS &&
+                                message.pending_transaction_id.length() <= 16;
+            break;
+        }
+        case ObjectPayload::IDENTIFY_REQUEST: {
+            IdentifyGaugeRequest message;
+            check.decoded = decode_identify_gauge_request(data, length, message);
+            check.bounds_held = true;
+            break;
+        }
+        case ObjectPayload::IDENTIFY_RESPONSE: {
+            IdentifyGaugeResponse message;
+            check.decoded = decode_identify_gauge_response(data, length, message);
+            check.bounds_held = object_status_within(message.status);
+            break;
+        }
+    }
+    return check;
+}
+
+// An object staging slot that records an access past its capacity.
+class WatchedObjectStaging : public ObjectStagingStore {
+public:
+    std::size_t capacity() const override {
+        return FUZZ_STAGING_CAPACITY;
+    }
+
+    bool clear() override {
+        std::memset(bytes_, 0, sizeof(bytes_));
+        return true;
+    }
+
+    bool write(std::size_t offset, const uint8_t* data, std::size_t length) override {
+        if (!within(offset, length)) {
+            return false;
+        }
+        if (length != 0) {
+            std::memcpy(bytes_ + offset, data, length);
+        }
+        return true;
+    }
+
+    bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (!within(offset, length)) {
+            return false;
+        }
+        if (length != 0) {
+            std::memcpy(out, bytes_ + offset, length);
+        }
+        return true;
+    }
+
+    bool open_transaction(const TransactionId& transaction_id,
+                          const ObjectManifest& manifest) override {
+        (void)transaction_id;
+        (void)manifest;
+        return clear();
+    }
+
+    bool record_progress(uint32_t next_offset) override {
+        return next_offset <= FUZZ_STAGING_CAPACITY;
+    }
+
+    bool recover_transaction(StagedObjectTransaction& out) const override {
+        (void)out;
+        return false;
+    }
+
+    bool accessed_out_of_bounds() const {
+        return out_of_bounds_;
+    }
+
+private:
+    bool within(std::size_t offset, std::size_t length) const {
+        if (offset > FUZZ_STAGING_CAPACITY || length > FUZZ_STAGING_CAPACITY - offset) {
+            out_of_bounds_ = true;
+            return false;
+        }
+        return true;
+    }
+
+    uint8_t bytes_[FUZZ_STAGING_CAPACITY] = {};
+    mutable bool out_of_bounds_ = false;
+};
+
+class FuzzObjectStatus : public ObjectStatusSource {
+public:
+    bool accepts(uint32_t object_type) const override {
+        return object_type == OBJECT_TYPE_DISPLAY_BUNDLE;
+    }
+    void object_status(uint32_t object_type, ObjectStatus& out) const override {
+        (void)object_type;
+        out = ObjectStatus();
+        out.supported_formats[0] = SUPPORTED_DISPLAY_BUNDLE_FORMAT;
+        out.supported_format_count = 1;
+        out.max_encoded_bytes = FUZZ_STAGING_CAPACITY;
+        out.has_display = true;
+        out.display_profile = DISPLAY_PROFILE_WAVESHARE_143_CO5300;
+    }
+};
+
+class FuzzIdentify : public IdentifyTarget {
+public:
+    bool identify(uint32_t duration_ms) override {
+        longest = duration_ms > longest ? duration_ms : longest;
+        return true;
+    }
+    uint32_t longest = 0;
+};
+
+// Checks the activator's precondition on every call - exactly `encoded_size` staged bytes whose
+// SHA-256 is the manifest's - and answers in turn: activate, refuse, activate, already active.
+class VerifyingActivator : public ObjectActivator {
+public:
+    ObjectActivationResult activate(const ObjectStagingStore& staging, std::size_t length,
+                                    const ObjectManifest& manifest) override {
+        calls = calls + 1;
+        bool verified = length == manifest.encoded_size && length <= sizeof(staged_) &&
+                        staging.read(0, staged_, length) && manifest.sha256.length() == 32;
+        if (verified) {
+            obduck::crypto::Sha256Digest digest = {};
+            obduck::crypto::sha256(staged_, length, digest);
+            verified = std::memcmp(digest.data(), manifest.sha256.data(), 32) == 0;
+        }
+        if (!verified) {
+            unverified = unverified + 1;
+        }
+        ObjectActivationResult result;
+        last_activated = false;
+        switch (calls % 4) {
+            case 1:
+            case 3:
+                result.activated = true;
+                last_activated = true;
+                activations = activations + 1;
+                active = manifest.sha256;
+                active_size = manifest.encoded_size;
+                break;
+            case 2:
+                result.status = StatusCode::INVALID_ARGUMENT;
+                result.detail_code = static_cast<uint32_t>(DetailCode::BUNDLE_CONTENT_INVALID);
+                result.reason = "FUZZ_REFUSAL";
+                break;
+            default:
+                result.already_active = true;
+                break;
+        }
+        return result;
+    }
+
+    bool matches_active(const Sha256& sha256, uint64_t encoded_size) const override {
+        return !active.empty() && sha256.equals(active) && encoded_size == active_size;
+    }
+
+    uint32_t calls = 0;
+    uint32_t unverified = 0;
+    uint32_t activations = 0;
+    bool last_activated = false;
+    Sha256 active;
+    uint64_t active_size = 0;
+
+private:
+    uint8_t staged_[FUZZ_STAGING_CAPACITY] = {};
+};
+
+const MessageType OBJECT_REQUESTS[] = {
+    MessageType::BEGIN_OBJECT_TRANSFER,      MessageType::WRITE_OBJECT_CHUNK,
+    MessageType::GET_OBJECT_TRANSFER_STATUS, MessageType::COMMIT_OBJECT_TRANSFER,
+    MessageType::ABORT_OBJECT_TRANSFER,      MessageType::GET_OBJECT_STATUS,
+    MessageType::IDENTIFY_GAUGE,
+};
+
+constexpr std::size_t OBJECT_REQUEST_COUNT = sizeof(OBJECT_REQUESTS) / sizeof(OBJECT_REQUESTS[0]);
+
+bool object_request_type(ObjectPayload payload, MessageType& out) {
+    switch (payload) {
+        case ObjectPayload::BEGIN_REQUEST:
+            out = MessageType::BEGIN_OBJECT_TRANSFER;
+            return true;
+        case ObjectPayload::WRITE_REQUEST:
+            out = MessageType::WRITE_OBJECT_CHUNK;
+            return true;
+        case ObjectPayload::TRANSFER_STATUS_REQUEST:
+            out = MessageType::GET_OBJECT_TRANSFER_STATUS;
+            return true;
+        case ObjectPayload::COMMIT_REQUEST:
+            out = MessageType::COMMIT_OBJECT_TRANSFER;
+            return true;
+        case ObjectPayload::ABORT_REQUEST:
+            out = MessageType::ABORT_OBJECT_TRANSFER;
+            return true;
+        case ObjectPayload::STATUS_REQUEST:
+            out = MessageType::GET_OBJECT_STATUS;
+            return true;
+        case ObjectPayload::IDENTIFY_REQUEST:
+            out = MessageType::IDENTIFY_GAUGE;
+            return true;
+        default:
+            return false;
+    }
+}
+
+std::size_t object_request_index(uint16_t type) {
+    for (std::size_t index = 0; index < OBJECT_REQUEST_COUNT; ++index) {
+        if (static_cast<uint16_t>(OBJECT_REQUESTS[index]) == type) {
+            return index;
+        }
+    }
+    return OBJECT_REQUEST_COUNT;
+}
+
+}  // namespace
+
+OBDUCK_TEST(every_object_payload_decoder_survives_mutations_of_the_exchange_corpus) {
+    const std::vector<ObjectSeed> seeds = object_payload_seeds();
+    std::size_t seeded[OBJECT_PAYLOAD_COUNT] = {};
+    for (const ObjectSeed& seed : seeds) {
+        seeded[static_cast<std::size_t>(seed.payload)] += 1;
+    }
+    for (std::size_t index = 0; index < OBJECT_PAYLOAD_COUNT; ++index) {
+        const std::string name = OBJECT_PAYLOAD_NAMES[index];
+        OBDUCK_CHECK_EQ(name + (seeded[index] > 0 ? " seeded" : " unseeded"), name + " seeded");
+    }
+
+    Random random(0x0B1EC7F022ull);
+    PayloadBuffer buffer;
+    std::size_t allocations = 0;
+    std::size_t decoded[OBJECT_PAYLOAD_COUNT] = {};
+    std::size_t chunks_at_bound = 0;
+    std::size_t longest = 0;
+    bool bounds_held = true;
+
+    for (uint32_t iteration = 0; iteration < 60000; ++iteration) {
+        const ObjectSeed& seed = seeds[random.index_below(seeds.size())];
+        buffer.load(seed.bytes);
+        if (random.below(16) != 0) {
+            const uint32_t mutations = 1 + random.below(3);
+            for (uint32_t index = 0; index < mutations; ++index) {
+                mutate_payload(buffer, seeds[random.index_below(seeds.size())].bytes, random);
+            }
+        }
+        // One in four read as another object message: a reply to the wrong request.
+        const ObjectPayload payload =
+            random.below(4) == 0 ? static_cast<ObjectPayload>(random.below(
+                                       static_cast<uint32_t>(OBJECT_PAYLOAD_COUNT)))
+                                 : seed.payload;
+        if (buffer.length > longest) {
+            longest = buffer.length;
+        }
+
+        AllocationGuard guard;
+        const DecodeCheck check = decode_object_checked(payload, buffer.bytes, buffer.length);
+        allocations += guard.count();
+
+        bounds_held = bounds_held && check.bounds_held;
+        if (check.decoded) {
+            decoded[static_cast<std::size_t>(payload)] += 1;
+            if (payload == ObjectPayload::WRITE_REQUEST &&
+                check.chunk_bytes == MAX_OBJECT_CHUNK_BYTES) {
+                ++chunks_at_bound;
+            }
+        }
+    }
+
+    OBDUCK_CHECK_EQ(allocations, static_cast<std::size_t>(0));
+    OBDUCK_CHECK(bounds_held);
+    for (std::size_t index = 0; index < OBJECT_PAYLOAD_COUNT; ++index) {
+        const std::string name = OBJECT_PAYLOAD_NAMES[index];
+        OBDUCK_CHECK_EQ(name + (decoded[index] > 0 ? " decoded" : " never decoded"),
+                        name + " decoded");
+    }
+    OBDUCK_CHECK(chunks_at_bound > 0);
+    OBDUCK_CHECK_EQ(longest, MAX_PAYLOAD_SIZE);
+}
+
+OBDUCK_TEST(fuzzed_object_requests_activate_only_verified_transfers_once_per_commit) {
+    // A provisioned Gauge whose activator answers in turn activate, refuse, activate, already
+    // active, so every outcome a commit has is reached. The transaction the fuzz replays is a
+    // valid one - unlike the provisioning fuzz, activations here are expected - and the
+    // properties are that each activation was handed a complete, verified transfer, that no
+    // request ran the activator twice, and that a restart is asked for exactly when the
+    // activator activated, never on a refusal.
+    uint8_t device_id[16];
+    uint8_t project_id[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        device_id[index] = static_cast<uint8_t>(0xc0 + index);
+        project_id[index] = static_cast<uint8_t>(0xa0 + index);
+    }
+    constexpr std::size_t OBJECT_BYTES = 2100;
+    std::vector<uint8_t> object(OBJECT_BYTES);
+    for (std::size_t index = 0; index < OBJECT_BYTES; ++index) {
+        object[index] = static_cast<uint8_t>(index * 29 + (index >> 8) * 3 + 5);
+    }
+
+    WatchedObjectStaging staging;
+    StagedSha256 digest;
+    VerifyingActivator activator;
+    FuzzObjectStatus status;
+    FuzzIdentify identify;
+    DispatcherConfig config;
+    config.origin = TransportOrigin::LOCAL_USB;
+    config.device.kind = DEVICE_ROLE_GAUGE;
+    config.device.hardware_revision.assign("waveshare-amoled-143");
+    config.device.device_id.assign(device_id, sizeof(device_id));
+    config.device.project_id.assign(project_id, sizeof(project_id));
+    config.device.project_revision = 2;
+    config.device.state_revision = 4;
+    config.digest = &digest;
+    config.objects.staging = &staging;
+    config.objects.activator = &activator;
+    config.objects.status = &status;
+    config.objects.identify = &identify;
+    Dispatcher dispatcher(config);
+
+    PeerContext console;
+    console.role = PeerRole::CONSOLE;
+    console.transport_authenticated = true;
+
+    ObjectManifest manifest;
+    obduck::crypto::Sha256Digest object_digest = {};
+    obduck::crypto::sha256(object.data(), object.size(), object_digest);
+    manifest.sha256.assign(object_digest.data(), object_digest.size());
+    manifest.object_id.assign(object_digest.data(), object_digest.size());
+    manifest.object_type = OBJECT_TYPE_DISPLAY_BUNDLE;
+    manifest.target_device_id.assign(device_id, sizeof(device_id));
+    manifest.target_hw.assign("waveshare-amoled-143");
+    manifest.format_version = SUPPORTED_DISPLAY_BUNDLE_FORMAT;
+    manifest.encoded_size = OBJECT_BYTES;
+    manifest.decoded_size_limit = OBJECT_BYTES;
+
+    std::vector<RequestSeed> seeds;
+    HelloRequest hello;
+    hello.console_protocol_major = PROTOCOL_MAJOR;
+    hello.console_version.assign("fuzz");
+    const std::size_t seed_hello = seeds.size();
+    seeds.push_back({MessageType::HELLO, encoded(hello, encode_hello_request)});
+
+    BeginObjectTransferRequest begin;
+    begin.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    begin.has_manifest = true;
+    begin.manifest = manifest;
+    const std::size_t seed_begin = seeds.size();
+    seeds.push_back(
+        {MessageType::BEGIN_OBJECT_TRANSFER, encoded(begin, encode_begin_object_transfer_request)});
+
+    const std::size_t seed_first_chunk = seeds.size();
+    for (std::size_t offset = 0; offset < OBJECT_BYTES; offset += MAX_OBJECT_CHUNK_BYTES) {
+        WriteObjectChunkRequest chunk;
+        chunk.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+        chunk.offset = static_cast<uint32_t>(offset);
+        const std::size_t left = OBJECT_BYTES - offset;
+        chunk.data.assign(object.data() + offset,
+                          left < MAX_OBJECT_CHUNK_BYTES ? left : MAX_OBJECT_CHUNK_BYTES);
+        seeds.push_back(
+            {MessageType::WRITE_OBJECT_CHUNK, encoded(chunk, encode_write_object_chunk_request)});
+    }
+    const std::size_t chunk_count = seeds.size() - seed_first_chunk;
+
+    seeds.push_back({MessageType::GET_OBJECT_TRANSFER_STATUS,
+                     encoded(GetObjectTransferStatusRequest(),
+                             encode_get_object_transfer_status_request)});
+
+    CommitObjectTransferRequest commit;
+    commit.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    commit.sha256 = manifest.sha256;
+    commit.encoded_size = OBJECT_BYTES;
+    const std::size_t seed_commit = seeds.size();
+    seeds.push_back({MessageType::COMMIT_OBJECT_TRANSFER,
+                     encoded(commit, encode_commit_object_transfer_request)});
+
+    AbortObjectTransferRequest abort_request;
+    abort_request.transaction_id.assign(TRANSACTION_BYTES, sizeof(TRANSACTION_BYTES));
+    const std::size_t seed_abort = seeds.size();
+    seeds.push_back({MessageType::ABORT_OBJECT_TRANSFER,
+                     encoded(abort_request, encode_abort_object_transfer_request)});
+
+    GetObjectStatusRequest object_status;
+    object_status.object_type = OBJECT_TYPE_DISPLAY_BUNDLE;
+    seeds.push_back(
+        {MessageType::GET_OBJECT_STATUS, encoded(object_status, encode_get_object_status_request)});
+    IdentifyGaugeRequest identify_request;
+    identify_request.duration_ms = 5000;
+    seeds.push_back(
+        {MessageType::IDENTIFY_GAUGE, encoded(identify_request, encode_identify_gauge_request)});
+
+    for (const ObjectSeed& corpus_seed : object_payload_seeds()) {
+        MessageType type = MessageType::HELLO;
+        if (object_request_type(corpus_seed.payload, type)) {
+            seeds.push_back({type, corpus_seed.bytes});
+        }
+    }
+
+    std::vector<std::size_t> script = {seed_abort, seed_begin};
+    for (std::size_t index = 0; index < chunk_count; ++index) {
+        script.push_back(seed_first_chunk + index);
+    }
+    script.push_back(seed_commit);
+
+    RequestLink link;
+    PayloadBuffer buffer;
+    uint32_t request_id = 0;
+    bool delivered = false;
+    request_id = request_id + 1;
+    link.send(dispatcher, console, static_cast<uint16_t>(MessageType::HELLO), request_id,
+              seeds[seed_hello].payload.data(), seeds[seed_hello].payload.size(), delivered);
+    OBDUCK_CHECK(dispatcher.hello_completed());
+
+    Random random(0x0B1EC7DEAD01ull);
+    std::size_t script_step = 0;
+    std::size_t allocations = 0;
+    std::size_t undelivered = 0;
+    std::size_t accepted[OBJECT_REQUEST_COUNT] = {};
+    uint32_t twice = 0;
+    uint32_t outside_commit = 0;
+    uint32_t restart_without_activation = 0;
+    uint32_t activation_without_restart = 0;
+    uint32_t restarts = 0;
+    bool offset_within_capacity = true;
+
+    for (uint32_t iteration = 0; iteration < 12000; ++iteration) {
+        const RequestSeed* seed = nullptr;
+        bool mutated = true;
+        if (random.below(2) == 0) {
+            seed = &seeds[script[script_step]];
+            script_step = (script_step + 1) % script.size();
+            mutated = random.below(4) == 0;
+        } else {
+            seed = &seeds[random.index_below(seeds.size())];
+            mutated = random.below(8) != 0;
+        }
+        buffer.load(seed->payload);
+        uint16_t type = static_cast<uint16_t>(seed->type);
+        if (mutated) {
+            const uint32_t mutations = 1 + random.below(3);
+            for (uint32_t index = 0; index < mutations; ++index) {
+                mutate_payload(buffer, seeds[random.index_below(seeds.size())].payload, random);
+            }
+            if (random.below(8) == 0) {
+                type = static_cast<uint16_t>(
+                    OBJECT_REQUESTS[random.index_below(OBJECT_REQUEST_COUNT)]);
+            }
+        }
+        const bool fresh = random.below(16) != 0;
+        if (fresh) {
+            request_id = request_id + 1;
+        }
+
+        AllocationGuard guard;
+        if (random.below(2000) == 0) {
+            dispatcher.connection_reset();
+            request_id = request_id + 1;
+            link.send(dispatcher, console, static_cast<uint16_t>(MessageType::HELLO), request_id,
+                      seeds[seed_hello].payload.data(), seeds[seed_hello].payload.size(),
+                      delivered);
+            request_id = request_id + 1;
+        }
+        const uint32_t calls_before = activator.calls;
+        const Dispatcher::Reply reply = link.send(dispatcher, console, type, request_id,
+                                                  buffer.bytes, buffer.length, delivered);
+        allocations += guard.count();
+
+        const uint32_t ran = activator.calls - calls_before;
+        if (ran > 1) {
+            ++twice;
+        }
+        if (ran != 0 && type != static_cast<uint16_t>(MessageType::COMMIT_OBJECT_TRANSFER)) {
+            ++outside_commit;
+        }
+        const bool activated_now = ran == 1 && activator.last_activated;
+        if (reply.configuration_activated) {
+            ++restarts;
+            if (!activated_now || reply.status != static_cast<uint32_t>(StatusCode::OK)) {
+                ++restart_without_activation;
+            }
+        } else if (activated_now) {
+            ++activation_without_restart;
+        }
+        if (!delivered) {
+            ++undelivered;
+        }
+        const std::size_t index = object_request_index(type);
+        if (fresh && index < OBJECT_REQUEST_COUNT && reply.has_record &&
+            reply.status == static_cast<uint32_t>(StatusCode::OK)) {
+            accepted[index] = accepted[index] + 1;
+        }
+        if (dispatcher.object_staged_next_offset() > staging.capacity()) {
+            offset_within_capacity = false;
+        }
+    }
+
+    OBDUCK_CHECK_EQ(allocations, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(undelivered, static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(activator.unverified, 0u);
+    OBDUCK_CHECK_EQ(twice, 0u);
+    OBDUCK_CHECK_EQ(outside_commit, 0u);
+    OBDUCK_CHECK_EQ(restart_without_activation, 0u);
+    OBDUCK_CHECK_EQ(activation_without_restart, 0u);
+    OBDUCK_CHECK_EQ(restarts, activator.activations);
+    OBDUCK_CHECK(!staging.accessed_out_of_bounds());
+    OBDUCK_CHECK(offset_within_capacity);
+    OBDUCK_CHECK(!digest.overflowed());
+    OBDUCK_CHECK(identify.longest <= MAX_IDENTIFY_DURATION_MS);
+    // The device's configuration is not the object family's to change.
+    const DeviceState& device = dispatcher.device();
+    OBDUCK_CHECK_EQ(device.project_revision, 2u);
+    OBDUCK_CHECK_EQ(device.state_revision, 4u);
+    OBDUCK_CHECK(device.project_id.equals(config.device.project_id));
+    // And it could have failed: every outcome of the activator was reached, every handler
+    // accepted something.
+    OBDUCK_CHECK(activator.calls >= 8u);
+    OBDUCK_CHECK(activator.activations >= 4u);
+    for (std::size_t index = 0; index < OBJECT_REQUEST_COUNT; ++index) {
+        const std::string name =
+            "type " + std::to_string(static_cast<int>(OBJECT_REQUESTS[index]));
+        OBDUCK_CHECK_EQ(name + (accepted[index] > 0 ? " accepted" : " never accepted"),
+                        name + " accepted");
+    }
 }
