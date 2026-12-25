@@ -18,6 +18,7 @@
 using namespace obduck::display_bundle;  // NOLINT: a test of one component's whole surface
 using namespace obduck::display_bundle::test_support;  // NOLINT
 
+using obduck::usb_protocol::DetailCode;
 using obduck::usb_protocol::ObjectActivationResult;
 using obduck::usb_protocol::ObjectStatus;
 using obduck::usb_protocol::StatusCode;
@@ -106,7 +107,7 @@ OBDUCK_TEST(factory_considers_no_layout_and_renders_nothing) {
     const ObjectActivationResult result = rig.install(bundle_y());
     OBDUCK_CHECK(!result.activated);
     OBDUCK_CHECK(result.status == StatusCode::WRONG_STATE);
-    OBDUCK_CHECK_EQ(result.detail_code, DETAIL_NOT_PROVISIONED);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::NOT_PROVISIONED));
 }
 
 OBDUCK_TEST(an_install_persists_to_a_slot_and_is_active_after_the_restart) {
@@ -367,7 +368,7 @@ OBDUCK_TEST(a_commit_with_no_panel_running_is_display_unavailable) {
     const ObjectActivationResult result = rig.install(bundle_x());
     OBDUCK_CHECK(!result.activated);
     OBDUCK_CHECK(result.status == StatusCode::WRONG_STATE);
-    OBDUCK_CHECK_EQ(result.detail_code, DETAIL_DISPLAY_UNAVAILABLE);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::DISPLAY_UNAVAILABLE));
     OBDUCK_CHECK_EQ(rig.status().display_profile, obduck::usb_protocol::DISPLAY_PROFILE_UNSPECIFIED);
     OBDUCK_CHECK(!rig.status().active.present);
 }
@@ -383,7 +384,8 @@ OBDUCK_TEST(another_object_type_is_refused_unsupported) {
         rig.activator().activate(staging, bundle_x().size(), manifest);
     OBDUCK_CHECK(!result.activated);
     OBDUCK_CHECK(result.status == StatusCode::UNSUPPORTED);
-    OBDUCK_CHECK_EQ(result.detail_code, DETAIL_OBJECT_TYPE_UNSUPPORTED);
+    OBDUCK_CHECK_EQ(result.detail_code,
+                    static_cast<uint32_t>(DetailCode::OBJECT_TYPE_UNSUPPORTED));
 
     DisplayBundleStatus status(rig.store(), rig.target());
     OBDUCK_CHECK(status.accepts(obduck::usb_protocol::OBJECT_TYPE_DISPLAY_BUNDLE));

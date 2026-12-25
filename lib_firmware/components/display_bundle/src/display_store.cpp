@@ -340,7 +340,8 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
     DisplayBundleWorkspace& workspace = store_.workspace();
 
     if (manifest.object_type != usb_protocol::OBJECT_TYPE_DISPLAY_BUNDLE) {
-        return refuse(StatusCode::UNSUPPORTED, DETAIL_OBJECT_TYPE_UNSUPPORTED,
+        return refuse(StatusCode::UNSUPPORTED,
+                      static_cast<uint32_t>(DetailCode::OBJECT_TYPE_UNSUPPORTED),
                       "OBJECT_TYPE_UNSUPPORTED");
     }
     // Begin bounded the size by the advertised maximum; the buffer is a limit of its own, and a
@@ -350,7 +351,8 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
                       "BUNDLE_TOO_LARGE");
     }
     if (!target_.provisioned()) {
-        return refuse(StatusCode::WRONG_STATE, DETAIL_NOT_PROVISIONED, "NOT_PROVISIONED");
+        return refuse(StatusCode::WRONG_STATE, static_cast<uint32_t>(DetailCode::NOT_PROVISIONED),
+                      "NOT_PROVISIONED");
     }
     // docs/17: staged bytes equal to the active object are OK, already_active, no slot written
     // and no restart. Before the panel check: re-sending what is installed needs no panel.
@@ -362,7 +364,9 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
     // object_service.hpp: a panel that did not identify refuses every display bundle, as
     // BeginObjectTransfer does. A transfer staged in an earlier boot can reach a commit here.
     if (target_.display_profile() == usb_protocol::DISPLAY_PROFILE_UNSPECIFIED) {
-        return refuse(StatusCode::WRONG_STATE, DETAIL_DISPLAY_UNAVAILABLE, "DISPLAY_UNAVAILABLE");
+        return refuse(StatusCode::WRONG_STATE,
+                      static_cast<uint32_t>(DetailCode::DISPLAY_UNAVAILABLE),
+                      "DISPLAY_UNAVAILABLE");
     }
     if (length != 0 && !staging.read(0, workspace.encoded, length)) {
         return refuse(StatusCode::INTERNAL_ERROR, static_cast<uint32_t>(DetailCode::NONE),

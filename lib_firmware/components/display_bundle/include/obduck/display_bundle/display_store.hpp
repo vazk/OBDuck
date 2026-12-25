@@ -43,12 +43,6 @@
 namespace obduck {
 namespace display_bundle {
 
-// D-094 appended these to the detail registry dispatcher.hpp numbers. usb_protocol names them
-// in its own change; the numbers are frozen, so this component may use them first.
-constexpr uint32_t DETAIL_OBJECT_TYPE_UNSUPPORTED = 25;
-constexpr uint32_t DETAIL_NOT_PROVISIONED = 26;
-constexpr uint32_t DETAIL_DISPLAY_UNAVAILABLE = 27;
-
 // What a bundle is checked against, as this boot knows it.
 class DisplayTarget {
 public:
