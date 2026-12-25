@@ -970,11 +970,12 @@ export class ConsoleService {
                 await released;
             }
         });
+        const nothing_sent = (): ConsoleError => new ConsoleError("INSTALL_CANCELLED",
+            "cancelled before the install reached the Gauge: nothing was sent, and the Gauge's active layout is unchanged.",
+            { kind: "install_cancelled", commit_sent: false });
         const stop_if_cancelled = (): void => {
             if (abort.signal.aborted) {
-                throw new ConsoleError("INSTALL_CANCELLED",
-                    "cancelled before the install reached the Gauge: nothing was sent, and the Gauge's active layout is unchanged.",
-                    { kind: "install_cancelled", commit_sent: false });
+                throw nothing_sent();
             }
         };
         try {
@@ -1034,6 +1035,16 @@ export class ConsoleService {
                     const outcome = await session.install(plan);
                     return await this.#installed(store, layouts, record, session, bundle, outcome);
                 } catch (error: unknown) {
+                    if (error instanceof InstallCancelledError && !install_link.begin_sent) {
+                        // Cancelled before Begin, while the port was opened or the Gauge checked:
+                        // this install staged nothing, so the transfer written down for it is taken
+                        // back, and whatever the record named before stands again.
+                        await layouts.update(record.device_id_hex, (current) => ({ ...current, pending: assignment.pending }))
+                            .catch(() => undefined);
+                        if (!install_link.wrote) {
+                            throw nothing_sent();
+                        }
+                    }
                     throw await this.#install_failed(layouts, record, install_link, error);
                 } finally {
                     await session.close();
@@ -1104,7 +1115,9 @@ export class ConsoleService {
         if (error instanceof InstallCancelledError) {
             return new ConsoleError("INSTALL_CANCELLED", link.commit_sent
                 ? "cancelled after the commit was sent: the Gauge may have activated the layout. Read its status to see what it runs."
-                : "cancelled before the commit: the Gauge's active layout is unchanged, and Install resumes the staged transfer.",
+                : link.begin_sent
+                    ? "cancelled before the commit: the Gauge's active layout is unchanged, and Install resumes the staged transfer."
+                    : "cancelled before the transfer began: the Gauge's active layout is unchanged.",
             { kind: "install_cancelled", commit_sent: link.commit_sent });
         }
         if (error instanceof ObjectCommitRefusedError) {

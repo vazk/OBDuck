@@ -20,9 +20,10 @@ import { DETAIL_CODE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, STATUS_CODE } from "../
 import { SecretStore } from "../secret_store/secret_store";
 import type { EncryptionBackend } from "../secret_store/secret_store";
 import type { UsbDeviceGroup } from "../serial/serial_types";
+import type { DeviceLink } from "../provisioning/provision_session";
 import { ConsoleService } from "./console_service";
 import { register_console_ipc } from "./ipc_router";
-import { SimulatedGauge } from "./simulated_gauge";
+import { SilentAfterCommitLink, SimulatedGauge } from "./simulated_gauge";
 import type { SimulatedGaugeOptions } from "./simulated_gauge";
 
 const DICTIONARY_PATH = resolve(__dirname, "../../../schema/generated/sigdict_canonical_v1.txt");
@@ -33,6 +34,8 @@ let groups: UsbDeviceGroup[] = [];
 let gauges = new Map<string, SimulatedGauge>();
 let handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
 let project_directory = "";
+/** When set, the link the main process gets for a Gauge's port, in place of the Gauge itself. */
+let wrap_link: ((gauge: SimulatedGauge) => DeviceLink) | null = null;
 
 const fake_backend: EncryptionBackend = {
     is_available: () => true,
@@ -105,6 +108,7 @@ beforeEach(async () => {
     groups = [];
     gauges = new Map();
     handlers = new Map();
+    wrap_link = null;
     const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
     await secret_store.load();
     const service = new ConsoleService({
@@ -116,7 +120,7 @@ beforeEach(async () => {
             if (gauge === undefined) {
                 throw new Error(`no simulated Gauge at ${open_path}`);
             }
-            return gauge;
+            return wrap_link === null ? gauge : wrap_link(gauge);
         },
         load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
         choose_directory: () => Promise.resolve(null),
@@ -181,6 +185,15 @@ const layout = (label = "RPM", profile: string = DISPLAY_PROFILE_IDS.WAVESHARE_1
 const progress_of = (id: string): Extract<ConsoleEvent, { type: "display_install_progress" }>[] =>
     events.filter((event): event is Extract<ConsoleEvent, { type: "display_install_progress" }> =>
         event.type === "display_install_progress" && event.device_id_hex === id);
+
+/** The transfer the project wrote down for this Gauge, or null. */
+const pending_of = async (id: string): Promise<unknown> => {
+    const text = await readFile(join(project_directory, "layouts", "assignments.json"), "utf8").catch(() => null);
+    if (text === null) {
+        return null;
+    }
+    return (JSON.parse(text) as { gauges: Record<string, { pending: unknown } | undefined> }).gauges[id]?.pending ?? null;
+};
 
 const begins_of = (gauge: SimulatedGauge): number => gauge.received.filter((type) => type === MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER).length;
 
@@ -349,13 +362,81 @@ describe("installing a layout from Display Studio", () => {
         expect(cancelled.ok).toBe(false);
         if (!cancelled.ok) {
             expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
+            expect(cancelled.error.message).toBe(
+                "cancelled before the install reached the Gauge: nothing was sent, and the Gauge's active layout is unchanged.");
             expect(cancelled.error.detail).toStrictEqual({ kind: "install_cancelled", commit_sent: false });
         }
-        // Nothing reached the Gauge, and nothing is left running.
+        // Nothing reached the Gauge, nothing is left running, and the project wrote no transfer
+        // down: there is none to resume.
         expect(gauge.received.length).toBe(received_before);
         expect(gauge.staging).toBeNull();
+        expect((await pending_of(id))).toBeNull();
         expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: false });
         expect((await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! })).outcome).toBe("installed");
+    });
+
+    it("takes back the transfer it wrote down when a cancel comes before anything reached the Gauge", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 32 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        const received_before = gauge.received.length;
+        // The port takes its time to open: the project has written the transfer down by then.
+        let opening = 0;
+        wrap_link = (inner) => ({
+            set_handlers: (link_handlers) => {
+                inner.set_handlers(link_handlers);
+            },
+            open: () => {
+                opening += 1;
+                return new Promise<void>(() => undefined);
+            },
+            write: (bytes) => inner.write(bytes),
+            close: () => inner.close()
+        });
+        const running = call("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        await wait_for(() => opening === 1, "the port to be opening");
+        expect(await pending_of(id)).not.toBeNull();
+        expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: true });
+        const cancelled = await running;
+        expect(cancelled.ok).toBe(false);
+        if (!cancelled.ok) {
+            expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
+            expect(cancelled.error.message).toBe(
+                "cancelled before the install reached the Gauge: nothing was sent, and the Gauge's active layout is unchanged.");
+            expect(cancelled.error.detail).toStrictEqual({ kind: "install_cancelled", commit_sent: false });
+        }
+        expect(gauge.received.length).toBe(received_before);
+        expect(gauge.staging).toBeNull();
+        expect(await pending_of(id)).toBeNull();
+        wrap_link = null;
+        expect((await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! })).outcome).toBe("installed");
+    });
+
+    it("says a cancel after the commit went out may have left the layout active", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 64 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        // The commit's answer is lost and the Gauge does not come back: the session is reconnecting.
+        let link: SilentAfterCommitLink | null = null;
+        wrap_link = (inner) => {
+            link = new SilentAfterCommitLink(inner, false);
+            return link;
+        };
+        gauge.replug_after_ms = null;
+        const running = call("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        await wait_for(() => gauge.commits === 1 && gauge.restarts === 1, "the commit and the restart");
+        expect((link as SilentAfterCommitLink | null)?.commit_sent).toBe(true);
+        expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: true });
+        const cancelled = await running;
+        expect(cancelled.ok).toBe(false);
+        if (!cancelled.ok) {
+            expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
+            expect(cancelled.error.message).toBe(
+                "cancelled after the commit was sent: the Gauge may have activated the layout. Read its status to see what it runs.");
+            expect(cancelled.error.detail).toStrictEqual({ kind: "install_cancelled", commit_sent: true });
+        }
+        // It had: the Gauge's own status says so once it is back.
+        wrap_link = null;
+        gauge.plug();
+        expect((await ok("display_status", { device_id_hex: id })).active?.sha256_hex).toBe(plan.sha256_hex);
     });
 
     it("reads what is staged after a refused commit, and resumes or begins again from that (D-090)", async () => {

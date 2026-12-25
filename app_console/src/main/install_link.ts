@@ -48,6 +48,8 @@ export class InstallLink implements DeviceLink {
     #cancelled = false;
     #phase: DisplayInstallPhase = "connecting";
     #acknowledged = 0;
+    #wrote = false;
+    #begin_sent = false;
     #commit_sent = false;
     #committed = false;
 
@@ -58,6 +60,16 @@ export class InstallLink implements DeviceLink {
 
     get cancelled(): boolean {
         return this.#cancelled;
+    }
+
+    /** Any byte was handed to the port: before that, the Gauge has heard nothing of this install. */
+    get wrote(): boolean {
+        return this.#wrote;
+    }
+
+    /** A BeginObjectTransfer went out: before that, this install staged nothing on the Gauge. */
+    get begin_sent(): boolean {
+        return this.#begin_sent;
     }
 
     /** A CommitObjectTransfer went out: the Gauge may have activated the bundle. */
@@ -101,6 +113,7 @@ export class InstallLink implements DeviceLink {
         if (this.#cancelled) {
             throw new InstallCancelledError("the install was cancelled");
         }
+        this.#wrote = true;
         this.#watch_outbound(bytes);
         await this.#inner.write(bytes);
     }
@@ -135,7 +148,9 @@ export class InstallLink implements DeviceLink {
             if (outcome.status !== "record" || header === null || (header.flags & FLAG_RESPONSE) !== 0) {
                 continue;
             }
-            if (header.message_type === MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER) {
+            if (header.message_type === MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER) {
+                this.#begin_sent = true;
+            } else if (header.message_type === MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER) {
                 this.#commit_sent = true;
             }
             const phase = PHASE_OF_REQUEST.get(header.message_type);

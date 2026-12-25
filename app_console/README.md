@@ -188,7 +188,9 @@ not find is `DEVICE_NOT_ATTACHED`.
   that status's general refusal. A bundle already active is not sent again.
 - **Cancel** (`display_install_cancel`) is taken from the moment the install is asked for: one
   that arrives before the install holds the port stops it there, and nothing is sent. Later it
-  stops the session at its next step, so no request leaves after it. It answers once the session
+  stops the session at its next step, so no request leaves after it. A cancel that comes before
+  `BeginObjectTransfer` went out takes back the transfer the project wrote down for this install,
+  since nothing was staged for it, and says "nothing was sent" when no byte reached the port. It answers once the session
   has stopped and released the port. What the Gauge staged stays staged, and the window offers
   Resume. The refusal says (`install_cancelled`, `commit_sent`) whether the commit had gone out;
   if it had, the window says the Gauge may have activated the layout and to read its status,

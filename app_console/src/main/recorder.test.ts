@@ -12,7 +12,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ipc_channel_of } from "../ipc/console_ipc";
 import type { ConsoleEvent, IpcMethod, IpcMethodResult, IpcRequest, IpcResponse, RecordingStatus } from "../ipc/console_ipc";
+import { RecordReader } from "../protocol/framing";
 import type { TelemetryEvent } from "../protocol/messages";
+import { MESSAGE_TYPE } from "../protocol/usb_constants";
 import { SimulatedDevice } from "../provisioning/simulated_device";
 import { read_dictionary_labels } from "../provisioning/telemetry_view";
 import { open_recording_file, recording_path_of } from "../recording/recording_files";
@@ -36,6 +38,8 @@ let handlers = new Map<string, (event: unknown, request: unknown) => Promise<unk
 let service: ConsoleService;
 /** Writes a recording file takes before the next one fails, or null for a disk that works. */
 let writes_before_failure: number | null = null;
+/** Runs before each write the Console makes to a port, with the unit then behind it. */
+let before_write: ((device: SimulatedDevice, bytes: Uint8Array) => void) | null = null;
 
 const fake_backend: EncryptionBackend = {
     is_available: () => true,
@@ -119,6 +123,7 @@ beforeEach(async () => {
     devices = new Map();
     handlers = new Map();
     writes_before_failure = null;
+    before_write = null;
     const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
     await secret_store.load();
     service = new ConsoleService({
@@ -141,7 +146,10 @@ beforeEach(async () => {
                     device().set_handlers(link_handlers);
                 },
                 open: () => device().open(),
-                write: (bytes) => device().write(bytes),
+                write: (bytes) => {
+                    before_write?.(device(), bytes);
+                    return device().write(bytes);
+                },
                 close: () => device().close()
             };
         },
@@ -354,6 +362,47 @@ describe("a recording of a live view", () => {
         expect(stopped?.message).toContain(Buffer.from(other.device_id).toString("hex"));
         // Nothing bridge-2 sends is written under bridge-1's header.
         other.send_telemetry(telemetry(2));
+        await sleep(20);
+        const recording = await read_recording(directory, started.recording_id);
+        expect(recording.records.map((record) => record.type === "link" ? `link ${record.state}` : record.type)).toEqual([
+            "event", "link reconnecting", "end"
+        ]);
+        expect(recording.records.at(-1)).toMatchObject({ type: "end", reason: "source_changed", events: 1 });
+    });
+
+    it("never writes an event from another unit that arrives before the reconnect is live", async () => {
+        const { device, live_id, directory } = await live_bridge();
+        await ok("project_add_bridge", { name: "bridge-2" });
+        const other = attach("bridge-2", "bridge", 0x56);
+        await ok("device_provision", { device_handle: await handle_of("bridge-2"), role: "bridge", name: "bridge-2" });
+        const started = await ok("recording_start", { live_id });
+        device.send_telemetry(telemetry(1));
+        await wait_for(() => recording_states().some((status) => status.events === 1), "the first event recorded");
+
+        // bridge-2, on the same port after the cable comes out, sends an event the moment the
+        // reconnect asks it to subscribe, before its answer: the live view takes the event, and
+        // its `live` state, which stops the recording, has not come yet. Only the tap's own
+        // source check keeps it out of bridge-1's recording.
+        let sent_early = 0;
+        const outbound = new RecordReader();
+        before_write = (unit, bytes) => {
+            for (const outcome of outbound.push_chunk(bytes)) {
+                if (unit === other && outcome.status === "record" &&
+                    outcome.validation.header?.message_type === MESSAGE_TYPE.SUBSCRIBE_TELEMETRY) {
+                    other.subscribed = true;
+                    other.send_telemetry(telemetry(2));
+                    sent_early += 1;
+                }
+            }
+        };
+        device.pull_cable();
+        await wait_for(() => live_states().includes("reconnecting"), "reconnecting");
+        devices.set("/dev/bridge", other);
+        await wait_for(() => recording_states().some((status) => status.state === "stopped"), "the recording to stop");
+        expect(sent_early).toBeGreaterThanOrEqual(1);
+        const stopped = recording_states().at(-1);
+        expect(stopped).toMatchObject({ recording_id: started.recording_id, stop_reason: "source_changed", events: 1 });
+        expect(stopped?.message).toContain(Buffer.from(other.device_id).toString("hex"));
         await sleep(20);
         const recording = await read_recording(directory, started.recording_id);
         expect(recording.records.map((record) => record.type === "link" ? `link ${record.state}` : record.type)).toEqual([
