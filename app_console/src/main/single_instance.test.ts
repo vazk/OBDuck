@@ -1,4 +1,4 @@
-// D-088: a second Console launch focuses the first window and exits.
+// D-088: a second Console launch focuses the first window, or opens one, and exits.
 
 import { describe, expect, it } from "vitest";
 
@@ -49,14 +49,20 @@ const fake_window = (): { window: FocusableWindow; calls: string[] } => {
 describe("claim_single_instance", () => {
     it("quits a second Console and opens nothing", () => {
         const fake = fake_app(false);
-        expect(claim_single_instance(fake.app, () => null)).toBe(false);
+        let opened = 0;
+        expect(claim_single_instance(fake.app, () => null, () => {
+            opened += 1;
+        })).toBe(false);
         expect(fake.quits()).toBe(1);
+        expect(opened).toBe(0);
     });
 
     it("keeps the first Console, and brings its window forward when another is launched", () => {
         const fake = fake_app(true);
         const { window, calls } = fake_window();
-        expect(claim_single_instance(fake.app, () => window)).toBe(true);
+        expect(claim_single_instance(fake.app, () => window, () => {
+            throw new Error("a window is open; none is opened");
+        })).toBe(true);
         expect(fake.quits()).toBe(0);
         expect(calls).toStrictEqual([]);
 
@@ -66,9 +72,20 @@ describe("claim_single_instance", () => {
         expect(calls).toStrictEqual(["restore", "show", "focus", "show", "focus"]);
     });
 
-    it("does nothing on a later launch while no window is open", () => {
+    it("opens a window on a later launch while none is open", () => {
         const fake = fake_app(true);
-        expect(claim_single_instance(fake.app, () => null)).toBe(true);
-        expect(() => fake.launch_again()).not.toThrow();
+        let current: FocusableWindow | null = null;
+        let opened = 0;
+        const { window, calls } = fake_window();
+        expect(claim_single_instance(fake.app, () => current, () => {
+            opened += 1;
+            current = window;
+        })).toBe(true);
+        fake.launch_again();
+        expect(opened).toBe(1);
+        // The window just opened is the one shown; a later launch brings it forward.
+        fake.launch_again();
+        expect(opened).toBe(1);
+        expect(calls).toStrictEqual(["restore", "show", "focus"]);
     });
 });

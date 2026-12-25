@@ -5,8 +5,8 @@
 // discovery by Hello, the provisioning wizard, the live view, the Hub's step 7 commands and
 // step 8's recordings, all over the typed contract in `../ipc/console_ipc.ts`.
 //
-// D-088: one Console at a time. A second launch brings this one's window forward and exits
-// (`single_instance.ts`), and the open project's lock is let go as the process quits.
+// D-088: one Console at a time. A second launch brings this one's window forward, or opens one
+// when every window was closed, and exits (`single_instance.ts`), and the open project's lock is let go as the process quits.
 //
 // D-095: a recording running when the Console quits is ended first, as `console_closed`, with
 // its end record flushed; the quit waits for that, at most `QUIT_RECORDING_WAIT_MS`.
@@ -33,7 +33,7 @@ const open_main_window = (): void => {
     });
 };
 
-if (claim_single_instance(app, () => main_window)) {
+if (claim_single_instance(app, () => main_window, open_main_window)) {
     void app.whenReady().then(() => {
         register_ipc_handlers();
         open_main_window();

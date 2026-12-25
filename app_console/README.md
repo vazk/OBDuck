@@ -70,13 +70,21 @@ main process serves. The same project and provisioning code runs headless in the
 `provision_cli`.
 
 One Console at a time (D-088). The application runs as a single instance: a second launch brings
-the first window forward and exits. The main process and `provision_cli` (for `provision`,
-`replace` and `remove`) each hold an exclusive lock on the project they have open,
-`console.lock` in the project directory, naming the holder's PID and host; a project held
-elsewhere is refused with `PROJECT_LOCKED`, or exit code 4 from the tool. The lock is taken
-atomically (the record is written whole, then hard-linked to the lock's name) and released on
-close; one left by a crash is reclaimed once its PID is no longer alive on the same host. A lock
-from another host is never reclaimed automatically.
+the first window forward, or opens one if every window was closed, and exits. The main process
+and `provision_cli` (for `provision`, `replace` and `remove`) each hold an exclusive lock on the
+project they have open, `console.lock` in the project directory, naming the holder's PID, host
+name and the OS's stable machine ID (macOS's `IOPlatformUUID`, Linux's machine-id, Windows's
+`MachineGuid`; none where it cannot be read); a project held elsewhere is refused with
+`PROJECT_LOCKED`, or exit code 4 from the tool. The lock is taken atomically (the record is
+written whole, then hard-linked to the lock's name) and released on close. On a volume with no
+hard links (exFAT, many SMB shares) it is created with `O_EXCL` alone instead: a taker that reads
+it in the instant before its record is written is refused, and a crash in that instant leaves an
+empty lock to remove by hand. A lock left by a crash is reclaimed once its PID is no longer alive
+on the same machine, judged by machine ID when both records carry one (macOS may rename the
+host) and by host name otherwise; a lock from another machine is never reclaimed automatically.
+Reclaims are serialised by `console.lock.reclaim`, so several takers meeting one stale lock leave
+exactly one holder. A crash during a reclaim leaves that file, and a taker that then meets a stale
+lock is refused, naming it, until it is removed by hand.
 
 | Path | What it is |
 |---|---|

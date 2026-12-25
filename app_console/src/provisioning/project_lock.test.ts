@@ -117,6 +117,84 @@ describe("ProjectLock", () => {
         await other.release();
     });
 
+    it("lets only one of many simultaneous takers reclaim a stale lock and hold it", async () => {
+        // Three or more takers meeting one stale lock: one reclaiming while another has already
+        // taken the lock must never leave two holders.
+        for (let round = 0; round < 10; round += 1) {
+            const directory = await project_directory();
+            await writeFile(join(directory, PROJECT_LOCK_FILE), stale_holder(999_999, hostname()));
+            const attempts = await Promise.allSettled(
+                Array.from({ length: 6 }, () => ProjectLock.acquire(directory, { tool: "console", is_alive: (pid) => pid !== 999_999 }))
+            );
+            const won = attempts.filter((attempt) => attempt.status === "fulfilled");
+            expect(won).toHaveLength(1);
+            for (const attempt of attempts) {
+                if (attempt.status === "rejected") {
+                    expect(attempt.reason).toBeInstanceOf(ProjectLockedError);
+                }
+            }
+            for (const attempt of won) {
+                await attempt.value.release();
+            }
+            expect(await readdir(directory)).toStrictEqual([]);
+        }
+    });
+
+    it("refuses, naming it, a reclaim left unfinished by a crash, and reclaims nothing under it", async () => {
+        const directory = await project_directory();
+        await writeFile(join(directory, PROJECT_LOCK_FILE), stale_holder(999_999, hostname()));
+        await writeFile(join(directory, `${PROJECT_LOCK_FILE}.reclaim`), stale_holder(999_998, hostname()));
+        const refused = await ProjectLock.acquire(directory, { tool: "console", is_alive: () => false, reclaim_wait_ms: 1 })
+            .catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(ProjectLockedError);
+        expect((refused as ProjectLockedError).message).toContain(join(directory, `${PROJECT_LOCK_FILE}.reclaim`));
+        expect(JSON.parse(await readFile(join(directory, PROJECT_LOCK_FILE), "utf8"))).toMatchObject({ pid: 999_999 });
+    });
+
+    it("falls back to an exclusive create where the volume has no hard links", async () => {
+        // exFAT and SMB volumes refuse link(2); the lock is then created with O_EXCL alone.
+        for (const code of ["EPERM", "ENOTSUP", "ENOSYS"]) {
+            const directory = await project_directory();
+            const no_links = (): Promise<void> => Promise.reject(Object.assign(new Error(`${code}: operation not permitted, link`), { code }));
+            const lock = await ProjectLock.acquire(directory, { tool: "console", link: no_links });
+            const held = JSON.parse(await readFile(join(directory, PROJECT_LOCK_FILE), "utf8")) as { pid: number };
+            expect(held.pid).toBe(process.pid);
+            const second = await ProjectLock.acquire(directory, { tool: "provision_cli", link: no_links }).catch((error: unknown) => error);
+            expect(second).toBeInstanceOf(ProjectLockedError);
+            await lock.release();
+            expect(await readdir(directory)).toStrictEqual([]);
+        }
+        // Any other failure is said plainly, with the directory it was in.
+        const directory = await project_directory();
+        const broken = (): Promise<void> => Promise.reject(Object.assign(new Error("EIO: i/o error, link"), { code: "EIO" }));
+        await expect(ProjectLock.acquire(directory, { tool: "console", link: broken }))
+            .rejects.toThrow(`the project lock could not be taken in ${directory}`);
+    });
+
+    it("records a stable machine ID, and tells this machine by it when its host name changed", async () => {
+        const directory = await project_directory();
+        const lock = await ProjectLock.acquire(directory, { tool: "console", machine_id: () => Promise.resolve("machine-a") });
+        const held = JSON.parse(await readFile(join(directory, PROJECT_LOCK_FILE), "utf8")) as { machine_id: string | null };
+        expect(held.machine_id).toBe("machine-a");
+        await lock.release();
+
+        // The host was renamed since, and the machine is the same: the stale lock is reclaimed.
+        const renamed = JSON.stringify({ ...JSON.parse(stale_holder(999_999, "old-name")) as object, machine_id: "machine-a" });
+        await writeFile(join(directory, PROJECT_LOCK_FILE), renamed);
+        const reclaimed = await ProjectLock.acquire(directory, {
+            tool: "console", is_alive: (pid) => pid !== 999_999, machine_id: () => Promise.resolve("machine-a")
+        });
+        await reclaimed.release();
+
+        // Another machine that happens to share this host name is never reclaimed from here.
+        const namesake = JSON.stringify({ ...JSON.parse(stale_holder(999_999, hostname())) as object, machine_id: "machine-b" });
+        await writeFile(join(directory, PROJECT_LOCK_FILE), namesake);
+        const refused = await ProjectLock.acquire(directory, { tool: "console", is_alive: () => false, machine_id: () => Promise.resolve("machine-a") })
+            .catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(ProjectLockedError);
+        expect((refused as ProjectLockedError).message).toContain("another machine with this host's name");
+    });
+
     it("reports a missing project directory as not found", async () => {
         const directory = join(await project_directory(), "absent");
         await expect(ProjectLock.acquire(directory, { tool: "console" })).rejects.toBeInstanceOf(ProjectNotFoundError);
