@@ -19,11 +19,11 @@
 // the mismatch. Leaving it empty accepts whatever unit the dictionary carries - correct for
 // a bare numeric readout that prints the dictionary's unit string beside the value.
 //
-// NOT DEFINED HERE: how a Layout is serialized. docs/10-display-ui.md sketches a
-// `DisplayConfig` proto for the typed display bundle and that message is not frozen;
-// lib_firmware/README.md forbids inventing wire formats in a component. So this header
-// defines the in-memory shape the interpreter consumes, and step 5/6 adds the staged,
-// hash-checked bundle that produces one (invariant 14).
+// NOT DEFINED HERE: how a layout is serialized. That is display bundle format 1, frozen by
+// D-094 in docs/14-wire-format.md and schema/display.proto; the display_bundle component
+// decodes it into this model, field by field from a zero start, and validates it before
+// anything here sees it. This header is the in-memory shape the interpreter consumes. The
+// bounds below are display.options' bounds, and display_bundle static_asserts that they agree.
 
 #include "obduck/gauge_ui/dictionary.hpp"
 
@@ -53,8 +53,9 @@ enum class WidgetKind : uint8_t {
 };
 
 // The editor keeps hardware revisions distinct even where their panel geometry is the
-// same. This is not a wire value: a future DisplayBundle decoder will explicitly map its
-// profile identifier into this enum after the bundle format is frozen.
+// same. This is not a wire value: display_bundle maps obduck.display.DisplayProfile into it
+// through docs/14's explicit table (wire 1 to 4 become 0 to 3), so the numbers here may differ
+// from the wire's.
 enum class DisplayProfileId : uint8_t {
     WAVESHARE_143_SH8601 = 0,
     WAVESHARE_143_CO5300 = 1,

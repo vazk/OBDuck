@@ -1,0 +1,55 @@
+# `display_bundle` — the layout a Gauge installs, and the one it shows after a restart
+
+Display bundle format 1 (D-094, [`docs/14-wire-format.md`](../../../docs/14-wire-format.md)
+§ *Display bundle format 1 — frozen*) on the firmware side: decode, validate, keep, choose.
+The USB transaction that carries a bundle is `usb_protocol`'s; this component is what that
+transaction's commit calls, through the seams in `usb_protocol/object_service.hpp`.
+
+```
+bundle.hpp         check_bundle(): nanopb decode into a zero-started DisplayLayout, then
+                   docs/14's nine steps in order, first rule broken with its indices
+slot_store.hpp     the two display slots, digest written last; the CALLER names the slot
+display_store.hpp  DisplayBundleStore (boot selection, commit to the slot not in use),
+                   DisplayBundleActivator (ObjectActivator), DisplayBundleStatus
+                   (ObjectStatusSource), DisplayTarget, DisplayBundleWorkspace
+```
+
+## Four places a test can pass while the code is wrong
+
+| Trap | What this component does | Proven by |
+|---|---|---|
+| `GaugeColors` and `Widget` have non-zero C++ defaults; an omitted proto3 field is 0 | every model field is assigned from the wire, from explicit zeros | `all_black_style`, every encode case's full model compare |
+| `validate_layout()` skips types and units until the beacon binds the dictionary | step 9 resolves names through the *parsed* dictionary itself | the `dictionary` cases at install |
+| `ConfigStore::commit()` writes "the slot that is not the newest", which after a fallback is the one on screen | `commit()` writes the slot not in use | `display_bundle_store_test`, with a power cut at every byte |
+| A panel that did not identify | a commit is refused `DISPLAY_UNAVAILABLE`; step 3 never skips the panel check | `a_commit_with_no_panel_running_is_display_unavailable` |
+
+Two things nanopb lets through and docs/14 does not are caught by a scan of the accepted bytes:
+an enum varint wider than 32 bits (nanopb truncates it, so `2^32 + 1` would read as a dial) is
+`DECODE_FAILED`, and a NUL inside a string (which a C string then hides) fails the text grammar.
+
+## Boot
+
+`select_at_boot()` runs once, before the product task starts. It tries the slots whose digest
+verifies, newest first, under the boot rules (steps 1 to 3 without the panel, and 5 to 8):
+`ACTIVE`, `FELL_BACK` with the newest's rule in `boot_detail`, `REFUSED` or `NONE` with the
+built-in layout (Q8). A slot naming another stable ID counts as nothing stored, as docs/17 says
+of the slots left after the provisioning partitions are erased. `FACTORY` considers nothing.
+
+## Memory
+
+Nothing allocates. One `DisplayBundleWorkspace`, 33,844 bytes on the host build, holds the
+encoded bundle, the nanopb struct, the candidate model and the slot store's digest buffer; a
+Gauge allocates it once from PSRAM, and boot selection and a commit share it because both run on
+the product task. The model a boot chooses goes into the caller's own `DisplayLayout`.
+
+## Tests
+
+```
+make host-test
+```
+
+| Executable | What it covers |
+|---|---|
+| `display_bundle_vector_test` | vector class 14: every case's decode (full model), install (status, detail, human_detail) and boot (rule, outcome, `dictionary_current`, UNAVAILABLE widgets through the real interpreter); and the wide-enum and embedded-NUL cases the vectors lack |
+| `display_bundle_store_test` | boot outcomes, fallback, commit to the slot not in use, rollback by reinstalling, already-active, store failure, and a power cut at every byte and erase of a commit, with and without a fallback |
+| `display_bundle_fuzz_test` | P1 § 5.6 items 1 and 4: mutated vectors and noise through the decoder, and mutated slots through the boot selection, with zero allocations |

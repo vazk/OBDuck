@@ -1,0 +1,49 @@
+# Component: display_bundle - display bundle format 1, its validator, the two display slots and
+# the object family's activator and status for display bundles (D-094, step 7b).
+#
+# docs/14-wire-format.md § "Display bundle format 1 - frozen" defines the bytes and the rule
+# order; docs/17-mvp-usb-protocol.md § "Object transfer and layout install" the commit and the
+# boot selection. Pure logic over caller-owned storage, so all of it builds and is tested on the
+# host against simulated flash.
+#
+# nanopb is PUBLIC: the decoded struct is part of DecodedBundle, which callers allocate.
+# gauge_ui is PUBLIC: the bundle decodes into its DisplayLayout and is checked against its
+# parsed SignalDictionary. usb_protocol is PUBLIC for the object_service.hpp interfaces this
+# implements, and provisioning for SlotStorage, the slot interface its flash adapter serves.
+
+if(ESP_PLATFORM)
+    idf_component_register(
+        SRCS "src/bundle.cpp" "src/slot_store.cpp" "src/display_store.cpp"
+        INCLUDE_DIRS "include"
+        REQUIRES nanopb crypto gauge_ui usb_protocol provisioning
+    )
+    return()
+endif()
+
+obduck_host_library(obduck_display_bundle src/bundle.cpp src/slot_store.cpp src/display_store.cpp)
+target_link_libraries(obduck_display_bundle
+    PUBLIC obduck_nanopb obduck_gauge_ui obduck_usb_protocol obduck_provisioning
+    PRIVATE obduck_crypto)
+
+# Vector class 14, display_bundle_v1.json: every case's decode, install and boot verdicts and a
+# refused commit's status and detail, through the real activator and store over simulated flash.
+obduck_add_host_test(display_bundle_vector_test
+    SOURCES test/display_bundle_vector_test.cpp
+    LIBRARIES obduck_display_bundle obduck_vectors
+)
+target_include_directories(display_bundle_vector_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+
+# Boot selection, fallback, commit to the slot not in use, and power cuts at every byte.
+obduck_add_host_test(display_bundle_store_test
+    SOURCES test/display_bundle_store_test.cpp
+    LIBRARIES obduck_display_bundle obduck_vectors
+)
+target_include_directories(display_bundle_store_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+
+# P1 § 5.6 items 1 and 4: the decoder and validator, and the boot selection over mutated slots,
+# bounded and with zero allocations.
+obduck_add_host_test(display_bundle_fuzz_test
+    SOURCES test/display_bundle_fuzz_test.cpp
+    LIBRARIES obduck_display_bundle obduck_vectors
+)
+target_include_directories(display_bundle_fuzz_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")

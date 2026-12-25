@@ -88,6 +88,7 @@ add_subdirectory(components/usb_transport)
 # the commit-path activator, R3. Listed after nanopb and usb_protocol, which it links
 # publicly, and after gauge_ui, whose parser its test uses.
 add_subdirectory(components/provisioning)
+add_subdirectory(components/display_bundle)  # D-094: the bundle format, its slots and activator
 
 # MVP step 4b (D-069): the Hub's RT publication from a simulated source, and the receive-only
 # Bridge's decode and freshness. Both run over link_loopback; the publisher links no display

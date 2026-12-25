@@ -21,6 +21,7 @@ idf_component_register(
         gauge_ui
         provisioning
         provisioning_flash
+        display_bundle
         usb_transport
         product_stack
         can

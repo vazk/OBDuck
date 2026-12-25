@@ -74,11 +74,12 @@ why step 3 refuses to accept stopping the whole feed as proof.
 
 ## Things this component deliberately does not do
 
-- **It does not define how a `View` is serialized.** `docs/10-display-ui.md` sketches a
-  `DisplayConfig` proto for the typed display bundle and that message is not frozen; the rule
-  in [`../../README.md`](../../README.md) forbids inventing a wire format in a component.
-  Staging, bounds and whole-object hash checks (invariant 14) arrive with the bundle in
-  step 5/6.
+- **It does not define how a `View` is serialized.** That is display bundle format 1 (D-094,
+  `docs/14-wire-format.md`, `schema/display.proto`). [`../display_bundle/`](../display_bundle/)
+  decodes a bundle into `layout.hpp`'s model, validates it, keeps it in the two display slots
+  and chooses one at boot; staging and the whole-object hash check (invariant 14) belong to the
+  USB object transfer. The bounds in `layout.hpp` and `dictionary.hpp` must equal
+  `display.options`, and `display_bundle` fails to build when they do not.
 - **It holds no vehicle constants.** The simulated source's default waveform is an anonymous
   0..100 sweep whose period comes from the slot index. An application supplies ranges that
   look like a car, by name, through the dictionary.
