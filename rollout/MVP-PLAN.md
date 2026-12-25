@@ -655,6 +655,14 @@ previous bundle to roll back to. Radio delivery is V1 (V1-B5).
 - An interrupted, corrupt or refused transfer leaves the previous layout active.
 - A display is identified, and its layout is assigned by its stable device ID, never by port.
 
+**Status (2026-12-24).** Built on the host (D-094). The bundle is a bounded protobuf
+`DisplayBundle`, installed by the USB object transfer `0x0060`–`0x0065`, with vector class 14 and
+an object-transfer corpus that the Gauge firmware and the Console both run. The Gauge decodes and
+judges it, keeps two slots and falls back at boot, restarts to activate, and answers
+`IdentifyGauge`; with no layout it shows the built-in one with a notice. Display Studio compiles,
+identifies, installs with progress, cancels, resumes and reinstalls the previous layout, by stable
+ID. MVP supports the round 1.43 panel (D-094). Not met: a run on the board.
+
 ---
 
 ## Step 8 — Explicit start/stop recording in the Console
@@ -678,6 +686,10 @@ Hub has that storage.
 - The Console can list, open and export recordings.
 - Raw CAN is confirmed absent from the recording; it stays a development capture path through the
   USB CAN interface.
+
+**Status (2026-12-24).** Built in the Console (D-095): start, stop and mark from a live view,
+every event written before the window's coalescing with the dictionary embedded, flushed each
+second, listed and exported to CSV. Not met: a run against a Hub.
 
 ---
 

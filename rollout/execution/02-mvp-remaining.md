@@ -196,20 +196,17 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   project keys under `~/.obduck` in the tree, its history and every image, and for the vectors'
   keys in the product images. It found none.
 
-## WP9: step 8, logging
+## WP9: step 8, recording in the Console
 
-Blocked on the microSD breakout.
+D-095: the MVP Hub has no log storage, so the Console records the log. The Hub's own log waits
+until the Hub has storage; P2's format proposal is kept as analysis for that step.
 
-- [ ] Hub pins for 4-bit SDMMC in `board_pins.hpp`; partition and mount.
-- [ ] The log format: pre-allocated segments, a header that embeds the telemetry plan and the
-  dictionary (invariant 11), markers, the stop reason. This closes the open question on log
-  storage with evidence.
-- [ ] Start and stop only on Console command; stop on storage error or safe shutdown. Nothing
-  starts a log automatically.
-- [ ] USB log list, open, read with resume, close, and the whole-object hash, in C++ and
-  TypeScript.
-- [ ] Power-cut test: at most the current chunk lost.
-- [ ] Console: log list and retrieval.
+- [x] Start, stop and mark a recording in the Console, from a live view of the Hub or a Bridge.
+  Nothing else starts one, and a Gauge cannot.
+- [x] Every `TelemetryEvent` written as it arrives, before the window's coalescing, with the
+  dictionary embedded (invariant 11), flushed at least once a second.
+- [x] List, open and export recordings to CSV.
+- [ ] Run against a Hub on the bench.
 
 ## WP10: step 9, in the car
 
@@ -228,14 +225,14 @@ MVP acceptance needs it, and `MVP-PLAN.md` does not schedule it.
 - [x] **Decide where it sits in `MVP-PLAN.md`.** D-089: step 7b. Recommendation: a step 7b after step 7, using
   USB only. Radio delivery is V1 ([`03-v1-bridge-courier.md`](03-v1-bridge-courier.md),
   V1-B5).
-- [ ] Gauge UX phase 6 ([`../../GAUGE-UX-plan.md`](../../GAUGE-UX-plan.md)): a `D-nnn` freezing
+- [x] Gauge UX phase 6 ([`../../GAUGE-UX-plan.md`](../../GAUGE-UX-plan.md)): a `D-nnn` freezing
   `DisplayBundle`; a TypeScript encoder; a C++ decoder and validator; golden fixtures,
   malformed inputs and fuzzing; staging, verification, atomic activation and rollback on the
   Gauge.
-- [ ] Gauge UX phase 7: USB install from Display Studio, with progress, cancellation, resume
+- [x] Gauge UX phase 7: USB install from Display Studio, with progress, cancellation, resume
   and failure reasons; identify a display; assignment by stable device ID.
 - [ ] Exit: one Console edit compiled, transferred, activated, rebooted and rendered on each
-  supported board geometry.
+  supported board geometry, which D-094 sets to the round 1.43 panel. Needs the board.
 
 ## WP12: smaller items
 

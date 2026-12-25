@@ -2845,6 +2845,55 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Layouts, Console recording, the outcome rules and V1-B0 — 2026-12-24
+
+The owner chose four pieces of work: the single-Console rule with layout install, the open
+decisions, Console logging, and V1-B0 started before MVP acceptance. Four design agents wrote
+proposals (P1 layouts, P2 Hub logging, P3 outcome codes, P4 V1-B0), which changed no repository
+files. The owner approved P1, P3 and P4 whole. He replaced P2: the Hub has no SD card, so the
+Console records the log (D-095).
+- **D-088:** single instance, an exclusive `console.lock` with stale reclaim, and an unknown
+  pending transaction aborted and replaced without asking.
+- **D-090 to D-093:**
+  - a refusal-code table, and eight small firmware changes;
+  - the cache's real rules, the Hello gate, and enums read as unsigned;
+  - nanopb already refuses a wide enum for this schema, so a guard test pins that instead of a
+    walk;
+  - the log commands `UNSUPPORTED` until the Hub has storage, and the 32-character hardware
+    string;
+  - `tools/vectors/reencode.py`, which rebuilds every corpus byte from its `protoc_text`, so lost
+    generators no longer block edits.
+- **D-094, layouts.**
+  - The foundation: the decision, `display.proto`, the object family `0x0060`–`0x0065`, class 14
+    with 60 cases, and an 18-scenario object corpus, with generators in `tools/vectors/`.
+  - Then slices:
+    - S2, the C++ decoder, validator and two-slot store. It always commits to the slot not on
+      screen, fixing a path P1 found where a rollback could erase the layout in use;
+    - S3 and S4, the dispatcher's handlers and flash staging;
+    - S5, the Gauge's partitions, boot, identify screen and built-in-layout notice. S5 also found
+      the dispatcher's digest buffer sized for provisioning, which would have failed every layout
+      over 8,883 bytes;
+    - S6 and S7, the Console's encoder with the `Math.fround` checks and its install session.
+      Their fuzz found the wire guard counting a repeated field wrong;
+    - S8, Display Studio's install, with kept bundles and "reinstall previous".
+  - An intermittent test exposed the test's own fixed sleep. The fix also added a real cancel
+    hook: a cancelled install now stops before cancel answers.
+- **D-095:** the Console recorder, in newline-delimited JSON with the dictionary embedded,
+  flushed each second, with list and CSV export.
+- **D-096 and D-097, V1-B0.**
+  - The spike showed protocomm security 2's session dies on one lost frame. ESP-IDF's SRP6a is
+    vendored byte for byte and wrapped in OBDuck's class-12 frame.
+  - No npm SRP library interoperates, so the Console's client will be transcribed from Espressif's
+    reference.
+  - Classes 10, 11, 12 and 16 are frozen with generators and independent Python recomputation, and
+    a CI check proves the passphrase logging is compiled out.
+  - The class-16 join proof was designed by the agent (see the handover).
+- **Merging.** Several pairs of agents appended to the decision log and docs/14 at the same place;
+  those conflicts were resolved by keeping both sides. Two agents rebased the same registry commit,
+  and the copies were identical. One merge kept a stale `usb.pb.h`, which was regenerated
+  (`cde4834`). The object corpus disagreed with docs/17 on a slot holding another Gauge's bundle,
+  which docs/17 says is ignored; the corpus was corrected.
+
 ## The fix-round review, D-087 and the cleanup round — 2026-12-24
 
 An extra-high review of `ec0f1db..4b435e3` found two of the three highs fixed and one partly fixed,

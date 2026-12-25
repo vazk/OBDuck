@@ -81,20 +81,21 @@ TypeScript runners both pass.
   Replace the no-send symbol check with checks that still mean something: the Bridge image
   holds no `project_admin_key` and links no encoder for a roster or runtime-control envelope,
   and a host test proves the relay forwards ciphertext it cannot open.
-- [ ] **Class 10, Console↔Hub envelopes.** Purpose-separated keys from `project_admin_key`
+- [x] **Class 10, Console↔Hub envelopes.** Frozen by D-097, vectors and generator committed; no runner yet. Purpose-separated keys from `project_admin_key`
   (one for roster mutation, one for runtime control), nonce construction, canonical field
   order, maximum plaintext, replay and deadline rules. The roster envelope binds a one-use
   `AdminChallenge`, A's boot identity, current and next revision, transaction ID and expiry.
   The runtime envelope binds Console ID, A's `boot_nonce`, project and state revision,
   request ID, desired state and deadline. Vector cases as `docs/14` § *Test vectors* lists
   for class 10.
-- [ ] **Class 11, Console↔Gauge management envelope.** Keys from that Gauge's
+- [x] **Class 11, Console↔Gauge management envelope.** Frozen by D-097, vectors committed; no runner yet. Keys from that Gauge's
   `device_management_root`. Binds project revision, target device ID, transaction ID, expiry
   and configuration hash. Carries `InstallManagerPeer` for the "Hub connected last" flow.
-- [ ] **Spike `protocomm_security2` over a custom ESP-NOW transport,** on two boards. Either it
+- [x] **Spike `protocomm_security2`.** Done on the host (D-096): its session dies on one lost frame, so ESP-IDF's SRP6a is kept inside OBDuck's class-12 frame. The S3 timing and heap, and the radio parts, wait for a bench session and V1-B6.
+- [ ] (was) **Spike over a custom ESP-NOW transport,** on two boards. Either it
   separates cleanly from its standard transports, or a reviewed alternative PAKE is chosen
   (D-034). Record the result.
-- [ ] **Class 12, the provisioning bootstrap envelope,** after the spike: magic and version, message
+- [x] **Class 12, the provisioning bootstrap envelope,** frozen by D-096, with `esp_srp` vendored and an SRP6a host test, after the spike: magic and version, message
   type, random session ID, sequence and replay rule, bounded length, and the mapping of PAKE
   messages onto ESP-NOW frames. It does not reuse `NetHeader` (`docs/14` § *Pre-project
   provisioning boundary*).
@@ -102,7 +103,8 @@ TypeScript runners both pass.
   `BeginObjectTransfer`, `GetObjectTransferStatus`, `AbortObjectTransfer` and their results;
   resume by offset; how they sit beside D-074's rule that the `ObjectManifest` opens the
   stream.
-- [ ] **Display bundle over the radio.** Reuse the format MVP WP11 freezes for USB install. If
+- [x] **Display bundle over the radio,** its format: D-094 froze it for USB, and the object transfer reuses `ObjectManifest`.
+- [ ] (the radio delivery itself is V1-B5) **Display bundle over the radio.** Reuse the format MVP WP11 freezes for USB install. If
   that work leaves the bundle container unfrozen, freeze it here: container, layout encoding,
   image and font formats, decoded-size limits, vectors.
 - [ ] **Bundle format 2.** B gains its A/B root, one B/C root per Gauge, and the peer list with
@@ -113,7 +115,8 @@ TypeScript runners both pass.
 - [ ] **The Bridge's USB courier surface** in `usb.proto`: relay an opaque envelope to a target
   device ID and return its answer, report scan candidates, carry provisioning frames, report
   object-transfer progress. A new authority vector file says which origin may send each type.
-- [ ] **TypeScript pair-root KDF** passing `schema/testvectors/pair_root_kdf_v1.json`. D-044
+- [x] **Class 16, the join proof** (`JOIN_PROOF`, `JOIN_ACCEPTED`, `PEER_CONFIRMED`), frozen by D-097 with vectors. The owner has not yet reviewed its design.
+- [x] **TypeScript pair-root KDF** passing `schema/testvectors/pair_root_kdf_v1.json`. D-044
   already requires it, and the Console lacks it.
 
 ## V1-B1: pairwise links

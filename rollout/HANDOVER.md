@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-24. `main` is at `212b036` or later, and nothing is in flight.
+Date of this record: 2026-12-24. `main` is at `399faf6` or later, and nothing is in flight.
 
 ## Start here
 
@@ -91,10 +91,20 @@ Date of this record: 2026-12-24. `main` is at `212b036` or later, and nothing is
   pending transaction aborted and replaced without asking.
 - **D-089:** installing a layout is step 7b, over USB.
 
+- **D-090 to D-093:** every USB outcome's status and detail, the cache and Hello rules, enums as
+  unsigned 32-bit numbers, the zero-allocation gate's wording, and twelve choices recorded.
+- **D-094:** the display bundle and its USB object transfer (step 7b).
 - **D-095:** in MVP the Console records the log; the Hub's own log waits for its storage.
+- **D-096, D-097:** V1-B0. ESP-IDF's SRP6a inside OBDuck's bootstrap frame; the class 10/11
+  envelopes and the class 16 join proof. **D-097's join proof was designed by an agent where the
+  approved proposal left it open, and the owner has not reviewed it:** a 120-byte HMAC
+  `JOIN_PROOF`, a 188-byte `JOIN_ACCEPTED` carrying the broadcast key over the encrypted pairwise
+  channel, a Bridge confirmation, ctl type 10, and a boot nonce for the Bridge. Nothing in MVP
+  depends on it.
 
-**The next decision is D-090.** D-090 to D-094 and D-096 are being written in the current batch;
-D-095 is recorded.
+The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093.
+
+**The next decision is D-098.**
 
 ## Nothing is in flight
 
@@ -123,9 +133,9 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 
 | Gate | Result |
 |---|---|
-| Host C++ tests | 56 programs, and the same 56 under ASan and UBSan (`make host-sanitize`) |
+| Host C++ tests | 66 programs, and the same 66 under ASan and UBSan (`make host-sanitize`) |
 | Schema and tool tests | 388 (2026-12-24, after the sniff tools' 34). `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 913 |
+| Console tests | 1726 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -383,6 +393,22 @@ Places where a test can pass while the code is wrong.
     verified and `Leaving...` was printed.
 12. **A string's `max_size` in `schema/*.options`** is the character budget plus one, for nanopb's
     terminator.
+
+## Two ESP-IDF defects to report to Espressif
+
+The V1-B0 spike found these in ESP-IDF v5.5.5. OBDuck's design avoids both. The owner files them.
+
+1. **protocomm SRP6a: a 15-byte salt about 1 time in 256.** `_esp_srp_gen_salt_verifier()` in
+   `components/protocomm/src/crypto/srp6a/esp_srp.c` draws the salt into an MPI and serialises it
+   at its minimal length (line 330), but records `len_s = salt_len` (line 336). When the first
+   byte is 0x00, the salt is 15 bytes and the verifier is computed over them. Callers that copy
+   `salt_len` bytes (lines 472 and 653) read one byte past the heap block, and a correct password
+   then fails. Fix: write the salt with `mbedtls_mpi_write_binary` at `salt_len`. Also,
+   `calculate_x()` logs the passphrase at debug level (line 183).
+2. **protocomm security 2: a misaligned access to the AES-GCM IV counter.** `session_t.iv`, a
+   `uint8_t[12]` after a `uint16_t`, is cast to `aes_gcm_iv_t` in `security2.c` (lines 80, 274, 485
+   and 535), so `iv->counter` is a misaligned `uint32_t` access; UBSan reports it. Fix: read and
+   write the counter with `memcpy`.
 
 ## Recovering a unit held by another project or record
 
