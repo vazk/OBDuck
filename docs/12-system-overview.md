@@ -378,7 +378,9 @@ two RT frames the transmitter sends at most four `ctl` frames, so `ctl` never st
 All large payloads share one object-transfer service. The opening manifest declares the
 object type, target, compatibility, encoded and decoded size limits, and SHA-256. The target
 writes into inactive staging and atomically activates only after every validation succeeds.
-An interruption leaves the old object active.
+An interruption leaves the old object active. In MVP a display bundle is installed over the
+Gauge's own USB port by the same typed object transfer, with the same manifest and format
+(D-094); B → C delivery over the radio is V1.
 
 B sends display bundles directly to C; A is not a relay for UI assets. Those transfers are
 rate-capped below `rt`, and C continues rendering its current bundle until commit. Bundles

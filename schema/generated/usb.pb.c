@@ -84,7 +84,57 @@ PB_BIND(obduck_usb_AcquisitionAge, obduck_usb_AcquisitionAge, AUTO)
 PB_BIND(obduck_usb_TelemetryEvent, obduck_usb_TelemetryEvent, 2)
 
 
+PB_BIND(obduck_usb_IdentifyGaugeRequest, obduck_usb_IdentifyGaugeRequest, AUTO)
+
+
+PB_BIND(obduck_usb_IdentifyGaugeResponse, obduck_usb_IdentifyGaugeResponse, AUTO)
+
+
 PB_BIND(obduck_usb_ExecuteCommandResponse, obduck_usb_ExecuteCommandResponse, 2)
+
+
+PB_BIND(obduck_usb_BeginObjectTransferRequest, obduck_usb_BeginObjectTransferRequest, AUTO)
+
+
+PB_BIND(obduck_usb_BeginObjectTransferResponse, obduck_usb_BeginObjectTransferResponse, AUTO)
+
+
+PB_BIND(obduck_usb_WriteObjectChunkRequest, obduck_usb_WriteObjectChunkRequest, 2)
+
+
+PB_BIND(obduck_usb_WriteObjectChunkResponse, obduck_usb_WriteObjectChunkResponse, AUTO)
+
+
+PB_BIND(obduck_usb_GetObjectTransferStatusRequest, obduck_usb_GetObjectTransferStatusRequest, AUTO)
+
+
+PB_BIND(obduck_usb_GetObjectTransferStatusResponse, obduck_usb_GetObjectTransferStatusResponse, AUTO)
+
+
+PB_BIND(obduck_usb_CommitObjectTransferRequest, obduck_usb_CommitObjectTransferRequest, AUTO)
+
+
+PB_BIND(obduck_usb_CommitObjectTransferResponse, obduck_usb_CommitObjectTransferResponse, AUTO)
+
+
+PB_BIND(obduck_usb_AbortObjectTransferRequest, obduck_usb_AbortObjectTransferRequest, AUTO)
+
+
+PB_BIND(obduck_usb_AbortObjectTransferResponse, obduck_usb_AbortObjectTransferResponse, AUTO)
+
+
+PB_BIND(obduck_usb_StoredObject, obduck_usb_StoredObject, AUTO)
+
+
+PB_BIND(obduck_usb_DisplayObjectStatus, obduck_usb_DisplayObjectStatus, AUTO)
+
+
+PB_BIND(obduck_usb_GetObjectStatusRequest, obduck_usb_GetObjectStatusRequest, AUTO)
+
+
+PB_BIND(obduck_usb_GetObjectStatusResponse, obduck_usb_GetObjectStatusResponse, 2)
+
+
 
 
 

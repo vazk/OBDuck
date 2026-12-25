@@ -72,3 +72,27 @@ obduck.usb.SubscribeTelemetryResponse.dictionary_sha256           max_size:32
 obduck.usb.TelemetryEvent.dictionary_sha256                 max_size:32
 obduck.usb.TelemetryEvent.signals                           max_count:16
 obduck.usb.TelemetryEvent.ages                              max_count:8
+
+# The typed object transfer (D-094): transaction IDs 16, SHA-256s 32, the chunk cap 1024 as for
+# provisioning, at most 4 supported formats, and a boot_detail of 32 characters. The largest
+# message, a full WriteObjectChunkRequest, encodes to 1,051 bytes.
+obduck.usb.BeginObjectTransferRequest.transaction_id         max_size:16
+obduck.usb.BeginObjectTransferResponse.transaction_id        max_size:16
+
+obduck.usb.WriteObjectChunkRequest.transaction_id            max_size:16
+obduck.usb.WriteObjectChunkRequest.data                      max_size:1024
+
+obduck.usb.GetObjectTransferStatusResponse.transaction_id    max_size:16
+obduck.usb.GetObjectTransferStatusResponse.manifest_sha256   max_size:32
+
+obduck.usb.CommitObjectTransferRequest.transaction_id        max_size:16
+obduck.usb.CommitObjectTransferRequest.sha256                max_size:32
+obduck.usb.CommitObjectTransferResponse.active_sha256        max_size:32
+
+obduck.usb.AbortObjectTransferRequest.transaction_id         max_size:16
+
+obduck.usb.StoredObject.sha256                               max_size:32
+
+obduck.usb.GetObjectStatusResponse.supported_formats         max_count:4
+obduck.usb.GetObjectStatusResponse.boot_detail               max_size:33
+obduck.usb.GetObjectStatusResponse.pending_transaction_id    max_size:16

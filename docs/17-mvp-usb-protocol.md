@@ -123,8 +123,9 @@ again (D-087).
 
 The Console draws a nonzero `request_id` at random from a cryptographically secure source for
 every request and keeps no counter (D-064). The response repeats the request's type and ID.
-At most one provisioning mutation and one log-read session may be active on a device; ordinary
-queries may be pipelined up to the device-advertised limit, which is one if omitted.
+At most one provisioning mutation, one object transfer and one log-read session may be active
+on a device; ordinary queries may be pipelined up to the device-advertised limit, which is one
+if omitted.
 
 Retries use the same request ID and identical payload. The device keeps a bounded cache of
 recent results for state-changing requests and MAY answer a retry from it; a cache miss
@@ -138,10 +139,10 @@ caches (D-082):
   boot_nonce, request_id)` and consulted only after the boot nonce is checked. It survives a
   USB reconnect and is cleared at boot. The boot nonce, not the cache, is what rejects a
   command from a previous Hub boot.
-- **Every other state-changing request**, the provisioning transaction and the telemetry
-  subscription, uses a per-connection cache keyed by request ID, message type and payload,
-  cleared when the connection ends. Provisioning transaction IDs provide persistence across
-  reconnects.
+- **Every other state-changing request**, the provisioning transaction, the object transfer
+  and the telemetry subscription, uses a per-connection cache keyed by request ID, message type
+  and payload, cleared when the connection ends. Provisioning and object transaction IDs provide
+  persistence across reconnects.
 
 Every response payload begins semantically with:
 
@@ -185,7 +186,7 @@ explicitly and may retry only idempotently as described above.
 | `0x0020` | `SubscribeTelemetry` | request/response | Begin bounded decoded live events at the requested supported rate |
 | `0x0021` | `UnsubscribeTelemetry` | request/response | Stop the subscription idempotently |
 | `0x0022` | `TelemetryEvent` | event | Bounded values with dictionary identity and acquisition ages |
-| `0x0023` | `IdentifyGauge` | request/response | Visible, time-bounded identification on a directly attached Gauge |
+| `0x0023` | `IdentifyGauge` | request/response | Visible, time-bounded identification on a directly attached Gauge: `duration_ms`, clamped to 30 s, 0 ends it (D-094) |
 | `0x0030` | `ListLogs` | request/response | Paged immutable log metadata |
 | `0x0031` | `OpenLog` | request/response | Open one immutable log and return size/hash |
 | `0x0032` | `ReadLogChunk` | request/response | Stateless bounded read by log ID, offset, and length |
@@ -194,6 +195,12 @@ explicitly and may retry only idempotently as described above.
 | `0x0041` | `SetCanMode` | request/response | Hub-local USB safety surface only |
 | `0x0042` | `SetDiagnosticPoller` | request/response | Hub-local USB surface only; select an allowlisted profile operation |
 | `0x0050` | `ExecuteCommand` | request/response | Console-only MVP product operations such as streaming/logging, using the shared command schema |
+| `0x0060` | `BeginObjectTransfer` | request/response | Open or resume an inactive typed-object transaction |
+| `0x0061` | `WriteObjectChunk` | request/response | Write the next bounded contiguous chunk |
+| `0x0062` | `GetObjectTransferStatus` | request/response | Return the staged transaction's identity and next required offset |
+| `0x0063` | `CommitObjectTransfer` | request/response | Verify, validate, and atomically activate the staged object |
+| `0x0064` | `AbortObjectTransfer` | request/response | Delete inactive object staging for the named transaction |
+| `0x0065` | `GetObjectStatus` | request/response | Per object type: formats, limits, the active and previous object, the boot outcome, and for a display bundle the panel's profile |
 
 An unknown type receives `UNSUPPORTED` only after framing/version validation. Types are never
 reinterpreted within a major version.
@@ -259,8 +266,8 @@ A Gauge does not receive the Hub's radio MAC here. It learns it from the authent
 
 Format 1 carries no vehicle profile, telemetry plan, display layout, permissions or
 `project_admin_key`. The first two have no runtime format yet. A layout is its own object,
-installed by its own transfer. MVP permissions follow from role, and MVP Console authority is
-physical USB possession.
+installed by its own transfer (§ *Object transfer and layout install*). MVP permissions follow
+from role, and MVP Console authority is physical USB possession.
 
 `CommitProvision` refuses a bundle unless it decodes within bounds, targets this device, is not
 a rollback, carries exactly its role's sections, holds only non-zero 32-byte keys, non-zero
@@ -316,6 +323,176 @@ idempotent.
 
 Factory reset/re-home is deliberately not a normal protocol message. It requires the
 device-specific physical recovery gesture defined by the provisioning design.
+
+## Object transfer and layout install
+
+Types `0x0060` to `0x0065` are one generic transfer for any typed object, with the provisioning
+transaction's shape (D-094). Their manifest is `obduck.ctl.ObjectManifest`, the one that opens
+an object transfer over the radio ([`14-wire-format.md`](14-wire-format.md) § *One typed
+object-transfer protocol*), and their payloads are in [`../schema/usb.proto`](../schema/usb.proto).
+In MVP only a Gauge accepts an object, and the only object it accepts is a display bundle,
+format 1 of [`14-wire-format.md`](14-wire-format.md) § *Display bundle format 1 — frozen*. A
+dispatcher built without an object service, the Hub's and the Bridge's in MVP, answers all six
+types and `IdentifyGauge` `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`). The protocol minor
+stays 0: a Console finds the family by asking `GetObjectStatus`, and reports an older image's
+`UNSUPPORTED` as a Gauge that needs its firmware updated.
+
+Every type is local-USB-only: a radio-facing dispatcher refuses it `PERMISSION_DENIED`
+(`LOCAL_USB_ONLY`) before reading the payload. Begin, Write, Commit and Abort are
+state-changing, are refused `WRONG_STATE` (`HELLO_REQUIRED`) before `Hello`, and use the
+per-connection result cache. The two status queries and `IdentifyGauge` are not cached. A
+refusal is the response preamble alone.
+
+There is one object staging slot per device, separate from provisioning's, so a pending layout
+and a pending provisioning transaction never evict each other. It has no expiry. A provisioning
+commit's restart leaves it staged, and its own commit then checks against the new
+configuration. A device never replaces a pending transaction itself: the Console aborts one it
+does not know, without asking (D-088).
+
+### Sequence
+
+1. `Hello` returns the device kind, stable ID, hardware string and provisioning state. A
+   `FACTORY` or `FAULTED` Gauge takes no layout. The Console matches `Hello.device_id` to a
+   project device record, never a port path, and refuses to install when the ID is not in the
+   open project, the record is not a Gauge, or the hardware revision differs from the record's.
+2. `GetStatus`: its `StatusReport.dictionary_sha256` must equal the project's current
+   dictionary, or the Console has the operator provision the Gauge first.
+3. `GetObjectStatus(OBJECT_TYPE_DISPLAY_BUNDLE)` returns the supported formats and size limit,
+   the panel's display profile (the compile target), the active object's hash, and any pending
+   transaction. If the active hash is the new bundle's, the layout is installed and the Console
+   stops.
+4. `BeginObjectTransfer` carries a random 16-byte transaction ID and the manifest. The same
+   transaction ID with the same manifest resumes from `next_offset`, `resumed` true. The
+   response's `max_chunk_bytes`, at most 1024, binds the Console.
+5. `WriteObjectChunk` carries the transaction ID, `offset`, and 1 to `max_chunk_bytes` bytes.
+   Chunks are contiguous. A chunk at the immediately previous offset with identical bytes is an
+   idempotent retry, `duplicate_accepted` true. After a disconnect or a reboot,
+   `GetObjectTransferStatus` gives the transaction ID, the manifest's SHA-256 and `next_offset`;
+   the Console resumes only when the ID and hash are its own.
+6. `CommitObjectTransfer` verifies, validates and persists the object to the display slot not
+   in use, which becomes active atomically. The response carries `active_sha256` and
+   `reboot_required` true, and the Gauge restarts once the response has entered the USB transmit
+   queue.
+7. The reconnecting `Hello` and `GetObjectStatus` prove which object is active; the Console
+   trusts them over the commit's answer, then records on the device record the bundle it
+   installed: the document ID and revision and the bundle's SHA-256. The Console keeps every
+   bundle by its hash in the project directory; a bundle holds no secret.
+
+Provisioning comes first: before it a Gauge has no stable ID to target and no dictionary to check
+against. The wizard order is to provision each Gauge, install its layout, and provision the Hub
+last; a Gauge needs no Hub to take a layout. Provisioning again keeps the layout, since the stable
+ID does not change; if the dictionary changed, `dictionary_current` becomes false and the Console
+offers to recompile. Erasing the provisioning partitions leaves the display slots, whose bundles
+then target a stable ID the Gauge no longer has, so they are ignored.
+
+### `BeginObjectTransfer` refusals
+
+Checked in this order. Nothing is written to staging before every check has passed.
+
+| # | Condition | Status | Detail |
+|---:|---|---|---|
+| 1 | The payload does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+| 2 | A transaction ID that is not 16 bytes, no manifest, a `sha256` that is not 32 bytes, `object_id` other than `sha256`, or a target ID that is not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` |
+| 3 | No active, valid configuration: `FACTORY` or `FAULTED` | `WRONG_STATE` | `NOT_PROVISIONED` |
+| 4 | An object type this device does not accept | `UNSUPPORTED` | `OBJECT_TYPE_UNSUPPORTED` |
+| 5 | A format not in `supported_formats` | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` |
+| 6 | `target_device_id` or `target_hw` is not this device's | `INVALID_ARGUMENT` | `WRONG_TARGET` |
+| 7 | A display bundle on a Gauge whose panel did not identify | `WRONG_STATE` | `DISPLAY_UNAVAILABLE` |
+| 8 | `encoded_size` 0 or above the maximum | `OUT_OF_SPACE` | `BUNDLE_TOO_LARGE` |
+| 9 | `decoded_size_limit` other than `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
+| 10 | Another transaction is staged, or the same ID with another manifest | `BUSY` | `TRANSACTION_BUSY` |
+
+`GetObjectStatus` for a type the device does not accept is refused as check 4.
+
+### `WriteObjectChunk` refusals
+
+Provisioning's rules and codes. A refused chunk leaves staging as it was.
+
+| Condition | Status | Detail |
+|---|---|---|
+| The payload does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+| Nothing staged | `WRONG_STATE` | `NO_TRANSACTION` |
+| Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` |
+| No data, or more than the advertised `max_chunk_bytes` | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
+| Data past the manifest's `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
+| At the previous chunk's offset with different bytes | `INTEGRITY_FAILED` | `OVERLAP_CONFLICT` |
+| Any other offset | `INVALID_ARGUMENT` | `NON_CONTIGUOUS_CHUNK` |
+
+### `CommitObjectTransfer` outcomes
+
+D-085's rule, unchanged: a commit refused before the staged bytes are examined leaves staging as
+it was, staged bytes that fail verification drop it, and every refusal leaves the active object
+as it was.
+
+| Condition, in order | Status | Detail, and `human_detail` | Staging after |
+|---|---|---|---|
+| The payload does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` | kept |
+| Nothing staged, and the request names the active object's SHA-256 and size | `OK`, `already_active`, no restart | — | — |
+| Nothing staged otherwise | `NOT_FOUND` | `NO_TRANSACTION` | — |
+| Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` | kept |
+| Transfer incomplete, or a size other than the manifest's | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
+| A SHA-256 other than the manifest's | `INVALID_ARGUMENT` | `DIGEST_MISMATCH` | kept |
+| The staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` | `DIGEST_MISMATCH`, `STAGED_BYTES_MISMATCH` | dropped |
+| The staged bytes are the active object | `OK`, `already_active`, no slot written, no restart | — | dropped |
+| The bundle does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD`, `DECODE_FAILED` | dropped |
+| Its format is unsupported or not the manifest's | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
+| Another device, hardware or panel | `INVALID_ARGUMENT` | `WRONG_TARGET`, `DEVICE_MISMATCH`, `HARDWARE_MISMATCH` or `DISPLAY_PROFILE_MISMATCH` | dropped |
+| Another dictionary | `WRONG_STATE` | `DICTIONARY_MISMATCH` | dropped |
+| Any other rule of the format | `INVALID_ARGUMENT` | `BUNDLE_CONTENT_INVALID`, the rule, as `STYLE_KIND_MISMATCH view 1 widget 2` | dropped |
+| The object cannot be stored | `INTERNAL_ERROR` | `CONFIGURATION_STORE_FAILED` | dropped |
+| Accepted | `OK`, `active_sha256`, `reboot_required` | — | dropped |
+
+The dictionary refusal is `WRONG_STATE` because the bundle is valid; what disagrees is the
+dictionary the device holds. After a store failure the Console trusts `GetObjectStatus` after
+the reconnect. `AbortObjectTransfer` is always `OK`: it erases staging and answers
+`staging_cleared` true only when it names the staged transaction.
+
+### Interruptions
+
+| Event | Active layout | Staging | Next step |
+|---|---|---|---|
+| Cable pulled or power lost before commit | unchanged | kept to the last durable byte | `GetObjectTransferStatus`, then resume |
+| Power lost during the commit's slot write | the previous or the new one, complete, never a mixture | — | `GetObjectStatus` says which |
+| A commit's answer lost to the restart | the new one | dropped | `GetObjectStatus` shows its hash |
+| A refused chunk or commit | unchanged | as the tables above say | fix and retry, or begin again |
+| `AbortObjectTransfer` | unchanged | erased | — |
+
+### At boot
+
+The display slots are two, A and B, each with a digest written last. At boot, after the
+configuration loads and before the product task starts, a Gauge tries the slots whose digest is
+valid newest first, by sequence, under the format's boot rules, and uses the first it accepts.
+`GetObjectStatus` reports what it chose:
+
+| State at boot | The Gauge | `boot_outcome` |
+|---|---|---|
+| `FACTORY` | considers no layout, renders nothing, and waits for provisioning | `NONE` |
+| `FAULTED` (D-087) | renders nothing | as selected |
+| Nothing stored for this device | shows its built-in layout with a notice, `built_in_layout` | `NONE` |
+| The newest slot is acceptable | renders it from its default view | `ACTIVE` |
+| The newest slot was torn during its commit | uses the other, which the commit never replaced | `ACTIVE` |
+| The newest slot is intact but refused, and the other is acceptable | renders the other; `boot_detail` names the newest's rule | `FELL_BACK` |
+| Neither slot is acceptable | shows its built-in layout with a notice, `built_in_layout` | `REFUSED` |
+
+`previous` is the other slot when it is acceptable for this device. A staged transaction is
+never rendered, and `pending_transaction_id` names it. A commit writes the slot not in use with
+the next sequence, so after a fallback it overwrites the refused slot, never the layout on
+screen. The operator rolls back by reinstalling the previous bundle; there is no on-device revert
+message.
+
+### `IdentifyGauge`
+
+For `duration_ms`, at most 30,000 and clamped to it, the Gauge shows a full-screen pattern: a
+ring, the word `IDENTIFY`, and the first 8 hex digits of its stable device ID, which the Console
+shows beside the record; an unprovisioned Gauge shows the last 6 digits of its factory MAC. No
+signal value is shown meanwhile. The pattern ends at the deadline or on `duration_ms` 0, and a
+repeat only moves the deadline. With no display running the answer is `WRONG_STATE`
+(`DISPLAY_UNAVAILABLE`).
+
+D-094 appended detail codes 25 `OBJECT_TYPE_UNSUPPORTED`, 26 `NOT_PROVISIONED` and 27
+`DISPLAY_UNAVAILABLE` to the registry
+[`../schema/testvectors/usb_authority_v1.json`](../schema/testvectors/usb_authority_v1.json)
+pins.
 
 ## Live telemetry and commands
 
@@ -461,6 +638,29 @@ allocation.
 
 Fuzz every command payload and assert that malformed or unauthorized input causes no state
 mutation.
+
+### Step 7b — layouts
+
+1. Wire-format vector class 14, display bundle format 1, in the Gauge firmware's decoder and
+   validator and the Console's encoder and validator,
+   [`../schema/testvectors/display_bundle_v1.json`](../schema/testvectors/display_bundle_v1.json).
+2. The object transfer's scenarios against a Gauge built as `product_stack` builds one and
+   against the Console's object session: install, resume after a disconnect and a reboot, the
+   chunk rules on a Gauge advertising 512-byte chunks, every Begin refusal, D-085's commit
+   rules, content, dictionary and panel refusals, a store failure, idempotent commits, abort,
+   rollback by reinstalling, the boot fallback and the built-in layout, a Hub and a Bridge, and
+   `IdentifyGauge`,
+   [`../schema/testvectors/usb_object_exchanges_v1.json`](../schema/testvectors/usb_object_exchanges_v1.json).
+3. The new types' properties and the radio origin refusing each `LOCAL_USB_ONLY`, in
+   `usb_authority_v1.json`, and one `protoc --encode` case per new payload with its boundary
+   lengths in `usb_messages_v1.json`.
+
+Both files of items 1 and 2 are written by generators under `tools/vectors/`, whose `--check`
+`make schema-test` runs. Fuzz the bundle decoder and validator (an accepted bundle always passes
+`validate_layout()` and `set_layout()`), every new payload decoder in both languages, the
+dispatcher with object staging (no activation without a complete, verified transfer, none twice
+for one commit, and no change to the active object on a refusal), and the boot selection over
+mutated slots, all with zero allocations.
 
 ### Step 8 — logs
 

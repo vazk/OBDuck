@@ -13,7 +13,8 @@
 
 /* eslint-disable */
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
-import { CommandResult, DeviceRole, StatusCode, StatusReport } from "./control";
+import { CommandResult, DeviceRole, ObjectManifest, ObjectType, StatusCode, StatusReport } from "./control";
+import { DisplayProfile } from "./display";
 
 export const protobufPackage = "obduck.usb";
 
@@ -65,6 +66,22 @@ export enum UsbMessageType {
   USB_MESSAGE_TYPE_SET_DIAGNOSTIC_POLLER = 66,
   /** USB_MESSAGE_TYPE_EXECUTE_COMMAND - 0x0050, step 7 */
   USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80,
+  /**
+   * USB_MESSAGE_TYPE_BEGIN_OBJECT_TRANSFER - The typed object transfer, step 7b (D-094). Local USB only. In MVP only a Gauge
+   * accepts an object, a display bundle; a Hub or Bridge answers all six
+   * NOT_IMPLEMENTED_IN_THIS_BUILD.
+   */
+  USB_MESSAGE_TYPE_BEGIN_OBJECT_TRANSFER = 96,
+  /** USB_MESSAGE_TYPE_WRITE_OBJECT_CHUNK - 0x0061 */
+  USB_MESSAGE_TYPE_WRITE_OBJECT_CHUNK = 97,
+  /** USB_MESSAGE_TYPE_GET_OBJECT_TRANSFER_STATUS - 0x0062 */
+  USB_MESSAGE_TYPE_GET_OBJECT_TRANSFER_STATUS = 98,
+  /** USB_MESSAGE_TYPE_COMMIT_OBJECT_TRANSFER - 0x0063 */
+  USB_MESSAGE_TYPE_COMMIT_OBJECT_TRANSFER = 99,
+  /** USB_MESSAGE_TYPE_ABORT_OBJECT_TRANSFER - 0x0064 */
+  USB_MESSAGE_TYPE_ABORT_OBJECT_TRANSFER = 100,
+  /** USB_MESSAGE_TYPE_GET_OBJECT_STATUS - 0x0065 */
+  USB_MESSAGE_TYPE_GET_OBJECT_STATUS = 101,
 }
 
 /**
@@ -85,6 +102,19 @@ export enum ProvisioningState {
    * again within that project, and is never shown as healthy.
    */
   PROVISIONING_STATE_FAULTED = 4,
+}
+
+/** What a device chose at boot for one object type (D-094). */
+export enum ObjectBootOutcome {
+  OBJECT_BOOT_OUTCOME_UNSPECIFIED = 0,
+  /** OBJECT_BOOT_OUTCOME_NONE - nothing stored for this device */
+  OBJECT_BOOT_OUTCOME_NONE = 1,
+  /** OBJECT_BOOT_OUTCOME_ACTIVE - the newest acceptable object is in use */
+  OBJECT_BOOT_OUTCOME_ACTIVE = 2,
+  /** OBJECT_BOOT_OUTCOME_FELL_BACK - the newest was refused; the other slot is in use */
+  OBJECT_BOOT_OUTCOME_FELL_BACK = 3,
+  /** OBJECT_BOOT_OUTCOME_REFUSED - objects are stored and none is acceptable */
+  OBJECT_BOOT_OUTCOME_REFUSED = 4,
 }
 
 /**
@@ -372,6 +402,24 @@ export interface TelemetryEvent {
 }
 
 /**
+ * For duration_ms the Gauge shows a full-screen pattern: a ring, the word IDENTIFY and the
+ * first 8 hex digits of its stable device ID (the last 6 of its factory MAC when
+ * unprovisioned), and no signal value. A repeat only moves the deadline; 0 ends it.
+ */
+export interface IdentifyGaugeRequest {
+  /** 0 ends identification; otherwise 1 to 30000 */
+  duration_ms: number;
+}
+
+export interface IdentifyGaugeResponse {
+  status:
+    | ResponseStatus
+    | undefined;
+  /** what the Gauge will show, clamped to 30000 */
+  duration_ms: number;
+}
+
+/**
  * The request payload is `obduck.ctl.CommandRequest` itself, whose request_id
  * equals the header's (docs/17-mvp-usb-protocol.md). It needs no wrapper: a
  * request carries no preamble.
@@ -390,6 +438,128 @@ export interface ExecuteCommandResponse {
     | undefined;
   /** GetStatus only */
   report: StatusReport | undefined;
+}
+
+export interface BeginObjectTransferRequest {
+  /** 16 random bytes chosen by the Console */
+  transaction_id: Uint8Array;
+  manifest: ObjectManifest | undefined;
+}
+
+export interface BeginObjectTransferResponse {
+  status:
+    | ResponseStatus
+    | undefined;
+  /** 16 bytes, echoed */
+  transaction_id: Uint8Array;
+  /** nonzero when a transaction resumed */
+  next_offset: number;
+  /** at most 1024; the Console honours less */
+  max_chunk_bytes: number;
+  resumed: boolean;
+}
+
+export interface WriteObjectChunkRequest {
+  /** 16 bytes */
+  transaction_id: Uint8Array;
+  /** contiguous only */
+  offset: number;
+  /** 1 to max_chunk_bytes */
+  data: Uint8Array;
+}
+
+export interface WriteObjectChunkResponse {
+  status: ResponseStatus | undefined;
+  next_offset: number;
+  /** an identical rewrite of the previous chunk */
+  duplicate_accepted: boolean;
+}
+
+export interface GetObjectTransferStatusRequest {
+}
+
+export interface GetObjectTransferStatusResponse {
+  status: ResponseStatus | undefined;
+  transaction_active: boolean;
+  /** 16 bytes; empty when staging is clean */
+  transaction_id: Uint8Array;
+  object_type: ObjectType;
+  /** 32 bytes, the manifest's declared hash */
+  manifest_sha256: Uint8Array;
+  next_offset: number;
+  declared_size: number;
+}
+
+export interface CommitObjectTransferRequest {
+  /** 16 bytes */
+  transaction_id: Uint8Array;
+  /** 32 bytes, repeated as in CommitProvision */
+  sha256: Uint8Array;
+  encoded_size: number;
+}
+
+export interface CommitObjectTransferResponse {
+  status: ResponseStatus | undefined;
+  object_type: ObjectType;
+  /** 32 bytes, what is active now */
+  active_sha256: Uint8Array;
+  reboot_required: boolean;
+  already_active: boolean;
+}
+
+export interface AbortObjectTransferRequest {
+  /** 16 bytes */
+  transaction_id: Uint8Array;
+}
+
+export interface AbortObjectTransferResponse {
+  status:
+    | ResponseStatus
+    | undefined;
+  /** false when another transaction is staged */
+  staging_cleared: boolean;
+}
+
+export interface StoredObject {
+  /** 32 bytes */
+  sha256: Uint8Array;
+  encoded_size: number;
+  format_version: number;
+}
+
+export interface DisplayObjectStatus {
+  /** UNSPECIFIED: the panel is not running */
+  display_profile: DisplayProfile;
+  /** the active bundle was compiled against this Gauge's dictionary */
+  dictionary_current: boolean;
+  /** no installed bundle is in use */
+  built_in_layout: boolean;
+}
+
+export interface GetObjectStatusRequest {
+  object_type: ObjectType;
+}
+
+export interface GetObjectStatusResponse {
+  status: ResponseStatus | undefined;
+  object_type: ObjectType;
+  supported_formats: number[];
+  max_encoded_bytes: number;
+  /** absent when none is in use */
+  active:
+    | StoredObject
+    | undefined;
+  /** the other slot, when valid for this device */
+  previous: StoredObject | undefined;
+  boot_outcome: ObjectBootOutcome;
+  /** the rule that refused; diagnostic only */
+  boot_detail: string;
+  /** OBJECT_TYPE_DISPLAY_BUNDLE only */
+  display:
+    | DisplayObjectStatus
+    | undefined;
+  /** 16 bytes; empty when staging is clean */
+  pending_transaction_id: Uint8Array;
 }
 
 function createBaseResponseStatus(): ResponseStatus {
@@ -2374,6 +2544,109 @@ export const TelemetryEvent: MessageFns<TelemetryEvent> = {
   },
 };
 
+function createBaseIdentifyGaugeRequest(): IdentifyGaugeRequest {
+  return { duration_ms: 0 };
+}
+
+export const IdentifyGaugeRequest: MessageFns<IdentifyGaugeRequest> = {
+  encode(message: IdentifyGaugeRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.duration_ms !== 0) {
+      writer.uint32(8).uint32(message.duration_ms);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): IdentifyGaugeRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseIdentifyGaugeRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.duration_ms = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseIdentifyGaugeResponse(): IdentifyGaugeResponse {
+  return { status: undefined, duration_ms: 0 };
+}
+
+export const IdentifyGaugeResponse: MessageFns<IdentifyGaugeResponse> = {
+  encode(message: IdentifyGaugeResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.duration_ms !== 0) {
+      writer.uint32(16).uint32(message.duration_ms);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): IdentifyGaugeResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseIdentifyGaugeResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.duration_ms = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
 function createBaseExecuteCommandResponse(): ExecuteCommandResponse {
   return { status: undefined, result: undefined, report: undefined };
 }
@@ -2427,6 +2700,1061 @@ export const ExecuteCommandResponse: MessageFns<ExecuteCommandResponse> = {
             }
 
             message.report = StatusReport.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseBeginObjectTransferRequest(): BeginObjectTransferRequest {
+  return { transaction_id: new Uint8Array(0), manifest: undefined };
+}
+
+export const BeginObjectTransferRequest: MessageFns<BeginObjectTransferRequest> = {
+  encode(message: BeginObjectTransferRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(10).bytes(message.transaction_id);
+    }
+    if (message.manifest !== undefined) {
+      ObjectManifest.encode(message.manifest, writer.uint32(18).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BeginObjectTransferRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBeginObjectTransferRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.manifest = ObjectManifest.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseBeginObjectTransferResponse(): BeginObjectTransferResponse {
+  return { status: undefined, transaction_id: new Uint8Array(0), next_offset: 0, max_chunk_bytes: 0, resumed: false };
+}
+
+export const BeginObjectTransferResponse: MessageFns<BeginObjectTransferResponse> = {
+  encode(message: BeginObjectTransferResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(18).bytes(message.transaction_id);
+    }
+    if (message.next_offset !== 0) {
+      writer.uint32(24).uint32(message.next_offset);
+    }
+    if (message.max_chunk_bytes !== 0) {
+      writer.uint32(32).uint32(message.max_chunk_bytes);
+    }
+    if (message.resumed !== false) {
+      writer.uint32(40).bool(message.resumed);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BeginObjectTransferResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBeginObjectTransferResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.next_offset = reader.uint32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.max_chunk_bytes = reader.uint32();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.resumed = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseWriteObjectChunkRequest(): WriteObjectChunkRequest {
+  return { transaction_id: new Uint8Array(0), offset: 0, data: new Uint8Array(0) };
+}
+
+export const WriteObjectChunkRequest: MessageFns<WriteObjectChunkRequest> = {
+  encode(message: WriteObjectChunkRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(10).bytes(message.transaction_id);
+    }
+    if (message.offset !== 0) {
+      writer.uint32(16).uint32(message.offset);
+    }
+    if (message.data.length !== 0) {
+      writer.uint32(26).bytes(message.data);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): WriteObjectChunkRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseWriteObjectChunkRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.offset = reader.uint32();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.data = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseWriteObjectChunkResponse(): WriteObjectChunkResponse {
+  return { status: undefined, next_offset: 0, duplicate_accepted: false };
+}
+
+export const WriteObjectChunkResponse: MessageFns<WriteObjectChunkResponse> = {
+  encode(message: WriteObjectChunkResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.next_offset !== 0) {
+      writer.uint32(16).uint32(message.next_offset);
+    }
+    if (message.duplicate_accepted !== false) {
+      writer.uint32(24).bool(message.duplicate_accepted);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): WriteObjectChunkResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseWriteObjectChunkResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.next_offset = reader.uint32();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.duplicate_accepted = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseGetObjectTransferStatusRequest(): GetObjectTransferStatusRequest {
+  return {};
+}
+
+export const GetObjectTransferStatusRequest: MessageFns<GetObjectTransferStatusRequest> = {
+  encode(_: GetObjectTransferStatusRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetObjectTransferStatusRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetObjectTransferStatusRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseGetObjectTransferStatusResponse(): GetObjectTransferStatusResponse {
+  return {
+    status: undefined,
+    transaction_active: false,
+    transaction_id: new Uint8Array(0),
+    object_type: 0,
+    manifest_sha256: new Uint8Array(0),
+    next_offset: 0,
+    declared_size: 0,
+  };
+}
+
+export const GetObjectTransferStatusResponse: MessageFns<GetObjectTransferStatusResponse> = {
+  encode(message: GetObjectTransferStatusResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.transaction_active !== false) {
+      writer.uint32(16).bool(message.transaction_active);
+    }
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(26).bytes(message.transaction_id);
+    }
+    if (message.object_type !== 0) {
+      writer.uint32(32).int32(message.object_type);
+    }
+    if (message.manifest_sha256.length !== 0) {
+      writer.uint32(42).bytes(message.manifest_sha256);
+    }
+    if (message.next_offset !== 0) {
+      writer.uint32(48).uint32(message.next_offset);
+    }
+    if (message.declared_size !== 0) {
+      writer.uint32(56).uint64(message.declared_size);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetObjectTransferStatusResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetObjectTransferStatusResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.transaction_active = reader.bool();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.object_type = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.manifest_sha256 = reader.bytes();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.next_offset = reader.uint32();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.declared_size = longToNumber(reader.uint64());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseCommitObjectTransferRequest(): CommitObjectTransferRequest {
+  return { transaction_id: new Uint8Array(0), sha256: new Uint8Array(0), encoded_size: 0 };
+}
+
+export const CommitObjectTransferRequest: MessageFns<CommitObjectTransferRequest> = {
+  encode(message: CommitObjectTransferRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(10).bytes(message.transaction_id);
+    }
+    if (message.sha256.length !== 0) {
+      writer.uint32(18).bytes(message.sha256);
+    }
+    if (message.encoded_size !== 0) {
+      writer.uint32(24).uint64(message.encoded_size);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CommitObjectTransferRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCommitObjectTransferRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.sha256 = reader.bytes();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.encoded_size = longToNumber(reader.uint64());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseCommitObjectTransferResponse(): CommitObjectTransferResponse {
+  return {
+    status: undefined,
+    object_type: 0,
+    active_sha256: new Uint8Array(0),
+    reboot_required: false,
+    already_active: false,
+  };
+}
+
+export const CommitObjectTransferResponse: MessageFns<CommitObjectTransferResponse> = {
+  encode(message: CommitObjectTransferResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.object_type !== 0) {
+      writer.uint32(16).int32(message.object_type);
+    }
+    if (message.active_sha256.length !== 0) {
+      writer.uint32(26).bytes(message.active_sha256);
+    }
+    if (message.reboot_required !== false) {
+      writer.uint32(32).bool(message.reboot_required);
+    }
+    if (message.already_active !== false) {
+      writer.uint32(40).bool(message.already_active);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CommitObjectTransferResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCommitObjectTransferResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.object_type = reader.int32() as any;
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.active_sha256 = reader.bytes();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.reboot_required = reader.bool();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.already_active = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseAbortObjectTransferRequest(): AbortObjectTransferRequest {
+  return { transaction_id: new Uint8Array(0) };
+}
+
+export const AbortObjectTransferRequest: MessageFns<AbortObjectTransferRequest> = {
+  encode(message: AbortObjectTransferRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.transaction_id.length !== 0) {
+      writer.uint32(10).bytes(message.transaction_id);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AbortObjectTransferRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAbortObjectTransferRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.transaction_id = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseAbortObjectTransferResponse(): AbortObjectTransferResponse {
+  return { status: undefined, staging_cleared: false };
+}
+
+export const AbortObjectTransferResponse: MessageFns<AbortObjectTransferResponse> = {
+  encode(message: AbortObjectTransferResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.staging_cleared !== false) {
+      writer.uint32(16).bool(message.staging_cleared);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): AbortObjectTransferResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAbortObjectTransferResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.staging_cleared = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseStoredObject(): StoredObject {
+  return { sha256: new Uint8Array(0), encoded_size: 0, format_version: 0 };
+}
+
+export const StoredObject: MessageFns<StoredObject> = {
+  encode(message: StoredObject, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.sha256.length !== 0) {
+      writer.uint32(10).bytes(message.sha256);
+    }
+    if (message.encoded_size !== 0) {
+      writer.uint32(16).uint64(message.encoded_size);
+    }
+    if (message.format_version !== 0) {
+      writer.uint32(24).uint32(message.format_version);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StoredObject {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStoredObject();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.sha256 = reader.bytes();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.encoded_size = longToNumber(reader.uint64());
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.format_version = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseDisplayObjectStatus(): DisplayObjectStatus {
+  return { display_profile: 0, dictionary_current: false, built_in_layout: false };
+}
+
+export const DisplayObjectStatus: MessageFns<DisplayObjectStatus> = {
+  encode(message: DisplayObjectStatus, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.display_profile !== 0) {
+      writer.uint32(8).int32(message.display_profile);
+    }
+    if (message.dictionary_current !== false) {
+      writer.uint32(16).bool(message.dictionary_current);
+    }
+    if (message.built_in_layout !== false) {
+      writer.uint32(24).bool(message.built_in_layout);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DisplayObjectStatus {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDisplayObjectStatus();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.display_profile = reader.int32() as any;
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.dictionary_current = reader.bool();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.built_in_layout = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseGetObjectStatusRequest(): GetObjectStatusRequest {
+  return { object_type: 0 };
+}
+
+export const GetObjectStatusRequest: MessageFns<GetObjectStatusRequest> = {
+  encode(message: GetObjectStatusRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.object_type !== 0) {
+      writer.uint32(8).int32(message.object_type);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetObjectStatusRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetObjectStatusRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.object_type = reader.int32() as any;
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseGetObjectStatusResponse(): GetObjectStatusResponse {
+  return {
+    status: undefined,
+    object_type: 0,
+    supported_formats: [],
+    max_encoded_bytes: 0,
+    active: undefined,
+    previous: undefined,
+    boot_outcome: 0,
+    boot_detail: "",
+    display: undefined,
+    pending_transaction_id: new Uint8Array(0),
+  };
+}
+
+export const GetObjectStatusResponse: MessageFns<GetObjectStatusResponse> = {
+  encode(message: GetObjectStatusResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.status !== undefined) {
+      ResponseStatus.encode(message.status, writer.uint32(10).fork()).join();
+    }
+    if (message.object_type !== 0) {
+      writer.uint32(16).int32(message.object_type);
+    }
+    writer.uint32(26).fork();
+    for (const v of message.supported_formats) {
+      writer.uint32(v);
+    }
+    writer.join();
+    if (message.max_encoded_bytes !== 0) {
+      writer.uint32(32).uint32(message.max_encoded_bytes);
+    }
+    if (message.active !== undefined) {
+      StoredObject.encode(message.active, writer.uint32(42).fork()).join();
+    }
+    if (message.previous !== undefined) {
+      StoredObject.encode(message.previous, writer.uint32(50).fork()).join();
+    }
+    if (message.boot_outcome !== 0) {
+      writer.uint32(56).int32(message.boot_outcome);
+    }
+    if (message.boot_detail !== "") {
+      writer.uint32(66).string(message.boot_detail);
+    }
+    if (message.display !== undefined) {
+      DisplayObjectStatus.encode(message.display, writer.uint32(74).fork()).join();
+    }
+    if (message.pending_transaction_id.length !== 0) {
+      writer.uint32(82).bytes(message.pending_transaction_id);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetObjectStatusResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetObjectStatusResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.status = ResponseStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.object_type = reader.int32() as any;
+            continue;
+          }
+          case 3: {
+            if (tag === 24) {
+              message.supported_formats.push(reader.uint32());
+
+              continue;
+            }
+
+            if (tag === 26) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.supported_formats.push(reader.uint32());
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.max_encoded_bytes = reader.uint32();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.active = StoredObject.decode(reader, reader.uint32());
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.previous = StoredObject.decode(reader, reader.uint32());
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.boot_outcome = reader.int32() as any;
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.boot_detail = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.display = DisplayObjectStatus.decode(reader, reader.uint32());
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.pending_transaction_id = reader.bytes();
             continue;
           }
         }

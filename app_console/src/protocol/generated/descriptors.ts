@@ -157,6 +157,64 @@ const OBDUCK_CTL_STATUS_REPORT: MessageSpec = {
 const OBDUCK_CTL_STOP_LOG_COMMAND: MessageSpec = {
 };
 
+const OBDUCK_DISPLAY_BOUNDS: MessageSpec = {
+    1: { name: "x", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "y", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "width", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "height", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_DISPLAY_COLORS: MessageSpec = {
+    1: { name: "background_rgb", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "foreground_rgb", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "accent_rgb", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "muted_rgb", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "warning_rgb", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_DISPLAY_DISPLAY_BUNDLE: MessageSpec = {
+    1: { name: "format_version", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "target_device_id", wire_types: [2], shape: "bytes", bound: 16 },
+    3: { name: "target_hardware", wire_types: [2], shape: "string", bound: 32 },
+    4: { name: "display_profile", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "dictionary_sha256", wire_types: [2], shape: "bytes", bound: 32 },
+    6: { name: "follow_group", wire_types: [0], shape: "scalar", bits: 32 },
+    7: { name: "default_view_index", wire_types: [0], shape: "scalar", bits: 32 },
+    8: { name: "styles", wire_types: [2], shape: "repeated", message: "obduck.display.Style", bound: 16 },
+    9: { name: "views", wire_types: [2], shape: "repeated", message: "obduck.display.View", bound: 8 },
+};
+
+const OBDUCK_DISPLAY_SCALE: MessageSpec = {
+    1: { name: "minimum", wire_types: [5], shape: "scalar" },
+    2: { name: "maximum", wire_types: [5], shape: "scalar" },
+    3: { name: "decimals", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "dirty_epsilon", wire_types: [5], shape: "scalar" },
+};
+
+const OBDUCK_DISPLAY_SIGNAL_BINDING: MessageSpec = {
+    1: { name: "signal_name", wire_types: [2], shape: "string", bound: 39 },
+    2: { name: "expected_unit", wire_types: [2], shape: "string", bound: 11 },
+};
+
+const OBDUCK_DISPLAY_STYLE: MessageSpec = {
+    1: { name: "kind", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "colors", wire_types: [2], shape: "message", message: "obduck.display.Colors" },
+};
+
+const OBDUCK_DISPLAY_VIEW: MessageSpec = {
+    1: { name: "name", wire_types: [2], shape: "string", bound: 23 },
+    2: { name: "widgets", wire_types: [2], shape: "repeated", message: "obduck.display.Widget", bound: 8 },
+};
+
+const OBDUCK_DISPLAY_WIDGET: MessageSpec = {
+    1: { name: "kind", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "style_index", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "label", wire_types: [2], shape: "string", bound: 15 },
+    4: { name: "signal", wire_types: [2], shape: "message", message: "obduck.display.SignalBinding" },
+    5: { name: "scale", wire_types: [2], shape: "message", message: "obduck.display.Scale" },
+    6: { name: "bounds", wire_types: [2], shape: "message", message: "obduck.display.Bounds" },
+};
+
 const OBDUCK_PROVISIONING_PROVISIONING_BUNDLE: MessageSpec = {
     1: { name: "format_version", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "project_id", wire_types: [2], shape: "bytes", bound: 16 },
@@ -181,6 +239,15 @@ const OBDUCK_PROVISIONING_ROSTER_ENTRY: MessageSpec = {
     5: { name: "logical_address", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
+const OBDUCK_USB_ABORT_OBJECT_TRANSFER_REQUEST: MessageSpec = {
+    1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+};
+
+const OBDUCK_USB_ABORT_OBJECT_TRANSFER_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "staging_cleared", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
 const OBDUCK_USB_ABORT_PROVISION_REQUEST: MessageSpec = {
     1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
 };
@@ -194,6 +261,19 @@ const OBDUCK_USB_ACQUISITION_AGE: MessageSpec = {
     1: { name: "acquisition_group", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "age_ms", wire_types: [0], shape: "scalar", bits: 32 },
     3: { name: "stale", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_USB_BEGIN_OBJECT_TRANSFER_REQUEST: MessageSpec = {
+    1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+    2: { name: "manifest", wire_types: [2], shape: "message", message: "obduck.ctl.ObjectManifest" },
+};
+
+const OBDUCK_USB_BEGIN_OBJECT_TRANSFER_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+    3: { name: "next_offset", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "max_chunk_bytes", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "resumed", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
 const OBDUCK_USB_BEGIN_PROVISION_REQUEST: MessageSpec = {
@@ -221,6 +301,20 @@ const OBDUCK_USB_BUNDLE_MANIFEST: MessageSpec = {
     8: { name: "sha256", wire_types: [2], shape: "bytes", bound: 32 },
 };
 
+const OBDUCK_USB_COMMIT_OBJECT_TRANSFER_REQUEST: MessageSpec = {
+    1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+    2: { name: "sha256", wire_types: [2], shape: "bytes", bound: 32 },
+    3: { name: "encoded_size", wire_types: [0], shape: "scalar", bits: 64 },
+};
+
+const OBDUCK_USB_COMMIT_OBJECT_TRANSFER_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "object_type", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "active_sha256", wire_types: [2], shape: "bytes", bound: 32 },
+    4: { name: "reboot_required", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "already_active", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
 const OBDUCK_USB_COMMIT_PROVISION_REQUEST: MessageSpec = {
     1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
     2: { name: "sha256", wire_types: [2], shape: "bytes", bound: 32 },
@@ -234,10 +328,46 @@ const OBDUCK_USB_COMMIT_PROVISION_RESPONSE: MessageSpec = {
     4: { name: "already_active", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
+const OBDUCK_USB_DISPLAY_OBJECT_STATUS: MessageSpec = {
+    1: { name: "display_profile", wire_types: [0], shape: "scalar", bits: 32 },
+    2: { name: "dictionary_current", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "built_in_layout", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
 const OBDUCK_USB_EXECUTE_COMMAND_RESPONSE: MessageSpec = {
     1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
     2: { name: "result", wire_types: [2], shape: "message", message: "obduck.ctl.CommandResult" },
     3: { name: "report", wire_types: [2], shape: "message", message: "obduck.ctl.StatusReport" },
+};
+
+const OBDUCK_USB_GET_OBJECT_STATUS_REQUEST: MessageSpec = {
+    1: { name: "object_type", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_USB_GET_OBJECT_STATUS_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "object_type", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "supported_formats", wire_types: [0, 2], shape: "repeated", bound: 4 },
+    4: { name: "max_encoded_bytes", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "active", wire_types: [2], shape: "message", message: "obduck.usb.StoredObject" },
+    6: { name: "previous", wire_types: [2], shape: "message", message: "obduck.usb.StoredObject" },
+    7: { name: "boot_outcome", wire_types: [0], shape: "scalar", bits: 32 },
+    8: { name: "boot_detail", wire_types: [2], shape: "string", bound: 32 },
+    9: { name: "display", wire_types: [2], shape: "message", message: "obduck.usb.DisplayObjectStatus" },
+    10: { name: "pending_transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+};
+
+const OBDUCK_USB_GET_OBJECT_TRANSFER_STATUS_REQUEST: MessageSpec = {
+};
+
+const OBDUCK_USB_GET_OBJECT_TRANSFER_STATUS_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "transaction_active", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+    4: { name: "object_type", wire_types: [0], shape: "scalar", bits: 32 },
+    5: { name: "manifest_sha256", wire_types: [2], shape: "bytes", bound: 32 },
+    6: { name: "next_offset", wire_types: [0], shape: "scalar", bits: 32 },
+    7: { name: "declared_size", wire_types: [0], shape: "scalar", bits: 64 },
 };
 
 const OBDUCK_USB_GET_PROVISION_STATUS_REQUEST: MessageSpec = {
@@ -286,6 +416,15 @@ const OBDUCK_USB_HELLO_RESPONSE: MessageSpec = {
     12: { name: "pending_transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
 };
 
+const OBDUCK_USB_IDENTIFY_GAUGE_REQUEST: MessageSpec = {
+    1: { name: "duration_ms", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_USB_IDENTIFY_GAUGE_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "duration_ms", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
 const OBDUCK_USB_PROTOCOL_RANGE: MessageSpec = {
     1: { name: "min_major", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "max_major", wire_types: [0], shape: "scalar", bits: 32 },
@@ -308,6 +447,12 @@ const OBDUCK_USB_SIZE_LIMITS: MessageSpec = {
     3: { name: "max_bundle_bytes", wire_types: [0], shape: "scalar", bits: 32 },
     4: { name: "max_pipelined_requests", wire_types: [0], shape: "scalar", bits: 32 },
     5: { name: "max_telemetry_signals", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
+const OBDUCK_USB_STORED_OBJECT: MessageSpec = {
+    1: { name: "sha256", wire_types: [2], shape: "bytes", bound: 32 },
+    2: { name: "encoded_size", wire_types: [0], shape: "scalar", bits: 64 },
+    3: { name: "format_version", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
 const OBDUCK_USB_SUBSCRIBE_TELEMETRY_REQUEST: MessageSpec = {
@@ -346,6 +491,18 @@ const OBDUCK_USB_UNSUBSCRIBE_TELEMETRY_RESPONSE: MessageSpec = {
     2: { name: "was_subscribed", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
+const OBDUCK_USB_WRITE_OBJECT_CHUNK_REQUEST: MessageSpec = {
+    1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
+    2: { name: "offset", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "data", wire_types: [2], shape: "bytes", bound: 1024 },
+};
+
+const OBDUCK_USB_WRITE_OBJECT_CHUNK_RESPONSE: MessageSpec = {
+    1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
+    2: { name: "next_offset", wire_types: [0], shape: "scalar", bits: 32 },
+    3: { name: "duplicate_accepted", wire_types: [0], shape: "scalar", bits: 32 },
+};
+
 const OBDUCK_USB_WRITE_PROVISION_CHUNK_REQUEST: MessageSpec = {
     1: { name: "transaction_id", wire_types: [2], shape: "bytes", bound: 16 },
     2: { name: "offset", wire_types: [0], shape: "scalar", bits: 32 },
@@ -376,33 +533,57 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.ctl.StartLogCommand": OBDUCK_CTL_START_LOG_COMMAND,
     "obduck.ctl.StatusReport": OBDUCK_CTL_STATUS_REPORT,
     "obduck.ctl.StopLogCommand": OBDUCK_CTL_STOP_LOG_COMMAND,
+    "obduck.display.Bounds": OBDUCK_DISPLAY_BOUNDS,
+    "obduck.display.Colors": OBDUCK_DISPLAY_COLORS,
+    "obduck.display.DisplayBundle": OBDUCK_DISPLAY_DISPLAY_BUNDLE,
+    "obduck.display.Scale": OBDUCK_DISPLAY_SCALE,
+    "obduck.display.SignalBinding": OBDUCK_DISPLAY_SIGNAL_BINDING,
+    "obduck.display.Style": OBDUCK_DISPLAY_STYLE,
+    "obduck.display.View": OBDUCK_DISPLAY_VIEW,
+    "obduck.display.Widget": OBDUCK_DISPLAY_WIDGET,
     "obduck.provisioning.ProvisioningBundle": OBDUCK_PROVISIONING_PROVISIONING_BUNDLE,
     "obduck.provisioning.RosterEntry": OBDUCK_PROVISIONING_ROSTER_ENTRY,
+    "obduck.usb.AbortObjectTransferRequest": OBDUCK_USB_ABORT_OBJECT_TRANSFER_REQUEST,
+    "obduck.usb.AbortObjectTransferResponse": OBDUCK_USB_ABORT_OBJECT_TRANSFER_RESPONSE,
     "obduck.usb.AbortProvisionRequest": OBDUCK_USB_ABORT_PROVISION_REQUEST,
     "obduck.usb.AbortProvisionResponse": OBDUCK_USB_ABORT_PROVISION_RESPONSE,
     "obduck.usb.AcquisitionAge": OBDUCK_USB_ACQUISITION_AGE,
+    "obduck.usb.BeginObjectTransferRequest": OBDUCK_USB_BEGIN_OBJECT_TRANSFER_REQUEST,
+    "obduck.usb.BeginObjectTransferResponse": OBDUCK_USB_BEGIN_OBJECT_TRANSFER_RESPONSE,
     "obduck.usb.BeginProvisionRequest": OBDUCK_USB_BEGIN_PROVISION_REQUEST,
     "obduck.usb.BeginProvisionResponse": OBDUCK_USB_BEGIN_PROVISION_RESPONSE,
     "obduck.usb.BundleManifest": OBDUCK_USB_BUNDLE_MANIFEST,
+    "obduck.usb.CommitObjectTransferRequest": OBDUCK_USB_COMMIT_OBJECT_TRANSFER_REQUEST,
+    "obduck.usb.CommitObjectTransferResponse": OBDUCK_USB_COMMIT_OBJECT_TRANSFER_RESPONSE,
     "obduck.usb.CommitProvisionRequest": OBDUCK_USB_COMMIT_PROVISION_REQUEST,
     "obduck.usb.CommitProvisionResponse": OBDUCK_USB_COMMIT_PROVISION_RESPONSE,
+    "obduck.usb.DisplayObjectStatus": OBDUCK_USB_DISPLAY_OBJECT_STATUS,
     "obduck.usb.ExecuteCommandResponse": OBDUCK_USB_EXECUTE_COMMAND_RESPONSE,
+    "obduck.usb.GetObjectStatusRequest": OBDUCK_USB_GET_OBJECT_STATUS_REQUEST,
+    "obduck.usb.GetObjectStatusResponse": OBDUCK_USB_GET_OBJECT_STATUS_RESPONSE,
+    "obduck.usb.GetObjectTransferStatusRequest": OBDUCK_USB_GET_OBJECT_TRANSFER_STATUS_REQUEST,
+    "obduck.usb.GetObjectTransferStatusResponse": OBDUCK_USB_GET_OBJECT_TRANSFER_STATUS_RESPONSE,
     "obduck.usb.GetProvisionStatusRequest": OBDUCK_USB_GET_PROVISION_STATUS_REQUEST,
     "obduck.usb.GetProvisionStatusResponse": OBDUCK_USB_GET_PROVISION_STATUS_RESPONSE,
     "obduck.usb.GetStatusRequest": OBDUCK_USB_GET_STATUS_REQUEST,
     "obduck.usb.GetStatusResponse": OBDUCK_USB_GET_STATUS_RESPONSE,
     "obduck.usb.HelloRequest": OBDUCK_USB_HELLO_REQUEST,
     "obduck.usb.HelloResponse": OBDUCK_USB_HELLO_RESPONSE,
+    "obduck.usb.IdentifyGaugeRequest": OBDUCK_USB_IDENTIFY_GAUGE_REQUEST,
+    "obduck.usb.IdentifyGaugeResponse": OBDUCK_USB_IDENTIFY_GAUGE_RESPONSE,
     "obduck.usb.ProtocolRange": OBDUCK_USB_PROTOCOL_RANGE,
     "obduck.usb.ResponsePreamble": OBDUCK_USB_RESPONSE_PREAMBLE,
     "obduck.usb.ResponseStatus": OBDUCK_USB_RESPONSE_STATUS,
     "obduck.usb.SizeLimits": OBDUCK_USB_SIZE_LIMITS,
+    "obduck.usb.StoredObject": OBDUCK_USB_STORED_OBJECT,
     "obduck.usb.SubscribeTelemetryRequest": OBDUCK_USB_SUBSCRIBE_TELEMETRY_REQUEST,
     "obduck.usb.SubscribeTelemetryResponse": OBDUCK_USB_SUBSCRIBE_TELEMETRY_RESPONSE,
     "obduck.usb.TelemetryEvent": OBDUCK_USB_TELEMETRY_EVENT,
     "obduck.usb.TelemetrySignal": OBDUCK_USB_TELEMETRY_SIGNAL,
     "obduck.usb.UnsubscribeTelemetryRequest": OBDUCK_USB_UNSUBSCRIBE_TELEMETRY_REQUEST,
     "obduck.usb.UnsubscribeTelemetryResponse": OBDUCK_USB_UNSUBSCRIBE_TELEMETRY_RESPONSE,
+    "obduck.usb.WriteObjectChunkRequest": OBDUCK_USB_WRITE_OBJECT_CHUNK_REQUEST,
+    "obduck.usb.WriteObjectChunkResponse": OBDUCK_USB_WRITE_OBJECT_CHUNK_RESPONSE,
     "obduck.usb.WriteProvisionChunkRequest": OBDUCK_USB_WRITE_PROVISION_CHUNK_REQUEST,
     "obduck.usb.WriteProvisionChunkResponse": OBDUCK_USB_WRITE_PROVISION_CHUNK_RESPONSE,
 };

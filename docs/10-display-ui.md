@@ -103,35 +103,39 @@ and it costs no power), and an idle timeout.
 
 ## Views and touch
 
-Each display holds a **set of views**, not a single layout:
+Each display holds a **set of views**, not a single layout: a typed display bundle, whose
+format 1 is `obduck.display.DisplayBundle`, frozen in
+[`14-wire-format.md`](14-wire-format.md) § *Display bundle format 1 — frozen* (D-094). It
+carries the views, a default view and `follow_group` (switch views in lockstep with other
+displays), and it targets one Gauge's stable ID, hardware and exact display profile.
 
-```proto
-message DisplayConfig {
-    repeated View views       = 1;
-    uint32        default_view = 2;
-    bool          follow_group = 3;   // switch views in lockstep with other displays
-}
-```
-
-Views are part of a typed display bundle pushed directly from B over encrypted `ctl` and
-cached in a flash data partition or on SD, so a display comes up correct with no network.
-Small scalar settings may remain in NVS. The bundle may also carry backgrounds, palettes,
-fonts and gauge-style parameters. C stages it in an inactive slot, checks compatibility,
-encoded/decoded size limits and SHA-256, then activates it atomically. It contains
-declarative data only—no scripts or executable extensions.
+In MVP the bundle is installed over the Gauge's own USB port by the typed object transfer of
+[`17-mvp-usb-protocol.md`](17-mvp-usb-protocol.md) § *Object transfer and layout install*; V1
+also pushes it from B over encrypted `ctl`, with the same manifest and format. It is kept in two
+flash slots, `disp_a` and `disp_b`, staged in `disp_stage`, so a display comes up correct with no
+network and falls back to the previous layout if the newest is refused. Small scalar settings may
+remain in NVS. A later format may also carry backgrounds, fonts and other assets, which SD may
+hold; format 1 carries layouts only, with each style's palette inline. C stages a bundle in an
+inactive slot, checks compatibility, encoded/decoded size limits and SHA-256, then activates it
+atomically, by a restart in MVP. It contains declarative data only—no scripts or executable
+extensions.
 
 ### Implemented semantic layout bounds
 
-The current host-tested in-memory model is deliberately defined before its bundle encoding. Per
-D-067 it accepts up to eight views, sixteen used/distinct styles, and eight widgets per view. It
-supports dial, number, bar and lamp widgets, zero through six decimal places, 24-bit RGB palettes,
-and rectangles contained by either the 466 × 466 round-panel extent or the 280 × 456 portrait-panel
-extent. Fixed C++ string storage permits 39 UTF-8 bytes for a signal name, 11 for an expected unit,
-15 for a label and 23 for a view name, plus each terminating NUL.
+The host-tested in-memory model is D-067's. It accepts up to eight views, sixteen used/distinct
+styles, and eight widgets per view. It supports dial, number, bar and lamp widgets, zero through
+six decimal places, 24-bit RGB palettes, and rectangles contained by either the 466 × 466
+round-panel extent or the 280 × 456 portrait-panel extent. Fixed C++ string storage permits 39
+bytes for a signal name, 11 for an expected unit, 15 for a label and 23 for a view name, plus
+each terminating NUL; format 1 restricts labels and view names to printable ASCII, which the
+built-in fonts cover.
 
-These numbers describe validated decoded data and static allocation. They do not define protobuf
-fields, byte widths, a renderer ABI, or an encoded DisplayBundle size. The Console's intermediate
-representation remains non-wire until the later DisplayBundle decision.
+Display bundle format 1 decodes into this model (D-094), and
+[`../schema/display.options`](../schema/display.options) is now the single source of these
+bounds; the firmware constants and the Console's copies must equal it. The largest encoded bundle
+is 9,414 bytes. The bundle has no renderer ABI. The Console's intermediate representation
+remains a compiler form, not the wire. MVP's supported geometry is the 466 × 466 round panel; the
+portrait profiles are valid data that no MVP firmware reports.
 
 Switching between already-installed views is local and instant—**never round-trip a local
 view change through device A.**
@@ -199,5 +203,7 @@ These are the screens you'll spend all your bench time looking at, so design the
 | No data for >500 ms | Explicit "no data" — **never a frozen last value** |
 | Unknown schema | "Updating…" while fetching the dictionary over `ctl` |
 | Unresolved signal in a view | That widget shows unavailable; the rest of the view still works |
+| No installed layout, or none acceptable | The built-in layout, with a "built-in layout" notice (D-094) |
+| Layout compiled for another dictionary | Kept and resolved by name; each widget that does not resolve shows unavailable, and the screen shows the degraded badge |
 | Incompatible protocol | Full-screen: which device, both versions, what to update |
 | No device A at all | "Waiting for vehicle" + a self-test/attract mode |

@@ -1,0 +1,114 @@
+// OBDuck display bundle, format 1.
+//
+// D-094 is normative, and docs/14-wire-format.md section "Display bundle format 1 - frozen" is
+// the current-state description. This is the object a Gauge installs as its layout: the
+// Console compiles a Display Studio document into it, the typed object transfer of
+// docs/17-mvp-usb-protocol.md carries it, and the Gauge validates, persists and activates it on
+// CommitObjectTransfer. It is what the Gauge reads back from its active display slot after every
+// boot.
+//
+// It is declarative data, never code. A widget is a kind, a style reference, a label, one signal
+// NAME, a scale and a rectangle. There is no expression, script, bytecode or slot field, and no
+// place to put one (invariant 8: layouts reference signals by name).
+//
+// Format 1 carries exactly D-067's bounded model and no assets: no images, no fonts, no palette
+// beyond each style's inline colours. Images and fonts are deferred, not rejected; the format
+// that adds them adds an asset table.
+//
+// EVOLUTION (D-094). A decoder refuses an unknown enum value, so a new widget kind or display
+// profile is an appended value that may join format 1; an older Gauge refuses it with a precise
+// reason. A decoder skips an unknown field, as every protobuf decoder does, so a field that
+// changes what is drawn always starts a new format_version. Producers never add a field within a
+// format. Never renumber or reuse a field (docs/09-versioning.md).
+//
+// Every string, bytes and repeated field is bounded in display.options, so decoding a bundle
+// allocates nothing. The bounds there are the single source of D-067's limits.
+
+syntax = "proto3";
+
+package obduck.display;
+
+// The exact panel a bundle was compiled for. Hardware revisions stay separate identities even
+// where their geometry matches (D-067, D-071); the geometry comes from the profile, never from
+// the wire. Values are permanent. An unknown value is refused, never mapped.
+enum DisplayProfile {
+    DISPLAY_PROFILE_UNSPECIFIED = 0;
+    DISPLAY_PROFILE_WAVESHARE_143_SH8601 = 1;       // 466 x 466, round
+    DISPLAY_PROFILE_WAVESHARE_143_CO5300 = 2;       // 466 x 466, round
+    DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 = 3;    // 280 x 456, portrait
+    DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4;    // 280 x 456, portrait
+}
+
+enum WidgetKind {
+    WIDGET_KIND_UNSPECIFIED = 0;
+    WIDGET_KIND_DIAL = 1;
+    WIDGET_KIND_NUMBER = 2;
+    WIDGET_KIND_BAR = 3;
+    WIDGET_KIND_LAMP = 4;       // the only kind that takes a bool signal
+}
+
+// Fixed colour roles, each 24-bit RGB (at most 0xFFFFFF). How a kind draws them is the
+// firmware's decision; what each role means is not.
+message Colors {
+    uint32 background_rgb = 1;
+    uint32 foreground_rgb = 2;
+    uint32 accent_rgb = 3;
+    uint32 muted_rgb = 4;
+    uint32 warning_rgb = 5;
+}
+
+message Style {
+    WidgetKind kind = 1;
+    Colors colors = 2;          // required, even when every colour is 0
+}
+
+// Invariant 8: a name, never a slot. The widget kind implies the type: a lamp takes bool and
+// every other kind takes f32.
+message SignalBinding {
+    string signal_name = 1;     // 1 to 39 bytes, [a-z][a-z0-9_]*
+    string expected_unit = 2;   // empty accepts the dictionary's unit; else [A-Za-z][A-Za-z0-9_]*
+}
+
+message Scale {
+    float minimum = 1;          // finite, and below maximum
+    float maximum = 2;          // finite
+    uint32 decimals = 3;        // 0 to 6
+    float dirty_epsilon = 4;    // finite and at least 0
+}
+
+// Panel pixels before the burn-in shift. width and height at least 1, and the rectangle inside
+// the panel the display profile names.
+message Bounds {
+    uint32 x = 1;
+    uint32 y = 2;
+    uint32 width = 3;
+    uint32 height = 4;
+}
+
+message Widget {
+    WidgetKind kind = 1;
+    uint32 style_index = 2;     // a style of this widget's own kind
+    string label = 3;           // 0 to 15 bytes of printable ASCII
+    SignalBinding signal = 4;   // required
+    Scale scale = 5;            // required
+    Bounds bounds = 6;          // required
+}
+
+message View {
+    string name = 1;                // 1 to 23 bytes of printable ASCII
+    repeated Widget widgets = 2;    // 0 to 8; order is paint order
+}
+
+// The bundle binds to its target, not to a project (D-094). The SHA-256 the object transfer
+// carries covers these exact bytes, never a canonical form of them.
+message DisplayBundle {
+    uint32 format_version = 1;          // 1, and equal to the manifest's
+    bytes target_device_id = 2;         // 16 bytes, the Gauge's stable device ID
+    string target_hardware = 3;         // the board's hardware string, as in provisioning
+    DisplayProfile display_profile = 4;
+    bytes dictionary_sha256 = 5;        // 32 bytes: the dictionary this was compiled against
+    bool follow_group = 6;
+    uint32 default_view_index = 7;      // below the number of views
+    repeated Style styles = 8;          // 0 to 16
+    repeated View views = 9;            // 1 to 8; order is swipe order
+}

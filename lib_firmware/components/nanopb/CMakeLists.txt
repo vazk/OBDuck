@@ -10,7 +10,7 @@
 #   include/, src/   VENDORED. Upstream nanopb at the tag versions.json pins, byte for byte.
 #                    Never edited in place. VENDOR.json records a SHA-256 per file and
 #                    `python3 tools/vendor_nanopb.py --check` verifies them offline.
-#   schema/generated GENERATED. control.pb.* and usb.pb.* come from tools/gen_nanopb.py and
+#   schema/generated GENERATED. The *.pb.c and *.pb.h come from tools/gen_nanopb.py and
 #                    are committed; `tools/gen_nanopb.py --check` fails when they are stale.
 #
 # Neither kind is hand-written, so neither is held to this repository's -Werror. OBDuck code
@@ -24,8 +24,9 @@ set(OBDUCK_NANOPB_SOURCES
     "src/pb_decode.c"
 )
 
-# Generated from schema/control.proto, schema/usb.proto and schema/provisioning.proto. They live beside the schema
-# they are generated from, not beside the runtime that encodes them.
+# Generated from schema/control.proto, schema/display.proto, schema/usb.proto and
+# schema/provisioning.proto. They live beside the schema they are generated from, not beside
+# the runtime that encodes them.
 #
 # CMAKE_CURRENT_LIST_DIR, not CMAKE_CURRENT_SOURCE_DIR: ESP-IDF evaluates every component's
 # CMakeLists a first time to collect requirements, and in that pass CMAKE_CURRENT_SOURCE_DIR
@@ -34,6 +35,7 @@ set(OBDUCK_NANOPB_GENERATED_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../schema/gener
 
 set(OBDUCK_NANOPB_GENERATED_SOURCES
     "${OBDUCK_NANOPB_GENERATED_DIR}/control.pb.c"
+    "${OBDUCK_NANOPB_GENERATED_DIR}/display.pb.c"
     "${OBDUCK_NANOPB_GENERATED_DIR}/usb.pb.c"
     "${OBDUCK_NANOPB_GENERATED_DIR}/provisioning.pb.c"
 )

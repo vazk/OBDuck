@@ -35,6 +35,7 @@ syntax = "proto3";
 package obduck.usb;
 
 import "control.proto";
+import "display.proto";
 
 // ---------------------------------------------------------------------------
 // The frozen message registry
@@ -73,6 +74,16 @@ enum UsbMessageType {
     USB_MESSAGE_TYPE_SET_DIAGNOSTIC_POLLER = 66;   // 0x0042, Hub-local USB only
 
     USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80;         // 0x0050, step 7
+
+    // The typed object transfer, step 7b (D-094). Local USB only. In MVP only a Gauge
+    // accepts an object, a display bundle; a Hub or Bridge answers all six
+    // NOT_IMPLEMENTED_IN_THIS_BUILD.
+    USB_MESSAGE_TYPE_BEGIN_OBJECT_TRANSFER = 96;        // 0x0060
+    USB_MESSAGE_TYPE_WRITE_OBJECT_CHUNK = 97;           // 0x0061
+    USB_MESSAGE_TYPE_GET_OBJECT_TRANSFER_STATUS = 98;   // 0x0062
+    USB_MESSAGE_TYPE_COMMIT_OBJECT_TRANSFER = 99;       // 0x0063
+    USB_MESSAGE_TYPE_ABORT_OBJECT_TRANSFER = 100;       // 0x0064
+    USB_MESSAGE_TYPE_GET_OBJECT_STATUS = 101;           // 0x0065
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +334,22 @@ message TelemetryEvent {
 }
 
 // ---------------------------------------------------------------------------
+// 0x0023 IdentifyGauge - step 7b (D-094)
+// ---------------------------------------------------------------------------
+
+// For duration_ms the Gauge shows a full-screen pattern: a ring, the word IDENTIFY and the
+// first 8 hex digits of its stable device ID (the last 6 of its factory MAC when
+// unprovisioned), and no signal value. A repeat only moves the deadline; 0 ends it.
+message IdentifyGaugeRequest {
+    uint32 duration_ms = 1;             // 0 ends identification; otherwise 1 to 30000
+}
+
+message IdentifyGaugeResponse {
+    ResponseStatus status = 1;
+    uint32 duration_ms = 2;             // what the Gauge will show, clamped to 30000
+}
+
+// ---------------------------------------------------------------------------
 // 0x0050 ExecuteCommand - step 7
 // ---------------------------------------------------------------------------
 
@@ -340,4 +367,114 @@ message ExecuteCommandResponse {
     ResponseStatus status = 1;
     obduck.ctl.CommandResult result = 2;
     obduck.ctl.StatusReport report = 3;     // GetStatus only
+}
+
+// ---------------------------------------------------------------------------
+// 0x0060 .. 0x0065 the typed object transfer - step 7b (D-094)
+// ---------------------------------------------------------------------------
+
+// The provisioning transaction's shape for any typed object: begin, contiguous chunks,
+// status and resume, commit, abort. The manifest is obduck.ctl.ObjectManifest, the one that
+// opens an object transfer over the radio (docs/14-wire-format.md), so USB and V1's radio
+// share the manifest, the object format and the device's activator and stores. Its staging
+// is its own, separate from provisioning's, so a pending layout and a pending provisioning
+// transaction never evict each other.
+
+message BeginObjectTransferRequest {
+    bytes transaction_id = 1;                       // 16 random bytes chosen by the Console
+    obduck.ctl.ObjectManifest manifest = 2;
+}
+
+message BeginObjectTransferResponse {
+    ResponseStatus status = 1;
+    bytes transaction_id = 2;                       // 16 bytes, echoed
+    uint32 next_offset = 3;                         // nonzero when a transaction resumed
+    uint32 max_chunk_bytes = 4;                     // at most 1024; the Console honours less
+    bool resumed = 5;
+}
+
+message WriteObjectChunkRequest {
+    bytes transaction_id = 1;                       // 16 bytes
+    uint32 offset = 2;                              // contiguous only
+    bytes data = 3;                                 // 1 to max_chunk_bytes
+}
+
+message WriteObjectChunkResponse {
+    ResponseStatus status = 1;
+    uint32 next_offset = 2;
+    bool duplicate_accepted = 3;                    // an identical rewrite of the previous chunk
+}
+
+message GetObjectTransferStatusRequest {
+}
+
+message GetObjectTransferStatusResponse {
+    ResponseStatus status = 1;
+    bool transaction_active = 2;
+    bytes transaction_id = 3;                       // 16 bytes; empty when staging is clean
+    obduck.ctl.ObjectType object_type = 4;
+    bytes manifest_sha256 = 5;                      // 32 bytes, the manifest's declared hash
+    uint32 next_offset = 6;
+    uint64 declared_size = 7;
+}
+
+message CommitObjectTransferRequest {
+    bytes transaction_id = 1;                       // 16 bytes
+    bytes sha256 = 2;                               // 32 bytes, repeated as in CommitProvision
+    uint64 encoded_size = 3;
+}
+
+message CommitObjectTransferResponse {
+    ResponseStatus status = 1;
+    obduck.ctl.ObjectType object_type = 2;
+    bytes active_sha256 = 3;                        // 32 bytes, what is active now
+    bool reboot_required = 4;
+    bool already_active = 5;
+}
+
+message AbortObjectTransferRequest {
+    bytes transaction_id = 1;                       // 16 bytes
+}
+
+message AbortObjectTransferResponse {
+    ResponseStatus status = 1;
+    bool staging_cleared = 2;                       // false when another transaction is staged
+}
+
+// What a device chose at boot for one object type (D-094).
+enum ObjectBootOutcome {
+    OBJECT_BOOT_OUTCOME_UNSPECIFIED = 0;
+    OBJECT_BOOT_OUTCOME_NONE = 1;       // nothing stored for this device
+    OBJECT_BOOT_OUTCOME_ACTIVE = 2;     // the newest acceptable object is in use
+    OBJECT_BOOT_OUTCOME_FELL_BACK = 3;  // the newest was refused; the other slot is in use
+    OBJECT_BOOT_OUTCOME_REFUSED = 4;    // objects are stored and none is acceptable
+}
+
+message StoredObject {
+    bytes sha256 = 1;                   // 32 bytes
+    uint64 encoded_size = 2;
+    uint32 format_version = 3;
+}
+
+message DisplayObjectStatus {
+    obduck.display.DisplayProfile display_profile = 1;  // UNSPECIFIED: the panel is not running
+    bool dictionary_current = 2;    // the active bundle was compiled against this Gauge's dictionary
+    bool built_in_layout = 3;       // no installed bundle is in use
+}
+
+message GetObjectStatusRequest {
+    obduck.ctl.ObjectType object_type = 1;
+}
+
+message GetObjectStatusResponse {
+    ResponseStatus status = 1;
+    obduck.ctl.ObjectType object_type = 2;
+    repeated uint32 supported_formats = 3;
+    uint32 max_encoded_bytes = 4;
+    StoredObject active = 5;            // absent when none is in use
+    StoredObject previous = 6;          // the other slot, when valid for this device
+    ObjectBootOutcome boot_outcome = 7;
+    string boot_detail = 8;             // the rule that refused; diagnostic only
+    DisplayObjectStatus display = 9;    // OBJECT_TYPE_DISPLAY_BUNDLE only
+    bytes pending_transaction_id = 10;  // 16 bytes; empty when staging is clean
 }

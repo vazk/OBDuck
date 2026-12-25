@@ -2565,3 +2565,76 @@ that storage,** as V1's production Hub plans (`rollout/V1.md`). It is not reject
   and its USB retrieval is kept as analysis for that step.
 
 `rollout/MVP.md` § *Logging* and `rollout/MVP-PLAN.md` step 8 are rewritten to match.
+
+## D-094 — The display bundle is a bounded protobuf object, installed over USB by a typed object transfer
+
+D-067 bounded the Gauge's layout model and left its encoding open. D-089 made installing a
+layout over USB step 7b, and its exit needs a frozen format with vectors in both endpoints.
+Nothing defined the bytes, the USB messages that carry them, where a Gauge keeps them, or what it
+does with them at boot. The owner approved proposal P1 in full on 2026-12-24, all twelve answers
+as recommended.
+
+**A display bundle is one protobuf message, `obduck.display.DisplayBundle` in
+`schema/display.proto`, bounded by `display.options` and generated for both endpoints like the
+rest of the schema. Format 1 carries exactly D-067's model: the target's stable device ID and
+hardware string, its exact display profile, the SHA-256 of the dictionary it was compiled
+against, and up to 8 views, 16 styles and 8 widgets per view of 4 kinds. Signals are named, never
+numbered. It carries no images or fonts. Its largest encoding is 9,414 bytes.**
+
+**It is installed by a typed object transfer on the USB product protocol, types `0x0060` to
+`0x0065`, whose manifest is `obduck.ctl.ObjectManifest`. The transaction is provisioning's:
+contiguous resumable chunks into staging of its own, D-085's staging rules, and a commit that
+persists the bundle to the display slot not in use, switches atomically, and restarts.
+`IdentifyGauge` (`0x0023`) gains its payload.**
+
+- **Protobuf, not a fixed layout or canonical text.** The toolchain, the bound checker and the
+  `protoc --encode` vector discipline exist, V1's radio transfer opens with a protobuf manifest
+  anyway, and binary32 floats travel as exact bits. The SHA-256 covers the bytes transferred,
+  never a canonical form, so the Gauge needs no canonical encoder; the Console's encoding is
+  deterministic anyway.
+- **The bundle binds to its target, not to a project.** A Gauge installs a bundle only for its
+  own stable ID, hardware string and the display profile its panel identified as. No project is
+  carried or checked: the stable ID is per project and the dictionary hash covers meaning, so a
+  project check adds nothing under physical possession.
+- **The dictionary hash binds the install, not the life of the layout.** At commit a Gauge
+  refuses a bundle compiled against a dictionary other than its provisioned one, and a known
+  signal of the wrong type or unit, checked against the parsed dictionary because the beacon
+  may not have bound it yet. After a later dictionary change it keeps the layout, degrades each
+  widget that does not resolve, and reports `dictionary_current = false`. Refusing it then would
+  make every new signal cost a layout reinstall on every Gauge.
+- **The display profile must match exactly at install** (D-067, D-071). The Console retargets a
+  document between profiles of identical width, height and clip shape, so one document serves
+  both 1.43 controllers. At boot the profile is not checked again.
+- **An unknown enum value is refused and an unknown field is ignored,** so a new widget kind or
+  profile may join format 1, and any field that changes what is drawn starts a new format. Raising
+  a bound is a new format.
+- **The validator reports the first rule broken, in a stated order,** which the vectors pin, and
+  the decoder reads every value as unsigned into a zero-initialised model, range-checking before
+  narrowing. Labels and view names are printable ASCII in format 1 (Q7): it has no fonts.
+- **A new generic family, not reused provisioning types.** Reusing them would reinterpret frozen
+  types, and the two transactions would evict each other from one staging slot. V1 needs the same
+  transfer for dictionaries, logs and firmware. The protocol minor stays 0; the Console discovers
+  the family with `GetObjectStatus`, which an older image answers `UNSUPPORTED`.
+- **Activation is a restart,** as for provisioning. A live swap is deferred, not rejected.
+- **Two slots and a fallback.** A Gauge keeps the previous bundle, falls back to it at boot when
+  the newest is refused, and commits next into the slot not in use, never the one on screen.
+  With no acceptable bundle it shows its built-in layout with a notice (Q8), which step 5's board
+  runs rely on; revisit at MVP acceptance. An operator rolls back by reinstalling the previous
+  bundle, which the Console keeps by its hash. There is no on-device revert message.
+- **Only a provisioned Gauge takes a layout,** and the wizard order becomes: provision the Gauge,
+  install its layout, provision the Hub last. A Hub or Bridge answers the family
+  `NOT_IMPLEMENTED_IN_THIS_BUILD` in MVP.
+- **MVP's supported geometry is the 466 × 466 round panel** (Q12), run on the CO5300 unit. The
+  portrait 1.64 profiles are valid data that no MVP firmware reports; a 1.64 board needs its own
+  board profile first.
+- **Deferred, not rejected:** images and fonts (a later format, with an asset table and larger
+  partitions), activation without a restart, an on-device revert, a read-back of the installed
+  bundle, radio delivery (V1-B5, which reuses the manifest, the format, the activator and the
+  stores).
+
+Detail codes 25 `OBJECT_TYPE_UNSUPPORTED`, 26 `NOT_PROVISIONED` and 27 `DISPLAY_UNAVAILABLE` are
+appended. A chunk is refused with provisioning's codes, which `17-mvp-usb-protocol.md` now
+states for this family. Vector class 14, `display_bundle_v1.json`, and
+`usb_object_exchanges_v1.json` are written by generators under `tools/vectors/`, with Python
+self-checks, and are run by the Gauge firmware and the Console. `14-wire-format.md`,
+`17-mvp-usb-protocol.md`, `10-display-ui.md` and `12-system-overview.md` are rewritten to match.

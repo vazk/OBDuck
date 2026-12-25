@@ -9,6 +9,8 @@ vehicle/<make-model-year>/   VehicleProfile — DBC plus a diagnostic companion 
 signals.yaml                 SignalDictionary — the wire contract
 control.proto (+ .options)   ctl messages, compiled by nanopb and ts-proto
 usb.proto (+ .options)       Console USB product protocol payloads (D-047)
+provisioning.proto (+ .options)  the provisioning bundle (D-068)
+display.proto (+ .options)   the display bundle, format 1 (D-094)
 slots.lock.json              append-only registry of every slot ever issued (invariant 7)
 generated/                   every generated output; committed, never hand-edited
 testvectors/                 committed vectors; required runners depend on the format endpoints
@@ -20,7 +22,7 @@ Two generators write into `generated/`, and each has a `--check` mode that CI ru
 | Generator | Writes | From |
 |---|---|---|
 | `../tools/gen_schema.py` | `sigdict_generated.h`, `signals.ts`, `sigdict_canonical_v1.txt`, two vector files, `slots.lock.json` | `signals.yaml` |
-| `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `usb.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
+| `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `display.pb.{c,h}`, `usb.pb.{c,h}`, `provisioning.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
 
 `slots.lock.json` and everything in `generated/` are committed on purpose. The registry is
 what makes invariant 7 enforceable *across commits* rather than only within one, and the
@@ -38,6 +40,7 @@ real regression:
 | **Generated** | `sigdict_identity_v1.json`, `signal_decode_v1.json` | Written by `gen_schema.py`. Editing `signals.yaml` **must** change them; `--check` fails when they are stale |
 | **Generated from a fixture** | `sigdict_tombstone_v1.json` | Written by `gen_schema.py` from `tools/testdata/slots/tombstoned.yaml` (D-062), because the committed dictionary has no retired slot. Editing `signals.yaml` **must not** change it; `--check` still fails when it is stale |
 | **Hand-authored** | the `radio_*`, `usb_*` and `pair_root_kdf_*` files | Written from a specification — `docs/14-wire-format.md` and `docs/17-mvp-usb-protocol.md`. Editing `signals.yaml` **must not** touch them |
+| **Hand-authored, by a generator** | `display_bundle_v1.json`, `usb_object_exchanges_v1.json` | Expectations written by hand from D-094 in `../tools/vectors/gen_display_vectors.py` and `gen_object_exchanges.py`, which carry their own fixture dictionary. Editing `signals.yaml` **must not** touch them; `make schema-test` runs each generator's `--check` and a Python model of each file |
 
 There is a third, easy to miss: `../tools/testdata/invalid_vectors/` holds deliberately
 corrupt copies of the two *generated* files, so the runner can be watched failing. They are
@@ -61,7 +64,8 @@ MVP step 2 owns the generator, firmware host runner, and Console test-harness fo
 consumes radio wire-format classes 1, 2, and 6–8 before the bench; the bench finalizes
 selected-RT classes 3–5. These are firmware formats, so production Console TypeScript is not
 a required runner. G2 consumes the core/step-6 USB framing, provisioning, and live-telemetry
-corpus. Step 7 consumes command-semantic class 9 and `ExecuteCommand` cases; step 8 consumes
+corpus. Step 7 consumes command-semantic class 9 and `ExecuteCommand` cases; step 7b consumes
+display-bundle class 14 and the object-transfer corpus; step 8 consumes
 the log-transfer cases. Firmware C/C++ and Console TypeScript must both pass each USB subset
 because they are the actual endpoints. A vector JSON committed without every applicable
 endpoint runner is not a closed gate.

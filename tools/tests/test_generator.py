@@ -46,7 +46,7 @@ FIXTURE_VECTORS = ("sigdict_tombstone_v1.json",)
 #                      signals.yaml must leave them alone - they do not depend on it.
 SIGDICT_ARTIFACTS = ("sigdict_generated.h", "signals.ts", "sigdict_canonical_v1.txt")
 NANOPB_ARTIFACTS = (
-    "control.pb.h", "control.pb.c", "usb.pb.h", "usb.pb.c",
+    "control.pb.h", "control.pb.c", "display.pb.h", "display.pb.c", "usb.pb.h", "usb.pb.c",
     "provisioning.pb.h", "provisioning.pb.c",
 )
 

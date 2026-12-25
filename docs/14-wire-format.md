@@ -731,9 +731,170 @@ size beyond its declared limit before accepting data. Chunks go to inactive stag
 can commit only after the exact encoded length and SHA-256 verify; otherwise the transfer
 fails and the previous object remains active. Activation is atomic.
 
+The same manifest opens the typed object transfer over a directly attached device's USB port
+([`17-mvp-usb-protocol.md`](17-mvp-usb-protocol.md) § *Object transfer and layout install*),
+so USB and the radio share the manifest, the object format and the receiver's activator and
+stores. In MVP the USB transfer is the only one built, and a display bundle is the only type a
+Gauge accepts (D-094).
+
 Display bundles are declarative data only. They may contain layouts, images, fonts, palettes
 and gauge-style parameters, but no scripts, bytecode, native modules or downloadable shaders.
-Decoders validate pixel dimensions and decoded size before allocation.
+Decoders validate pixel dimensions and decoded size before allocation. Format 1, below, carries
+layouts only.
+
+For `OBJECT_TYPE_DISPLAY_BUNDLE` the manifest's fields are fixed by the bundle:
+
+| Field | Value |
+|---|---|
+| `object_id` | equal to `sha256`: the content identity is the hash |
+| `target_device_id`, `target_hw` | the bundle's own `target_device_id` and `target_hardware` |
+| `format_version` | the bundle's own, 1 for format 1 |
+| `encoded_size` | 1 to the receiver's advertised maximum |
+| `decoded_size_limit` | equal to `encoded_size`: format 1 is not compressed |
+
+### Display bundle format 1 — frozen
+
+A display bundle is one protobuf message, `obduck.display.DisplayBundle` in
+[`../schema/display.proto`](../schema/display.proto), bounded by `display.options` and generated
+for both endpoints like the rest of the schema (D-094). It is the encoding of D-067's layout
+model and holds nothing else. It is installed by the typed object transfer above.
+
+```proto
+enum DisplayProfile {               // values are permanent; an unknown value is refused
+    DISPLAY_PROFILE_UNSPECIFIED = 0;
+    DISPLAY_PROFILE_WAVESHARE_143_SH8601 = 1;       // 466 x 466, round
+    DISPLAY_PROFILE_WAVESHARE_143_CO5300 = 2;       // 466 x 466, round
+    DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 = 3;    // 280 x 456, portrait
+    DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4;    // 280 x 456, portrait
+}
+enum WidgetKind { WIDGET_KIND_UNSPECIFIED = 0; WIDGET_KIND_DIAL = 1; WIDGET_KIND_NUMBER = 2;
+                  WIDGET_KIND_BAR = 3; WIDGET_KIND_LAMP = 4; }
+message Colors  { uint32 background_rgb = 1; uint32 foreground_rgb = 2; uint32 accent_rgb = 3;
+                  uint32 muted_rgb = 4; uint32 warning_rgb = 5; }
+message Style   { WidgetKind kind = 1; Colors colors = 2; }
+message SignalBinding { string signal_name = 1; string expected_unit = 2; }
+message Scale   { float minimum = 1; float maximum = 2; uint32 decimals = 3; float dirty_epsilon = 4; }
+message Bounds  { uint32 x = 1; uint32 y = 2; uint32 width = 3; uint32 height = 4; }
+message Widget  { WidgetKind kind = 1; uint32 style_index = 2; string label = 3;
+                  SignalBinding signal = 4; Scale scale = 5; Bounds bounds = 6; }
+message View    { string name = 1; repeated Widget widgets = 2; }
+message DisplayBundle {
+    uint32 format_version = 1;        // 1
+    bytes target_device_id = 2;       // 16 bytes, the Gauge's stable ID
+    string target_hardware = 3;       // the board's hardware string, as in provisioning
+    DisplayProfile display_profile = 4;
+    bytes dictionary_sha256 = 5;      // 32 bytes: the dictionary this was compiled against
+    bool follow_group = 6;
+    uint32 default_view_index = 7;
+    repeated Style styles = 8;
+    repeated View views = 9;          // order is swipe order; widget order is paint order
+}
+```
+
+`display.options` is the single source of D-067's bounds: a signal name of 39 bytes, an expected
+unit of 11, a label of 15, a view name of 23 and a hardware string of 32 (each `max_size` one
+more, for nanopb's terminator); 8 widgets per view, 16 styles and 8 views. With every bound at
+its limit the largest valid encoding is `obduck_display_DisplayBundle_size`, 9,414 bytes.
+
+**Field rules.** A decoder reads every `uint32` and enum value as unsigned, range-checks it
+before narrowing it into the model, and assigns every value from the wire into a
+zero-initialised model, never into the firmware's C++ defaults: in proto3 an omitted field
+means 0.
+
+| Field | Rule |
+|---|---|
+| `format_version` | 1, and equal to the manifest's |
+| `target_device_id` | exactly 16 bytes, not all zero, equal to the device's stable ID |
+| `target_hardware` | 1 to 32 bytes of printable ASCII, equal to the device's hardware string |
+| `display_profile` | a known value; at install, equal to the panel the Gauge identified at boot |
+| `dictionary_sha256` | exactly 32 bytes; at install, the SHA-256 of the Gauge's provisioned dictionary |
+| `follow_group` | any value |
+| `default_view_index` | below the number of views |
+| `styles` | 0 to 16. A widget may reference only a style of its own kind. Unused or duplicate styles are accepted; the Console never emits them |
+| `Style.kind`, `Widget.kind` | 1 to 4; 0 or an unknown value is refused |
+| `Colors.*` | at most `0xFFFFFF`. The submessage is present even when every colour is 0 |
+| `views` | 1 to 8 |
+| `View.name` | 1 to 23 bytes of printable ASCII (`0x20` to `0x7E`) |
+| `View.widgets` | 0 to 8 |
+| `Widget.style_index` | below the number of styles |
+| `Widget.label` | 0 to 15 bytes of printable ASCII |
+| `SignalBinding.signal_name` | 1 to 39 bytes of the dictionary's `<ident>`, `[a-z][a-z0-9_]*`. A name that breaks the grammar could never resolve, so it is refused rather than degraded |
+| `SignalBinding.expected_unit` | empty, accepting the dictionary's unit, or 1 to 11 bytes of `<unit>`, `[A-Za-z][A-Za-z0-9_]*` |
+| `Scale.minimum`, `maximum` | finite binary32, minimum below maximum |
+| `Scale.decimals` | 0 to 6 |
+| `Scale.dirty_epsilon` | finite and at least 0 |
+| `Bounds` | in panel pixels before the burn-in shift: x and y fit the model's `int16`, width and height at least 1, x + width and y + height within the panel the profile names |
+| `Widget.signal`, `scale`, `bounds` | present |
+
+The bundle has no renderer ABI. How a dial is drawn is the firmware's and may change without a
+format change; what every field means may not.
+
+**Signals and the dictionary.** Signals are named, never numbered (invariant 8). The widget kind
+implies the type: a lamp takes `bool`, every other kind `f32`, and `expected_unit` is the
+widget's half of invariant 1. `dictionary_sha256` binds the install, not the life of the
+layout. At install the Gauge refuses a bundle compiled against another dictionary, then checks
+every widget against its *parsed* provisioned dictionary, since the beacon may not have bound it:
+a known signal of the wrong type or unit refuses the bundle, an unknown or retired one does not.
+After a later dictionary change the Gauge keeps the layout and resolves it by name: a widget that
+does not resolve shows `UNAVAILABLE`, the screen shows `DEGRADED`, and `GetObjectStatus` reports
+`dictionary_current = false`. The bundle carries no project and none is checked.
+
+**Target.** The device ID and hardware string are checked from the manifest before any byte is
+staged, again from the bundle at commit, and at every boot. The display profile must match the
+panel exactly at install; at boot it is not checked again. The geometry is not on the wire: it
+comes from the profile. A Console retargets a document only between profiles of identical width,
+height and clip shape.
+
+**Evolution.** A bundle holds one format, and a Gauge accepts only the formats it lists in
+`GetObjectStatus.supported_formats`. An unknown enum value is refused with a precise reason, so a
+new widget kind or display profile may join format 1. An unknown field is skipped, as every
+protobuf decoder does, so a field that changes what is drawn always starts a new format and an
+older Gauge refuses it as an unsupported format. Producers never add a field within a format.
+Raising a bound is a new format. Fields are never renumbered or reused. The Console's
+`obduck/display-bundle-ir/v1` is a compiler form, not the wire.
+
+**What makes a bundle invalid.** The firmware reports the first rule broken, in this order; the
+Console's validator reports every issue. Each step runs over the styles and then the views and
+widgets in order, and step 8 runs rule by rule.
+
+1. It does not decode within `display.options`: truncation, a known field of the wrong wire
+   type, a value wider than 32 bits, or a string, bytes or count over its bound. `DECODE_FAILED`
+2. Its format is unsupported or differs from the manifest's. `FORMAT_UNSUPPORTED`
+3. Its identity: a `target_device_id` that is not 16 bytes or is all zero, or a
+   `dictionary_sha256` that is not 32 bytes, `ID_INVALID`; another device, `DEVICE_MISMATCH`;
+   another hardware string, `HARDWARE_MISMATCH`; an unknown profile, `PROFILE_UNKNOWN`; at
+   install only, another panel, `DISPLAY_PROFILE_MISMATCH`.
+4. At install only, another dictionary. `DICTIONARY_MISMATCH`
+5. A required submessage is absent: a style's `colors`, a widget's `signal`, `scale` or
+   `bounds`. `FIELD_MISSING`
+6. A value out of range before narrowing, named as the model's rule: a style kind,
+   `STYLE_KIND_INVALID`; a colour, `STYLE_COLOR_INVALID`; a default view above 255,
+   `DEFAULT_VIEW_OUT_OF_RANGE`; a widget kind, `WIDGET_KIND_INVALID`; a style index above 255,
+   `STYLE_REFERENCE_OUT_OF_RANGE`; decimals above 255, `DECIMALS_INVALID`; x or y above 32,767
+   or a width or height above 65,535, `BOUNDS_INVALID`.
+7. `validate_layout()` fails, in its own order, without its dictionary check: `VIEW_REQUIRED`,
+   `DEFAULT_VIEW_OUT_OF_RANGE`, `VIEW_NAME_REQUIRED`, `STYLE_REFERENCE_OUT_OF_RANGE`,
+   `STYLE_KIND_MISMATCH`, `SIGNAL_NAME_REQUIRED`, `SCALE_INVALID`, `DECIMALS_INVALID`,
+   `DIRTY_EPSILON_INVALID`, `BOUNDS_INVALID`, `BOUNDS_OUTSIDE_PANEL`.
+8. A text grammar fails: `SIGNAL_NAME_INVALID`, `EXPECTED_UNIT_INVALID`, `LABEL_INVALID`,
+   `VIEW_NAME_INVALID`, `HARDWARE_INVALID`.
+9. At install only, a known active signal has the wrong type or unit: `SIGNAL_TYPE_MISMATCH`
+   or `EXPECTED_UNIT_MISMATCH`.
+
+A result names the view, widget and style indices the rule concerns, and a refused commit's
+`human_detail` begins with the rule's name. At boot, steps 1 to 3 without the panel check and 5
+to 8 apply; steps 4 and 9 do not, and a widget step 9 would refuse degrades instead.
+
+**Producer rules,** normative for every encoder:
+
+- Compile deterministically: styles deduplicated and sorted, views and widgets in authored order.
+- Encode in field-number order and omit default values, as `protoc` does.
+- Validate each float as binary32 rounds it (`Math.fround`): two values that round equal are not
+  a valid scale, and a value that rounds to infinity is not finite.
+- Write zero as +0.0, never -0.0.
+- Always emit `colors`, `signal`, `scale` and `bounds`, including an empty `colors` for an
+  all-black style.
+- Refuse, before the transfer starts, anything the rules above refuse.
 
 ECU packages add a target ECU identity and an ECU-image-key signature over the canonical
 manifest and content hash. B transports the object but cannot authorize it. A accepts an ECU
@@ -932,11 +1093,19 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     message's last fragment, a short fragment before the last, and the one short fragment D-078
     allows (D-074, D-077, D-078).
     [`../schema/testvectors/radio_ctl_fragment_v1.json`](../schema/testvectors/radio_ctl_fragment_v1.json).
+14. **Display bundle format 1** — byte-exact bundles an encoder must produce from their model,
+    decode-only bundles (an unknown field, -0.0, fields out of order), refused bundles with the
+    first rule, its indices and the commit's answer at install and at boot, and the dictionary
+    verdicts at both stages, against a fixture dictionary the file carries (D-094). Written by
+    `tools/vectors/gen_display_vectors.py`.
+    [`../schema/testvectors/display_bundle_v1.json`](../schema/testvectors/display_bundle_v1.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP
 radio classes 1–8 and 13, the endpoints are Hub/Gauge firmware: run the host-built firmware
 tests and the two-board bench; do not add an otherwise unused Console radio implementation. For
 class 9 and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass
-because they are the actual command/USB endpoints. V1 similarly requires TypeScript for the
+because they are the actual command/USB endpoints. Class 14 is run by the Gauge firmware's
+decoder and validator and by the Console's encoder and validator, the bundle's two endpoints.
+V1 similarly requires TypeScript for the
 Console-originated envelope classes 10–12. This endpoint rule catches interpretation drift
 without creating test-only production protocol stacks.

@@ -49,9 +49,12 @@ rather than assuming every board sold under the product name is identical.
   pixel shift, and explicit no-data states.
 - The display source compiles, and no display behavior has been proved on hardware.
   Documentation and progress reports must keep that distinction visible.
-- The serialized `DisplayBundle`, its compatibility identifier, size limits, asset encodings, and
-  renderer ABI are not frozen. Before implementing its wire decoder or activation path, add a
-  decision to `docs/00-decisions.md` and update the current-state display/protocol documents.
+- `DisplayBundle` format 1 is frozen (D-094): `schema/display.proto`, bounded by
+  `display.options`, which is now the single source of the limits above; its largest encoding is
+  9,414 bytes. It has no assets and no renderer ABI, and its labels and view names are printable
+  ASCII. The rules are in `docs/14-wire-format.md` § *Display bundle format 1 — frozen*, and its
+  USB install in `docs/17-mvp-usb-protocol.md` § *Object transfer and layout install*. Asset
+  encodings wait for a later format and its own decision.
 - UI implementation starts only after the project has explicit design context for audience,
   personality, theme, and accessibility. Store that context in `.impeccable.md`.
 
@@ -191,6 +194,14 @@ Exit:
 
 Turn the proven IR into a protocol object only after recording the format decision.
 
+Status: the decision is D-094, and its foundation is built: `schema/display.proto` and the
+`usb.proto` object-transfer messages with their generated codecs, the shared interface header
+`usb_protocol/object_service.hpp`, vector class 14 (`display_bundle_v1.json`) and
+`usb_object_exchanges_v1.json`, each written by a generator under `tools/vectors/` and checked by
+a Python model. The encoder, the decoder and validator, the display slots and the boot selection
+are not built. Format 1 carries no palette, font or image assets; those deliverables move to a
+later format.
+
 Deliverables:
 
 - Decision record and current-state specification for schema version, renderer ABI, hardware
@@ -211,6 +222,10 @@ Exit:
 
 Connect `DisplayService` to the existing Console protocol and first install to a Gauge directly
 over USB.
+
+Status: the USB family is specified (types `0x0060` to `0x0065` and `IdentifyGauge`'s payload,
+D-094) and not built. MVP's supported board geometry is the 466 × 466 round panel, run on the
+CO5300 unit; the portrait profiles are valid data that no MVP firmware reports.
 
 Deliverables:
 
