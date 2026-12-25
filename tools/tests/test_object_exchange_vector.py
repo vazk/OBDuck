@@ -43,6 +43,8 @@ GAUGE = 3
 PROVISIONED, PENDING = 2, 3
 NONE_OUTCOME, ACTIVE, FELL_BACK, REFUSED = 1, 2, 3, 4
 MAX_IDENTIFY_MS = 30000
+# D-090 part 5: MVP firmware's per-connection cache holds the last four answers.
+CACHE_ENTRIES = 4
 
 
 def load(path):
@@ -150,6 +152,7 @@ class Gauge:
 
     def boot(self):
         self.hello_done = False
+        self.cache = []
         self.last_chunk = None
         stored = sorted((i for i in (0, 1) if self.slots[i] is not None),
                         key=lambda i: -self.slots[i]["seq"])
@@ -178,6 +181,7 @@ class Gauge:
 
     def reconnect(self):
         self.hello_done = False
+        self.cache = []
 
     def active(self):
         return None if self.in_use is None else self.slots[self.in_use]["data"]
@@ -207,14 +211,30 @@ class Gauge:
     def ok(self, fields):
         return Answer(0, 0, fields)
 
-    def handle(self, type_name, request):
+    def handle(self, type_name, request, request_id, payload_hex):
+        # The dispatcher's refusals come first and are never recorded (D-090 part 5).
         if self.device["kind"] != GAUGE:
             return self.refuse("UNSUPPORTED", "NOT_IMPLEMENTED_IN_THIS_BUILD")
         if type_name in NEEDS_HELLO and not self.hello_done:
             return self.refuse("WRONG_STATE", "HELLO_REQUIRED")
+        cached = type_name in NEEDS_HELLO
+        if cached:
+            for entry_id, entry_type, entry_payload, answer in self.cache:
+                if entry_id != request_id:
+                    continue
+                if (entry_type, entry_payload) == (type_name, payload_hex):
+                    return answer
+                # A conflict is answered and leaves the entry in place.
+                return self.refuse("REQUEST_ID_CONFLICT", "NONE")
         if request is None:
-            return self.refuse("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
-        return getattr(self, "on_" + type_name)(request)
+            answer = self.refuse("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
+        else:
+            answer = getattr(self, "on_" + type_name)(request)
+        if cached:
+            # Every answer a handler gave, refusals included; the oldest goes first.
+            self.cache = (self.cache + [(request_id, type_name, payload_hex, answer)])[
+                -CACHE_ENTRIES:]
+        return answer
 
     def on_IdentifyGauge(self, request):
         if self.device["panel"] == 0:
@@ -511,7 +531,8 @@ class ObjectExchangeVectorTests(unittest.TestCase):
                                                      bytes.fromhex(request["payload_hex"]))
                     except exchange.DecodeError:
                         decoded = None
-                    answer = device.handle(step["type_name"], decoded)
+                    answer = device.handle(step["type_name"], decoded, step["request_id"],
+                                           request["payload_hex"])
                     expect = step["expect"]
                     self.assertEqual((answer.status, answer.detail),
                                      (expect["status"], expect["detail_code"]), label)

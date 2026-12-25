@@ -229,7 +229,7 @@ class Scenario:
         self.op("hello")
 
     def request(self, step_name, type_name, fields, status="OK", detail="NONE", response=None,
-                human_detail=None, state=None, raw_payload_hex=None, note=None):
+                human_detail=None, state=None, raw_payload_hex=None, note=None, retry_of=None):
         message_type, request_message, response_message = TYPES[type_name]
         text = to_text(fields)
         text = text + "\n" if text else ""
@@ -251,8 +251,10 @@ class Scenario:
         response_text = to_text(response_fields) + "\n"
         response_hex = protoc_encode("obduck.usb." + response_message, "usb.proto",
                                      response_text).hex()
+        # A retry reuses the request ID of the step it retries; every other step has its own.
         request_id = int.from_bytes(hashlib.sha256(
-            "{0}/{1}".format(self.name, step_name).encode()).digest()[:4], "little") | 1
+            "{0}/{1}".format(self.name, retry_of or step_name).encode()).digest()[:4],
+            "little") | 1
         step = {
             "op": "request",
             "name": step_name,
@@ -319,12 +321,12 @@ class Scenario:
             index += 1
 
     def commit(self, step_name, tid, bundle, status="OK", detail="NONE", human_detail=None,
-               state=None, response=None, **overrides):
+               state=None, response=None, retry_of=None, **overrides):
         fields = {"transaction_id_hex": TRANSACTIONS[tid],
                   "sha256_hex": overrides.get("sha256_hex", sha(bundle)),
                   "encoded_size": overrides.get("encoded_size", size(bundle))}
         self.request(step_name, "CommitObjectTransfer", fields, status, detail, response,
-                     human_detail=human_detail, state=state)
+                     human_detail=human_detail, state=state, retry_of=retry_of)
 
     def activate(self, step_name, tid, bundle, previous):
         self.commit(step_name, tid, bundle,
@@ -576,6 +578,32 @@ def commit_kept_without_panel():
     return s.done()
 
 
+def commit_retried_after_drop():
+    s = Scenario("commit_retried_after_drop", 5, "D-090 part 5: the per-connection cache records "
+                 "a handler's refusal. A commit whose staged bytes fail their SHA-256 drops "
+                 "staging; its retry, the same request ID and payload (commit_retried reuses "
+                 "commit's request_id), is answered from the cache with the same refusal rather "
+                 "than run again, which would answer NO_TRANSACTION and lose the reason. A new "
+                 "request ID runs and is NO_TRANSACTION, and so is the retry once a reconnect has "
+                 "cleared the cache.")
+    s.hello()
+    s.begin("begin", "T1", "Y")
+    s.write_all("chunk", "T1", "Y")
+    s.op("corrupt_staged_byte", offset=100,
+         note="The runner inverts staged byte 100, as in commit_staging_rules.")
+    s.commit("commit", "T1", "Y", "INTEGRITY_FAILED", "DIGEST_MISMATCH",
+             human_detail="STAGED_BYTES_MISMATCH", state={"staged": None})
+    s.commit("commit_retried", "T1", "Y", "INTEGRITY_FAILED", "DIGEST_MISMATCH",
+             human_detail="STAGED_BYTES_MISMATCH", retry_of="commit")
+    s.commit("commit_new_request", "T1", "Y", "NOT_FOUND", "NO_TRANSACTION")
+    s.op("reconnect")
+    s.hello()
+    s.commit("commit_retried_after_reconnect", "T1", "Y", "NOT_FOUND", "NO_TRANSACTION",
+             retry_of="commit")
+    s.transfer_status("transfer_status")
+    return s.done()
+
+
 def content_refusals():
     s = Scenario("content_refusals", 6, "With X installed: a content refusal, a dictionary "
                  "refusal, a panel refusal and a store failure each drop staging and leave X "
@@ -768,7 +796,9 @@ def build():
                          "booted, and one USB connection is open on which nothing was sent.",
             "ops": {
                 "hello": "The fixture Hello request; the runner checks only that it is OK.",
-                "request": "One request record of message_type with request_id and payload_hex.",
+                "request": "One request record of message_type with request_id and payload_hex. "
+                           "A step that retries another reuses its request_id; the device's "
+                           "per-connection cache answers it (D-090 part 5).",
                 "reconnect": "The USB connection ends and a new one opens. The device keeps "
                              "running.",
                 "reboot": "The device restarts from what it persisted, and a new connection "
@@ -809,7 +839,8 @@ def build():
         "scenarios": [
             fresh_install(), resume_after_disconnect(), resume_after_reboot(), chunk_rules(),
             begin_refusals(), factory_gauge(), faulted_gauge(), display_unavailable(),
-            commit_staging_rules(), commit_kept_without_panel(), content_refusals(), idempotent_commits(), abort(),
+            commit_staging_rules(), commit_kept_without_panel(), commit_retried_after_drop(),
+            content_refusals(), idempotent_commits(), abort(),
             rollback_by_reinstall(), boot_fallback(), boot_refused(), boot_foreign_newest(),
             boot_foreign_only(),
             not_a_gauge("hub_does_not_implement", 1, "Hub"),

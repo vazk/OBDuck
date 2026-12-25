@@ -888,7 +888,8 @@ mutation.
 2. The object transfer's scenarios against a Gauge built as `product_stack` builds one and
    against the Console's object session: install, resume after a disconnect and a reboot, the
    chunk rules on a Gauge advertising 512-byte chunks, every Begin refusal, D-085's commit
-   rules with a commit kept while the panel is down, content, dictionary and panel refusals, a store failure, idempotent commits, abort,
+   rules with a commit kept while the panel is down, a commit that dropped staging retried
+   under its request ID and answered from the cache, content, dictionary and panel refusals, a store failure, idempotent commits, abort,
    rollback by reinstalling, the boot fallback and the built-in layout, a Hub and a Bridge, and
    `IdentifyGauge`,
    [`../schema/testvectors/usb_object_exchanges_v1.json`](../schema/testvectors/usb_object_exchanges_v1.json).

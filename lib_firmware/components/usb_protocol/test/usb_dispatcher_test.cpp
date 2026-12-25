@@ -2025,3 +2025,107 @@ OBDUCK_TEST(hello_carries_a_hardware_string_as_long_as_a_bundle_names) {
                                 response.hardware_revision.length()),
                     std::string(hardware));
 }
+
+// --- D-090 part 5: what the per-connection cache records ------------------------------------
+
+namespace {
+
+Answer abort_for(Fixture& fixture, uint32_t request_id, uint8_t seed) {
+    return exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::ABORT_PROVISION),
+                    request_id, encode_abort(make_transaction_id(seed)), console_peer());
+}
+
+BeginProvisionResponse begun(const Answer& answer) {
+    BeginProvisionResponse response;
+    if (!decode_begin_provision_response(answer.payload.data(), answer.payload.size(),
+                                         response)) {
+        obduck::test::report_failure(__FILE__, __LINE__, "a BeginProvision answer that decodes");
+    }
+    return response;
+}
+
+}  // namespace
+
+OBDUCK_TEST(a_dispatcher_refusal_is_not_recorded_so_the_same_request_runs_after_hello) {
+    // The pre-Hello HELLO_REQUIRED changed nothing. Recorded, it would answer the post-Hello
+    // retry of the same request ID and payload, and the request would never run.
+    Fixture fixture;
+    const std::vector<uint8_t> bundle = bundle_bytes(64);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const std::vector<uint8_t> payload =
+        encode_begin(transaction, make_manifest(make_hub_state(), bundle, 1), false);
+
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 20, payload,
+                           console_peer()),
+                  StatusCode::WRONG_STATE, DetailCode::HELLO_REQUIRED);
+    fixture.complete_hello();
+    const Answer ran = exchange(fixture.dispatcher(),
+                                static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 20, payload,
+                                console_peer());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(ran.status), static_cast<uint64_t>(StatusCode::OK));
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+}
+
+OBDUCK_TEST(a_conflict_leaves_the_recorded_entry_in_place) {
+    Fixture fixture;
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(64);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 1);
+    const std::vector<uint8_t> first_payload =
+        encode_begin(make_transaction_id(0x30), manifest, false);
+
+    const Answer first = exchange(fixture.dispatcher(),
+                                  static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 21,
+                                  first_payload, console_peer());
+    OBDUCK_CHECK(!begun(first).resumed);
+
+    // Another payload under the same ID, then another type: both conflict, and neither is
+    // recorded in the first one's place.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 21,
+                           encode_begin(make_transaction_id(0x60), manifest, true),
+                           console_peer()),
+                  StatusCode::REQUEST_ID_CONFLICT, DetailCode::NONE);
+    check_refusal(abort_for(fixture, 21, 0x30), StatusCode::REQUEST_ID_CONFLICT, DetailCode::NONE);
+
+    // The first request again is answered from its entry, byte for byte: resumed false, where
+    // running it again would resume.
+    const Answer replayed = exchange(fixture.dispatcher(),
+                                     static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 21,
+                                     first_payload, console_peer());
+    OBDUCK_CHECK_EQ(obduck::vectors::hex_from_bytes(replayed.payload),
+                    obduck::vectors::hex_from_bytes(first.payload));
+    OBDUCK_CHECK(!begun(replayed).resumed);
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+}
+
+OBDUCK_TEST(the_cache_holds_four_answers_and_evicts_the_oldest_first) {
+    // An entry is present when another payload under its ID conflicts, which records nothing;
+    // absent when that request runs. Each answered abort takes one entry.
+    Fixture fixture;
+    fixture.complete_hello();
+    for (uint32_t request_id = 30; request_id < 34; request_id = request_id + 1) {
+        OBDUCK_CHECK_EQ(static_cast<uint64_t>(abort_for(fixture, request_id, 0x40).status),
+                        static_cast<uint64_t>(StatusCode::OK));
+    }
+    // Four answers: all four held.
+    for (uint32_t request_id = 30; request_id < 34; request_id = request_id + 1) {
+        check_refusal(abort_for(fixture, request_id, 0x50), StatusCode::REQUEST_ID_CONFLICT,
+                      DetailCode::NONE);
+    }
+
+    // A fifth evicts the oldest, 30, and only it.
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(abort_for(fixture, 34, 0x40).status),
+                    static_cast<uint64_t>(StatusCode::OK));
+    for (uint32_t request_id = 31; request_id < 35; request_id = request_id + 1) {
+        check_refusal(abort_for(fixture, request_id, 0x50), StatusCode::REQUEST_ID_CONFLICT,
+                      DetailCode::NONE);
+    }
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(abort_for(fixture, 30, 0x50).status),
+                    static_cast<uint64_t>(StatusCode::OK));
+
+    // That answer took the next entry, evicting 31, now the oldest.
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(abort_for(fixture, 31, 0x50).status),
+                    static_cast<uint64_t>(StatusCode::OK));
+}
