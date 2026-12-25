@@ -362,3 +362,43 @@ def hexs(data):
 def die(message):
     sys.stderr.write(message + "\n")
     raise SystemExit(2)
+
+
+# ---------------------------------------------------------------------------------------------
+# Detail codes: docs/17's registry numbers for the names the V1 vectors use. Codes 28 to 39
+# are D-097's twelve names in the order it lists them; 38 is registered and never sent (D-098).
+# tools/tests/test_v1_vectors.py checks these against docs/17's table and usb_authority_v1.json.
+# ---------------------------------------------------------------------------------------------
+
+V1_DETAIL_CODES = {
+    "NONE": 0,
+    "MALFORMED_PAYLOAD": 6,
+    "WRONG_TARGET": 7,
+    "ROLLBACK_REVISION": 9,
+    "TRANSACTION_MISMATCH": 13,
+    "INVALID_IDENTIFIER": 21,
+    "UNKNOWN_MESSAGE_TYPE": 22,
+    "BUNDLE_CONTENT_INVALID": 23,
+    "ENVELOPE_AUTH_FAILED": 28,
+    "CHALLENGE_UNKNOWN": 29,
+    "CHALLENGE_EXPIRED": 30,
+    "DEADLINE_EXPIRED": 31,
+    "DEADLINE_TOO_FAR": 32,
+    "STATE_REVISION_MISMATCH": 33,
+    "REVISION_CONFLICT": 34,
+    "TRANSACTION_CONFLICT": 35,
+    "MEMBER_CONFLICT": 36,
+    "BASE_CONFIGURATION_MISMATCH": 37,
+    "ALREADY_APPLIED": 38,
+    "JOIN_PROOF_INVALID": 39,
+}
+
+# D-097's twelve names, appended to the registry as codes 28 to 39.
+V1_APPENDED_DETAILS = [name for name, code in V1_DETAIL_CODES.items() if code >= 28]
+
+
+def detail_code(name):
+    """The registry number of a detail name. ALREADY_APPLIED is never sent (D-098)."""
+    if name == "ALREADY_APPLIED":
+        die("ALREADY_APPLIED is registered and never sent: an already-applied answer is OK / NONE (D-098)")
+    return V1_DETAIL_CODES[name]

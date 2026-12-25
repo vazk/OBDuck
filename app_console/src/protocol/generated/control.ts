@@ -27,6 +27,10 @@ export enum CtlMessageType {
   CTL_MESSAGE_TYPE_LOG_STATUS = 6,
   CTL_MESSAGE_TYPE_ECHO_REQUEST = 7,
   CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8,
+  /** CTL_MESSAGE_TYPE_E2E_ENVELOPE - V1: an end-to-end envelope B relays; critical (D-097) */
+  CTL_MESSAGE_TYPE_E2E_ENVELOPE = 9,
+  /** CTL_MESSAGE_TYPE_JOIN - V1: a join-proof body; critical (D-097) */
+  CTL_MESSAGE_TYPE_JOIN = 10,
 }
 
 /**
@@ -194,7 +198,13 @@ export interface GetLogStatusCommand {
  * newer sender must fail closed, never be treated as "nothing to do".
  */
 export interface CommandRequest {
-  /** 16 bytes, the provisioned manager identity */
+  /**
+   * 16 bytes. From the Console, its Console ID: random, made when the project
+   * is created and kept in the project file (D-084). It names the sender in
+   * the result cache's key. Over the MVP radio it must equal the
+   * authenticated peer's device ID; inside a V1 envelope the key is the
+   * authority, and it is not compared with the relaying peer (D-097).
+   */
   sender_id: Uint8Array;
   /** nonzero */
   request_id: number;

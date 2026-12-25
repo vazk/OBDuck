@@ -162,14 +162,26 @@ They close different replay windows and MUST NOT be derived from each other:
   protected transmission after every sender boot. Together with `src` and `counter`, it
   prevents AEAD nonce reuse.
 - `boot_nonce` is a fresh **16-byte random command-target identity** generated on every boot
-  before that target accepts state-changing commands. It is not persisted. In MVP the Hub is
-  the command target. It publishes the value in `StatusBeacon` and pairwise `GetStatus`.
+  before that target accepts state-changing commands or proofs. It is not persisted. The Hub
+  generates one in MVP and V1, as the target of Console commands, and publishes it in
+  `StatusBeacon` and pairwise `GetStatus`. In V1 two more devices generate one at each boot
+  (D-097): a Gauge, as the target of management envelopes, which it reports in its sealed
+  `ManagementChallenge` (§ *V1 end-to-end envelopes — frozen*); and the Bridge, as a verifier
+  of join proofs, which it reports in pairwise `GetStatus` (§ *V1 join proof — frozen*).
+  Neither changes anything on another plane.
 
 A state-changing command to the Hub carries the current `boot_nonce`; a mismatch is rejected
 before request-ID lookup or mutation. The duplicate-result cache is scoped to
 `(sender_id, boot_nonce, request_id)`, is cleared at boot, and is a bounded best-effort
-optimisation: every state-changing command is idempotent by domain state (D-064), so an
-evicted entry costs a retry its recorded answer and never causes a second effect. `GetStatus` is the deliberate
+optimisation. Every state-changing command is idempotent by domain state (D-064): run again
+while its desired state still holds, it changes nothing, so an evicted entry costs the
+Console's own retry its recorded answer and no second effect. That holds only while no newer
+command has run in between. A relay that replays an older command after a newer one, inside
+the older one's deadline, would make it undo the newer one. MVP has no such relay: the
+Console commands the Hub over direct USB, and no radio peer may mutate Hub state. V1's runtime
+envelope, which B relays, therefore also carries the state revision the command was composed
+against, checked after the cache, and a replay that finds a moved revision is refused
+(§ *Class 10, runtime*; D-097). `GetStatus` is the deliberate
 bootstrap exception: it is harmless, MAY carry sixteen zero bytes when the caller does not
 yet know the current value, and returns the authoritative nonce over pairwise CTL. No other
 command accepts the zero/wildcard value. If secure random generation fails, the target
@@ -685,6 +697,8 @@ The payload of an opening message, and of a response, is a `CtlEnvelope` from
 | 6 | `LogStatus` | |
 | 7 | `EchoRequest` | A diagnostic round trip, harmless; never critical. A responder keeps a bucket of 10 tokens per peer, refilled at one per 100 ms; each echo takes one, and an echo that finds none closes `RATE_LIMITED` (D-075, D-077, D-079) |
 | 8 | `EchoResponse` | The request's `sequence` and `payload`, byte for byte |
+| 9 | `E2E_ENVELOPE` | V1. Always critical. The body is one envelope of § *V1 end-to-end envelopes — frozen*, not a protobuf message; B relays it between the Console and the target (D-097) |
+| 10 | `JOIN` | V1. Always critical. The body is a 120- or 188-byte body of § *V1 join proof — frozen*, not a protobuf message (D-097) |
 
 `EchoRequest.payload` is at most 1024 bytes, so an echo can span five fragments and exercise
 the window and `NACK`.
@@ -696,8 +710,10 @@ the window and `NACK`.
 - **`GetStatus`** over the radio is a `CommandRequest` with `get_status` set. Success is
   answered by a `StatusReport`, the message `GetStatusResponse` carries over USB. A refusal is
   answered by a `CommandResult` whose `status` says why.
-- **The sender.** Over the radio, `CommandRequest.sender_id` must equal the device ID of the
-  peer the frame authenticated as, or the request is refused `PERMISSION_DENIED`.
+- **The sender.** Over the radio, a `CommandRequest` carried as type 3 must have a `sender_id`
+  equal to the device ID of the peer the frame authenticated as, or the request is refused
+  `PERMISSION_DENIED`. Inside a type-9 envelope, `sender_id` is the Console ID and is not
+  compared with the relaying peer: the envelope's key is the authority (D-084, D-097).
 - **Command refusals.** A radio `CommandResult` uses the status and detail registries of
   [`17-mvp-usb-protocol.md`](17-mvp-usb-protocol.md), so one operation has one answer on both
   transports. The receiver checks the sender, then the command, then the request ID, then the
@@ -1290,6 +1306,20 @@ payload.
 - **Refusals before the envelope opens are a plain, unauthenticated `CommandResult`** with
   request ID 0 and state revision 0. **Every answer after it opens is an envelope** of the
   purpose's answer kind, sealed under its target → Console key.
+- **An answer that is not sealed is never an outcome.** B, or anything else on the path, can
+  drop a sealed `OK` and forge a plain refusal in its place. So the Console treats a plain
+  refusal, like a missing answer, as an unknown outcome until a sealed answer settles it
+  (D-098):
+  - for a runtime command, a sealed `GetStatus`, read once the command's deadline has passed,
+    shows whether its effect holds; before the deadline the Console may also resend it, which
+    the result cache or the state-revision check answers sealed;
+  - for a roster or management request, the same request resent under a fresh challenge gets a
+    sealed result: `OK` with `already_applied` when the first was applied, and otherwise the
+    target's own answer.
+
+  Until then the Console reports neither success nor failure. It shows the plain refusal as
+  an unverified report from the path, and an outcome that no sealed answer settles stays
+  unknown.
 
 #### Keys
 
@@ -1327,6 +1357,9 @@ In this order, each refused with a plain `CommandResult`:
 
 A body that then does not decode is answered `INVALID_ARGUMENT / MALFORMED_PAYLOAD`, sealed,
 and consumes nothing.
+
+None of these refusals is authenticated, so the Console reads each as an unknown outcome, never
+as a refusal it can act on (§ *Envelope*; D-098).
 
 #### Challenges
 
@@ -1372,6 +1405,7 @@ uptime, within the boot its `boot_nonce` names: no clock is shared.
 | | `detail_code` | 4 | uint32 | |
 | | `project_revision` | 5 | uint32 | A's active revision |
 | | `pending_revision` | 6 | uint32 | The pending record's next revision, 0 when none |
+| | `already_applied` | 7 | bool | `OK` only: the request found its effect already in place and changed nothing but a pending record's expiry (D-098) |
 
 `StageMember` carries `RosterEntry`'s fields with their numbers (`provisioning.proto`), plus
 the configuration hash. Permissions follow the role, as in the bundle (D-068). Oneof numbers
@@ -1392,10 +1426,11 @@ vectors before they are implemented.
    600 s ahead, `INVALID_ARGUMENT / DEADLINE_TOO_FAR`.
 6. `transaction_id` is 16 nonzero bytes and an op is set: `INVALID_ARGUMENT /
    MALFORMED_PAYLOAD`.
-7. `AbortTransaction` deletes the pending record if it has this `transaction_id`, and is
-   answered OK either way.
+7. `AbortTransaction` deletes the pending record if it has this `transaction_id` and answers
+   OK. When no pending record has it, the answer is OK with `already_applied` true.
 8. A pending record with the same `transaction_id` and the same content (current and next
-   revisions and op) is answered OK, with only its expiry refreshed; with other content,
+   revisions and op) is answered OK with `already_applied` true, with only its expiry
+   refreshed; with other content,
    `INVALID_ARGUMENT / TRANSACTION_CONFLICT`. A pending record of another transaction is
    aborted and replaced without asking (D-088).
 9. `StageMember`'s content: a nonzero 16-byte ID that is not A's, a unicast nonzero MAC,
@@ -1460,7 +1495,8 @@ status and sees its desired state, as D-064 intends.
 
 The Console takes A's uptime and state revision from a sealed `GetStatus` and then from each
 result, sets a deadline of at most 10 s, and never reports a timeout before its deadline has
-passed, so no command it reported as failed can still run. `SetCanMode` and
+passed, so no command it reported as failed can still run. A plain refusal counts as no answer
+here (§ *Envelope*; D-098). `SetCanMode` and
 `SetDiagnosticPoller` have no field in `CommandRequest` and so no radio path (D-047). Over
 direct USB, `ExecuteCommand` is unchanged.
 
@@ -1491,12 +1527,14 @@ direct USB, `ExecuteCommand` is unchanged.
 | | `status` | 3 | `obduck.ctl.StatusCode` | |
 | | `detail_code` | 4 | uint32 | |
 | | `project_revision` | 5 | uint32 | C's active revision |
+| | `already_applied` | 6 | bool | `OK` only: the request's transaction was already applied, and nothing changed (D-098) |
 
 **After the envelope opens, C checks a `ManagementRequest` in this order:**
 
 1. to 3. The challenge, consumed from here, its boot nonce and its expiry, as A checks them.
 4. The same `transaction_id` C last applied, with `next_revision` its active revision: `OK /
-   ALREADY_APPLIED`.
+   NONE` with `already_applied` true. As on USB, every `OK` carries detail `NONE`, and the kind
+   of success is a field (D-090 part 3).
 5. `current_revision` equals C's active revision, `WRONG_STATE / REVISION_CONFLICT`, and
    `next_revision` is above it, `WRONG_STATE / ROLLBACK_REVISION`.
 6. C holds a partial configuration (no manager peer) whose manifest SHA-256 is
@@ -1535,12 +1573,14 @@ target only. It changes nothing on any other plane.
 
 `CtlEnvelope.body`'s 1034-byte bound covers the 580-byte maximum.
 
-**Detail codes.** These envelopes and the join proof use twelve new detail names, appended to
-the detail registry of `17-mvp-usb-protocol.md`, which gives their numbers:
-`ENVELOPE_AUTH_FAILED`, `CHALLENGE_UNKNOWN`, `CHALLENGE_EXPIRED`, `DEADLINE_EXPIRED`,
-`DEADLINE_TOO_FAR`, `STATE_REVISION_MISMATCH`, `REVISION_CONFLICT`, `TRANSACTION_CONFLICT`,
-`MEMBER_CONFLICT`, `BASE_CONFIGURATION_MISMATCH`, `ALREADY_APPLIED`, and `JOIN_PROOF_INVALID`.
-The vectors name them; none of their byte-exact bodies carries a nonzero detail code.
+**Detail codes.** These envelopes and the join proof use detail codes 28 to 39 of the detail
+registry in `17-mvp-usb-protocol.md` § *Refusal codes*: 28 `ENVELOPE_AUTH_FAILED`,
+29 `CHALLENGE_UNKNOWN`, 30 `CHALLENGE_EXPIRED`, 31 `DEADLINE_EXPIRED`, 32 `DEADLINE_TOO_FAR`,
+33 `STATE_REVISION_MISMATCH`, 34 `REVISION_CONFLICT`, 35 `TRANSACTION_CONFLICT`,
+36 `MEMBER_CONFLICT`, 37 `BASE_CONFIGURATION_MISMATCH`, 38 `ALREADY_APPLIED` and
+39 `JOIN_PROOF_INVALID`. Code 38 is registered and never sent: an already-applied answer is
+`OK / NONE` with `already_applied` (D-098). Classes 10, 11 and 16 carry each answer's
+`detail_code` number in its body and list the numbers they use, so a runner checks them.
 
 ### V1 join proof — frozen
 
@@ -1638,12 +1678,12 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
    [`../schema/testvectors/command_authority_v1.json`](../schema/testvectors/command_authority_v1.json).
 10. **Administrator and runtime envelopes** — the KDF; the six envelope kinds byte for byte;
     roster and runtime scenarios covering replay, wrong authority, wrong boot, wrong revision,
-    challenge expiry and deadline, tampered bytes, transaction conflicts, bounded challenges,
-    and the state-revision precondition (D-097).
+    challenge expiry and deadline, tampered bytes, transaction conflicts, already-applied
+    answers, bounded challenges, and the state-revision precondition (D-097, D-098).
     [`../schema/testvectors/admin_envelope_v1.json`](../schema/testvectors/admin_envelope_v1.json).
 11. **Device-management envelope** — the KDF; the four kinds byte for byte; `InstallManagerPeer`
     with wrong-device, wrong-project, wrong-key, stale-revision, base-mismatch, replay and
-    already-applied cases (D-097).
+    already-applied cases (D-097, D-098).
     [`../schema/testvectors/management_envelope_v1.json`](../schema/testvectors/management_envelope_v1.json).
 12. **Provisioning bootstrap** — SRP6a known answers through `esp_srp.c`'s encodings,
     including a leading-zero salt, a 383-byte B and a short S, anchored on ESP-IDF's published

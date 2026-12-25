@@ -264,8 +264,10 @@ sequenceDiagram
 ```
 
 The code is a short-lived PAKE password, not a project key. It never travels to A or becomes
-a B credential. The first spike evaluates ESP-IDF `protocomm_security2` over an ESP-NOW
-transport. RSSI helps the user choose a candidate but supplies no security.
+a B credential. The PAKE is SRP6a from ESP-IDF's `esp_srp.c`, vendored unmodified, inside
+OBDuck's own bootstrap frame; protocomm's session layer is not used, because its one implicit
+counter cannot survive a lost frame (D-096). RSSI helps the user choose a candidate but
+supplies no security.
 
 The transaction stages A, B, and C before activation. A promotes the member only after C
 proves possession of its assigned A/C key. Expired or interrupted records remain visibly

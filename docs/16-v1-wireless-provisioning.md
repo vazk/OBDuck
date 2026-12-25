@@ -216,7 +216,13 @@ before staging. A consumes the challenge whether the authorized request succeeds
 Conflicting revisions fail visibly; they are not merged by last writer wins. A's pending record
 holds only within the boot that staged it, and is deleted at A's boot: no clock survives A's
 reboot to judge an expiry. Electron re-stages it under the same transaction with a fresh
-challenge.
+challenge. A re-stage that finds the same record already staged is answered `OK` with
+`already_applied` true.
+
+Every answer A gives once an envelope opens is sealed. A refusal of an envelope before it
+opens is plain and unauthenticated, and B could forge one in place of a sealed `OK`, so
+Electron treats it as an unknown outcome until a sealed answer settles it: it resends the same
+request under a fresh challenge (D-098).
 
 ### 4. Stage and commit C
 
@@ -283,7 +289,10 @@ configuration stages because A's identity/MAC and A-to-C roots do not exist yet:
    the partial configuration it patches, A's identity, MAC and logical address, and the A-to-C
    root. B transports this nested ciphertext but cannot read, alter or replay it. A waiting C
    generates a boot nonce at each boot and issues challenges as a management target; it has no
-   clock that could enforce an expiry.
+   clock that could enforce an expiry. If C's answer does not reach Electron, or arrives as a
+   plain refusal that only a sealed answer can confirm (D-098), Electron resends the same
+   transaction under a fresh challenge, and a C that already applied it answers `OK` with
+   `already_applied` true.
 6. C atomically installs the manager peer, erases the superseded partial slot, and performs
    its normal join proof. A supplies the broadcast key only in `JOIN_ACCEPTED`; Electron
    marks the member active as A confirms it. B receives the broadcast key through its own
@@ -297,7 +306,14 @@ waiting devices; B cannot reconstruct the management roots.
 
 ## Failure and recovery rules
 
-- Every stage is idempotent by `(project_id, project_revision, transaction_id)`.
+- Every stage is idempotent by `(project_id, project_revision, transaction_id)`. A repeated
+  stage is answered `OK` with detail `NONE` and `already_applied` true, never with a detail
+  code that says so (D-090 part 3, D-098).
+- Only a sealed answer is an outcome. A plain refusal relayed by B before an envelope opens,
+  like a missing answer, leaves the outcome unknown until a sealed answer settles it: a sealed
+  `GetStatus` for a runtime command, the same request resent under a fresh challenge for a
+  roster or management request. Electron reports neither success nor failure meanwhile, and
+  an outcome no sealed answer settles stays unknown (D-098).
 - Pending records are deleted after abort. A's pending record also holds only within the boot
   that staged it, and its expiry runs on A's uptime clock.
 - Before C commits, any failure leaves its previous configuration active.
@@ -414,6 +430,6 @@ V1 provisioning is not complete until automated or fixture-driven tests cover:
 - ESP-NOW user guide: <https://github.com/espressif/esp-now/blob/master/User_Guide.md>
 - ESP-IDF v5.5.5 SRP6a: `components/protocomm/src/crypto/srp6a/esp_srp.c`, vendored at
   `lib_firmware/third_party/esp_srp`.
-- IDF's reference SRP6a client, which the Console's client transcribes, with the salt used as
-  bytes: `tools/esp_prov/security/srp6a.py`.
+- IDF's reference SRP6a client, which the Console's client, not yet written, is to transcribe
+  with the salt used as bytes: `tools/esp_prov/security/srp6a.py`.
 - RFC 5054 (SRP for TLS), Appendix A, for the group.

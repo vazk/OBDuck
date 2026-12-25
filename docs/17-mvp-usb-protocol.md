@@ -242,7 +242,9 @@ handling in place. `human_detail` is free text of at most 96 characters, and not
 | `INTERNAL_ERROR` | The device itself failed; `human_detail` names the step |
 
 The detail registry is append-only. `schema/testvectors/usb_authority_v1.json` is its
-machine-readable form, and both endpoints are checked against it.
+machine-readable form, and both endpoints are checked against it. V1's vector classes 10, 11
+and 16 list the codes they use, and `tools/tests/test_v1_vectors.py` checks that this table,
+`usb_authority_v1.json` and those classes agree.
 
 | Code | Detail | Meaning |
 |---:|---|---|
@@ -271,6 +273,25 @@ machine-readable form, and both endpoints are checked against it.
 | 22 | `UNKNOWN_MESSAGE_TYPE` | A type with no registry entry, or a command with none set |
 | 23 | `BUNDLE_CONTENT_INVALID` | A bundle content rule; `human_detail` names it |
 | 24 | `CONFIGURATION_STORE_FAILED` | An acceptable bundle that could not be persisted |
+| 25 | `OBJECT_TYPE_UNSUPPORTED` | An object type this device does not take (D-094) |
+| 26 | `NOT_PROVISIONED` | An object transfer to a device with no active, valid configuration: factory or `FAULTED` (D-094) |
+| 27 | `DISPLAY_UNAVAILABLE` | No display is running, so the Gauge takes no layout and cannot identify (D-094) |
+| 28 | `ENVELOPE_AUTH_FAILED` | V1: an end-to-end envelope whose tag does not verify under the purpose's key (D-097) |
+| 29 | `CHALLENGE_UNKNOWN` | V1: a challenge the target did not issue, or one already consumed or evicted |
+| 30 | `CHALLENGE_EXPIRED` | V1: a challenge used after its expiry on the target's uptime |
+| 31 | `DEADLINE_EXPIRED` | V1: a deadline or pending-record expiry already past on the target's uptime |
+| 32 | `DEADLINE_TOO_FAR` | V1: a deadline or expiry further ahead than its bound |
+| 33 | `STATE_REVISION_MISMATCH` | V1: a runtime command composed against another state revision |
+| 34 | `REVISION_CONFLICT` | V1: a current revision that is not the target's active one |
+| 35 | `TRANSACTION_CONFLICT` | V1: a pending transaction's ID with other content |
+| 36 | `MEMBER_CONFLICT` | V1: an ID, MAC or address an active member already holds |
+| 37 | `BASE_CONFIGURATION_MISMATCH` | V1: a patch whose base is not the Gauge's partial configuration |
+| 38 | `ALREADY_APPLIED` | Registered by D-097 and never sent: an already-applied answer is `OK` / `NONE` with an `already_applied` field (D-098) |
+| 39 | `JOIN_PROOF_INVALID` | V1: a join proof whose tag does not verify |
+
+Codes 25 to 27 belong to the object transfer and `IdentifyGauge` (D-094). Codes 28 to 39 belong
+to V1's end-to-end envelopes and join proof, `14-wire-format.md` § *V1 end-to-end envelopes —
+frozen* and § *V1 join proof — frozen* (D-097); no MVP USB request answers them.
 
 The dispatcher's checks come first, in this order, before any request's own:
 
@@ -688,7 +709,7 @@ repeat only moves the deadline. With no display running the answer is `WRONG_STA
 (`DISPLAY_UNAVAILABLE`).
 
 D-094 appended detail codes 25 `OBJECT_TYPE_UNSUPPORTED`, 26 `NOT_PROVISIONED` and 27
-`DISPLAY_UNAVAILABLE` to the registry
+`DISPLAY_UNAVAILABLE` to the registry in § *Refusal codes*, which
 [`../schema/testvectors/usb_authority_v1.json`](../schema/testvectors/usb_authority_v1.json)
 pins.
 

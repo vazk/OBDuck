@@ -1,13 +1,13 @@
 {
   "spec": "OBDuck wire-format class 16: V1 join proof v1",
   "wire_format_class": 16,
-  "source": "docs/14-wire-format.md § V1 join proof — frozen; docs/16-v1-wireless-provisioning.md § 5; D-044, D-097",
+  "source": "docs/14-wire-format.md § V1 join proof — frozen; docs/16-v1-wireless-provisioning.md § 5; D-044, D-097, D-098",
   "generated_by": "tools/vectors/gen_join_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key with cryptography and every tag with hmac)",
   "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
   "how_to_run": {
     "keys": "Join-proof keys from the frozen pair-root KDF (class 7): join_proof(prover, verifier) of the edge's root.",
     "bodies": "The JOIN body is the whole CtlEnvelope.body of message type 10, JOIN, critical, on the pairwise ctl session between C and the verifier. tag = HMAC-SHA256(key, ASCII(\"OBDuck/join/v1\") || 0x00 || unsigned).",
-    "scenarios": "Hub and Bridge firmware run the verifier from `initial`: each proof step delivers body_hex as if from the authenticated pairwise peer named, and the verifier answers with exactly body_hex of the expected JOIN_ACCEPTED or PEER_CONFIRMED, or with a CommandResult (CtlMessageType 4) of the status and detail named (numbers from docs/17's registries). state_after is compared after each step.",
+    "scenarios": "Hub and Bridge firmware run the verifier from `initial`: each proof step delivers body_hex as if from the authenticated pairwise peer named, and the verifier answers with exactly body_hex of the expected JOIN_ACCEPTED or PEER_CONFIRMED, or with a CommandResult (CtlMessageType 4) of the status and detail named; its result carries their numbers, from constants.status_codes and constants.detail_codes (docs/17's registries). state_after is compared after each step.",
     "prover": "Gauge firmware: having sent proof_sent, C gives each answer the verdict shown: accept, ignore (and keep proving), or out_of_sync."
   },
   "constants": {
@@ -23,7 +23,37 @@
       "PEER_CONFIRMED": 120
     },
     "tag_bytes": 32,
-    "tag_label_ascii": "OBDuck/join/v1"
+    "tag_label_ascii": "OBDuck/join/v1",
+    "status_codes": {
+      "OK": 0,
+      "INVALID_ARGUMENT": 1,
+      "UNSUPPORTED": 2,
+      "WRONG_STATE": 3,
+      "PERMISSION_DENIED": 4,
+      "UNSUPPORTED_MAJOR": 10
+    },
+    "detail_codes": {
+      "NONE": 0,
+      "MALFORMED_PAYLOAD": 6,
+      "WRONG_TARGET": 7,
+      "ROLLBACK_REVISION": 9,
+      "TRANSACTION_MISMATCH": 13,
+      "INVALID_IDENTIFIER": 21,
+      "UNKNOWN_MESSAGE_TYPE": 22,
+      "BUNDLE_CONTENT_INVALID": 23,
+      "ENVELOPE_AUTH_FAILED": 28,
+      "CHALLENGE_UNKNOWN": 29,
+      "CHALLENGE_EXPIRED": 30,
+      "DEADLINE_EXPIRED": 31,
+      "DEADLINE_TOO_FAR": 32,
+      "STATE_REVISION_MISMATCH": 33,
+      "REVISION_CONFLICT": 34,
+      "TRANSACTION_CONFLICT": 35,
+      "MEMBER_CONFLICT": 36,
+      "BASE_CONFIGURATION_MISMATCH": 37,
+      "ALREADY_APPLIED": 38,
+      "JOIN_PROOF_INVALID": 39
+    }
   },
   "fixture": {
     "project_id_hex": "00112233445566778899aabbccddeeff",
@@ -98,6 +128,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 21,
               "state_revision": 0
             }
           },
@@ -120,6 +151,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 6,
               "state_revision": 0
             }
           },
@@ -142,6 +174,7 @@
             "result": {
               "request_id": 0,
               "status": 10,
+              "detail_code": 0,
               "state_revision": 0
             }
           },
@@ -163,6 +196,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 6,
               "state_revision": 0
             }
           },
@@ -184,6 +218,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 6,
               "state_revision": 0
             }
           },
@@ -205,6 +240,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -226,6 +262,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -247,6 +284,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 39,
               "state_revision": 0
             }
           },
@@ -268,6 +306,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 39,
               "state_revision": 0
             }
           },
@@ -289,6 +328,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 39,
               "state_revision": 0
             }
           },
@@ -311,6 +351,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 39,
               "state_revision": 0
             }
           },
@@ -332,6 +373,7 @@
             "result": {
               "request_id": 0,
               "status": 3,
+              "detail_code": 0,
               "state_revision": 0
             }
           },
@@ -353,6 +395,7 @@
             "result": {
               "request_id": 0,
               "status": 3,
+              "detail_code": 13,
               "state_revision": 0
             }
           },
@@ -374,6 +417,7 @@
             "result": {
               "request_id": 0,
               "status": 3,
+              "detail_code": 13,
               "state_revision": 0
             }
           },
@@ -435,6 +479,7 @@
             "result": {
               "request_id": 0,
               "status": 3,
+              "detail_code": 0,
               "state_revision": 0
             }
           },
@@ -499,6 +544,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 21,
               "state_revision": 0
             }
           },
@@ -538,6 +584,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 39,
               "state_revision": 0
             }
           },

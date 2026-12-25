@@ -2975,3 +2975,58 @@ each, and changing two. The owner approved it on 2026-12-24.
 `14-wire-format.md` § `ProjectBeacon` and § *Why acquisition groups*, and `schema/usb.options`
 are rewritten to match. `hub_runtime/src/commands.cpp` answers item 1, and
 `command_authority_v1.json` pins it at the current nonce.
+
+## D-098 — An already-applied V1 answer is `OK` with a field, and an unsealed refusal is not an outcome
+
+A review of D-097's envelopes found two rules that disagreed with the rest of the protocol. The
+owner chose both recommendations on 2026-12-24.
+
+**1. An already-applied answer is `OK` with detail `NONE` and `already_applied` true.** D-090
+part 3 says every `OK` carries detail `NONE` and a field of the response says what kind of
+success it was. Class 11 answered a repeated `InstallManagerPeer` `OK / ALREADY_APPLIED`, and
+its vector named a detail its body did not carry. `ManagementResult` gains `already_applied`,
+field 6, and `RosterResult` gains it as field 7: a re-stage of the same transaction and content,
+and an `AbortTransaction` that finds no pending record of its transaction, answer `OK / NONE`
+with it set. Detail code 38 `ALREADY_APPLIED` stays registered, since the registry is
+append-only, and is never sent.
+
+**2. The Console treats a plain refusal made before an envelope opens as an unknown outcome
+until a sealed answer settles it.** D-097 made those refusals a plain `CommandResult`, because
+the target has not authenticated the request when it refuses. B relays every answer, so B can
+drop a sealed `OK` and forge a plain refusal in its place. The Console therefore treats a plain
+refusal like a missing answer:
+
+- a runtime command is settled by a sealed `GetStatus`, read once the command's deadline has
+  passed, or earlier by a resend, which the result cache or the state-revision check answers
+  sealed;
+- a roster or management request is settled by resending it under a fresh challenge, which a
+  target that applied it answers `OK` with `already_applied` (part 1);
+- until then it reports neither success nor failure, shows the plain refusal as an unverified
+  report from the path, and an outcome that no sealed answer settles stays unknown.
+
+The target's rules do not change: a plain refusal is still what it sends before the envelope
+opens, and it still consumes nothing.
+
+- **Why not seal the early refusals.** A refusal of a request whose tag does not verify cannot
+  be bound to that request, and a sealed answer to an unauthenticated request would give anyone
+  on the path a way to make the target seal answers. The Console's rule closes the forgery
+  without one.
+- **The numbers.** D-097's twelve detail names are codes 28 to 39 in docs/17's registry, in the
+  order D-097 lists them. The V1 vectors carry the numbers in their bodies and list them.
+
+**Corrections to D-096.** Two statements in D-096 were not true when it was written, and remain
+untrue now. The short-salt defect in `esp_srp_gen_salt_verifier()` has **not** been reported
+upstream; reporting it is an open action. **No TypeScript SRP6a client is in the repository:**
+the spike's client was not committed, and the Console's client is still to be written,
+transcribed from `srp6a.py` and pinned by vector class 12. The rest of D-096 stands.
+
+`14-wire-format.md` § *V1 end-to-end envelopes — frozen* (§ *Envelope*, the roster and
+management field tables and check orders, and § *Carriage and sizes*' detail codes) and
+`16-v1-wireless-provisioning.md` § *3. Stage A and B*, § *Initial project and "A connected
+last"* step 5, § *Failure and recovery rules* and § *Implementation references* are rewritten
+to match. `17-mvp-usb-protocol.md` § *Refusal codes* numbers codes 25 to 39. The generators
+`tools/vectors/gen_envelopes_v1.py` and `gen_join_v1.py` and their vectors change with them.
+The D-097 and D-096 current-state rewrites that had not landed are made with this entry:
+`CtlMessageType` 9 and 10 in `control.proto` and § *Message registry*, the `sender_id`
+comment, § *`epoch` and `boot_nonce` are independent*, and the protocomm sentences in
+`12-system-overview.md`, `05-security.md` and `07-libraries.md`.

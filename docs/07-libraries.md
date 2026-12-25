@@ -74,7 +74,7 @@ links the C runtime.
 |---|---|
 | ESP-NOW (IDF built-in) | ✅ The link layer. Know its limits (R-05). |
 | **`espressif/esp-now` component** | ❌ **Evaluated, not adopted (D-073).** Its security, provisioning, retransmission, forwarding and OTA duplicate designs already frozen or scheduled here, and its header costs frame bytes. Its remote debug module stays a candidate for reading a Gauge's log in the car. |
-| ESP-IDF `protocomm_security2` | 🧪 First V1 provisioning spike: test SRP6a + AES-GCM over a custom ESP-NOW transport. Adopt if it can be cleanly separated from the standard provisioning transports. |
+| ESP-IDF `protocomm_security2` | ❌ **Evaluated, session not adopted (D-096).** Its AES-GCM session keeps one implicit counter for both directions, and one lost response ends it. Its SRP6a math, `esp_srp.c` and `esp_srp_mpi.c`, is adopted: vendored unmodified at `lib_firmware/third_party/esp_srp` and compiled on the host and the device, without protocomm or protobuf-c. V1's records are ChaCha20-Poly1305 inside OBDuck's bootstrap frame. |
 | ESP-MESH-Lite | ❌ Solves routing/tree topology you don't have. |
 | ESP-WIFI-MESH | ❌ Far too heavy. |
 | BLE | 🤔 Worth considering as a *second* path for a phone app later. Not needed for phase 1. |

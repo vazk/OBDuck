@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate wire-format vector classes 10 and 11, the V1 end-to-end envelopes (D-097).
+"""Generate wire-format vector classes 10 and 11, the V1 end-to-end envelopes (D-097, D-098).
 
     python3 tools/vectors/gen_envelopes_v1.py           write admin_envelope_v1.json and management_envelope_v1.json
     python3 tools/vectors/gen_envelopes_v1.py --check   compare with the committed files
@@ -240,13 +240,14 @@ STAGE_MEMBER_SCHEMA = [(1, "device_id", "bytes"), (2, "factory_mac", "bytes"), (
 ROSTER_REQUEST_SCHEMA = [(1, "challenge_id", "bytes"), (2, "boot_nonce", "bytes"), (3, "current_revision", "uint"),
                          (4, "next_revision", "uint"), (5, "transaction_id", "bytes"), (6, "expires_uptime_us", "uint")]
 ROSTER_RESULT_SCHEMA = [(1, "challenge_id", "bytes"), (2, "transaction_id", "bytes"), (3, "status", "enum"),
-                        (4, "detail_code", "uint"), (5, "project_revision", "uint"), (6, "pending_revision", "uint")]
+                        (4, "detail_code", "uint"), (5, "project_revision", "uint"), (6, "pending_revision", "uint"),
+                        (7, "already_applied", "bool")]
 INSTALL_PEER_SCHEMA = [(1, "hub_device_id", "bytes"), (2, "hub_mac", "bytes"), (3, "hub_logical_address", "uint"),
                        (4, "a_to_c_pair_root", "bytes")]
 MANAGEMENT_REQUEST_SCHEMA = [(1, "challenge_id", "bytes"), (2, "boot_nonce", "bytes"), (3, "current_revision", "uint"),
                              (4, "next_revision", "uint"), (5, "transaction_id", "bytes"), (6, "base_configuration_sha256", "bytes")]
 MANAGEMENT_RESULT_SCHEMA = [(1, "challenge_id", "bytes"), (2, "transaction_id", "bytes"), (3, "status", "enum"),
-                            (4, "detail_code", "uint"), (5, "project_revision", "uint")]
+                            (4, "detail_code", "uint"), (5, "project_revision", "uint"), (6, "already_applied", "bool")]
 COMMAND_RESULT_SCHEMA = [(1, "request_id", "uint"), (2, "status", "enum"), (3, "detail_code", "uint"), (4, "state_revision", "uint")]
 STATUS_REPORT_SCHEMA = [(1, "project_id", "bytes"), (2, "hub_device_id", "bytes"), (3, "project_revision", "uint"),
                         (4, "state_revision", "uint"), (5, "boot_nonce", "bytes"), (6, "can_mode", "enum"),
@@ -405,7 +406,7 @@ def oneof(fields, numbers):
 
 def plain(status, detail):
     return {"answer": "plain_command_result", "status": status, "detail": detail,
-            "result": {"request_id": 0, "status": STATUS[status], "state_revision": 0}}
+            "result": {"request_id": 0, "status": STATUS[status], "detail_code": p.detail_code(detail), "state_revision": 0}}
 
 
 class ChallengeTable:
@@ -463,6 +464,8 @@ class Target:
 
 def sealed_answer(kind, body, status=None, detail=None):
     answer = {"answer": "sealed", "kind": kind, "body": body.fields}
+    if status == "OK" and detail != "NONE":
+        p.die("every OK answer carries detail NONE (D-090 part 3, D-098)")
     if status is not None:
         answer["status"] = status
         answer["detail"] = detail
@@ -521,11 +524,12 @@ class Hub(Target):
             "uptime_us": now, "expires_uptime_us": now + CHALLENGE_LIFETIME_US})
         return sealed_answer(ROSTER_KINDS["ADMIN_CHALLENGE"], body)
 
-    def roster_result(self, challenge, transaction, status, detail):
+    def roster_result(self, challenge, transaction, status, detail, already_applied=False):
         body = scalar_message("obduck.admin.RosterResult", ROSTER_RESULT_SCHEMA, {
             "challenge_id": challenge, "transaction_id": transaction, "status": STATUS[status],
-            "detail_code": None, "project_revision": self.active_revision,
-            "pending_revision": self.pending["next_revision"] if self.pending else 0})
+            "detail_code": p.detail_code(detail), "project_revision": self.active_revision,
+            "pending_revision": self.pending["next_revision"] if self.pending else 0,
+            "already_applied": already_applied})
         return sealed_answer(ROSTER_KINDS["ROSTER_RESULT"], body, status, detail)
 
     def roster(self, body, now):
@@ -562,11 +566,12 @@ class Hub(Target):
         if op_number == 11:
             if self.pending and self.pending["transaction_id"] == transaction:
                 self.pending = None
-            return self.roster_result(challenge, transaction, "OK", "NONE")
+                return self.roster_result(challenge, transaction, "OK", "NONE")
+            return self.roster_result(challenge, transaction, "OK", "NONE", already_applied=True)
         if self.pending and self.pending["transaction_id"] == transaction:
             if self.pending["content"] == content:
                 self.pending["expires"] = expires
-                return self.roster_result(challenge, transaction, "OK", "NONE")
+                return self.roster_result(challenge, transaction, "OK", "NONE", already_applied=True)
             return self.roster_result(challenge, transaction, "INVALID_ARGUMENT", "TRANSACTION_CONFLICT")
         if op_number == 10:
             problem = self.stage_member_problem(op)
@@ -601,7 +606,8 @@ class Hub(Target):
                              "state_revision": self.state_revision, "boot_nonce": self.boot_nonce,
                              "streaming": self.streaming, "logging": self.logging,
                              "dictionary_sha256": DICTIONARY_SHA256, "uptime_us": self.uptime}
-        body = runtime_result({"request_id": request_id, "status": STATUS[status], "state_revision": state_revision}, report_values)
+        body = runtime_result({"request_id": request_id, "status": STATUS[status], "detail_code": p.detail_code(detail),
+                               "state_revision": state_revision}, report_values)
         return sealed_answer(RUNTIME_KINDS["RUNTIME_RESULT"], body, status, detail)
 
     def runtime(self, body, now):
@@ -689,10 +695,11 @@ class Gauge(Target):
             return sealed_answer(MANAGEMENT_KINDS["MANAGEMENT_CHALLENGE"], answer)
         return self.management(body, now)
 
-    def result(self, challenge, transaction, status, detail):
+    def result(self, challenge, transaction, status, detail, already_applied=False):
         body = scalar_message("obduck.admin.ManagementResult", MANAGEMENT_RESULT_SCHEMA, {
             "challenge_id": challenge, "transaction_id": transaction, "status": STATUS[status],
-            "detail_code": None, "project_revision": self.active_revision})
+            "detail_code": p.detail_code(detail), "project_revision": self.active_revision,
+            "already_applied": already_applied})
         return sealed_answer(MANAGEMENT_KINDS["MANAGEMENT_RESULT"], body, status, detail)
 
     def management(self, body, now):
@@ -715,7 +722,7 @@ class Gauge(Target):
         if now > expiry:
             return self.result(challenge, transaction, "WRONG_STATE", "CHALLENGE_EXPIRED")
         if self.applied_transaction == transaction and nxt == self.active_revision:
-            return self.result(challenge, transaction, "OK", "ALREADY_APPLIED")
+            return self.result(challenge, transaction, "OK", "NONE", already_applied=True)
         if current != self.active_revision:
             return self.result(challenge, transaction, "WRONG_STATE", "REVISION_CONFLICT")
         if nxt <= current:
@@ -808,13 +815,13 @@ def ask_challenge(scenario, label, at, tag, **kwargs):
 def roster_scenarios():
     out = []
 
-    s = Scenario("stage_member_and_its_replays", "A challenge, then StageMember: OK, pending revision 8. The identical envelope replayed: CHALLENGE_UNKNOWN, and nothing changes. A re-stage of the same transaction and content under a fresh challenge: OK with no change. The same transaction with other content: TRANSACTION_CONFLICT. After a Hub reboot the old envelope finds no challenge, and the pending record is gone.", Hub())
+    s = Scenario("stage_member_and_its_replays", "A challenge, then StageMember: OK, pending revision 8. The identical envelope replayed: CHALLENGE_UNKNOWN, and nothing changes. A re-stage of the same transaction and content under a fresh challenge: OK / NONE with already_applied, and no other change. The same transaction with other content: TRANSACTION_CONFLICT. After a Hub reboot the old envelope finds no challenge, and the pending record is gone.", Hub())
     s.boot(HUB_BOOT_1)
     c1 = challenge_of(ask_challenge(s, "challenge_1", 1_000_000, "r1-cr1"))
     _, first = stage(s, "stage_member", 2_000_000, "r1-st1", c1)
     s.send("stage_member_replayed", first, 2_500_000, note="B replays the exact bytes. The challenge was consumed.")
     c2 = challenge_of(ask_challenge(s, "challenge_2", 3_000_000, "r1-cr2"))
-    stage(s, "restage_identical", 4_000_000, "r1-st2", c2, note="Same transaction and content, new challenge, new expiry: OK, nothing else changes.")
+    stage(s, "restage_identical", 4_000_000, "r1-st2", c2, note="Same transaction and content, new challenge, new expiry: OK / NONE with already_applied, nothing else changes. This is how the Console settles a lost answer or a plain refusal (D-098).")
     c3 = challenge_of(ask_challenge(s, "challenge_3", 5_000_000, "r1-cr3"))
     stage(s, "same_transaction_other_content", 6_000_000, "r1-st3", c3, member=stage_member(address=0x22))
     s.boot(HUB_BOOT_2)
@@ -858,7 +865,7 @@ def roster_scenarios():
     s.send("valid_request_with_the_same_challenge", good, 1_600_000, built, note="Nothing above consumed the challenge.")
     out.append(s.document())
 
-    s = Scenario("transactions_and_content", "A second transaction replaces an unknown pending one (D-088). Conflicting members, invalid content, a malformed body and AbortTransaction.", Hub())
+    s = Scenario("transactions_and_content", "A second transaction replaces an unknown pending one (D-088). Conflicting members, invalid content, a malformed body, and AbortTransaction twice: the second finds nothing pending and is OK with already_applied.", Hub())
     s.boot(HUB_BOOT_1)
     c = challenge_of(ask_challenge(s, "challenge_1", 1_000_000, "r4-cr1"))
     stage(s, "stage_transaction_1", 1_100_000, "r4-st1", c)
@@ -882,6 +889,11 @@ def roster_scenarios():
     body = roster_request(c, HUB_BOOT_1, 7, 8, TRANSACTION_2, 308_000_000, "abort_transaction", empty("obduck.admin.AbortTransaction"))
     data, built = admin_request("roster", body, "r4-abort")
     s.send("abort_transaction_2", data, 8_100_000, built)
+    c = challenge_of(ask_challenge(s, "challenge_9", 9_000_000, "r4-cr9"))
+    body = roster_request(c, HUB_BOOT_1, 7, 8, TRANSACTION_2, 309_000_000, "abort_transaction", empty("obduck.admin.AbortTransaction"))
+    data, built = admin_request("roster", body, "r4-abort-again")
+    s.send("abort_transaction_2_again", data, 9_100_000, built,
+           note="Nothing of this transaction is pending: OK / NONE with already_applied (D-098).")
     out.append(s.document())
 
     s = Scenario("challenges_are_bounded", "At most four challenges are outstanding, and a fifth evicts the oldest. A issues at most four in any second and drops the rest.", Hub())
@@ -931,7 +943,7 @@ def runtime_scenarios():
     recorded = hub.cache.get((CONSOLE_ID, HUB_BOOT_1, 0x44444444))
     mismatch = hub.runtime_answer(0x44444444, "WRONG_STATE", "STATE_REVISION_MISMATCH")
     reference_recorded = {"answer": "sealed", "kind": RUNTIME_KINDS["RUNTIME_RESULT"], "status": "OK", "detail": "NONE",
-                          "body": {"result": {"request_id": 0x44444444, "status": 0, "state_revision": 5}}}
+                          "body": {"result": {"request_id": 0x44444444, "status": 0, "detail_code": 0, "state_revision": 5}}}
     if recorded is not None:
         p.die("the reference cache should have evicted the first command")
     s.send("stop_streaming_replayed_after_eviction", first, 2_000_000, one_of=[mismatch, reference_recorded],
@@ -973,7 +985,7 @@ def management_scenarios():
         data, built = mgmt_request("MANAGEMENT_REQUEST", body, tag, **kwargs)
         return s.send(label, data, at, built, note=note), data
 
-    s = Scenario("install_manager_peer", "A waiting Gauge issues a challenge, then accepts InstallManagerPeer: it writes its inactive slot, activates revision 4 and joins. The same envelope replayed: CHALLENGE_UNKNOWN. The same transaction under a fresh challenge: OK, ALREADY_APPLIED. After the Gauge reboots, the old envelope finds no challenge.", Gauge())
+    s = Scenario("install_manager_peer", "A waiting Gauge issues a challenge, then accepts InstallManagerPeer: it writes its inactive slot, activates revision 4 and joins. The same envelope replayed: CHALLENGE_UNKNOWN. The same transaction under a fresh challenge: OK / NONE with already_applied, which is how the Console settles a lost answer or a plain refusal (D-098). After the Gauge reboots, the old envelope finds no challenge.", Gauge())
     s.boot(GAUGE_BOOT_1)
     c = ask(s, "challenge", 1_000_000, "m1-cr1")
     _, first = install(s, "install_manager_peer", 2_000_000, "m1-in1", c)
@@ -1067,6 +1079,12 @@ def admin_exact():
               RUNTIME_KINDS["RUNTIME_RESULT"], HUB_ID,
               runtime_result({"request_id": 0x11111111, "status": 0, "state_revision": 5}, report),
               "GetStatus's answer: the CommandResult and the StatusReport."),
+        exact("roster_result_already_applied", "roster_h2c", ADMIN_KEYS["roster_h2c"], PURPOSE["ROSTER"], DIRECTION["TARGET_TO_CONSOLE"],
+              ROSTER_KINDS["ROSTER_RESULT"], HUB_ID,
+              scalar_message("obduck.admin.RosterResult", ROSTER_RESULT_SCHEMA, {
+                  "challenge_id": challenge_id("exact", 2), "transaction_id": TRANSACTION_1, "status": 0, "detail_code": 0,
+                  "project_revision": 7, "pending_revision": 8, "already_applied": True}),
+              "A re-stage of the staged transaction: OK, detail NONE omitted, already_applied (field 7) true (D-098)."),
     ]
 
 
@@ -1089,6 +1107,12 @@ def management_exact():
               scalar_message("obduck.admin.ManagementResult", MANAGEMENT_RESULT_SCHEMA, {
                   "challenge_id": challenge, "transaction_id": TRANSACTION_1, "status": 0, "detail_code": 0,
                   "project_revision": 4}), "OK at the new revision."),
+        exact("management_result_already_applied", "mgmt_d2c", MGMT_KEYS["mgmt_d2c"], PURPOSE["MANAGEMENT"], DIRECTION["TARGET_TO_CONSOLE"],
+              MANAGEMENT_KINDS["MANAGEMENT_RESULT"], GAUGE_ID,
+              scalar_message("obduck.admin.ManagementResult", MANAGEMENT_RESULT_SCHEMA, {
+                  "challenge_id": challenge_id("exact-mgmt", 2), "transaction_id": TRANSACTION_1, "status": 0, "detail_code": 0,
+                  "project_revision": 4, "already_applied": True}),
+              "The same transaction again: OK, detail NONE omitted, already_applied (field 6) true (D-098)."),
     ]
 
 
@@ -1099,7 +1123,8 @@ def keys_json(keys, inputs, labels):
 
 COMMON_RUN = {
     "envelopes": "Both ends: sealing body_hex with ChaCha20-Poly1305 under the named key, nonce_hex, and header_hex as the AAD gives ciphertext_hex and tag_hex, and header_hex || ciphertext || tag is envelope_hex. The Console encodes the console-to-target bodies byte for byte from `fields` and decodes the target-to-console ones; the firmware does the reverse. protoc_text reproduces body_hex with protoc --encode once schema/admin.proto exists.",
-    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names: the numbers are docs/17's registries. one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex.",
+    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names; constants.detail_codes gives each detail's number in docs/17's registry, and the answer's result or body carries that number as detail_code. Every OK answer carries detail NONE, and already_applied says when the request found its effect in place (D-098). one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex.",
+    "console_outcome": "How the Console reads an answer (D-098): a sealed answer is the outcome its status and detail name. A plain_command_result is unauthenticated, since B could forge it in place of a dropped sealed OK, so the Console reads it, like none, as an unknown outcome until a sealed answer settles it: a sealed GetStatus for a runtime command, or the same request resent under a fresh challenge for a roster or management request, which a target that applied it answers OK with already_applied.",
 }
 
 
@@ -1107,7 +1132,7 @@ def build():
     admin = {
         "spec": "OBDuck wire-format class 10: V1 administrator and runtime envelopes v1",
         "wire_format_class": 10,
-        "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § 3; D-097",
+        "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § 3; D-097, D-098",
         "generated_by": "tools/vectors/gen_envelopes_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key, header, ciphertext and tag with cryptography)",
         "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
         "how_to_run": COMMON_RUN,
@@ -1118,6 +1143,7 @@ def build():
             "challenge_lifetime_us": CHALLENGE_LIFETIME_US, "max_outstanding_challenges": MAX_OUTSTANDING_CHALLENGES,
             "challenges_per_second": CHALLENGES_PER_SECOND, "roster_expiry_max_us": ROSTER_EXPIRY_MAX_US,
             "runtime_deadline_max_us": RUNTIME_DEADLINE_MAX_US,
+            "status_codes": STATUS, "detail_codes": p.V1_DETAIL_CODES,
         },
         "kdf": keys_json(ADMIN_KEYS, {"project_admin_key_hex": PROJECT_ADMIN_KEY.hex(), "project_id_hex": PROJECT_ID.hex(), "hub_id_hex": HUB_ID.hex()}, {
             "salt": "OBDuck/project-admin/salt/v1",
@@ -1142,13 +1168,14 @@ def build():
     management = {
         "spec": "OBDuck wire-format class 11: V1 device-management envelope v1",
         "wire_format_class": 11,
-        "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § Initial project and \"A connected last\"; D-097",
+        "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § Initial project and \"A connected last\"; D-097, D-098",
         "generated_by": "tools/vectors/gen_envelopes_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key, header, ciphertext and tag with cryptography)",
         "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
         "how_to_run": COMMON_RUN,
         "constants": {"magic": MAGIC, "major": MAJOR, "minor": MINOR, "header_bytes": HEADER_BYTES, "tag_bytes": TAG_BYTES,
                       "max_body_bytes": MAX_BODY_BYTES, "purposes": PURPOSE, "directions": DIRECTION,
-                      "management_kinds": MANAGEMENT_KINDS, "challenge_lifetime_us": CHALLENGE_LIFETIME_US},
+                      "management_kinds": MANAGEMENT_KINDS, "challenge_lifetime_us": CHALLENGE_LIFETIME_US,
+                      "status_codes": STATUS, "detail_codes": p.V1_DETAIL_CODES},
         "kdf": keys_json(MGMT_KEYS, {"device_management_root_hex": DEVICE_MANAGEMENT_ROOT.hex(), "project_id_hex": PROJECT_ID.hex(), "device_id_hex": GAUGE_ID.hex()}, {
             "salt": "OBDuck/device-management/salt/v1",
             "mgmt_c2d": "OBDuck/device-management/console-to-device/v1",

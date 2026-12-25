@@ -1,12 +1,13 @@
 {
   "spec": "OBDuck wire-format class 11: V1 device-management envelope v1",
   "wire_format_class": 11,
-  "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § Initial project and \"A connected last\"; D-097",
+  "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § Initial project and \"A connected last\"; D-097, D-098",
   "generated_by": "tools/vectors/gen_envelopes_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key, header, ciphertext and tag with cryptography)",
   "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
   "how_to_run": {
     "envelopes": "Both ends: sealing body_hex with ChaCha20-Poly1305 under the named key, nonce_hex, and header_hex as the AAD gives ciphertext_hex and tag_hex, and header_hex || ciphertext || tag is envelope_hex. The Console encodes the console-to-target bodies byte for byte from `fields` and decodes the target-to-console ones; the firmware does the reverse. protoc_text reproduces body_hex with protoc --encode once schema/admin.proto exists.",
-    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names: the numbers are docs/17's registries. one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex."
+    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names; constants.detail_codes gives each detail's number in docs/17's registry, and the answer's result or body carries that number as detail_code. Every OK answer carries detail NONE, and already_applied says when the request found its effect in place (D-098). one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex.",
+    "console_outcome": "How the Console reads an answer (D-098): a sealed answer is the outcome its status and detail name. A plain_command_result is unauthenticated, since B could forge it in place of a dropped sealed OK, so the Console reads it, like none, as an unknown outcome until a sealed answer settles it: a sealed GetStatus for a runtime command, or the same request resent under a fresh challenge for a roster or management request, which a target that applied it answers OK with already_applied."
   },
   "constants": {
     "magic": 174,
@@ -30,7 +31,43 @@
       "MANAGEMENT_REQUEST": 3,
       "MANAGEMENT_RESULT": 4
     },
-    "challenge_lifetime_us": 60000000
+    "challenge_lifetime_us": 60000000,
+    "status_codes": {
+      "OK": 0,
+      "INVALID_ARGUMENT": 1,
+      "UNSUPPORTED": 2,
+      "WRONG_STATE": 3,
+      "PERMISSION_DENIED": 4,
+      "BUSY": 5,
+      "NOT_FOUND": 6,
+      "INTEGRITY_FAILED": 7,
+      "OUT_OF_SPACE": 8,
+      "REQUEST_ID_CONFLICT": 9,
+      "UNSUPPORTED_MAJOR": 10,
+      "INTERNAL_ERROR": 11
+    },
+    "detail_codes": {
+      "NONE": 0,
+      "MALFORMED_PAYLOAD": 6,
+      "WRONG_TARGET": 7,
+      "ROLLBACK_REVISION": 9,
+      "TRANSACTION_MISMATCH": 13,
+      "INVALID_IDENTIFIER": 21,
+      "UNKNOWN_MESSAGE_TYPE": 22,
+      "BUNDLE_CONTENT_INVALID": 23,
+      "ENVELOPE_AUTH_FAILED": 28,
+      "CHALLENGE_UNKNOWN": 29,
+      "CHALLENGE_EXPIRED": 30,
+      "DEADLINE_EXPIRED": 31,
+      "DEADLINE_TOO_FAR": 32,
+      "STATE_REVISION_MISMATCH": 33,
+      "REVISION_CONFLICT": 34,
+      "TRANSACTION_CONFLICT": 35,
+      "MEMBER_CONFLICT": 36,
+      "BASE_CONFIGURATION_MISMATCH": 37,
+      "ALREADY_APPLIED": 38,
+      "JOIN_PROOF_INVALID": 39
+    }
   },
   "kdf": {
     "inputs": {
@@ -174,12 +211,41 @@
       "tag_hex": "ce8dace411405b85d6510531cb8bc665",
       "envelope_hex": "ae0100030204260000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f8d281e22c4a0f843f47d7bd52b23952b814c4331cc51b956e51f029c5c9cde34670c526103813e2796bbc978d7ef8b7f5518ce8dace411405b85d6510531cb8bc665",
       "envelope_length": 106
+    },
+    {
+      "name": "management_result_already_applied",
+      "note": "The same transaction again: OK, detail NONE omitted, already_applied (field 6) true (D-098).",
+      "key": "mgmt_d2c",
+      "purpose": 3,
+      "direction": 2,
+      "kind": 4,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+      "nonce_hex": "c280851e0ad1e264d7d99c29",
+      "header_hex": "ae0100030204280000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fc280851e0ad1e264d7d99c29",
+      "body": {
+        "message": "obduck.admin.ManagementResult",
+        "fields": {
+          "challenge_id": "25d10606a606448c9edbbabb390ff3e3",
+          "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "status": 0,
+          "detail_code": 0,
+          "project_revision": 4,
+          "already_applied": true
+        },
+        "protoc_text": "challenge_id: \"%\\321\\006\\006\\246\\006D\\214\\236\\333\\272\\2739\\017\\363\\343\"\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nproject_revision: 4\nalready_applied: true",
+        "body_hex": "0a1025d10606a606448c9edbbabb390ff3e31210d0d1d2d3d4d5d6d7d8d9dadbdcdddedf28043001"
+      },
+      "ciphertext_hex": "9a5d2f9752aed912dcf7207531ef5284102cb6ff9522e214f22f53c59e2269469a378a1e70192a13",
+      "tag_hex": "e5c5f934d0a9a1a17bfb3388a64c1c52",
+      "envelope_hex": "ae0100030204280000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fc280851e0ad1e264d7d99c299a5d2f9752aed912dcf7207531ef5284102cb6ff9522e214f22f53c59e2269469a378a1e70192a13e5c5f934d0a9a1a17bfb3388a64c1c52",
+      "envelope_length": 108
     }
   ],
   "scenarios": [
     {
       "name": "install_manager_peer",
-      "description": "A waiting Gauge issues a challenge, then accepts InstallManagerPeer: it writes its inactive slot, activates revision 4 and joins. The same envelope replayed: CHALLENGE_UNKNOWN. The same transaction under a fresh challenge: OK, ALREADY_APPLIED. After the Gauge reboots, the old envelope finds no challenge.",
+      "description": "A waiting Gauge issues a challenge, then accepts InstallManagerPeer: it writes its inactive slot, activates revision 4 and joins. The same envelope replayed: CHALLENGE_UNKNOWN. The same transaction under a fresh challenge: OK / NONE with already_applied, which is how the Console settles a lost answer or a plain refusal (D-098). After the Gauge reboots, the old envelope finds no challenge.",
       "steps": [
         {
           "op": "boot",
@@ -253,7 +319,9 @@
               "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
-              "project_revision": 4
+              "detail_code": 0,
+              "project_revision": 4,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -275,7 +343,9 @@
               "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 4
+              "detail_code": 29,
+              "project_revision": 4,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -353,10 +423,12 @@
               "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
-              "project_revision": 4
+              "detail_code": 0,
+              "project_revision": 4,
+              "already_applied": true
             },
             "status": "OK",
-            "detail": "ALREADY_APPLIED"
+            "detail": "NONE"
           },
           "state_after": {
             "active_revision": 4,
@@ -379,7 +451,9 @@
               "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 4
+              "detail_code": 29,
+              "project_revision": 4,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -467,6 +541,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -511,6 +586,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -555,6 +631,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -601,6 +678,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -645,7 +723,9 @@
               "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 3
+              "detail_code": 34,
+              "project_revision": 3,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "REVISION_CONFLICT"
@@ -723,7 +803,9 @@
               "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 3
+              "detail_code": 9,
+              "project_revision": 3,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "ROLLBACK_REVISION"
@@ -801,7 +883,9 @@
               "challenge_id": "1bc73f9c8bbd976a673db99d6a494e72",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 3
+              "detail_code": 37,
+              "project_revision": 3,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "BASE_CONFIGURATION_MISMATCH"
@@ -879,7 +963,9 @@
               "challenge_id": "f29a56bc62bc26954fef8042bf3aa323",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 3
+              "detail_code": 0,
+              "project_revision": 3,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "NONE"
@@ -957,7 +1043,9 @@
               "challenge_id": "58ff7e04a6720293a0c05befc5390b40",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
-              "project_revision": 3
+              "detail_code": 30,
+              "project_revision": 3,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_EXPIRED"

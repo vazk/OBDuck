@@ -35,6 +35,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 from vectors import gen_bootstrap_v1, gen_envelopes_v1, gen_join_v1
 
 ESP_SRP_C = os.path.join(support.REPO_ROOT, "lib_firmware", "third_party", "esp_srp", "src", "esp_srp.c")
+DOCS_17 = os.path.join(support.REPO_ROOT, "docs", "17-mvp-usb-protocol.md")
+
+# D-097's twelve detail names, in the order it lists them; docs/17 numbers them 28 to 39 (D-098).
+D097_DETAILS = ["ENVELOPE_AUTH_FAILED", "CHALLENGE_UNKNOWN", "CHALLENGE_EXPIRED", "DEADLINE_EXPIRED",
+                "DEADLINE_TOO_FAR", "STATE_REVISION_MISMATCH", "REVISION_CONFLICT", "TRANSACTION_CONFLICT",
+                "MEMBER_CONFLICT", "BASE_CONFIGURATION_MISMATCH", "ALREADY_APPLIED", "JOIN_PROOF_INVALID"]
 
 
 def load(name):
@@ -398,6 +404,47 @@ def check_envelope_scenarios(test, scenarios, keys, fixture_keys, project_id, ta
                                  "{0}/{1}: accepted, so it must open".format(scenario["name"], step["step"]))
 
 
+def docs17_detail_registry():
+    """docs/17 § Refusal codes' numbered detail table, as {name: code}."""
+    with open(DOCS_17, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    start = text.index("### Refusal codes")
+    section = text[start:text.index("\n## ", start)]
+    rows = {}
+    for code, name in re.findall(r"^\| (\d+) \| `([A-Z_]+)` \|", section, re.MULTILINE):
+        if name in rows:
+            raise AssertionError("docs/17 lists {0} twice".format(name))
+        rows[name] = int(code)
+    return rows
+
+
+def answers_of(step):
+    expect = step.get("expect") or {}
+    return expect["one_of"] if "one_of" in expect else [expect]
+
+
+def check_answer_codes(test, doc, scenarios):
+    """Every answer's numbers are the registry's, every OK is NONE, and ALREADY_APPLIED is never sent (D-098)."""
+    statuses = doc["constants"]["status_codes"]
+    details = doc["constants"]["detail_codes"]
+    for scenario in scenarios:
+        for step in scenario["steps"]:
+            for answer in answers_of(step):
+                if "status" not in answer:
+                    continue
+                where = "{0}/{1}".format(scenario["name"], step.get("step"))
+                status, detail = answer["status"], answer["detail"]
+                test.assertNotEqual(detail, "ALREADY_APPLIED", where + ": ALREADY_APPLIED is never sent")
+                if status == "OK":
+                    test.assertEqual(detail, "NONE", where + ": every OK carries detail NONE")
+                carried = answer.get("result") or answer.get("body", {}).get("result") or answer.get("body")
+                test.assertIsNotNone(carried, where)
+                test.assertEqual(carried.get("status"), statuses[status], where + ": status number")
+                test.assertEqual(carried.get("detail_code"), details[detail], where + ": detail_code number")
+                if answer.get("body", {}).get("already_applied"):
+                    test.assertEqual(status, "OK", where + ": already_applied on a refusal")
+
+
 def check_class10(test, doc):
     keys = check_kdf(test, doc["kdf"], "salt", "hub_id_hex", "project_admin_key_hex",
                      ["roster_c2h", "roster_h2c", "runtime_c2h", "runtime_h2c"])
@@ -405,6 +452,14 @@ def check_class10(test, doc):
     check_envelopes(test, doc, keys, fixture_keys)
     project_id, hub_id = h(doc["fixture"]["project_id_hex"]), h(doc["fixture"]["hub_id_hex"])
     check_envelope_scenarios(test, doc["roster_scenarios"] + doc["runtime_scenarios"], keys, fixture_keys, project_id, hub_id)
+    check_answer_codes(test, doc, doc["roster_scenarios"] + doc["runtime_scenarios"])
+    steps = {step.get("step"): step for scenario in doc["roster_scenarios"] for step in scenario["steps"]}
+    exact = {entry["name"]: h(entry["body"]["body_hex"]) for entry in doc["envelopes"]}
+    test.assertEqual(exact["roster_result_already_applied"][-2:], b"\x38\x01", "already_applied is RosterResult field 7")
+    test.assertNotIn(4, pb_fields(exact["roster_result_already_applied"]), "an OK carries detail NONE, omitted")
+    for name in ("restage_identical", "abort_transaction_2_again"):
+        test.assertTrue(steps[name]["expect"]["body"]["already_applied"], name)
+    test.assertFalse(steps["abort_transaction_2"]["expect"]["body"]["already_applied"])
 
 
 def check_class11(test, doc):
@@ -417,6 +472,16 @@ def check_class11(test, doc):
     check_envelopes(test, doc, keys, {})
     check_envelope_scenarios(test, doc["scenarios"], keys, {"mgmt_c2d_of_another_device": other_key},
                              h(fixture["project_id_hex"]), h(fixture["gauge_id_hex"]))
+    check_answer_codes(test, doc, doc["scenarios"])
+    again = [step for scenario in doc["scenarios"] for step in scenario["steps"] if step.get("step") == "same_transaction_again"]
+    test.assertEqual(len(again), 1)
+    expect = again[0]["expect"]
+    test.assertEqual((expect["status"], expect["detail"]), ("OK", "NONE"))
+    test.assertEqual(expect["body"]["detail_code"], 0)
+    test.assertTrue(expect["body"]["already_applied"])
+    exact = {entry["name"]: h(entry["body"]["body_hex"]) for entry in doc["envelopes"]}
+    test.assertEqual(exact["management_result_already_applied"][-2:], b"\x30\x01", "already_applied is ManagementResult field 6")
+    test.assertNotIn(4, pb_fields(exact["management_result_already_applied"]), "an OK carries detail NONE, omitted")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -490,6 +555,8 @@ def check_class16(test, doc):
             elif answer.get("detail") == "JOIN_PROOF_INVALID":
                 test.assertFalse(good_tag, "{0}/{1}: refused, but its tag verifies".format(scenario["name"], step["step"]))
 
+    check_answer_codes(test, doc, doc["scenarios"])
+
     prover = doc["prover"]
     test.assertEqual(h(prover["proof_sent"]), bodies["join_proof_to_a"])
     for case in prover["cases"]:
@@ -531,6 +598,23 @@ def flip(hex_text):
     return hex_text[:-1] + ("0" if hex_text[-1] != "0" else "1")
 
 
+def answer_named(doc, step_name):
+    for scenario in doc["scenarios"]:
+        for step in scenario["steps"]:
+            if step.get("step") == step_name:
+                return step["expect"]
+    raise KeyError(step_name)
+
+
+# A second edit per envelope and join corpus, aimed at the answer-code checks (D-098).
+CODE_EDITS = {
+    "management_envelope_v1.json": lambda doc: answer_named(doc, "same_transaction_again").__setitem__("detail", "ALREADY_APPLIED"),
+    "admin_envelope_v1.json": lambda doc: doc["roster_scenarios"][0]["steps"][2]["expect"]["body"].__setitem__("detail_code", 29),
+    "join_proof_v1.json": lambda doc: [answer for scenario in doc["scenarios"] for step in scenario["steps"]
+                                       for answer in [step.get("expect", {})] if "result" in answer][0]["result"].__setitem__("detail_code", 0),
+}
+
+
 class GeneratorsStillMakeTheCommittedFiles(unittest.TestCase):
     def test_bootstrap_generator(self):
         self.assertEqual(gen_bootstrap_v1.main(["--check"]), 0)
@@ -564,6 +648,40 @@ class TheChecksCanFail(unittest.TestCase):
                 INJECTED_EDITS[name](doc)
                 with self.assertRaises(AssertionError):
                     check(self, doc)
+
+    def test_each_answer_code_check_fails_on_an_injected_edit(self):
+        for name, check in CORPORA:
+            if name not in CODE_EDITS:
+                continue
+            with self.subTest(corpus=name):
+                doc = copy.deepcopy(load(name))
+                CODE_EDITS[name](doc)
+                with self.assertRaises(AssertionError):
+                    check(self, doc)
+
+
+class TheDetailRegistryIsOne(unittest.TestCase):
+    """docs/17's numbered table, usb_authority_v1.json and the V1 vectors agree (D-090, D-097, D-098)."""
+
+    def setUp(self):
+        self.table = docs17_detail_registry()
+
+    def test_the_table_is_numbered_from_0_without_gaps(self):
+        self.assertEqual(sorted(self.table.values()), list(range(len(self.table))))
+        self.assertGreaterEqual(len(self.table), 40)
+
+    def test_d097s_names_are_codes_28_to_39_in_its_order(self):
+        by_code = {code: name for name, code in self.table.items()}
+        self.assertEqual([by_code[code] for code in range(28, 40)], D097_DETAILS)
+
+    def test_usb_authority_agrees_with_the_table(self):
+        for name, code in load("usb_authority_v1.json")["detail_codes"].items():
+            self.assertEqual(self.table.get(name), code, name)
+
+    def test_each_v1_corpus_agrees_with_the_table(self):
+        for name in ("admin_envelope_v1.json", "management_envelope_v1.json", "join_proof_v1.json"):
+            for detail, code in load(name)["constants"]["detail_codes"].items():
+                self.assertEqual(self.table.get(detail), code, "{0}: {1}".format(name, detail))
 
 
 if __name__ == "__main__":

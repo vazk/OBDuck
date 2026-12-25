@@ -1,12 +1,13 @@
 {
   "spec": "OBDuck wire-format class 10: V1 administrator and runtime envelopes v1",
   "wire_format_class": 10,
-  "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § 3; D-097",
+  "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § 3; D-097, D-098",
   "generated_by": "tools/vectors/gen_envelopes_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key, header, ciphertext and tag with cryptography)",
   "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
   "how_to_run": {
     "envelopes": "Both ends: sealing body_hex with ChaCha20-Poly1305 under the named key, nonce_hex, and header_hex as the AAD gives ciphertext_hex and tag_hex, and header_hex || ciphertext || tag is envelope_hex. The Console encodes the console-to-target bodies byte for byte from `fields` and decodes the target-to-console ones; the firmware does the reverse. protoc_text reproduces body_hex with protoc --encode once schema/admin.proto exists.",
-    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names: the numbers are docs/17's registries. one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex."
+    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names; constants.detail_codes gives each detail's number in docs/17's registry, and the answer's result or body carries that number as detail_code. Every OK answer carries detail NONE, and already_applied says when the request found its effect in place (D-098). one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex.",
+    "console_outcome": "How the Console reads an answer (D-098): a sealed answer is the outcome its status and detail name. A plain_command_result is unauthenticated, since B could forge it in place of a dropped sealed OK, so the Console reads it, like none, as an unknown outcome until a sealed answer settles it: a sealed GetStatus for a runtime command, or the same request resent under a fresh challenge for a roster or management request, which a target that applied it answers OK with already_applied."
   },
   "constants": {
     "magic": 174,
@@ -38,7 +39,43 @@
     "max_outstanding_challenges": 4,
     "challenges_per_second": 4,
     "roster_expiry_max_us": 600000000,
-    "runtime_deadline_max_us": 30000000
+    "runtime_deadline_max_us": 30000000,
+    "status_codes": {
+      "OK": 0,
+      "INVALID_ARGUMENT": 1,
+      "UNSUPPORTED": 2,
+      "WRONG_STATE": 3,
+      "PERMISSION_DENIED": 4,
+      "BUSY": 5,
+      "NOT_FOUND": 6,
+      "INTEGRITY_FAILED": 7,
+      "OUT_OF_SPACE": 8,
+      "REQUEST_ID_CONFLICT": 9,
+      "UNSUPPORTED_MAJOR": 10,
+      "INTERNAL_ERROR": 11
+    },
+    "detail_codes": {
+      "NONE": 0,
+      "MALFORMED_PAYLOAD": 6,
+      "WRONG_TARGET": 7,
+      "ROLLBACK_REVISION": 9,
+      "TRANSACTION_MISMATCH": 13,
+      "INVALID_IDENTIFIER": 21,
+      "UNKNOWN_MESSAGE_TYPE": 22,
+      "BUNDLE_CONTENT_INVALID": 23,
+      "ENVELOPE_AUTH_FAILED": 28,
+      "CHALLENGE_UNKNOWN": 29,
+      "CHALLENGE_EXPIRED": 30,
+      "DEADLINE_EXPIRED": 31,
+      "DEADLINE_TOO_FAR": 32,
+      "STATE_REVISION_MISMATCH": 33,
+      "REVISION_CONFLICT": 34,
+      "TRANSACTION_CONFLICT": 35,
+      "MEMBER_CONFLICT": 36,
+      "BASE_CONFIGURATION_MISMATCH": 37,
+      "ALREADY_APPLIED": 38,
+      "JOIN_PROOF_INVALID": 39
+    }
   },
   "kdf": {
     "inputs": {
@@ -272,12 +309,42 @@
       "tag_hex": "9996e10dca407e85b6e404dbb4038fd0",
       "envelope_hex": "ae01000202026d0000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfee4f2ff148535b2b7fa824e584785d9d9f666767a96b4b4613f4684651255d917b34ff9f49c1a3055a036d7efe2333d4663846958a07e9384da4186c6784059b06ff1cb6c0365508ce7ba5ef5f35576494259b17e0972831833de9d3778925e42538561c1e02cea17981199818c9266e5808edd666a60ed24269996e10dca407e85b6e404dbb4038fd0",
       "envelope_length": 177
+    },
+    {
+      "name": "roster_result_already_applied",
+      "note": "A re-stage of the staged transaction: OK, detail NONE omitted, already_applied (field 7) true (D-098).",
+      "key": "roster_h2c",
+      "purpose": 1,
+      "direction": 2,
+      "kind": 4,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "102132435465768798a9babcbddcedfe",
+      "nonce_hex": "d9edc6e2be017159e93879c2",
+      "header_hex": "ae01000102042a0000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfed9edc6e2be017159e93879c2",
+      "body": {
+        "message": "obduck.admin.RosterResult",
+        "fields": {
+          "challenge_id": "50baa790972fb855324315e4237400fa",
+          "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "status": 0,
+          "detail_code": 0,
+          "project_revision": 7,
+          "pending_revision": 8,
+          "already_applied": true
+        },
+        "protoc_text": "challenge_id: \"P\\272\\247\\220\\227/\\270U2C\\025\\344#t\\000\\372\"\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nproject_revision: 7\npending_revision: 8\nalready_applied: true",
+        "body_hex": "0a1050baa790972fb855324315e4237400fa1210d0d1d2d3d4d5d6d7d8d9dadbdcdddedf280730083801"
+      },
+      "ciphertext_hex": "b0c7dfa1c1f6c720e8fc337e7df018b1159db665c5f43c58bf14b5434e695c469d459489a3483ac77b5a",
+      "tag_hex": "b7e769e3ad135f5b7e9162730598cd0f",
+      "envelope_hex": "ae01000102042a0000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfed9edc6e2be017159e93879c2b0c7dfa1c1f6c720e8fc337e7df018b1159db665c5f43c58bf14b5434e695c469d459489a3483ac77b5ab7e769e3ad135f5b7e9162730598cd0f",
+      "envelope_length": 110
     }
   ],
   "roster_scenarios": [
     {
       "name": "stage_member_and_its_replays",
-      "description": "A challenge, then StageMember: OK, pending revision 8. The identical envelope replayed: CHALLENGE_UNKNOWN, and nothing changes. A re-stage of the same transaction and content under a fresh challenge: OK with no change. The same transaction with other content: TRANSACTION_CONFLICT. After a Hub reboot the old envelope finds no challenge, and the pending record is gone.",
+      "description": "A challenge, then StageMember: OK, pending revision 8. The identical envelope replayed: CHALLENGE_UNKNOWN, and nothing changes. A re-stage of the same transaction and content under a fresh challenge: OK / NONE with already_applied, and no other change. The same transaction with other content: TRANSACTION_CONFLICT. After a Hub reboot the old envelope finds no challenge, and the pending record is gone.",
       "steps": [
         {
           "op": "boot",
@@ -355,8 +422,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -383,8 +452,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 29,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -475,8 +546,10 @@
               "challenge_id": "83d4147d848d3ec936754948d67fb150",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": true
             },
             "status": "OK",
             "detail": "NONE"
@@ -490,7 +563,7 @@
             "streaming": true,
             "state_revision": 4
           },
-          "note": "Same transaction and content, new challenge, new expiry: OK, nothing else changes."
+          "note": "Same transaction and content, new challenge, new expiry: OK / NONE with already_applied, nothing else changes. This is how the Console settles a lost answer or a plain refusal (D-098)."
         },
         {
           "op": "request",
@@ -567,8 +640,10 @@
               "challenge_id": "21a3e593ef39b0189f17f17216a86597",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 35,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "TRANSACTION_CONFLICT"
@@ -599,8 +674,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 29,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -695,8 +772,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 30,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_EXPIRED"
@@ -720,8 +799,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 29,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -805,8 +886,10 @@
               "challenge_id": "83d4147d848d3ec936754948d67fb150",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "NONE"
@@ -890,8 +973,10 @@
               "challenge_id": "21a3e593ef39b0189f17f17216a86597",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 34,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "REVISION_CONFLICT"
@@ -915,8 +1000,10 @@
               "challenge_id": "21a3e593ef39b0189f17f17216a86597",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 29,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -1000,8 +1087,10 @@
               "challenge_id": "28ede589fa78f50159cae165bce8a72d",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 9,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "ROLLBACK_REVISION"
@@ -1085,8 +1174,10 @@
               "challenge_id": "bac4a161b38865e74bd0c8b240f5eb4a",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 32,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "DEADLINE_TOO_FAR"
@@ -1180,6 +1271,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -1228,6 +1320,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -1278,6 +1371,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -1328,6 +1422,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -1378,6 +1473,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -1426,6 +1522,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -1474,6 +1571,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 7,
               "state_revision": 0
             }
           },
@@ -1522,6 +1620,7 @@
             "result": {
               "request_id": 0,
               "status": 1,
+              "detail_code": 6,
               "state_revision": 0
             }
           },
@@ -1571,6 +1670,7 @@
             "result": {
               "request_id": 0,
               "status": 2,
+              "detail_code": 22,
               "state_revision": 0
             }
           },
@@ -1619,6 +1719,7 @@
             "result": {
               "request_id": 0,
               "status": 2,
+              "detail_code": 22,
               "state_revision": 0
             }
           },
@@ -1667,6 +1768,7 @@
             "result": {
               "request_id": 0,
               "status": 10,
+              "detail_code": 0,
               "state_revision": 0
             }
           },
@@ -1715,8 +1817,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -1736,7 +1840,7 @@
     },
     {
       "name": "transactions_and_content",
-      "description": "A second transaction replaces an unknown pending one (D-088). Conflicting members, invalid content, a malformed body and AbortTransaction.",
+      "description": "A second transaction replaces an unknown pending one (D-088). Conflicting members, invalid content, a malformed body, and AbortTransaction twice: the second finds nothing pending and is OK with already_applied.",
       "steps": [
         {
           "op": "boot",
@@ -1814,8 +1918,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -1905,8 +2011,10 @@
               "challenge_id": "83d4147d848d3ec936754948d67fb150",
               "transaction_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -1996,8 +2104,10 @@
               "challenge_id": "21a3e593ef39b0189f17f17216a86597",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 36,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "MEMBER_CONFLICT"
@@ -2087,8 +2197,10 @@
               "challenge_id": "28ede589fa78f50159cae165bce8a72d",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 36,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "MEMBER_CONFLICT"
@@ -2178,8 +2290,10 @@
               "challenge_id": "bac4a161b38865e74bd0c8b240f5eb4a",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 23,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "BUNDLE_CONTENT_INVALID"
@@ -2269,8 +2383,10 @@
               "challenge_id": "a405c51286dfef415e46821b5f4ecd59",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 23,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "BUNDLE_CONTENT_INVALID"
@@ -2360,8 +2476,10 @@
               "challenge_id": "b7a8e4260d453b3c654f48679aac3fa4",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 1,
+              "detail_code": 23,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "BUNDLE_CONTENT_INVALID"
@@ -2401,8 +2519,10 @@
               "challenge_id": "",
               "transaction_id": "",
               "status": 1,
+              "detail_code": 6,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "INVALID_ARGUMENT",
             "detail": "MALFORMED_PAYLOAD"
@@ -2486,8 +2606,10 @@
               "challenge_id": "c1255d9dc6ed1d33c625a8d902b5216b",
               "transaction_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -2498,6 +2620,87 @@
             "streaming": true,
             "state_revision": 4
           }
+        },
+        {
+          "op": "request",
+          "step": "challenge_9",
+          "uptime_us": 9000000,
+          "envelope_hex": "ae0100010101000000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe1ef97609e8590ef73aca80c17ead7742b6fb0b229e84f69ece8ec50d",
+          "sealed_with": "roster_c2h",
+          "purpose": 1,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "1ef97609e8590ef73aca80c1",
+          "body": {
+            "message": "obduck.admin.AdminChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "a8dd24b9017db473fd2aa688f5970f37",
+              "boot_nonce": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+              "project_revision": 7,
+              "uptime_us": 9000000,
+              "expires_uptime_us": 69000000
+            }
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "step": "abort_transaction_2_again",
+          "uptime_us": 9100000,
+          "envelope_hex": "ae0100010103420000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe5b065d12de4f8f9685e6c9eeefa080fcb00449c033ceabb3c5aee7c78332ade3c7b0c7f88049dcbe589f44d4cd6430c1090794c31d77ff3e641cd2ba53e9d048bfd42814252088936bdb44215c3093058c0171f1c239a5ffdcd3275a6f33",
+          "sealed_with": "roster_c2h",
+          "purpose": 1,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "5b065d12de4f8f9685e6c9ee",
+          "body": {
+            "message": "obduck.admin.RosterRequest",
+            "fields": {
+              "challenge_id": "a8dd24b9017db473fd2aa688f5970f37",
+              "boot_nonce": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+              "current_revision": 7,
+              "next_revision": 8,
+              "transaction_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+              "expires_uptime_us": 309000000,
+              "abort_transaction": {}
+            },
+            "protoc_text": "challenge_id: \"\\250\\335$\\271\\001}\\264s\\375*\\246\\210\\365\\227\\0177\"\nboot_nonce: \"\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\"\ncurrent_revision: 7\nnext_revision: 8\ntransaction_id: \"\\340\\341\\342\\343\\344\\345\\346\\347\\350\\351\\352\\353\\354\\355\\356\\357\"\nexpires_uptime_us: 309000000\nabort_transaction {}",
+            "body_hex": "0a10a8dd24b9017db473fd2aa688f5970f371210b0b1b2b3b4b5b6b7b8b9babbbcbdbebf180720082a10e0e1e2e3e4e5e6e7e8e9eaebecedeeef30c0eeab93015a00"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "a8dd24b9017db473fd2aa688f5970f37",
+              "transaction_id": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+              "status": 0,
+              "detail_code": 0,
+              "project_revision": 7,
+              "pending_revision": 0,
+              "already_applied": true
+            },
+            "status": "OK",
+            "detail": "NONE"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          },
+          "note": "Nothing of this transaction is pending: OK / NONE with already_applied (D-098)."
         }
       ]
     },
@@ -2717,8 +2920,10 @@
               "challenge_id": "d8c784c4f3a5f269fd3f79e8dbf65c7b",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 3,
+              "detail_code": 29,
               "project_revision": 7,
-              "pending_revision": 0
+              "pending_revision": 0,
+              "already_applied": false
             },
             "status": "WRONG_STATE",
             "detail": "CHALLENGE_UNKNOWN"
@@ -2768,8 +2973,10 @@
               "challenge_id": "bac4a161b38865e74bd0c8b240f5eb4a",
               "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
               "status": 0,
+              "detail_code": 0,
               "project_revision": 7,
-              "pending_revision": 8
+              "pending_revision": 8,
+              "already_applied": false
             },
             "status": "OK",
             "detail": "NONE"
@@ -3007,6 +3214,7 @@
               "result": {
                 "request_id": 286331153,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 4
               },
               "status": {
@@ -3066,6 +3274,7 @@
               "result": {
                 "request_id": 572662306,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -3091,6 +3300,7 @@
               "result": {
                 "request_id": 572662306,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -3139,6 +3349,7 @@
               "result": {
                 "request_id": 572662306,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -3164,6 +3375,7 @@
               "result": {
                 "request_id": 572662306,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -3190,6 +3402,7 @@
               "result": {
                 "request_id": 572662306,
                 "status": 3,
+                "detail_code": 31,
                 "state_revision": 0
               }
             },
@@ -3238,6 +3451,7 @@
               "result": {
                 "request_id": 858993459,
                 "status": 1,
+                "detail_code": 32,
                 "state_revision": 0
               }
             },
@@ -3286,6 +3500,7 @@
               "result": {
                 "request_id": 858993460,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3344,6 +3559,7 @@
               "result": {
                 "request_id": 1145324612,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -3392,6 +3608,7 @@
               "result": {
                 "request_id": 1431655765,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3440,6 +3657,7 @@
               "result": {
                 "request_id": 1717960704,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3488,6 +3706,7 @@
               "result": {
                 "request_id": 1717960705,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3536,6 +3755,7 @@
               "result": {
                 "request_id": 1717960706,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3584,6 +3804,7 @@
               "result": {
                 "request_id": 1717960707,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3632,6 +3853,7 @@
               "result": {
                 "request_id": 1717960708,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3680,6 +3902,7 @@
               "result": {
                 "request_id": 1717960709,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3728,6 +3951,7 @@
               "result": {
                 "request_id": 1717960710,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3776,6 +4000,7 @@
               "result": {
                 "request_id": 1717960711,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3824,6 +4049,7 @@
               "result": {
                 "request_id": 1717960712,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3872,6 +4098,7 @@
               "result": {
                 "request_id": 1717960713,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3920,6 +4147,7 @@
               "result": {
                 "request_id": 1717960714,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -3968,6 +4196,7 @@
               "result": {
                 "request_id": 1717960715,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -4016,6 +4245,7 @@
               "result": {
                 "request_id": 1717960716,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -4064,6 +4294,7 @@
               "result": {
                 "request_id": 1717960717,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -4112,6 +4343,7 @@
               "result": {
                 "request_id": 1717960718,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -4160,6 +4392,7 @@
               "result": {
                 "request_id": 1717960719,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 6
               }
             },
@@ -4187,6 +4420,7 @@
                   "result": {
                     "request_id": 1145324612,
                     "status": 3,
+                    "detail_code": 33,
                     "state_revision": 0
                   }
                 },
@@ -4202,6 +4436,7 @@
                   "result": {
                     "request_id": 1145324612,
                     "status": 0,
+                    "detail_code": 0,
                     "state_revision": 5
                   }
                 }
@@ -4261,6 +4496,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -4306,6 +4542,7 @@
             "result": {
               "request_id": 0,
               "status": 4,
+              "detail_code": 28,
               "state_revision": 0
             }
           },
@@ -4351,6 +4588,7 @@
               "result": {
                 "request_id": 2004318072,
                 "status": 4,
+                "detail_code": 21,
                 "state_revision": 0
               }
             },
@@ -4396,6 +4634,7 @@
               "result": {
                 "request_id": 2004318073,
                 "status": 2,
+                "detail_code": 22,
                 "state_revision": 0
               }
             },
@@ -4444,6 +4683,7 @@
               "result": {
                 "request_id": 0,
                 "status": 1,
+                "detail_code": 6,
                 "state_revision": 0
               }
             },
@@ -4492,6 +4732,7 @@
               "result": {
                 "request_id": 2004318074,
                 "status": 3,
+                "detail_code": 0,
                 "state_revision": 0
               }
             },
@@ -4540,6 +4781,7 @@
               "result": {
                 "request_id": 2004318075,
                 "status": 3,
+                "detail_code": 0,
                 "state_revision": 0
               }
             },
@@ -4588,6 +4830,7 @@
               "result": {
                 "request_id": 2004318071,
                 "status": 0,
+                "detail_code": 0,
                 "state_revision": 5
               }
             },
@@ -4617,6 +4860,7 @@
               "result": {
                 "request_id": 2004318071,
                 "status": 3,
+                "detail_code": 0,
                 "state_revision": 0
               }
             },

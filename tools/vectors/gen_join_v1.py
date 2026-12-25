@@ -95,7 +95,7 @@ def peer_confirmed(key, transaction=TRANSACTION_1, revision=JOIN_REVISION, boot_
 
 def refusal(status, detail):
     return {"answer": "command_result", "status": status, "detail": detail,
-            "result": {"request_id": 0, "status": STATUS[status], "state_revision": 0}}
+            "result": {"request_id": 0, "status": STATUS[status], "detail_code": p.detail_code(detail), "state_revision": 0}}
 
 
 class Verifier:
@@ -297,16 +297,17 @@ def build():
     document = {
         "spec": "OBDuck wire-format class 16: V1 join proof v1",
         "wire_format_class": 16,
-        "source": "docs/14-wire-format.md § V1 join proof — frozen; docs/16-v1-wireless-provisioning.md § 5; D-044, D-097",
+        "source": "docs/14-wire-format.md § V1 join proof — frozen; docs/16-v1-wireless-provisioning.md § 5; D-044, D-097, D-098",
         "generated_by": "tools/vectors/gen_join_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key with cryptography and every tag with hmac)",
         "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
         "how_to_run": {
             "keys": "Join-proof keys from the frozen pair-root KDF (class 7): join_proof(prover, verifier) of the edge's root.",
             "bodies": "The JOIN body is the whole CtlEnvelope.body of message type 10, JOIN, critical, on the pairwise ctl session between C and the verifier. tag = HMAC-SHA256(key, ASCII(\"OBDuck/join/v1\") || 0x00 || unsigned).",
-            "scenarios": "Hub and Bridge firmware run the verifier from `initial`: each proof step delivers body_hex as if from the authenticated pairwise peer named, and the verifier answers with exactly body_hex of the expected JOIN_ACCEPTED or PEER_CONFIRMED, or with a CommandResult (CtlMessageType 4) of the status and detail named (numbers from docs/17's registries). state_after is compared after each step.",
+            "scenarios": "Hub and Bridge firmware run the verifier from `initial`: each proof step delivers body_hex as if from the authenticated pairwise peer named, and the verifier answers with exactly body_hex of the expected JOIN_ACCEPTED or PEER_CONFIRMED, or with a CommandResult (CtlMessageType 4) of the status and detail named; its result carries their numbers, from constants.status_codes and constants.detail_codes (docs/17's registries). state_after is compared after each step.",
             "prover": "Gauge firmware: having sent proof_sent, C gives each answer the verdict shown: accept, ignore (and keep proving), or out_of_sync.",
         },
-        "constants": {"kinds": KINDS, "version": VERSION, "lengths": LENGTHS, "tag_bytes": TAG_BYTES, "tag_label_ascii": TAG_LABEL},
+        "constants": {"kinds": KINDS, "version": VERSION, "lengths": LENGTHS, "tag_bytes": TAG_BYTES, "tag_label_ascii": TAG_LABEL,
+                      "status_codes": STATUS, "detail_codes": p.V1_DETAIL_CODES},
         "fixture": {
             "project_id_hex": PROJECT_ID.hex(), "hub_id_hex": HUB_ID.hex(), "gauge_id_hex": GAUGE_ID.hex(), "bridge_id_hex": BRIDGE_ID.hex(),
             "a_to_c_root_hex": A_TO_C_ROOT.hex(), "b_to_c_root_hex": B_TO_C_ROOT.hex(),

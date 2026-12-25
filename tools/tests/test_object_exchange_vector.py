@@ -404,7 +404,8 @@ class ObjectExchangeVectorTests(unittest.TestCase):
         for name, value in APPENDED_DETAILS.items():
             if name in self.details:
                 self.assertEqual(self.details[name], value, name)
-        known = [value for name, value in self.details.items() if name not in APPENDED_DETAILS]
+        # Codes 28 to 39 are V1's (D-097, D-098), appended after these.
+        known = [value for name, value in self.details.items() if name not in APPENDED_DETAILS and value < 28]
         self.assertEqual(max(known), 24)
 
     def test_every_bundle_recomputes(self):

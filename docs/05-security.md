@@ -84,8 +84,16 @@ ceremony in [`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md):
 5. Electron stages pending records on A and B, commits C atomically, and A activates the
    member only after C proves possession of its A-to-C key.
 
-The implementation spike first evaluates ESP-IDF `protocomm_security2` (SRP6a + AES-GCM)
-over a custom ESP-NOW transport. Do not substitute a custom PIN/HMAC or PIN/ECDH exchange:
+The PAKE is SRP6a from ESP-IDF's `esp_srp.c` (RFC 5054's 3072-bit group, SHA-512), vendored
+unmodified and compiled on the host and the device, inside OBDuck's bootstrap frame. A
+transcript-bound HKDF key schedule derives two directional keys, and records use
+ChaCha20-Poly1305 with an explicit nonce. Protocomm's `security2` session is not used: it
+keeps one implicit AES-GCM counter for both directions, and one lost response ends the
+session (D-096). C computes its own salt and verifier rather than call
+`esp_srp_gen_salt_verifier()`, which sometimes returns a short salt, and `esp_srp.c`'s debug
+logging, which prints the code and key material, is compiled out. The frame and its vectors
+are in [`14-wire-format.md`](14-wire-format.md) § *V1 provisioning bootstrap — frozen*.
+Do not substitute a custom PIN/HMAC or PIN/ECDH exchange:
 a PAKE is specifically required to prevent a captured transcript from becoming an offline
 code oracle.
 

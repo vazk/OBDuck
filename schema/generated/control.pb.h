@@ -20,7 +20,9 @@ typedef enum _obduck_ctl_CtlMessageType {
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_STATUS_REPORT = 5,
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_LOG_STATUS = 6,
     obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_REQUEST = 7,
-    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE = 8,
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_E2E_ENVELOPE = 9, /* V1: an end-to-end envelope B relays; critical (D-097) */
+    obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_JOIN = 10 /* V1: a join-proof body; critical (D-097) */
 } obduck_ctl_CtlMessageType;
 
 /* The stable top-level status codes from docs/17-mvp-usb-protocol.md. The same
@@ -179,7 +181,12 @@ typedef PB_BYTES_ARRAY_T(16) obduck_ctl_CommandRequest_boot_nonce_t;
  no oneof member set rejects it: an unknown command number arriving from a
  newer sender must fail closed, never be treated as "nothing to do". */
 typedef struct _obduck_ctl_CommandRequest {
-    obduck_ctl_CommandRequest_sender_id_t sender_id; /* 16 bytes, the provisioned manager identity */
+    /* 16 bytes. From the Console, its Console ID: random, made when the project
+ is created and kept in the project file (D-084). It names the sender in
+ the result cache's key. Over the MVP radio it must equal the
+ authenticated peer's device ID; inside a V1 envelope the key is the
+ authority, and it is not compared with the relaying peer (D-097). */
+    obduck_ctl_CommandRequest_sender_id_t sender_id;
     uint32_t request_id; /* nonzero */
     uint32_t project_revision;
     obduck_ctl_CommandRequest_boot_nonce_t boot_nonce; /* 16 bytes */
@@ -273,8 +280,8 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _obduck_ctl_CtlMessageType_MIN obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_UNSPECIFIED
-#define _obduck_ctl_CtlMessageType_MAX obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE
-#define _obduck_ctl_CtlMessageType_ARRAYSIZE ((obduck_ctl_CtlMessageType)(obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_ECHO_RESPONSE+1))
+#define _obduck_ctl_CtlMessageType_MAX obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_JOIN
+#define _obduck_ctl_CtlMessageType_ARRAYSIZE ((obduck_ctl_CtlMessageType)(obduck_ctl_CtlMessageType_CTL_MESSAGE_TYPE_JOIN+1))
 
 #define _obduck_ctl_StatusCode_MIN obduck_ctl_StatusCode_STATUS_CODE_OK
 #define _obduck_ctl_StatusCode_MAX obduck_ctl_StatusCode_STATUS_CODE_INTERNAL_ERROR
