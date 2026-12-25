@@ -18,6 +18,7 @@ import {
     number_field,
     string_field
 } from "./vector_corpus";
+import type { JsonValue } from "./vector_corpus";
 import {
     decode_abort_provision_request,
     decode_abort_provision_response,
@@ -58,6 +59,30 @@ import {
     encode_write_provision_chunk_response
 } from "./messages";
 import type { ResponseStatus } from "./messages";
+import { object_field_mismatches } from "./object_corpus";
+import {
+    decode_abort_object_transfer_request,
+    decode_abort_object_transfer_response,
+    decode_begin_object_transfer_request,
+    decode_begin_object_transfer_response,
+    decode_commit_object_transfer_request,
+    decode_commit_object_transfer_response,
+    decode_get_object_status_request,
+    decode_get_object_status_response,
+    decode_get_object_transfer_status_request,
+    decode_get_object_transfer_status_response,
+    decode_identify_gauge_request,
+    decode_identify_gauge_response,
+    decode_write_object_chunk_request,
+    decode_write_object_chunk_response,
+    encode_abort_object_transfer_request,
+    encode_begin_object_transfer_request,
+    encode_commit_object_transfer_request,
+    encode_get_object_status_request,
+    encode_get_object_transfer_status_request,
+    encode_identify_gauge_request,
+    encode_write_object_chunk_request
+} from "./object_messages";
 import { BOUNDS, MAX_PAYLOAD_SIZE, MAX_PROVISION_CHUNK_BYTES, PROVISIONING_STATE } from "./usb_constants";
 
 /** A protobuf varint, for building payloads by hand. */
@@ -79,6 +104,8 @@ interface RoundTripResult {
 
 interface Codec {
     round_trip: (data: Uint8Array) => RoundTripResult;
+    /** A message the Console reads and never writes: decoded and compared field by field. */
+    read_only?: true;
 }
 
 const codec = <MessageShape>(
@@ -93,6 +120,39 @@ const codec = <MessageShape>(
         return { decoded: true, encoded: encode(message) };
     }
 });
+
+/**
+ * A response the Console only ever reads (D-094). No Console code writes one, so there is no
+ * re-encoding to compare: its decoder must accept the bytes and read them into the case's fields,
+ * every field, which is the comparison the object suite below makes. Re-encoding through the
+ * generated codec would test ts-proto, which writes an empty packed run protoc omits.
+ */
+const read_only = (decode: (data: Uint8Array) => object | null): Codec => ({
+    round_trip: (data: Uint8Array): RoundTripResult => ({ decoded: decode(data) !== null, encoded: null }),
+    read_only: true
+});
+
+/** The request has no fields, so the decoder answers only whether the bytes are well formed. */
+const read_transfer_status_request = (data: Uint8Array): object | null =>
+    decode_get_object_transfer_status_request(data) ? {} : null;
+
+/** The object transfer's and IdentifyGauge's decoders by message, for the field comparison. */
+const OBJECT_DECODERS: Readonly<Record<string, (data: Uint8Array) => object | null>> = {
+    "obduck.usb.BeginObjectTransferRequest": decode_begin_object_transfer_request,
+    "obduck.usb.BeginObjectTransferResponse": decode_begin_object_transfer_response,
+    "obduck.usb.WriteObjectChunkRequest": decode_write_object_chunk_request,
+    "obduck.usb.WriteObjectChunkResponse": decode_write_object_chunk_response,
+    "obduck.usb.GetObjectTransferStatusRequest": read_transfer_status_request,
+    "obduck.usb.GetObjectTransferStatusResponse": decode_get_object_transfer_status_response,
+    "obduck.usb.CommitObjectTransferRequest": decode_commit_object_transfer_request,
+    "obduck.usb.CommitObjectTransferResponse": decode_commit_object_transfer_response,
+    "obduck.usb.AbortObjectTransferRequest": decode_abort_object_transfer_request,
+    "obduck.usb.AbortObjectTransferResponse": decode_abort_object_transfer_response,
+    "obduck.usb.GetObjectStatusRequest": decode_get_object_status_request,
+    "obduck.usb.GetObjectStatusResponse": decode_get_object_status_response,
+    "obduck.usb.IdentifyGaugeRequest": decode_identify_gauge_request,
+    "obduck.usb.IdentifyGaugeResponse": decode_identify_gauge_response
+};
 
 const CODECS: Readonly<Record<string, Codec>> = {
     "obduck.usb.HelloRequest": codec(decode_hello_request, encode_hello_request),
@@ -155,6 +215,24 @@ const CODECS: Readonly<Record<string, Codec>> = {
         encode_unsubscribe_telemetry_response
     ),
     "obduck.usb.TelemetryEvent": codec(decode_telemetry_event, encode_telemetry_event),
+    // The object transfer and IdentifyGauge (D-094).
+    "obduck.usb.BeginObjectTransferRequest": codec(decode_begin_object_transfer_request, encode_begin_object_transfer_request),
+    "obduck.usb.BeginObjectTransferResponse": read_only(decode_begin_object_transfer_response),
+    "obduck.usb.WriteObjectChunkRequest": codec(decode_write_object_chunk_request, encode_write_object_chunk_request),
+    "obduck.usb.WriteObjectChunkResponse": read_only(decode_write_object_chunk_response),
+    "obduck.usb.GetObjectTransferStatusRequest": codec(
+        read_transfer_status_request,
+        () => encode_get_object_transfer_status_request()
+    ),
+    "obduck.usb.GetObjectTransferStatusResponse": read_only(decode_get_object_transfer_status_response),
+    "obduck.usb.CommitObjectTransferRequest": codec(decode_commit_object_transfer_request, encode_commit_object_transfer_request),
+    "obduck.usb.CommitObjectTransferResponse": read_only(decode_commit_object_transfer_response),
+    "obduck.usb.AbortObjectTransferRequest": codec(decode_abort_object_transfer_request, encode_abort_object_transfer_request),
+    "obduck.usb.AbortObjectTransferResponse": read_only(decode_abort_object_transfer_response),
+    "obduck.usb.GetObjectStatusRequest": codec(decode_get_object_status_request, encode_get_object_status_request),
+    "obduck.usb.GetObjectStatusResponse": read_only(decode_get_object_status_response),
+    "obduck.usb.IdentifyGaugeRequest": codec(decode_identify_gauge_request, encode_identify_gauge_request),
+    "obduck.usb.IdentifyGaugeResponse": read_only(decode_identify_gauge_response),
     // Only ever seen nested. The corpus encodes it on its own, so it is nested here as field 1
     // of a response payload and read back through the preamble decoder, as the firmware's
     // runner does. Read bare, field 3 would be an unknown field of the preamble and skipped, and
@@ -181,12 +259,61 @@ describe("every payload vector", () => {
 
             const result = (chosen as Codec).round_trip(expected);
             expect(result.decoded).toBe(true);
+            if ((chosen as Codec).read_only === true) {
+                expect(object_mismatches(entry)).toStrictEqual([]);
+                return;
+            }
             expect(result.encoded).not.toBeNull();
             expect(hex_from_bytes(result.encoded as Uint8Array)).toBe(
                 string_field(entry, "encoded_hex")
             );
         }
     );
+});
+
+/** What differs between an object-transfer message as the Console reads it and the case's
+ * fields, the preamble included; empty when nothing does. */
+const object_mismatches = (entry: JsonValue): string[] => {
+    const decode = OBJECT_DECODERS[string_field(entry, "message")] as (data: Uint8Array) => object | null;
+    const message = decode(hex_field(entry, "encoded_hex"));
+    if (message === null) {
+        return ["the Console's decoder refused the bytes"];
+    }
+    const fields = field_of(entry, "fields");
+    const out = object_field_mismatches(message, fields);
+    if ("status" in message) {
+        const status = message.status as ResponseStatus;
+        const wanted = field_of(fields, "status");
+        if (status.status !== number_field(wanted, "status") || status.detail_code !== number_field(wanted, "detail_code")
+            || status.human_detail !== string_field(wanted, "human_detail")) {
+            out.push(`status: ${JSON.stringify(status)}`);
+        }
+    }
+    return out;
+};
+
+const object_cases = (group: string): (readonly [string, JsonValue])[] =>
+    as_array(field_of(file, group))
+        .filter((entry) => OBJECT_DECODERS[string_field(entry, "message")] !== undefined)
+        .map((entry) => [string_field(entry, "name"), entry] as const);
+
+describe("the object transfer and IdentifyGauge (D-094)", () => {
+    it.each(object_cases("cases"))("%s reads into the fields the vector names", (_name, entry) => {
+        expect(object_mismatches(entry)).toStrictEqual([]);
+    });
+
+    it.each(object_cases("tolerated"))("%s decodes with the known fields intact", (_name, entry) => {
+        expect(object_mismatches(entry)).toStrictEqual([]);
+    });
+
+    it("has accepted, tolerated and rejected cases for every new message", () => {
+        for (const message of Object.keys(OBJECT_DECODERS)) {
+            for (const group of ["cases", "tolerated", "rejected"]) {
+                const named = as_array(field_of(file, group)).filter((entry) => string_field(entry, "message") === message);
+                expect(named.length, `${message} in ${group}`).toBeGreaterThan(0);
+            }
+        }
+    });
 });
 
 describe("field-level decoding", () => {
@@ -307,6 +434,11 @@ describe("tolerance and rejection", () => {
             expect(status?.status.status).toBe(number_field(preamble, "status"));
             expect(status?.status.detail_code).toBe(number_field(preamble, "detail_code"));
             expect(status?.status.status).not.toBe(0);
+            return;
+        }
+        if (OBJECT_DECODERS[string_field(entry, "message")] !== undefined) {
+            // Each is also named in the object transfer's suite above.
+            expect(object_mismatches(entry)).toStrictEqual([]);
             return;
         }
         expect(string_field(entry, "message")).toBe("obduck.usb.HelloRequest");

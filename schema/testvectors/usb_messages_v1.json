@@ -1,7 +1,7 @@
 {
   "spec": "OBDuck MVP Console USB payloads v1",
   "source": "schema/usb.proto",
-  "note": "encoded_hex is produced by `protoc --encode`, not by either endpoint. Both must decode these bytes into `fields` AND re-encode `fields` to exactly these bytes. Reproduce any case with: protoc --proto_path=schema --encode=<message> schema/usb.proto < <protoc_text>",
+  "note": "encoded_hex is produced by `protoc --encode`, not by either endpoint. Both must decode these bytes into `fields` AND re-encode `fields` to exactly these bytes. Reproduce any case with: protoc --proto_path=schema --encode=<message> schema/usb.proto < <protoc_text> A tolerated case with `reencoded_hex` re-encodes to those bytes: protoc's encoding of its `fields`, without the unknown field and in packed form.",
   "cases": [
     {
       "name": "hello_request_empty",
@@ -575,6 +575,307 @@
           "human_detail": ""
         }
       }
+    },
+    {
+      "name": "begin_object_transfer_request",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "A display bundle's manifest (D-094): obduck.ctl.ObjectManifest, the one V1's radio transfer opens with, checked before a byte reaches staging.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nmanifest {\n  object_id: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\n  object_type: OBJECT_TYPE_DISPLAY_BUNDLE\n  target_device_id: \"\\020\\021\\022\\023\\024\\025\\026\\027\\030\\031\\032\\033\\034\\035\\036\\037\"\n  target_hw: \"waveshare-amoled-143\"\n  format_version: 1\n  encoded_size: 2567\n  decoded_size_limit: 9414\n  sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\n}\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f12760a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10031a10101112131415161718191a1b1c1d1e1f22147761766573686172652d616d6f6c65642d313433280130871438c649422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "manifest": {
+          "object_id_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+          "object_type": 3,
+          "target_device_id_hex": "101112131415161718191a1b1c1d1e1f",
+          "target_hw": "waveshare-amoled-143",
+          "format_version": 1,
+          "encoded_size": 2567,
+          "decoded_size_limit": 9414,
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a"
+        }
+      }
+    },
+    {
+      "name": "begin_object_transfer_response_resumed",
+      "message": "obduck.usb.BeginObjectTransferResponse",
+      "description": "A Begin that resumed a staged transaction, at the cap's chunk size.",
+      "protoc_text": "status { }\ntransaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nnext_offset: 2048\nmax_chunk_bytes: 1024\nresumed: true\n",
+      "encoded_hex": "0a001210303132333435363738393a3b3c3d3e3f1880102080082801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "next_offset": 2048,
+        "max_chunk_bytes": 1024,
+        "resumed": true
+      }
+    },
+    {
+      "name": "write_object_chunk_request_max",
+      "message": "obduck.usb.WriteObjectChunkRequest",
+      "description": "A chunk at the 1024-byte cap. One byte more must fail to decode against usb.options.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\noffset: 1024\ndata: \"\\001\\010\\017\\026\\035\\044\\053\\062\\071\\100\\107\\116\\125\\134\\143\\152\\161\\170\\177\\206\\215\\224\\233\\242\\251\\260\\267\\276\\305\\314\\323\\332\\341\\350\\357\\366\\375\\004\\013\\022\\031\\040\\047\\056\\065\\074\\103\\112\\121\\130\\137\\146\\155\\164\\173\\202\\211\\220\\227\\236\\245\\254\\263\\272\\301\\310\\317\\326\\335\\344\\353\\362\\371\\000\\007\\016\\025\\034\\043\\052\\061\\070\\077\\106\\115\\124\\133\\142\\151\\160\\167\\176\\205\\214\\223\\232\\241\\250\\257\\266\\275\\304\\313\\322\\331\\340\\347\\356\\365\\374\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\\343\\352\\361\\370\\377\\006\\015\\024\\033\\042\\051\\060\\067\\076\\105\\114\\123\\132\\141\\150\\157\\166\\175\\204\\213\\222\\231\\240\\247\\256\\265\\274\\303\\312\\321\\330\\337\\346\\355\\364\\373\\002\\011\\020\\027\\036\\045\\054\\063\\072\\101\\110\\117\\126\\135\\144\\153\\162\\171\\200\\207\\216\\225\\234\\243\\252\\261\\270\\277\\306\\315\\324\\333\\342\\351\\360\\367\\376\\005\\014\\023\\032\\041\\050\\057\\066\\075\\104\\113\\122\\131\\140\\147\\156\\165\\174\\203\\212\\221\\230\\237\\246\\255\\264\\273\\302\\311\\320\\327\\336\\345\\354\\363\\372\\001\\010\\017\\026\\035\\044\\053\\062\\071\\100\\107\\116\\125\\134\\143\\152\\161\\170\\177\\206\\215\\224\\233\\242\\251\\260\\267\\276\\305\\314\\323\\332\\341\\350\\357\\366\\375\\004\\013\\022\\031\\040\\047\\056\\065\\074\\103\\112\\121\\130\\137\\146\\155\\164\\173\\202\\211\\220\\227\\236\\245\\254\\263\\272\\301\\310\\317\\326\\335\\344\\353\\362\\371\\000\\007\\016\\025\\034\\043\\052\\061\\070\\077\\106\\115\\124\\133\\142\\151\\160\\167\\176\\205\\214\\223\\232\\241\\250\\257\\266\\275\\304\\313\\322\\331\\340\\347\\356\\365\\374\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\\343\\352\\361\\370\\377\\006\\015\\024\\033\\042\\051\\060\\067\\076\\105\\114\\123\\132\\141\\150\\157\\166\\175\\204\\213\\222\\231\\240\\247\\256\\265\\274\\303\\312\\321\\330\\337\\346\\355\\364\\373\\002\\011\\020\\027\\036\\045\\054\\063\\072\\101\\110\\117\\126\\135\\144\\153\\162\\171\\200\\207\\216\\225\\234\\243\\252\\261\\270\\277\\306\\315\\324\\333\\342\\351\\360\\367\\376\\005\\014\\023\\032\\041\\050\\057\\066\\075\\104\\113\\122\\131\\140\\147\\156\\165\\174\\203\\212\\221\\230\\237\\246\\255\\264\\273\\302\\311\\320\\327\\336\\345\\354\\363\\372\\001\\010\\017\\026\\035\\044\\053\\062\\071\\100\\107\\116\\125\\134\\143\\152\\161\\170\\177\\206\\215\\224\\233\\242\\251\\260\\267\\276\\305\\314\\323\\332\\341\\350\\357\\366\\375\\004\\013\\022\\031\\040\\047\\056\\065\\074\\103\\112\\121\\130\\137\\146\\155\\164\\173\\202\\211\\220\\227\\236\\245\\254\\263\\272\\301\\310\\317\\326\\335\\344\\353\\362\\371\\000\\007\\016\\025\\034\\043\\052\\061\\070\\077\\106\\115\\124\\133\\142\\151\\160\\167\\176\\205\\214\\223\\232\\241\\250\\257\\266\\275\\304\\313\\322\\331\\340\\347\\356\\365\\374\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\\343\\352\\361\\370\\377\\006\\015\\024\\033\\042\\051\\060\\067\\076\\105\\114\\123\\132\\141\\150\\157\\166\\175\\204\\213\\222\\231\\240\\247\\256\\265\\274\\303\\312\\321\\330\\337\\346\\355\\364\\373\\002\\011\\020\\027\\036\\045\\054\\063\\072\\101\\110\\117\\126\\135\\144\\153\\162\\171\\200\\207\\216\\225\\234\\243\\252\\261\\270\\277\\306\\315\\324\\333\\342\\351\\360\\367\\376\\005\\014\\023\\032\\041\\050\\057\\066\\075\\104\\113\\122\\131\\140\\147\\156\\165\\174\\203\\212\\221\\230\\237\\246\\255\\264\\273\\302\\311\\320\\327\\336\\345\\354\\363\\372\\001\\010\\017\\026\\035\\044\\053\\062\\071\\100\\107\\116\\125\\134\\143\\152\\161\\170\\177\\206\\215\\224\\233\\242\\251\\260\\267\\276\\305\\314\\323\\332\\341\\350\\357\\366\\375\\004\\013\\022\\031\\040\\047\\056\\065\\074\\103\\112\\121\\130\\137\\146\\155\\164\\173\\202\\211\\220\\227\\236\\245\\254\\263\\272\\301\\310\\317\\326\\335\\344\\353\\362\\371\\000\\007\\016\\025\\034\\043\\052\\061\\070\\077\\106\\115\\124\\133\\142\\151\\160\\167\\176\\205\\214\\223\\232\\241\\250\\257\\266\\275\\304\\313\\322\\331\\340\\347\\356\\365\\374\\003\\012\\021\\030\\037\\046\\055\\064\\073\\102\\111\\120\\127\\136\\145\\154\\163\\172\\201\\210\\217\\226\\235\\244\\253\\262\\271\\300\\307\\316\\325\\334\\343\\352\\361\\370\\377\\006\\015\\024\\033\\042\\051\\060\\067\\076\\105\\114\\123\\132\\141\\150\\157\\166\\175\\204\\213\\222\\231\\240\\247\\256\\265\\274\\303\\312\\321\\330\\337\\346\\355\\364\\373\\002\\011\\020\\027\\036\\045\\054\\063\\072\\101\\110\\117\\126\\135\\144\\153\\162\\171\\200\\207\\216\\225\\234\\243\\252\\261\\270\\277\\306\\315\\324\\333\\342\\351\\360\\367\\376\\005\\014\\023\\032\\041\\050\\057\\066\\075\\104\\113\\122\\131\\140\\147\\156\\165\\174\\203\\212\\221\\230\\237\\246\\255\\264\\273\\302\\311\\320\\327\\336\\345\\354\\363\\372\"\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f1080081a800801080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "offset": 1024,
+        "data_hex": "01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa"
+      }
+    },
+    {
+      "name": "write_object_chunk_response_duplicate",
+      "message": "obduck.usb.WriteObjectChunkResponse",
+      "description": "An identical rewrite of the previous chunk, accepted as a duplicate.",
+      "protoc_text": "status { }\nnext_offset: 2048\nduplicate_accepted: true\n",
+      "encoded_hex": "0a001080101801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "next_offset": 2048,
+        "duplicate_accepted": true
+      }
+    },
+    {
+      "name": "get_object_transfer_status_request",
+      "message": "obduck.usb.GetObjectTransferStatusRequest",
+      "description": "The request has no fields, so nothing is encoded.",
+      "protoc_text": "",
+      "encoded_hex": "",
+      "fields": {}
+    },
+    {
+      "name": "get_object_transfer_status_response_active",
+      "message": "obduck.usb.GetObjectTransferStatusResponse",
+      "description": "A staged display bundle: the identity, type and next offset a Console compares before resuming.",
+      "protoc_text": "status { }\ntransaction_active: true\ntransaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nmanifest_sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nnext_offset: 1024\ndeclared_size: 2567\n",
+      "encoded_hex": "0a0010011a10303132333435363738393a3b3c3d3e3f20032a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a308008388714",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_active": true,
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "object_type": 3,
+        "manifest_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "next_offset": 1024,
+        "declared_size": 2567
+      }
+    },
+    {
+      "name": "commit_object_transfer_request",
+      "message": "obduck.usb.CommitObjectTransferRequest",
+      "description": "The digest and size repeated at commit, as in CommitProvision.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\nsha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nencoded_size: 2567\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f122005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a188714",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "encoded_size": 2567
+      }
+    },
+    {
+      "name": "commit_object_transfer_response_activated",
+      "message": "obduck.usb.CommitObjectTransferResponse",
+      "description": "A committed display bundle, active after the restart it asks for.",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nactive_sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nreboot_required: true\n",
+      "encoded_hex": "0a0010031a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a2001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "active_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "reboot_required": true,
+        "already_active": false
+      }
+    },
+    {
+      "name": "commit_object_transfer_response_already_active",
+      "message": "obduck.usb.CommitObjectTransferResponse",
+      "description": "A commit of the bundle already active is idempotent and says so.",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nactive_sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\"\nalready_active: true\n",
+      "encoded_hex": "0a0010031a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a2801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "active_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "reboot_required": false,
+        "already_active": true
+      }
+    },
+    {
+      "name": "abort_object_transfer_request",
+      "message": "obduck.usb.AbortObjectTransferRequest",
+      "description": "Abort names the transaction it clears.",
+      "protoc_text": "transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\n",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "name": "abort_object_transfer_response_cleared",
+      "message": "obduck.usb.AbortObjectTransferResponse",
+      "description": "Staging cleared.",
+      "protoc_text": "status { }\nstaging_cleared: true\n",
+      "encoded_hex": "0a001001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "staging_cleared": true
+      }
+    },
+    {
+      "name": "get_object_status_request",
+      "message": "obduck.usb.GetObjectStatusRequest",
+      "description": "The display bundle's status, the call a Console discovers the family with.",
+      "protoc_text": "object_type: OBJECT_TYPE_DISPLAY_BUNDLE\n",
+      "encoded_hex": "0803",
+      "fields": {
+        "object_type": 3
+      }
+    },
+    {
+      "name": "get_object_status_response_fell_back",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "Every field set: the newest bundle was refused at boot, so the other slot is in use, and a transaction is staged. supported_formats is packed, as protoc writes it.",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 1\nmax_encoded_bytes: 9414\nactive { sha256: \"\\222\\250\\321\\032\\307\\307\\300\\370\\213\\256\\347\\316\\260\\363\\221\\225\\246\\372\\311\\346\\146\\034\\352\\366\\137\\306\\070\\266\\373\\114\\100\\322\" encoded_size: 2480 format_version: 1 }\nprevious { sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\" encoded_size: 2567 format_version: 1 }\nboot_outcome: OBJECT_BOOT_OUTCOME_FELL_BACK\nboot_detail: \"DICTIONARY_MISMATCH\"\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 dictionary_current: true }\npending_transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\n",
+      "encoded_hex": "0a0010031a010120c6492a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210b013180132270a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10871418013803421344494354494f4e4152595f4d49534d415443484a04080210015210303132333435363738393a3b3c3d3e3f",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "supported_formats": [
+          1
+        ],
+        "max_encoded_bytes": 9414,
+        "active": {
+          "sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+          "encoded_size": 2480,
+          "format_version": 1
+        },
+        "previous": {
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+          "encoded_size": 2567,
+          "format_version": 1
+        },
+        "boot_outcome": 3,
+        "boot_detail": "DICTIONARY_MISMATCH",
+        "display": {
+          "display_profile": 2,
+          "dictionary_current": true,
+          "built_in_layout": false
+        },
+        "pending_transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "name": "get_object_status_response_none",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "Nothing stored: no active or previous object, so both submessages are absent, and the built-in layout is on screen.",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 1\nmax_encoded_bytes: 9414\nboot_outcome: OBJECT_BOOT_OUTCOME_NONE\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 built_in_layout: true }\n",
+      "encoded_hex": "0a0010031a010120c64938014a0408021801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "supported_formats": [
+          1
+        ],
+        "max_encoded_bytes": 9414,
+        "active": null,
+        "previous": null,
+        "boot_outcome": 1,
+        "boot_detail": "",
+        "display": {
+          "display_profile": 2,
+          "dictionary_current": false,
+          "built_in_layout": true
+        },
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "get_object_status_response_type_unsupported",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "A refusal is the preamble alone: UNSUPPORTED with detail 25 OBJECT_TYPE_UNSUPPORTED.",
+      "protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 25 }\n",
+      "encoded_hex": "0a0408021019",
+      "fields": {
+        "status": {
+          "status": 2,
+          "detail_code": 25,
+          "human_detail": ""
+        },
+        "object_type": 0,
+        "supported_formats": [],
+        "max_encoded_bytes": 0,
+        "active": null,
+        "previous": null,
+        "boot_outcome": 0,
+        "boot_detail": "",
+        "display": null,
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "identify_gauge_request",
+      "message": "obduck.usb.IdentifyGaugeRequest",
+      "description": "Identify for five seconds.",
+      "protoc_text": "duration_ms: 5000\n",
+      "encoded_hex": "088827",
+      "fields": {
+        "duration_ms": 5000
+      }
+    },
+    {
+      "name": "identify_gauge_request_end",
+      "message": "obduck.usb.IdentifyGaugeRequest",
+      "description": "0 ends identification, so nothing is encoded.",
+      "protoc_text": "",
+      "encoded_hex": "",
+      "fields": {
+        "duration_ms": 0
+      }
+    },
+    {
+      "name": "identify_gauge_response_clamped",
+      "message": "obduck.usb.IdentifyGaugeResponse",
+      "description": "A request over 30 s, answered with the 30000 the Gauge will show.",
+      "protoc_text": "status { }\nduration_ms: 30000\n",
+      "encoded_hex": "0a0010b0ea01",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "duration_ms": 30000
+      }
     }
   ],
   "tolerated": [
@@ -600,6 +901,322 @@
           "detail_code": 0,
           "human_detail": ""
         }
+      }
+    },
+    {
+      "name": "begin_object_transfer_request_unknown_field",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "The case begin_object_transfer_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f12760a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10031a10101112131415161718191a1b1c1d1e1f22147761766573686172652d616d6f6c65642d313433280130871438c649422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a7801",
+      "reencoded_hex": "0a10303132333435363738393a3b3c3d3e3f12760a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10031a10101112131415161718191a1b1c1d1e1f22147761766573686172652d616d6f6c65642d313433280130871438c649422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "manifest": {
+          "object_id_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+          "object_type": 3,
+          "target_device_id_hex": "101112131415161718191a1b1c1d1e1f",
+          "target_hw": "waveshare-amoled-143",
+          "format_version": 1,
+          "encoded_size": 2567,
+          "decoded_size_limit": 9414,
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a"
+        }
+      }
+    },
+    {
+      "name": "begin_object_transfer_response_resumed_unknown_field",
+      "message": "obduck.usb.BeginObjectTransferResponse",
+      "description": "The case begin_object_transfer_response_resumed with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a001210303132333435363738393a3b3c3d3e3f18801020800828017801",
+      "reencoded_hex": "0a001210303132333435363738393a3b3c3d3e3f1880102080082801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "next_offset": 2048,
+        "max_chunk_bytes": 1024,
+        "resumed": true
+      }
+    },
+    {
+      "name": "write_object_chunk_response_duplicate_unknown_field",
+      "message": "obduck.usb.WriteObjectChunkResponse",
+      "description": "The case write_object_chunk_response_duplicate with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010801018017801",
+      "reencoded_hex": "0a001080101801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "next_offset": 2048,
+        "duplicate_accepted": true
+      }
+    },
+    {
+      "name": "get_object_transfer_status_request_unknown_field",
+      "message": "obduck.usb.GetObjectTransferStatusRequest",
+      "description": "The case get_object_transfer_status_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "7801",
+      "reencoded_hex": "",
+      "fields": {}
+    },
+    {
+      "name": "get_object_transfer_status_response_active_unknown_field",
+      "message": "obduck.usb.GetObjectTransferStatusResponse",
+      "description": "The case get_object_transfer_status_response_active with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010011a10303132333435363738393a3b3c3d3e3f20032a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a3080083887147801",
+      "reencoded_hex": "0a0010011a10303132333435363738393a3b3c3d3e3f20032a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a308008388714",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "transaction_active": true,
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "object_type": 3,
+        "manifest_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "next_offset": 1024,
+        "declared_size": 2567
+      }
+    },
+    {
+      "name": "commit_object_transfer_request_unknown_field",
+      "message": "obduck.usb.CommitObjectTransferRequest",
+      "description": "The case commit_object_transfer_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f122005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a1887147801",
+      "reencoded_hex": "0a10303132333435363738393a3b3c3d3e3f122005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a188714",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "encoded_size": 2567
+      }
+    },
+    {
+      "name": "commit_object_transfer_response_activated_unknown_field",
+      "message": "obduck.usb.CommitObjectTransferResponse",
+      "description": "The case commit_object_transfer_response_activated with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010031a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a20017801",
+      "reencoded_hex": "0a0010031a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a2001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "active_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "reboot_required": true,
+        "already_active": false
+      }
+    },
+    {
+      "name": "abort_object_transfer_request_unknown_field",
+      "message": "obduck.usb.AbortObjectTransferRequest",
+      "description": "The case abort_object_transfer_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f7801",
+      "reencoded_hex": "0a10303132333435363738393a3b3c3d3e3f",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "name": "abort_object_transfer_response_cleared_unknown_field",
+      "message": "obduck.usb.AbortObjectTransferResponse",
+      "description": "The case abort_object_transfer_response_cleared with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010017801",
+      "reencoded_hex": "0a001001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "staging_cleared": true
+      }
+    },
+    {
+      "name": "get_object_status_request_unknown_field",
+      "message": "obduck.usb.GetObjectStatusRequest",
+      "description": "The case get_object_status_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "08037801",
+      "reencoded_hex": "0803",
+      "fields": {
+        "object_type": 3
+      }
+    },
+    {
+      "name": "get_object_status_response_fell_back_unknown_field",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "The case get_object_status_response_fell_back with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010031a010120c6492a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210b013180132270a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10871418013803421344494354494f4e4152595f4d49534d415443484a04080210015210303132333435363738393a3b3c3d3e3f7801",
+      "reencoded_hex": "0a0010031a010120c6492a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210b013180132270a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10871418013803421344494354494f4e4152595f4d49534d415443484a04080210015210303132333435363738393a3b3c3d3e3f",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "supported_formats": [
+          1
+        ],
+        "max_encoded_bytes": 9414,
+        "active": {
+          "sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
+          "encoded_size": 2480,
+          "format_version": 1
+        },
+        "previous": {
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+          "encoded_size": 2567,
+          "format_version": 1
+        },
+        "boot_outcome": 3,
+        "boot_detail": "DICTIONARY_MISMATCH",
+        "display": {
+          "display_profile": 2,
+          "dictionary_current": true,
+          "built_in_layout": false
+        },
+        "pending_transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
+      }
+    },
+    {
+      "name": "identify_gauge_request_unknown_field",
+      "message": "obduck.usb.IdentifyGaugeRequest",
+      "description": "The case identify_gauge_request with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0888277801",
+      "reencoded_hex": "088827",
+      "fields": {
+        "duration_ms": 5000
+      }
+    },
+    {
+      "name": "identify_gauge_response_clamped_unknown_field",
+      "message": "obduck.usb.IdentifyGaugeResponse",
+      "description": "The case identify_gauge_response_clamped with field 15 = 1 appended, a field a newer minor could add. It is skipped and the known fields still decode. Built by hand.",
+      "encoded_hex": "0a0010b0ea017801",
+      "reencoded_hex": "0a0010b0ea01",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "duration_ms": 30000
+      }
+    },
+    {
+      "name": "write_object_chunk_request_unknown_field",
+      "message": "obduck.usb.WriteObjectChunkRequest",
+      "description": "A 4-byte chunk with field 15 = 1 between offset and data. Skipped; the known fields still decode. Built by hand.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f10800878011a0401080f16",
+      "reencoded_hex": "0a10303132333435363738393a3b3c3d3e3f1080081a0401080f16",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "offset": 1024,
+        "data_hex": "01080f16"
+      }
+    },
+    {
+      "name": "begin_object_transfer_request_unknown_manifest_field",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "The manifest with field 15 = 1 appended inside it. The manifest is shared with V1's radio transfer, so a newer manifest field is skipped too. Built by hand.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f12780a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10031a10101112131415161718191a1b1c1d1e1f22147761766573686172652d616d6f6c65642d313433280130871438c649422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a7801",
+      "reencoded_hex": "0a10303132333435363738393a3b3c3d3e3f12760a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10031a10101112131415161718191a1b1c1d1e1f22147761766573686172652d616d6f6c65642d313433280130871438c649422005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+      "fields": {
+        "transaction_id_hex": "303132333435363738393a3b3c3d3e3f",
+        "manifest": {
+          "object_id_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+          "object_type": 3,
+          "target_device_id_hex": "101112131415161718191a1b1c1d1e1f",
+          "target_hw": "waveshare-amoled-143",
+          "format_version": 1,
+          "encoded_size": 2567,
+          "decoded_size_limit": 9414,
+          "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a"
+        }
+      }
+    },
+    {
+      "name": "get_object_status_response_unpacked_formats",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "supported_formats as two unpacked elements, 1 and 2, where protoc writes one packed run. Protobuf parsers accept either form for a packed repeated scalar. Built by hand.",
+      "encoded_hex": "0a0010031801180220c64938014a0408021801",
+      "reencoded_hex": "0a0010031a02010220c64938014a0408021801",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 3,
+        "supported_formats": [
+          1,
+          2
+        ],
+        "max_encoded_bytes": 9414,
+        "active": null,
+        "previous": null,
+        "boot_outcome": 1,
+        "boot_detail": "",
+        "display": {
+          "display_profile": 2,
+          "dictionary_current": false,
+          "built_in_layout": true
+        },
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "get_object_status_response_unknown_enums",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "object_type 7, boot_outcome 9 and display_profile 5, values no name in format 1 holds. D-091: each is its unsigned number, never mapped to a known value or to the zero value. Built by hand, as a value without a name.",
+      "encoded_hex": "0a00100738094a020805",
+      "reencoded_hex": "0a00100738094a020805",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 7,
+        "supported_formats": [],
+        "max_encoded_bytes": 0,
+        "active": null,
+        "previous": null,
+        "boot_outcome": 9,
+        "boot_detail": "",
+        "display": {
+          "display_profile": 5,
+          "dictionary_current": false,
+          "built_in_layout": false
+        },
+        "pending_transaction_id_hex": ""
+      }
+    },
+    {
+      "name": "commit_object_transfer_response_unknown_object_type",
+      "message": "obduck.usb.CommitObjectTransferResponse",
+      "description": "object_type 7, a type no name in this schema holds. D-091: read as 7, never as a known type. Built by hand.",
+      "encoded_hex": "0a0010071a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a2001",
+      "reencoded_hex": "0a0010071a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a2001",
+      "fields": {
+        "status": {
+          "status": 0,
+          "detail_code": 0,
+          "human_detail": ""
+        },
+        "object_type": 7,
+        "active_sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
+        "reboot_required": true,
+        "already_active": false
       }
     }
   ],
@@ -681,6 +1298,162 @@
       "message": "obduck.usb.HelloResponse",
       "description": "device_kind as the varint of 2^32 + 1, whose low 32 bits are DEVICE_ROLE_HUB. D-091: malformed, never truncated into a known value.",
       "encoded_hex": "108180808010"
+    },
+    {
+      "name": "begin_object_transfer_request_transaction_id_17_bytes",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "A 17-byte transaction_id against its 16-byte bound.",
+      "encoded_hex": "0a11303132333435363738393a3b3c3d3e3f40"
+    },
+    {
+      "name": "begin_object_transfer_request_manifest_sha256_33_bytes",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "A 33-byte manifest sha256 against its 32-byte bound, inside the nested manifest.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f12251003422105101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a00"
+    },
+    {
+      "name": "begin_object_transfer_request_manifest_target_hw_34_bytes",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "A 34-byte target_hw against the 33-byte bound of ObjectManifest.target_hw.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f1224222268686868686868686868686868686868686868686868686868686868686868686868"
+    },
+    {
+      "name": "begin_object_transfer_request_manifest_length_past_end",
+      "message": "obduck.usb.BeginObjectTransferRequest",
+      "description": "A manifest submessage claiming more bytes than the payload holds.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f12281003"
+    },
+    {
+      "name": "begin_object_transfer_response_transaction_id_17_bytes",
+      "message": "obduck.usb.BeginObjectTransferResponse",
+      "description": "A 17-byte echoed transaction_id against its 16-byte bound.",
+      "encoded_hex": "0a001211303132333435363738393a3b3c3d3e3f40"
+    },
+    {
+      "name": "write_object_chunk_request_data_1025_bytes",
+      "message": "obduck.usb.WriteObjectChunkRequest",
+      "description": "A 1025-byte chunk, one over the 1024-byte cap. Rejected, never truncated.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f10001a810801080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01"
+    },
+    {
+      "name": "write_object_chunk_request_offset_beyond_32_bits",
+      "message": "obduck.usb.WriteObjectChunkRequest",
+      "description": "offset as the varint of 2^32 on a uint32 field.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f1080808080101a0101"
+    },
+    {
+      "name": "write_object_chunk_response_next_offset_beyond_32_bits",
+      "message": "obduck.usb.WriteObjectChunkResponse",
+      "description": "next_offset as the varint of 2^32 + 1024 on a uint32 field, whose low bits are a plausible offset.",
+      "encoded_hex": "0a00108088808010"
+    },
+    {
+      "name": "get_object_transfer_status_request_truncated_varint",
+      "message": "obduck.usb.GetObjectTransferStatusRequest",
+      "description": "A request with no fields still refuses malformed bytes: a varint whose continuation bit is set at the end of the buffer.",
+      "encoded_hex": "788080"
+    },
+    {
+      "name": "get_object_transfer_status_response_manifest_sha256_33_bytes",
+      "message": "obduck.usb.GetObjectTransferStatusResponse",
+      "description": "A 33-byte manifest_sha256 against its 32-byte bound.",
+      "encoded_hex": "0a0010012a2105101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a00"
+    },
+    {
+      "name": "get_object_transfer_status_response_object_type_beyond_32_bits",
+      "message": "obduck.usb.GetObjectTransferStatusResponse",
+      "description": "object_type as the varint of 2^32 + 3, whose low 32 bits are OBJECT_TYPE_DISPLAY_BUNDLE. D-091: malformed, never truncated into a known value.",
+      "encoded_hex": "0a00208380808010"
+    },
+    {
+      "name": "commit_object_transfer_request_sha256_33_bytes",
+      "message": "obduck.usb.CommitObjectTransferRequest",
+      "description": "A 33-byte sha256 against its 32-byte bound.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f122105101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a00"
+    },
+    {
+      "name": "commit_object_transfer_request_encoded_size_tenth_byte_overflow",
+      "message": "obduck.usb.CommitObjectTransferRequest",
+      "description": "encoded_size, a uint64, as a ten-byte varint whose tenth byte carries bits above the 64th.",
+      "encoded_hex": "0a10303132333435363738393a3b3c3d3e3f122005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a188080808080808080807f"
+    },
+    {
+      "name": "commit_object_transfer_response_active_sha256_33_bytes",
+      "message": "obduck.usb.CommitObjectTransferResponse",
+      "description": "A 33-byte active_sha256 against its 32-byte bound.",
+      "encoded_hex": "0a001a2105101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a00"
+    },
+    {
+      "name": "abort_object_transfer_request_transaction_id_17_bytes",
+      "message": "obduck.usb.AbortObjectTransferRequest",
+      "description": "A 17-byte transaction_id against its 16-byte bound.",
+      "encoded_hex": "0a11303132333435363738393a3b3c3d3e3f40"
+    },
+    {
+      "name": "abort_object_transfer_response_wrong_wire_type",
+      "message": "obduck.usb.AbortObjectTransferResponse",
+      "description": "staging_cleared, a bool, sent as a length-delimited field.",
+      "encoded_hex": "0a00120101"
+    },
+    {
+      "name": "get_object_status_request_object_type_beyond_32_bits",
+      "message": "obduck.usb.GetObjectStatusRequest",
+      "description": "object_type as the varint of 2^32 + 3, whose low 32 bits are OBJECT_TYPE_DISPLAY_BUNDLE. D-091: malformed, never truncated into a known value.",
+      "encoded_hex": "088380808010"
+    },
+    {
+      "name": "get_object_status_request_object_type_ten_byte_negative",
+      "message": "obduck.usb.GetObjectStatusRequest",
+      "description": "object_type as the ten-byte varint protobuf writes for -1. D-091: above 2^32 - 1 an enum field is malformed.",
+      "encoded_hex": "08ffffffffffffffffff01"
+    },
+    {
+      "name": "get_object_status_response_five_supported_formats",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "Five packed supported_formats against max_count 4.",
+      "encoded_hex": "0a0010031a050102030405"
+    },
+    {
+      "name": "get_object_status_response_boot_detail_34_bytes",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "A 34-byte boot_detail against its 33-byte bound.",
+      "encoded_hex": "0a001003422244444444444444444444444444444444444444444444444444444444444444444444"
+    },
+    {
+      "name": "get_object_status_response_pending_transaction_id_17_bytes",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "A 17-byte pending_transaction_id against its 16-byte bound.",
+      "encoded_hex": "0a0010035211303132333435363738393a3b3c3d3e3f40"
+    },
+    {
+      "name": "get_object_status_response_stored_sha256_33_bytes",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "A 33-byte sha256 in the active StoredObject, against its 32-byte bound.",
+      "encoded_hex": "0a0010032a280a2105101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a0010b0131801"
+    },
+    {
+      "name": "get_object_status_response_boot_outcome_beyond_32_bits",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "boot_outcome as the varint of 2^32 + 2, whose low 32 bits are OBJECT_BOOT_OUTCOME_ACTIVE. D-091: malformed, never truncated into a known value.",
+      "encoded_hex": "0a001003388280808010"
+    },
+    {
+      "name": "get_object_status_response_display_profile_beyond_32_bits",
+      "message": "obduck.usb.GetObjectStatusResponse",
+      "description": "display.display_profile as the varint of 2^32 + 2, inside the nested DisplayObjectStatus. D-091: malformed, never truncated into a known profile.",
+      "encoded_hex": "0a0010034a06088280808010"
+    },
+    {
+      "name": "identify_gauge_request_duration_beyond_32_bits",
+      "message": "obduck.usb.IdentifyGaugeRequest",
+      "description": "duration_ms as the varint of 2^32 + 5000 on a uint32 field.",
+      "encoded_hex": "0888a7808010"
+    },
+    {
+      "name": "identify_gauge_response_status_length_past_end",
+      "message": "obduck.usb.IdentifyGaugeResponse",
+      "description": "A status submessage claiming more bytes than the payload holds.",
+      "encoded_hex": "0a280801"
     }
   ]
 }

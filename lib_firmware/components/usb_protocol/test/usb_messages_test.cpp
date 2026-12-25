@@ -328,6 +328,21 @@ OBDUCK_TEST(a_field_a_newer_minor_added_is_skipped_and_the_rest_still_decodes) {
                             entry.at("fields").at("status").at("detail_code").as_uint64());
             continue;
         }
+        if (entry.has("reencoded_hex")) {
+            // The object transfer and IdentifyGauge (D-094): an unknown field, an unpacked
+            // repeated scalar or an enum value with no name. The canonical encoding is protoc's
+            // of the case's fields, so re-encoding to it shows every known field survived.
+            std::vector<uint8_t> re_encoded;
+            bool decoded_ok = false;
+            const bool known = decode_then_encode(entry.at("message").as_string(), encoded,
+                                                  re_encoded, decoded_ok);
+            OBDUCK_CHECK_EQ(name + (known ? " is executed" : " is NOT executed"),
+                            name + " is executed");
+            OBDUCK_CHECK_EQ(name + (decoded_ok ? " decodes" : " fails"), name + " decodes");
+            OBDUCK_CHECK_EQ(name + ":" + hex_text(re_encoded),
+                            name + ":" + entry.at("reencoded_hex").as_string());
+            continue;
+        }
         OBDUCK_CHECK_EQ(entry.at("message").as_string(), std::string("obduck.usb.HelloRequest"));
         HelloRequest message;
         OBDUCK_CHECK_EQ(name + (decode_hello_request(encoded.data(), encoded.size(), message)

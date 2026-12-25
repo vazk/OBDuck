@@ -473,7 +473,9 @@ std::vector<PayloadSeed> g2_payload_seeds() {
                 continue;
             }
             if (!payload_named(message, seed.payload)) {
-                std::abort();
+                // The object transfer's and IdentifyGauge's cases (D-094) seed the object fuzz
+                // below, whose object_payload_seeds() aborts on a name neither set knows.
+                continue;
             }
             seeds.push_back(seed);
             if (is_response(seed.payload)) {
@@ -1533,6 +1535,23 @@ std::vector<ObjectSeed> object_payload_seeds() {
             }
             if (object_payload_named(step.at("response").at("message").as_string(), payload)) {
                 seeds.push_back({payload, hex_bytes(step.at("response").at("hex"))});
+            }
+        }
+    }
+    // And the object messages' cases in usb_messages_v1.json, accepted or not. Every case there
+    // is a G2 payload or an object payload: a name neither knows is a vector nobody runs.
+    const JsonValue vectors = load_vector("usb_messages_v1.json");
+    const char* const groups[] = {"cases", "tolerated", "rejected"};
+    for (const char* group : groups) {
+        const JsonValue& cases = vectors.at(group);
+        for (std::size_t index = 0; index < cases.size(); ++index) {
+            const std::string message = cases.at(index).at("message").as_string();
+            ObjectPayload payload = ObjectPayload::MANIFEST;
+            G2Payload g2 = G2Payload::HELLO_REQUEST;
+            if (object_payload_named(message, payload)) {
+                seeds.push_back({payload, hex_bytes(cases.at(index).at("encoded_hex"))});
+            } else if (!payload_named(message, g2) && message != "obduck.usb.ResponseStatus") {
+                std::abort();
             }
         }
     }
