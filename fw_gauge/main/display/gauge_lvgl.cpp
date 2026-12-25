@@ -63,6 +63,9 @@ lv_obj_t* g_notice_label = nullptr;
 char g_notice_text[64] = {};
 int8_t g_shown_shift_x = 0;
 int8_t g_shown_shift_y = 0;
+// IdentifyGauge's pattern, made the first time it is shown and then only hidden and shown.
+lv_obj_t* g_identify = nullptr;
+lv_obj_t* g_identify_code = nullptr;
 
 int64_t g_refresh_started_us = 0;
 bool g_refresh_flushed = false;
@@ -520,6 +523,59 @@ void lvgl_set_notice(const char* text) {
     std::snprintf(g_notice_text, sizeof(g_notice_text), "%s", text);
     if (g_notice_label != nullptr) {
         lv_label_set_text(g_notice_label, g_notice_text);
+    }
+}
+
+void lvgl_show_identify(const char* code) {
+    if (g_display == nullptr) {
+        return;
+    }
+    if (g_identify == nullptr) {
+        // The top layer is above every screen and outlives lvgl_build_view()'s rebuilds.
+        g_identify = lv_obj_create(lv_layer_top());
+        lv_obj_remove_style_all(g_identify);
+        lv_obj_set_size(g_identify, board::PANEL_WIDTH_PX, board::PANEL_HEIGHT_PX);
+        lv_obj_set_pos(g_identify, 0, 0);
+        // Opaque black: nothing of the view beneath, and no value, shows through.
+        lv_obj_set_style_bg_color(g_identify, lv_color_black(), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(g_identify, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_clickable(g_identify, false);
+        lv_obj_set_scrollable(g_identify, false);
+
+        // The ring, inset from the round panel's edge.
+        constexpr int32_t RING_INSET_PX = 40;
+        constexpr int32_t RING_WIDTH_PX = 14;
+        lv_obj_t* ring = lv_obj_create(g_identify);
+        lv_obj_remove_style_all(ring);
+        lv_obj_set_size(ring, board::PANEL_WIDTH_PX - (2 * RING_INSET_PX),
+                        board::PANEL_HEIGHT_PX - (2 * RING_INSET_PX));
+        lv_obj_center(ring);
+        lv_obj_set_style_radius(ring, LV_RADIUS_CIRCLE, LV_PART_MAIN);
+        lv_obj_set_style_border_width(ring, RING_WIDTH_PX, LV_PART_MAIN);
+        lv_obj_set_style_border_color(ring, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_border_opa(ring, LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_clickable(ring, false);
+
+        lv_obj_t* word = lv_label_create(g_identify);
+        lv_obj_set_style_text_font(word, &lv_font_montserrat_24, LV_PART_MAIN);
+        lv_obj_set_style_text_color(word, lv_color_white(), LV_PART_MAIN);
+        lv_label_set_text(word, "IDENTIFY");
+        lv_obj_align(word, LV_ALIGN_CENTER, 0, -20);
+
+        g_identify_code = lv_label_create(g_identify);
+        lv_obj_set_style_text_font(g_identify_code, &lv_font_montserrat_24, LV_PART_MAIN);
+        lv_obj_set_style_text_color(g_identify_code, lv_color_white(), LV_PART_MAIN);
+        lv_obj_align(g_identify_code, LV_ALIGN_CENTER, 0, 20);
+    }
+    set_widget_text(g_identify_code, code == nullptr ? "" : code);
+    lv_obj_set_hidden(g_identify, false);
+    ESP_LOGI(TAG, "identify pattern shown: %s", code == nullptr ? "" : code);
+}
+
+void lvgl_hide_identify() {
+    if (g_identify != nullptr) {
+        lv_obj_set_hidden(g_identify, true);
+        ESP_LOGI(TAG, "identify pattern hidden");
     }
 }
 

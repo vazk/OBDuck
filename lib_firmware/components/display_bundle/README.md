@@ -52,4 +52,5 @@ make host-test
 |---|---|
 | `display_bundle_vector_test` | vector class 14: every case's decode (full model), install (status, detail, human_detail) and boot (rule, outcome, `dictionary_current`, UNAVAILABLE widgets through the real interpreter); and the wide-enum and embedded-NUL cases the vectors lack |
 | `display_bundle_store_test` | boot outcomes, fallback, commit to the slot not in use, rollback by reinstalling, already-active, store failure, and a power cut at every byte and erase of a commit, with and without a fallback |
+| `display_bundle_exchange_vector_test` | `usb_object_exchanges_v1.json` through this activator and store, on a Gauge assembled by `product_stack`'s `GaugeDisplay` over simulated flash; where the corpus and this component disagree, the step is pinned in `KNOWN_DIVERGENCES` |
 | `display_bundle_fuzz_test` | P1 § 5.6 items 1 and 4: mutated vectors and noise through the decoder, and mutated slots through the boot selection, with zero allocations |

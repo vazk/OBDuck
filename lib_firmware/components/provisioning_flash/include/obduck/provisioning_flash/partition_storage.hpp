@@ -32,6 +32,16 @@ struct Partitions {
 
 bool find_partitions(std::size_t min_slot_bytes, std::size_t min_staging_bytes, Partitions& out);
 
+// A Gauge's display bundles (D-094): two display slots and the object staging slot, appended
+// after prov_stage in fw_gauge/partitions.csv. The same storage classes serve them, and the
+// same rule: any of them missing or too small fails, and the Gauge serves no object family.
+constexpr const char* DISPLAY_SLOT_A_LABEL = "disp_a";
+constexpr const char* DISPLAY_SLOT_B_LABEL = "disp_b";
+constexpr const char* DISPLAY_STAGING_LABEL = "disp_stage";
+
+bool find_display_partitions(std::size_t min_slot_bytes, std::size_t min_staging_bytes,
+                             Partitions& out);
+
 // provisioning::SlotStorage over two partitions, one per configuration slot.
 class PartitionSlotStorage : public provisioning::SlotStorage {
 public:

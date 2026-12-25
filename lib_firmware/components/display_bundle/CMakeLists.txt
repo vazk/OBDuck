@@ -47,3 +47,16 @@ obduck_add_host_test(display_bundle_fuzz_test
     LIBRARIES obduck_display_bundle obduck_vectors
 )
 target_include_directories(display_bundle_fuzz_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/test")
+
+# usb_object_exchanges_v1.json through the REAL activator: every scenario against a Gauge built
+# as product_stack builds one (product_stack's GaugeDisplay, whose host library is defined
+# later in lib_firmware/CMakeLists.txt; CMake resolves the name at generate time), with the
+# display slots and object staging on simulated flash. object_store's runner pins the dispatcher
+# with a fake activator; this one pins the Gauge. It borrows object_store's simulated NOR flash.
+obduck_add_host_test(display_bundle_exchange_vector_test
+    SOURCES test/display_bundle_exchange_vector_test.cpp
+    LIBRARIES obduck_product_stack_display obduck_vectors
+)
+target_include_directories(display_bundle_exchange_vector_test PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/test"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../object_store/test")

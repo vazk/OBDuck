@@ -22,6 +22,10 @@
 #include <cstdint>
 
 namespace obduck {
+namespace gauge_ui {
+struct DisplayLayout;
+}  // namespace gauge_ui
+
 namespace product_stack {
 
 // What the application's radio needs from the active configuration, handed over once at boot
@@ -37,13 +41,27 @@ struct BootConfiguration {
 
 using ConfigurationHandler = void (*)(const BootConfiguration& configuration, void* context);
 
+// What a Gauge shows after this boot's display-bundle selection (D-094), handed over once inside
+// start(), after on_configuration and before the product task starts.
+struct BootDisplay {
+    // The installed layout the boot chose, or null. It lives for the program: no commit writes
+    // it, because a commit's activation is the restart.
+    const gauge_ui::DisplayLayout* layout = nullptr;
+    // A provisioned Gauge with no acceptable installed layout: show the built-in layout, with a
+    // notice (Q8). With neither this nor `layout`, the Gauge is FACTORY or FAULTED and shows
+    // its waiting screen.
+    bool built_in_layout = false;
+};
+
+using DisplayHandler = void (*)(const BootDisplay& display, void* context);
+
 struct Config {
     // usb_protocol's device kind, and the matching obduck_ctl_DeviceRole. Two names for one
     // fact because the protocol and the bundle's schema name it separately.
     uint32_t device_kind = 0;
     uint32_t bundle_role = 0;
     // The hardware string a bundle's `hardware` field must equal, reported by Hello in
-    // `hardware_revision`. At most 24 characters.
+    // `hardware_revision`. At most 32 characters (D-093).
     const char* hardware = "";
     const char* task_name = "product";
     // Where responses go. Must outlive the stack: the application's TinyUSB output is a static.
@@ -58,11 +76,28 @@ struct Config {
     // ExecuteCommand is answered as not implemented, as a Gauge or Bridge answers it. Must
     // outlive the stack.
     usb_protocol::CommandExecutor* command_executor = nullptr;
+    // A Gauge's display bundles (D-094): the disp_a, disp_b and disp_stage partitions, the
+    // boot selection, and the object family and IdentifyGauge on the dispatcher
+    // (gauge_display.hpp). A Hub and a Bridge leave it off, and their dispatchers answer the
+    // family NOT_IMPLEMENTED_IN_THIS_BUILD.
+    bool display_bundles = false;
+    // Optional, with display_bundles: told what to show, once, inside start().
+    DisplayHandler on_display = nullptr;
+    void* display_context = nullptr;
 };
 
 // Builds the stack and starts its task. Run this before USB starts, so the first byte has
 // somewhere to go. False only when the task or a buffer could not be created.
 bool start(const Config& config);
+
+// A Gauge's panel identified as this obduck.display.DisplayProfile (D-094). Until it is called,
+// every display bundle and IdentifyGauge are refused DISPLAY_UNAVAILABLE. Any task; a no-op
+// without display_bundles.
+void set_display_profile(uint32_t wire_profile);
+
+// Whether IdentifyGauge's pattern should show now. The render task's question; false without
+// display_bundles.
+bool identify_showing();
 
 // From the application's USB callbacks (the TinyUSB task).
 void received(const uint8_t* bytes, std::size_t length);

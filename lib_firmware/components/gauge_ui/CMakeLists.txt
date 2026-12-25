@@ -22,6 +22,7 @@ if(ESP_PLATFORM)
             "src/interpreter.cpp"
             "src/sim_source.cpp"
             "src/burn_in.cpp"
+            "src/identify.cpp"
         INCLUDE_DIRS "include"
         REQUIRES crypto wire
     )
@@ -35,6 +36,7 @@ obduck_host_library(obduck_gauge_ui
     src/interpreter.cpp
     src/sim_source.cpp
     src/burn_in.cpp
+    src/identify.cpp
 )
 target_link_libraries(obduck_gauge_ui PUBLIC obduck_crypto obduck_wire)
 
@@ -89,5 +91,11 @@ obduck_add_host_test(gauge_sim_source_test
 
 obduck_add_host_test(gauge_burn_in_test
     SOURCES test/gauge_burn_in_test.cpp
+    LIBRARIES obduck_gauge_ui
+)
+
+# IdentifyGauge's pattern (D-094): its deadline, clamp and code. The drawing is fw_gauge's.
+obduck_add_host_test(gauge_identify_test
+    SOURCES test/gauge_identify_test.cpp
     LIBRARIES obduck_gauge_ui
 )

@@ -1,9 +1,9 @@
 # Gauge partition table.
 #
-# The default layout's nvs and phy_init, a factory app sized for the display stack, and the
-# three provisioning partitions. The image is about 0.7 MB with LVGL and the display code,
-# and sdkconfig.defaults sets 16 MB flash; the factory app is 3 MB, so there is room to grow
-# before this table needs touching.
+# The default layout's nvs and phy_init, a factory app sized for the display stack, the three
+# provisioning partitions, and the three display-bundle partitions. The image is about 0.7 MB
+# with LVGL and the display code, and sdkconfig.defaults sets 16 MB flash; the factory app is
+# 3 MB, so there is room to grow before this table needs touching.
 #
 # Sizing of the provisioning partitions comes from the bundle limit in
 # schema/provisioning.options and is shared with the Hub (lib_firmware/components/product_stack
@@ -12,6 +12,15 @@
 #   a configuration slot: 52 header + 8883 -> 3 sectors each
 #   staging: 1 metadata sector + 3 data sectors
 #
+# The display partitions (D-094) are APPENDED after prov_stage, so nothing above moves and a
+# provisioned Gauge keeps its configuration across the reflash. Their sizes come from
+# schema/display.options, sized like the provisioning partitions (product_stack and
+# display_bundle check them at compile time, product_stack again at boot):
+#   obduck_display_DisplayBundle_size = 9414 bytes
+#   a display slot (disp_a, disp_b): 52 header + 9414 -> 3 sectors each
+#   object staging (disp_stage): 1 metadata sector + 3 data sectors
+# 40 KB in all.
+#
 # Name,        Type, SubType, Offset,   Size,    Flags
 nvs,           data, nvs,     0x9000,   0x6000,
 phy_init,      data, phy,     0xf000,   0x1000,
@@ -19,3 +28,6 @@ factory,       app,  factory, 0x10000,  0x300000,
 prov_a,        data, 0x40,    0x310000, 0x3000,
 prov_b,        data, 0x40,    0x313000, 0x3000,
 prov_stage,    data, 0x41,    0x316000, 0x4000,
+disp_a,        data, 0x42,    0x31A000, 0x3000,
+disp_b,        data, 0x42,    0x31D000, 0x3000,
+disp_stage,    data, 0x43,    0x320000, 0x4000,

@@ -24,6 +24,8 @@ snapshot.hpp     latest values, and the per-acquisition-group clock
 interpreter.hpp  layout + dictionary + snapshot -> RenderPlan
 sim_source.hpp   a simulated signal source, so none of the above needs a radio
 burn_in.hpp      pixel-shift policy
+identify.hpp     IdentifyGauge's window (deadline, clamp, 0 ends it) and the code it shows;
+                 fw_gauge draws the pattern
 rt_adapter.hpp   the ONLY file here that knows the RT body exists
 ```
 

@@ -22,7 +22,7 @@ mutation is part of this target.
 
 ```
 CMakeLists.txt          ESP-IDF project; points EXTRA_COMPONENT_DIRS at ../lib_firmware/components
-partitions.csv          the factory app and the three provisioning partitions
+partitions.csv          the factory app, the three provisioning partitions and the three display ones
 sdkconfig.defaults      applied on first configure; sdkconfig itself is generated and ignored
 main/
   gauge_main.cpp        app_main: wires the pipeline, and nothing else
@@ -73,6 +73,25 @@ starts, and the boot log gives the largest free internal DMA block before and af
 `tools/ci/build_firmware.sh` keeps each build's `sdkconfig` in its build directory and deletes it
 before configuring, so a stale one no longer overrides `sdkconfig.defaults`. The radio's status line gives its
 task's free stack.
+
+## Installed layouts (step 7b, D-094)
+
+A layout made in Display Studio is installed over the product port by the typed object transfer
+of [`docs/17-mvp-usb-protocol.md`](../docs/17-mvp-usb-protocol.md) § *Object transfer and layout
+install*. `product_stack` serves it (`Config::display_bundles`) and assembles it in
+`gauge_display.hpp`, which is host-tested; this directory only hands it the panel and draws.
+
+| Step | What happens |
+|---|---|
+| Partitions | `disp_a`, `disp_b` and `disp_stage`, 40 KB, appended after `prov_stage`: a reflash with this table keeps a provisioned Gauge's configuration |
+| Boot | Inside `product_stack::start()`, before the product task: the display slots are read, newest first, and the layout chosen is handed to `on_display`. A FACTORY or FAULTED Gauge considers none |
+| Shown | The installed layout from its default view; with none acceptable on a provisioned Gauge, the built-in bring-up layout and `BUILT-IN LAYOUT` at the foot of the screen (Q8). A FACTORY Gauge shows the built-in layout and `WAITING FOR PROVISIONING`, as before |
+| Panel | `set_display_profile()` once `lvgl_init()` succeeds. Until then, and on a Gauge whose display never starts or whose pins are not signed off, every bundle and `IdentifyGauge` are refused `DISPLAY_UNAVAILABLE` |
+| Commit | Persisted to the display slot not on screen; the Gauge restarts once the answer is queued, and the next boot shows the new layout |
+| `IdentifyGauge` | For up to 30 s a full-screen black pattern on LVGL's top layer: a ring, `IDENTIFY`, and the stable ID's first 8 hex digits (the factory MAC's last 6 when unprovisioned). No value shows meanwhile |
+
+The workspace, the parsed dictionary, the chosen layout and the built-in one are in PSRAM. The
+image no longer holds a static `DisplayLayout`, so internal RAM gained 6.8 KB.
 
 ## What the demo shows
 

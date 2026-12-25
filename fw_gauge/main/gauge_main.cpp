@@ -6,9 +6,18 @@
 // Nothing here decides what a gauge shows. The runtime dictionary, the layout interpreter,
 // freshness and the burn-in policy live in lib_firmware/components/gauge_ui; what counts on the
 // radio and when a group is stale (D-084) in rt_receiver; the configuration and the join in
-// gauge_link. All are host-tested. gauge_radio.cpp is the radio's device glue. This file builds
+// gauge_link. All are host-tested. gauge_radio.cpp is the radio's device glue. This file picks
 // the layout, hands each RenderPlan to the display layer, and does the one job that genuinely
 // needs a board.
+//
+// THE LAYOUT IS THE INSTALLED ONE, OR THE BUILT-IN ONE WITH A NOTICE (D-094).
+//
+// product_stack chooses at boot, from the display slots, a layout installed over USB
+// (lib_firmware/components/product_stack/gauge_display.hpp) and hands it over through
+// on_display. With none acceptable, a provisioned Gauge shows the built-in layout below and says
+// so at the foot of the screen (Q8). A FACTORY or FAULTED Gauge shows the built-in layout with
+// its waiting notice, as before. A commit of a new layout restarts the Gauge; the next boot
+// chooses it. IdentifyGauge's pattern covers the screen while product_stack says it should.
 //
 // THE DISPLAY LAYER IS COMPILED EVERY TIME AND RUNS ONLY AFTER THE OWNER SIGNS OFF.
 //
@@ -37,6 +46,7 @@
 // configuration, supplied BY NAME. lib_firmware knows none of them.
 
 #include "obduck/gauge_ui/burn_in.hpp"
+#include "obduck/gauge_ui/identify.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
 
@@ -44,6 +54,7 @@
 #include "gauge_usb.hpp"
 #include "obduck/product_stack/product_stack.hpp"
 #include "obduck/usb_protocol/messages.hpp"
+#include "obduck/usb_protocol/object_service.hpp"
 #include "provisioning.pb.h"
 
 #include "esp_log.h"
@@ -58,7 +69,9 @@
 #include "display/panel.hpp"
 #include "display/touch_ft3168.hpp"
 
+#include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace {
 
@@ -79,7 +92,17 @@ constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
 LayoutInterpreter g_interpreter;
 PixelShift g_pixel_shift;
-DisplayLayout g_layout;
+
+// What product_stack chose at boot (D-094): the installed layout, or null. It lives in PSRAM for
+// the program; the interpreter keeps its own copy. g_built_in_notice is Q8's: a provisioned
+// Gauge with no acceptable installed layout says it shows the built-in one.
+const DisplayLayout* g_installed_layout = nullptr;
+bool g_built_in_notice = false;
+
+// IdentifyGauge's code (docs/17): the stable ID's first 8 hex digits, or the factory MAC's last
+// 6 on a Gauge with none. Set once at boot, from what Hello reports.
+char g_identify_code[IDENTIFY_CODE_CHARS + 1] = {};
+bool g_identify_shown = false;
 
 // The sign-off, read through volatile on purpose. board::PINS_VERIFIED is a compile-time
 // false until the owner signs off, so a plain `if` lets the optimiser delete the whole display
@@ -163,12 +186,12 @@ Widget lamp(const char* signal_name, const char* unit, const char* label, int16_
     return widget;
 }
 
-// The bring-up view. Four widgets across three acquisition groups, plus one signal this
-// dictionary does not carry.
-void build_demo_layout(DisplayProfileId profile) {
-    g_layout = DisplayLayout();
-    g_layout.display_profile = profile;
-    g_layout.follow_group = false;
+// The built-in layout (D-094 Q8): the bring-up view. Four widgets across three acquisition
+// groups, plus one signal this dictionary does not carry. Built into `layout`, which the
+// caller has value-initialised (in PSRAM: a DisplayLayout is 6.8 KB).
+void build_demo_layout(DisplayLayout& layout, DisplayProfileId profile) {
+    layout.display_profile = profile;
+    layout.follow_group = false;
 
     for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::NUMBER, WidgetKind::BAR,
                             WidgetKind::LAMP}) {
@@ -182,7 +205,7 @@ void build_demo_layout(DisplayProfileId profile) {
         style.colors.accent_rgb = DEMO_ORANGE_RGB;
         style.colors.muted_rgb = DEMO_ORANGE_DIM_RGB;
         style.colors.warning_rgb = DEMO_NO_DATA_RGB;
-        g_layout.add_style(style);
+        layout.add_style(style);
     }
 
     View road;
@@ -196,14 +219,68 @@ void build_demo_layout(DisplayProfileId profile) {
     // care - which is the behaviour, not an oversight.
     road.add(number("oil_pressure_kpa", "kPa", 0.0f, 1000.0f, "OIL", 153, 380, 160, 50, 0,
                     1.0f));
-    g_layout.add_view(road);
+    layout.add_view(road);
 
     View engine;
     std::memcpy(engine.name, "Engine", sizeof("Engine"));
     engine.add(dial("map_kpa", "kPa", 0.0f, 260.0f, "MANIFOLD", 58, 40, 260, 1.0f));
     engine.add(bar("throttle_pct", "pct", "THROTTLE", 80, 330, 306, 60));
     engine.add(lamp("mil_on", "bool", "MIL", 330, 80, 80, 80));
-    g_layout.add_view(engine);
+    layout.add_view(engine);
+}
+
+// product_stack's boot handlers, inside start() and before the product task exists.
+void on_configuration(const obduck::product_stack::BootConfiguration& configuration,
+                      void* context) {
+    obduck_gauge::radio::on_configuration(configuration, context);
+    const obduck::usb_protocol::DeviceState& state = *configuration.state;
+    identify_code(state.device_id.empty() ? nullptr : state.device_id.data(),
+                  state.device_id.length(),
+                  state.factory_wifi_mac.empty() ? nullptr : state.factory_wifi_mac.data(),
+                  state.factory_wifi_mac.length(), g_identify_code, sizeof(g_identify_code));
+}
+
+void on_display(const obduck::product_stack::BootDisplay& display, void* context) {
+    (void)context;
+    g_installed_layout = display.layout;
+    g_built_in_notice = display.layout == nullptr && display.built_in_layout;
+}
+
+// The built-in layout, in PSRAM. Null only when there is no memory for it at all.
+DisplayLayout* make_built_in_layout(DisplayProfileId profile) {
+    void* memory = heap_caps_malloc(sizeof(DisplayLayout), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (memory == nullptr) {
+        memory = heap_caps_malloc(sizeof(DisplayLayout), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (memory == nullptr) {
+        return nullptr;
+    }
+    auto* layout = new (memory) DisplayLayout();
+    build_demo_layout(*layout, profile);
+    return layout;
+}
+
+// The panel as display bundles name it (schema/display.proto): what a bundle must target, and
+// what opens the object family and IdentifyGauge.
+uint32_t wire_profile(DisplayProfileId profile) {
+    return profile == DisplayProfileId::WAVESHARE_143_CO5300
+               ? obduck::usb_protocol::DISPLAY_PROFILE_WAVESHARE_143_CO5300
+               : obduck::usb_protocol::DISPLAY_PROFILE_WAVESHARE_143_SH8601;
+}
+
+// IdentifyGauge's pattern over the screen while product_stack says so. Only on a running
+// display: without one, IdentifyGauge was refused DISPLAY_UNAVAILABLE.
+void update_identify() {
+    const bool showing = obduck::product_stack::identify_showing();
+    if (showing == g_identify_shown) {
+        return;
+    }
+    g_identify_shown = showing;
+    if (showing) {
+        obduck_gauge::display::lvgl_show_identify(g_identify_code);
+    } else {
+        obduck_gauge::display::lvgl_hide_identify();
+    }
 }
 
 void handle_display_action() {
@@ -324,11 +401,17 @@ void tick(uint32_t now) {
     RenderPlan plan;
     obduck_gauge::radio::evaluate(g_interpreter, plan);
 
-    char notice[48];
+    // The radio's line, then Q8's notice when the built-in layout stands in for an installed one.
+    char notice[64];
     obduck_gauge::radio::notice(notice, sizeof(notice));
+    if (g_built_in_notice) {
+        const std::size_t used = std::strlen(notice);
+        std::snprintf(notice + used, sizeof(notice) - used, " BUILT-IN LAYOUT");
+    }
     if (g_display_ready) {
         obduck_gauge::display::lvgl_set_notice(notice);
         obduck_gauge::display::lvgl_apply(plan);
+        update_identify();
         obduck_gauge::display::lvgl_tick();
         handle_display_action();
     } else {
@@ -375,7 +458,8 @@ void tick(uint32_t now) {
 }  // namespace
 
 // The hardware string a provisioning bundle's `hardware` field must equal. Hello reports it in
-// `hardware_revision`, the one field the protocol has for it, so it must fit 24 characters.
+// `hardware_revision`, the one field the protocol has for it, so it must fit 32 characters
+// (D-093). A display bundle names it too, as its target_hardware (D-094).
 const char* const GAUGE_HARDWARE_STRING = "waveshare-amoled-143";
 
 extern "C" void app_main(void) {
@@ -391,7 +475,11 @@ extern "C" void app_main(void) {
     product.hardware = GAUGE_HARDWARE_STRING;
     product.task_name = "gauge_product";
     product.output = &obduck_gauge::usb::product_output();
-    product.on_configuration = &obduck_gauge::radio::on_configuration;
+    product.on_configuration = &on_configuration;
+    // The display slots, the boot's choice of layout, and the object family and IdentifyGauge
+    // on the product port (D-094). The choice arrives in on_display, inside start().
+    product.display_bundles = true;
+    product.on_display = &on_display;
     if (!obduck::product_stack::start(product)) {
         ESP_LOGE(TAG, "product protocol did not start");
     }
@@ -418,6 +506,9 @@ extern "C" void app_main(void) {
                 obduck_gauge::display::PanelController::CO5300) {
                 profile = DisplayProfileId::WAVESHARE_143_CO5300;
             }
+            // The panel identified: a display bundle may now target it, and IdentifyGauge has
+            // somewhere to draw. Until this, both are refused DISPLAY_UNAVAILABLE.
+            obduck::product_stack::set_display_profile(wire_profile(profile));
         } else {
             // Not ESP_ERROR_CHECK: a reboot loop would hide the reason, and the rest of the
             // Gauge has no need of the display to keep running.
@@ -434,12 +525,34 @@ extern "C" void app_main(void) {
     obduck_gauge::radio::start();
     log_internal_dma("after the radio");
 
-    build_demo_layout(profile);
-
-    const LayoutValidationResult layout_status = g_interpreter.set_layout(g_layout);
-    if (!layout_status.ok()) {
-        ESP_LOGE(TAG, "demo layout refused: %s", layout_validation_error_name(layout_status.error));
-        return;
+    // The installed layout product_stack chose, which passed every rule of the format at its
+    // commit and again at this boot; otherwise the built-in one (D-094 Q8).
+    bool layout_set = false;
+    if (g_installed_layout != nullptr) {
+        const LayoutValidationResult installed_status = g_interpreter.set_layout(*g_installed_layout);
+        layout_set = installed_status.ok();
+        if (layout_set) {
+            ESP_LOGI(TAG, "showing the installed layout: %u views",
+                     static_cast<unsigned>(g_installed_layout->view_count));
+        } else {
+            ESP_LOGE(TAG, "installed layout refused by the interpreter: %s; showing the built-in "
+                          "layout",
+                     layout_validation_error_name(installed_status.error));
+            g_built_in_notice = true;
+        }
+    }
+    if (!layout_set) {
+        DisplayLayout* built_in = make_built_in_layout(profile);
+        if (built_in == nullptr) {
+            ESP_LOGE(TAG, "no memory for the built-in layout");
+            return;
+        }
+        const LayoutValidationResult layout_status = g_interpreter.set_layout(*built_in);
+        if (!layout_status.ok()) {
+            ESP_LOGE(TAG, "built-in layout refused: %s",
+                     layout_validation_error_name(layout_status.error));
+            return;
+        }
     }
     g_pixel_shift.configure(DEFAULT_PIXEL_SHIFT_RADIUS, BRINGUP_PIXEL_SHIFT_PERIOD_MS);
     g_pixel_shift.advance(now_ms());

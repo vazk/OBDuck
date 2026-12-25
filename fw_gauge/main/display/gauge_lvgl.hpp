@@ -65,6 +65,13 @@ esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view);
 // Gauge waits for provisioning. Repainted only when the text changes. Decides nothing.
 void lvgl_set_notice(const char* text);
 
+// IdentifyGauge's pattern (D-094, docs/17 § IdentifyGauge): a ring, the word IDENTIFY and
+// `code` over the whole screen, opaque, so no signal value shows while it is up. It lives on
+// LVGL's top layer, so a view rebuild never deletes it, and it takes no input. Decides nothing:
+// when to show it is gauge_ui's IdentifyWindow, asked through product_stack.
+void lvgl_show_identify(const char* code);
+void lvgl_hide_identify();
+
 // Applies a plan. Only widgets whose `dirty` flag is set are touched.
 void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan);
 

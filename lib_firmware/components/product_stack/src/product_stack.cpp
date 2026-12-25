@@ -2,6 +2,7 @@
 
 #include "obduck/crypto/crypto.hpp"
 #include "obduck/gauge_ui/dictionary.hpp"
+#include "obduck/product_stack/gauge_display.hpp"
 #include "obduck/provisioning/buffered_digest.hpp"
 #include "obduck/provisioning/config_store.hpp"
 #include "obduck/provisioning/device_state.hpp"
@@ -17,6 +18,7 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 
 #include <cstring>
 #include <new>
@@ -37,6 +39,18 @@ constexpr std::size_t SLOT_MIN_BYTES = provisioning::SLOT_PAYLOAD_OFFSET + MAX_B
 constexpr std::size_t STAGING_MIN_BYTES = SECTOR_BYTES + MAX_BUNDLE_BYTES;
 static_assert(SLOT_MIN_BYTES <= 3 * SECTOR_BYTES, "partitions.csv: prov_a and prov_b are 3 sectors");
 static_assert(STAGING_MIN_BYTES <= 4 * SECTOR_BYTES, "partitions.csv: prov_stage is 4 sectors");
+
+// A Gauge's display partitions (D-094), sized as fw_gauge/partitions.csv sizes them.
+static_assert(DISPLAY_SLOT_MIN_BYTES <= 3 * SECTOR_BYTES,
+              "fw_gauge/partitions.csv: disp_a and disp_b are 3 sectors");
+static_assert(DISPLAY_STAGING_MIN_BYTES <= 4 * SECTOR_BYTES,
+              "fw_gauge/partitions.csv: disp_stage is 4 sectors");
+
+// The dispatcher has one whole-object digest, and on a Gauge it hashes display bundles too,
+// which can be larger than a provisioning bundle. A smaller buffer would make every large
+// layout fail its digest at commit (buffered_digest.hpp fails closed).
+constexpr std::size_t DIGEST_BYTES =
+    MAX_BUNDLE_BYTES > DISPLAY_DIGEST_BYTES ? MAX_BUNDLE_BYTES : DISPLAY_DIGEST_BYTES;
 
 constexpr std::size_t STREAM_BYTES = 4096;
 constexpr uint32_t PUMP_STACK_BYTES = 8192;
@@ -73,6 +87,10 @@ Storage<provisioning::BufferedSha256Digest> digest_storage;
 Storage<usb_protocol::Dispatcher> dispatcher_storage;
 Storage<usb_transport::ProductSession> session_storage;
 Storage<usb_transport::ProductPump> pump_storage;
+// A Gauge's display partitions. The GaugeDisplay itself, and its buffers, are in PSRAM.
+Storage<provisioning_flash::PartitionSlotStorage> display_slot_storage;
+Storage<provisioning_flash::PartitionStagingFlash> display_staging_flash;
+GaugeDisplay* display = nullptr;
 
 DictionaryParser dictionary_check;
 // The device's one command target: this boot's nonce, the one Hello and GetStatus report, and
@@ -132,6 +150,64 @@ usb_protocol::DeviceState device_state_from_chip(const Config& config) {
     return state;
 }
 
+uint32_t now_ms() {
+    return static_cast<uint32_t>(esp_timer_get_time() / 1000);
+}
+
+// A Gauge's display bundles (D-094), in display_bundle's boot order (gauge_display.hpp). Null,
+// with the reason logged, when a partition or the memory is missing: the dispatcher then serves
+// no object family, and the application shows its built-in layout.
+GaugeDisplay* start_display(const Config& config, const usb_protocol::DeviceState& state,
+                            const provisioning::Bundle* active_bundle) {
+    provisioning_flash::Partitions partitions;
+    if (!provisioning_flash::find_display_partitions(DISPLAY_SLOT_MIN_BYTES,
+                                                     DISPLAY_STAGING_MIN_BYTES, partitions)) {
+        ESP_LOGE(TAG, "display partitions missing or too small: no layout can be installed; "
+                      "flash this image's table");
+        return nullptr;
+    }
+
+    // Step 1: the workspace, and the rest of what the GaugeDisplay works in, once, in PSRAM.
+    void* workspace = allocate_large(sizeof(display_bundle::DisplayBundleWorkspace));
+    void* dictionary = allocate_large(sizeof(gauge_ui::SignalDictionary));
+    void* layout = allocate_large(sizeof(gauge_ui::DisplayLayout));
+    void* object = allocate_large(sizeof(GaugeDisplay));
+    if (workspace == nullptr || dictionary == nullptr || layout == nullptr || object == nullptr) {
+        ESP_LOGE(TAG, "out of memory for the display bundle buffers: no layout can be installed");
+        return nullptr;
+    }
+    GaugeDisplayMemory memory;
+    memory.workspace = new (workspace) display_bundle::DisplayBundleWorkspace();
+    memory.dictionary = new (dictionary) gauge_ui::SignalDictionary();
+    memory.layout = new (layout) gauge_ui::DisplayLayout();
+
+    auto* slots = new (display_slot_storage.get())
+        provisioning_flash::PartitionSlotStorage(partitions.slot_a, partitions.slot_b);
+    auto* flash = new (display_staging_flash.get())
+        provisioning_flash::PartitionStagingFlash(partitions.staging);
+    auto* gauge = new (object) GaugeDisplay(*slots, *flash, memory, &now_ms);
+
+    // Steps 2 to 4. Only a configuration that validated names a stable ID and a dictionary;
+    // FACTORY and FAULTED consider no layout.
+    const bool configured = active_bundle != nullptr &&
+                            state.device_id.length() == display_bundle::DEVICE_ID_BYTES;
+    gauge->boot(configured ? state.device_id.data() : nullptr, config.hardware,
+                configured ? active_bundle->signal_dictionary.bytes : nullptr,
+                configured ? active_bundle->signal_dictionary.size : 0);
+
+    const display_bundle::DisplayBundleStore& store = gauge->store();
+    ESP_LOGI(TAG, "display bundles: boot outcome %u%s%s, %s",
+             static_cast<unsigned>(store.boot_outcome()),
+             store.boot_rule() == display_bundle::BundleRule::OK ? "" : ", rule ",
+             store.boot_rule() == display_bundle::BundleRule::OK
+                 ? ""
+                 : display_bundle::bundle_rule_name(store.boot_rule()),
+             gauge->installed_layout() != nullptr
+                 ? "showing the installed layout"
+                 : (gauge->built_in_layout() ? "showing the built-in layout" : "not configured"));
+    return gauge;
+}
+
 }  // namespace
 
 bool start(const Config& config) {
@@ -149,7 +225,8 @@ bool start(const Config& config) {
     auto* store_work = static_cast<uint8_t*>(
         allocate_large(provisioning::SLOT_HEADER_BYTES + MAX_BUNDLE_BYTES));
     auto* bundle_buffer = static_cast<uint8_t*>(allocate_large(MAX_BUNDLE_BYTES));
-    auto* digest_buffer = static_cast<uint8_t*>(allocate_large(MAX_BUNDLE_BYTES));
+    const std::size_t digest_bytes = config.display_bundles ? DIGEST_BYTES : MAX_BUNDLE_BYTES;
+    auto* digest_buffer = static_cast<uint8_t*>(allocate_large(digest_bytes));
     auto* decoded_bundle = static_cast<provisioning::Bundle*>(allocate_large(sizeof(provisioning::Bundle)));
     if (store_work == nullptr || bundle_buffer == nullptr || digest_buffer == nullptr ||
         decoded_bundle == nullptr) {
@@ -158,7 +235,7 @@ bool start(const Config& config) {
     }
 
     auto* digest = new (digest_storage.get())
-        provisioning::BufferedSha256Digest(digest_buffer, MAX_BUNDLE_BYTES);
+        provisioning::BufferedSha256Digest(digest_buffer, digest_bytes);
 
     provisioning_flash::Partitions partitions;
     bool active = false;
@@ -195,6 +272,23 @@ bool start(const Config& config) {
         config.on_configuration(boot, config.configuration_context);
     }
 
+    // A Gauge's display bundles, also before the product task: the boot selection reads the
+    // display slots that a commit on that task writes.
+    if (config.display_bundles) {
+        display = start_display(config, state, active ? decoded_bundle : nullptr);
+        if (config.on_display != nullptr) {
+            BootDisplay boot_display;
+            if (display != nullptr) {
+                boot_display.layout = display->installed_layout();
+                boot_display.built_in_layout = display->built_in_layout();
+            } else {
+                // No store to choose from: a provisioned Gauge still shows something (Q8).
+                boot_display.built_in_layout = active;
+            }
+            config.on_display(boot_display, config.display_context);
+        }
+    }
+
     usb_protocol::DispatcherConfig dispatcher_config;
     dispatcher_config.origin = usb_protocol::TransportOrigin::LOCAL_USB;
     dispatcher_config.device = state;
@@ -206,6 +300,10 @@ bool start(const Config& config) {
         dispatcher_config.command_target = &command_target_instance;
         dispatcher_config.command_executor = config.command_executor;
     }
+    if (display != nullptr) {
+        // Step 6: the object family and IdentifyGauge, with staging over disp_stage.
+        dispatcher_config.objects = display->service();
+    }
     dispatcher = new (dispatcher_storage.get()) usb_protocol::Dispatcher(dispatcher_config);
 
     auto* session = new (session_storage.get()) usb_transport::ProductSession(*dispatcher, *config.output);
@@ -216,6 +314,16 @@ bool start(const Config& config) {
         return false;
     }
     return true;
+}
+
+void set_display_profile(uint32_t wire_profile) {
+    if (display != nullptr) {
+        display->set_display_profile(wire_profile);
+    }
+}
+
+bool identify_showing() {
+    return display != nullptr && display->identifying();
 }
 
 void received(const uint8_t* bytes, std::size_t length) {
