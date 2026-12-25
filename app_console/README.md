@@ -15,7 +15,8 @@ relay end-to-end Console/A command envelopes through B.
 **MVP scope** is a focused project, provisioning and live-view tool delivered first in step 6
 of [`../rollout/MVP-PLAN.md`](../rollout/MVP-PLAN.md). Step 7 adds Hub command/status UX. In
 step 8 the Console records the log, because the MVP Hub has no log storage (D-095); the Hub's
-own log waits until it has storage. Use SavvyCAN and python-can for generic reverse
+own log waits until it has storage. Step 7b installs a Display Studio layout on a directly
+attached Gauge over USB (D-089, D-094). Use SavvyCAN and python-can for generic reverse
 engineering; do not clone them.
 
 TypeScript implements the Console side of the direct product USB protocol and must pass G2's
@@ -56,8 +57,12 @@ store's health, attached serial devices):
   event count and both drop counts, and why it stopped when the operator did not stop it; the
   list of the project's recordings exports each to CSV.
 - **Display Studio.** Exact round and portrait AMOLED canvases, gauge/style/view editing,
-  simulated states, local draft persistence, and editable JSON import/export. Installing a
-  compiled display bundle on physical hardware remains a later phase; Save draft is local only.
+  simulated states, local draft persistence, and editable JSON import/export; Save draft is local
+  only. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
+  the project's Gauges by its stable ID, reads what the Gauge shows (active, fell back, built-in
+  or refused, with the reason), identifies it, compiles the current layout for it and shows the
+  bundle's size, hash and the desk's validation, installs it with progress, cancels, resumes
+  after a disconnect or a cancel, and reinstalls the previous layout.
 
 Every IPC error code has words in the window, with the main process's own message and detail
 beside them. The renderer reaches devices and projects only through the typed IPC contract the
@@ -75,11 +80,12 @@ from another host is never reclaimed automatically.
 
 | Path | What it is |
 |---|---|
-| `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `recorder.ts` is one recording of it; `preload.ts` exposes the bridge |
+| `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `recorder.ts` is one recording of it; `display_layouts.ts` is the desk's judgement of a layout for one Gauge and a Gauge's layout status in words, `install_link.ts` the watched, cancellable link a layout install runs over, and `layout_store.ts` the project's kept bundles and assignments; `preload.ts` exposes the bridge. `simulated_hub.ts` and `simulated_gauge.ts` are test doubles nothing in the application imports |
 | `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
-| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
+| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `display_install_model.ts` what Display Studio's install pane shows and when its controls are offered, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
 | `src/recording/` | The recording file (D-095): its format and reader (`recording_format.ts`), the writer that flushes at least once a second (`recording_writer.ts`), the files on disk, listing and export (`recording_files.ts`), and the CSV (`recording_csv.ts`) |
-| `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, independent of the window |
+| `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, and the display bundle encoder (`compiler/encode.ts`), independent of the window |
+| `src/display_install/` | The Console side of a layout install over USB (D-094): the install plan and manifest, and `DisplayInstallSession`, the object transfer from Hello to the reconnecting Gauge's confirmation |
 | `src/provisioning/` | The project model (`project_store.ts`), the D-068 bundle builder, the provisioning transaction (`provision_session.ts`, `provision_flow.ts`), the serial `DeviceLink`, the telemetry printer, and the bench tool `provision_cli.ts` |
 | `src/protocol/` | The Console end of the MVP USB product protocol (gate G2), and step 7's `ExecuteCommand` client; see its README |
 | `src/serial/` | Serial discovery: enumerate and group attached devices, and the SLCAN probe that tells a Hub's two interfaces apart |
@@ -115,12 +121,15 @@ the main process knows which port that is. The methods are `choose_directory`, t
 methods (`project_create`, `project_open`, `project_migrate`, `project_close`, `project_get`,
 `project_add_gauge`, `project_add_bridge`, `project_replace_gauge`, `project_remove_device`),
 `devices_discover`, `device_provision`, `live_start`, `live_stop`, step 7's `hub_get_status` and
-`hub_execute_command`, and step 8's `recording_start`, `recording_stop`, `recording_mark`,
-`recording_list` and `recording_export`. Provisioning reports progress lines as
+`hub_execute_command`, step 8's `recording_start`, `recording_stop`, `recording_mark`,
+`recording_list` and `recording_export`, and step 7b's `display_status`, `display_identify`,
+`display_install_plan`, `display_install` and `display_install_cancel`, which name a Gauge by
+the stable device ID of its project record rather than by a handle. Provisioning reports progress lines as
 `provision_progress` events; the live view reports `live_state` and at most one
 `live_telemetry` event per flush interval, the latest, counting the ones it replaced, so
 backpressure stays visible; a recording reports `recording_state` when it starts, takes a
-marker or stops, and about once a second while it runs. Two W0 channels, `list-usb-devices`
+marker or stops, and about once a second while it runs; a layout install reports
+`display_install_progress`: its phase, the bytes the Gauge acknowledged, and the session's lines. Two W0 channels, `list-usb-devices`
 and `secret-store-status`, remain beside the contract for the window's adapter checks.
 
 Provisioning over IPC runs the same `prepare_provision`/`run_provision` and `ProvisionSession`
@@ -128,6 +137,51 @@ as the bench tool, so resume, confirm-by-Hello and D-085's spent transaction ID 
 implementation. A pending transaction on the device that the record names is resumed; any other
 was left by a crash or a lost record, and is aborted and replaced without asking the operator
 (D-088).
+
+### Layouts on a Gauge
+
+Step 7b (D-089, D-094; docs/17 § *Object transfer and layout install*). The Console installs a
+Display Studio layout on a provisioned Gauge attached directly by USB. The Gauge is chosen from the
+open project's records and named by its stable device ID; the main process finds it among the last
+scan's units by the ID its `Hello` gave, never by port, and every call checks `Hello` again: the
+unit must be a Gauge, carry the record's ID, and report the record's hardware. A Gauge the scan did
+not find is `DEVICE_NOT_ATTACHED`.
+
+- **Compile** (`display_install_plan`) sends nothing. The renderer's document is checked field by
+  field, then compiled for the record's stable ID and hardware, the project's current dictionary,
+  and the panel the Gauge reported at its last status read. A document authored for another
+  profile of the same geometry is retargeted (one document serves both 1.43 controllers); any
+  other panel, a bundle over the Gauge's limit, and every rule a Gauge would refuse are refused at
+  the desk with the firmware's rule names. The answer gives the bundle's size and SHA-256 and every
+  issue; the main process holds the accepted bundle for `display_install`. A Gauge never
+  provisioned has no identity to compile for and is refused as `NOT_PROVISIONED`.
+- **Install** (`display_install`) runs `DisplayInstallSession` over its own link to the port,
+  holding the port as provisioning does: a port held by provisioning, a live view or a command is
+  `DEVICE_BUSY`, and they are refused while an install holds it. Before Begin the transfer's
+  transaction ID is written to the project, so a pulled cable or a crash leaves a resumable record.
+  The session reconnects by itself across cable bumps and the Gauge's restart, and declares success
+  only from the reconnecting Gauge's `GetObjectStatus`. When it gives up (`LINK_LOST`), Install
+  again resumes from the Gauge's own staging under the same transaction ID. After a refused commit
+  the session reads `GetObjectTransferStatus` (D-090): a transfer still staged is resumed by the
+  next install, one the Gauge dropped is begun again. A bundle already active is not sent again.
+- **Cancel** (`display_install_cancel`) closes the port under the session and fences it off, so
+  the port is free at once. What the Gauge staged stays staged, and the window offers Resume.
+  Cancelled after the commit was sent, the Gauge may have activated the layout; its status says.
+- **Status** (`display_status`) reads `GetObjectStatus`: the panel, the active and previous slots
+  (named by the document they came from when the project keeps them), the boot outcome (active,
+  fell back, built-in, refused) with the rule that refused, whether the active layout was compiled
+  against the dictionary the Gauge holds, and any staged transfer. **Identify**
+  (`display_identify`) asks the Gauge to show its identify screen, with the first 8 hex digits of
+  its stable ID, for ten seconds.
+- **Kept bundles.** Every bundle installed is kept in `layouts/bundles/<sha256>.bin` in the project
+  directory, with `<sha256>.json` beside it naming the document, revision, profile and dictionary
+  it was compiled from and its bundle model. `layouts/assignments.json` records per stable device
+  ID the document assigned, the bundles installed newest first, and any transfer begun and not
+  seen to finish. A bundle holds no secret. Rollback is a reinstall (D-094 Q9): "Reinstall
+  previous" installs the Gauge's other slot when the project keeps it, otherwise the newest earlier
+  bundle the project recorded on that Gauge. A kept bundle is sent only when its bytes hash to its
+  name and its model encodes to exactly those bytes, so a file changed on disk is refused
+  (`LAYOUT_STORAGE`).
 
 ### Recordings
 
@@ -209,7 +263,13 @@ SLCAN probe; secret-store persistence, durability, refusal behaviour and redacti
 model, the bundle builder and the provisioning session, including an end-to-end run of the real
 `provision_cli` process against `provision_device_sim`, the firmware's product session behind a
 pseudo-terminal; the protocol module (see its README); Display Studio; and the main
-process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
+process. `display_install.test.ts` in `src/main/` drives step 7b's handlers against
+`simulated_gauge.ts`, a Gauge with two display slots, object staging and a boot selection, after
+provisioning it through the IPC: compile, install with progress, resume within an install and
+across installs, cancel, `DEVICE_BUSY`, refused commits, reinstalling a kept bundle after a
+restart of the Console, boot fallback, identify and the Gauge-state refusals. `src/renderer/display_install.test.ts`
+checks the install pane's view model and its controller, against a scripted bridge and against
+the real main process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
 port: it checks that the preload lists exactly the contract's methods, that a malformed request
 is `INVALID_REQUEST`, the project, discovery, provisioning and live-view flows, and that no
 answer to the renderer carries one of the project's keys. `recorder.test.ts` drives the

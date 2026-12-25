@@ -104,6 +104,8 @@ let suppress_next_widget_click = false;
 let save_in_flight = false;
 /** Display Studio's keyboard shortcuts apply only while its screen is shown. */
 let studio_active = false;
+/** The Console's controller, once the window is up: Display Studio's install pane is its. */
+let console_controller: ConsoleController | null = null;
 
 const required_element = <ElementType extends HTMLElement>(id: string): ElementType => {
     const element = document.getElementById(id);
@@ -860,7 +862,7 @@ const render_validation = async (): Promise<void> => {
     } else if (warnings.length > 0) {
         text.textContent = `Layout valid · ${String(warnings.length)} dictionary warning${warnings.length === 1 ? "" : "s"}`;
     } else {
-        text.textContent = "Layout valid · ready to compile when the bundle format is frozen";
+        text.textContent = "Layout valid · compile it for a Gauge in the install pane";
     }
 };
 
@@ -883,6 +885,8 @@ const render_controls = (): void => {
 };
 
 const render_editor = (): void => {
+    // An edit makes a layout compiled for a Gauge from the earlier document stale.
+    console_controller?.note_display_document(active_state().document);
     render_controls();
     render_views();
     render_layers();
@@ -1239,7 +1243,8 @@ const initialize = (): void => {
         if (studio_active) {
             render_editor();
         }
-    });
+    }, () => active_state().document);
+    console_controller = controller;
     view.mount();
     view.set_mode("fleet");
     void controller.initialize();

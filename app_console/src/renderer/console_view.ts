@@ -4,9 +4,17 @@
 // is tested there. A section is redrawn only when the slice of state it shows changed, so a live
 // view at 20 events a second does not rebuild the wizard's selects under the operator's pointer.
 
-import type { DeviceSummary, DiscoveredDevice, HubCommandKind, LogMarkerKindName, ProjectSummary } from "../ipc/console_ipc";
+import type {
+    DeviceSummary,
+    DiscoveredDevice,
+    DisplayDocument,
+    HubCommandKind,
+    LogMarkerKindName,
+    ProjectSummary
+} from "../ipc/console_ipc";
 import type { ConsoleController, ConsoleState, Notice } from "./console_controller";
 import { describe_device } from "./device_view";
+import { install_display } from "./display_install_model";
 import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
 import { is_live_active, live_display, values_expire_at_ms } from "./live_model";
@@ -95,10 +103,13 @@ export class ConsoleView {
     #on_mode: (mode: ConsoleMode) => void;
     /** Redraws the live view when its values go silent. */
     #live_expiry: ReturnType<typeof setTimeout> | null = null;
+    /** Display Studio's document as the editor holds it now. */
+    #current_document: () => DisplayDocument;
 
-    constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void) {
+    constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void, current_document: () => DisplayDocument) {
         this.#controller = controller;
         this.#on_mode = on_mode;
+        this.#current_document = current_document;
     }
 
     mount(): void {
@@ -257,6 +268,32 @@ export class ConsoleView {
         by_id<HTMLSelectElement>("hub_device").addEventListener("change", () => {
             this.#draw_hub(this.#controller.state);
         });
+
+        by_id<HTMLSelectElement>("install_gauge").addEventListener("change", (event) => {
+            const value = (event.currentTarget as HTMLSelectElement).value;
+            controller.choose_display_gauge(value === "" ? null : value);
+        });
+        by_id<HTMLButtonElement>("install_scan_button").addEventListener("click", () => {
+            void controller.discover();
+        });
+        by_id<HTMLButtonElement>("install_status_button").addEventListener("click", () => {
+            void controller.read_display_status();
+        });
+        by_id<HTMLButtonElement>("install_identify_button").addEventListener("click", () => {
+            void controller.identify_display();
+        });
+        by_id<HTMLButtonElement>("install_plan_button").addEventListener("click", () => {
+            void controller.plan_display_install(this.#current_document());
+        });
+        by_id<HTMLButtonElement>("install_button").addEventListener("click", () => {
+            void controller.install_display();
+        });
+        by_id<HTMLButtonElement>("install_cancel_button").addEventListener("click", () => {
+            void controller.cancel_display_install();
+        });
+        by_id<HTMLButtonElement>("install_reinstall_button").addEventListener("click", () => {
+            void controller.reinstall_previous_display();
+        });
     }
 
     // --- drawing -------------------------------------------------------------------------------
@@ -287,6 +324,9 @@ export class ConsoleView {
         }
         if (project_changed || live_changed || drawn.recording !== state.recording || mode_changed) {
             this.#draw_recording(state);
+        }
+        if (project_changed || devices_changed || drawn.display !== state.display || mode_changed) {
+            this.#draw_display(state);
         }
         if (drawn.notices !== state.notices) {
             this.#draw_notices(state.notices);
@@ -680,6 +720,61 @@ export class ConsoleView {
                 element("div", "command-line-head", badge(line.phase_label, line.tone), element("span", null, line.asked)),
                 element("div", "command-line-text", line.text));
         }
+    }
+
+    #draw_display(state: ConsoleState): void {
+        const display = install_display(state.display, {
+            project: state.project,
+            devices: state.discovery.devices,
+            operation: state.operation
+        });
+        const select = by_id<HTMLSelectElement>("install_gauge");
+        const placeholder = element("option", null, display.gauges.length === 0 ? "No Gauge in the project" : "Choose a Gauge");
+        placeholder.value = "";
+        select.replaceChildren(placeholder, ...display.gauges.map((gauge) => {
+            const option = element("option", null, gauge.label);
+            option.value = gauge.device_id_hex;
+            return option;
+        }));
+        select.value = display.selected ?? "";
+        select.disabled = state.project === null || display.gauges.length === 0;
+        by_id("install_gauge_note").textContent = display.gauge_note;
+        by_id<HTMLButtonElement>("install_scan_button").disabled = !display.can_scan;
+        by_id<HTMLButtonElement>("install_status_button").disabled = !display.can_read_status;
+        by_id<HTMLButtonElement>("install_identify_button").disabled = !display.can_identify;
+        by_id<HTMLButtonElement>("install_plan_button").disabled = !display.can_plan;
+        const install = by_id<HTMLButtonElement>("install_button");
+        install.textContent = display.install_label;
+        install.disabled = !display.can_install;
+        by_id<HTMLButtonElement>("install_cancel_button").disabled = !display.can_cancel;
+        const reinstall = by_id<HTMLButtonElement>("install_reinstall_button");
+        reinstall.textContent = display.reinstall_label;
+        reinstall.disabled = !display.can_reinstall_previous;
+
+        const heading = by_id("install_status_heading");
+        heading.textContent = display.status_heading;
+        heading.className = `phase-badge tone-${display.status_tone}`;
+        by_id("install_status_explanation").textContent = display.status_explanation;
+        by_id("install_status_facts").replaceChildren(...display.status_facts.flatMap((fact) => {
+            const value = element("dd", fact.tone === "neutral" ? null : `tone-text-${fact.tone}`, fact.detail);
+            value.title = fact.detail;
+            return [element("dt", null, fact.term), value];
+        }));
+
+        const summary = by_id("install_plan_summary");
+        summary.textContent = display.plan_summary;
+        summary.className = `install-note${display.plan_tone === "neutral" ? "" : ` tone-text-${display.plan_tone}`}`;
+        by_id("install_plan_issues").replaceChildren(...display.plan_issues.map((issue) => element("li", `tone-text-${issue.tone}`, issue.text)));
+
+        const progress = by_id("install_progress");
+        progress.hidden = !display.progress.visible;
+        by_id<HTMLProgressElement>("install_progress_bar").value = display.progress.percent;
+        const progress_text = by_id("install_progress_text");
+        progress_text.textContent = display.progress.text;
+        progress_text.className = `install-note${display.progress.tone === "neutral" ? "" : ` tone-text-${display.progress.tone}`}`;
+        const log = by_id("install_log");
+        log.hidden = display.log === "";
+        log.textContent = display.log;
     }
 
     #draw_notices(notices: readonly Notice[]): void {

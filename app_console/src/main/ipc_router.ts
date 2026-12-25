@@ -13,6 +13,7 @@ import {
     IPC_METHODS
 } from "../ipc/console_ipc";
 import type {
+    DisplayDocument,
     HubCommand,
     IpcError,
     IpcErrorCode,
@@ -38,12 +39,16 @@ import {
     NotProductPortError,
     VersionMismatchError
 } from "../provisioning/provision_session";
+import { MAX_IDENTIFY_DURATION_MS } from "../protocol/usb_constants";
 import { RECORDING_ID_PATTERN, RecordingFormatError } from "../recording/recording_format";
 import { SecretsFileFormatError } from "../secret_store/headless_file_secrets";
 import { MissingSecretError } from "../secret_store/project_secrets";
+import { InstallRefusedError } from "../display_install/install_session";
 import { ConsoleError } from "./console_service";
 import type { ConsoleService } from "./console_service";
 import { MAX_LOG_LABEL } from "./hub_commands";
+import { InstallCancelledError } from "./install_link";
+import { LayoutStorageError } from "./layout_store";
 import { DictionaryMismatchError } from "./live_view";
 import { MAX_MARKER_LABEL } from "./recorder";
 
@@ -135,6 +140,124 @@ const recording_id_of = (fields: Fields): string => {
     return value;
 };
 
+/** A Gauge's stable device ID: 16 bytes as 32 lowercase hex digits. */
+const device_id_of = (fields: Fields): string => {
+    const value = string_of(fields, "device_id_hex", 32);
+    if (!/^[0-9a-f]{32}$/u.test(value)) {
+        throw new InvalidRequest("device_id_hex must be 32 lowercase hex digits");
+    }
+    return value;
+};
+
+const sha256_of = (fields: Fields): string => {
+    const value = string_of(fields, "sha256_hex", 64);
+    if (!/^[0-9a-f]{64}$/u.test(value)) {
+        throw new InvalidRequest("sha256_hex must be 64 lowercase hex digits");
+    }
+    return value;
+};
+
+/** Bounds on a document's arrays: well above format 1's, so the compiler names the real limit. */
+const MAX_DOCUMENT_STYLES = 64;
+const MAX_DOCUMENT_VIEWS = 32;
+const MAX_DOCUMENT_WIDGETS = 64;
+const MAX_DOCUMENT_TEXT = 256;
+
+const text_of = (fields: Fields, key: string): string => {
+    const value = fields[key];
+    if (typeof value !== "string" || value.length > MAX_DOCUMENT_TEXT) {
+        throw new InvalidRequest(`${key} must be a string of at most ${String(MAX_DOCUMENT_TEXT)} characters`);
+    }
+    return value;
+};
+
+const number_of = (fields: Fields, key: string): number => {
+    const value = fields[key];
+    if (typeof value !== "number" || Number.isNaN(value)) {
+        throw new InvalidRequest(`${key} must be a number`);
+    }
+    return value;
+};
+
+const array_of = (fields: Fields, key: string, max: number): unknown[] => {
+    const value = fields[key];
+    if (!Array.isArray(value) || value.length > max) {
+        throw new InvalidRequest(`${key} must be an array of at most ${String(max)} entries`);
+    }
+    return value;
+};
+
+const GAUGE_KINDS = ["dial", "number", "bar", "lamp"] as const;
+
+/**
+ * A Display Studio document, rebuilt field by field from the renderer's object: only the fields
+ * the model has, each of its type, the arrays bounded. Whether its values make a valid layout is
+ * the compiler's to say, with its own codes; this only keeps a malformed object from reaching it.
+ */
+const document_of = (raw: unknown): DisplayDocument => {
+    const fields = object_of(raw);
+    if (fields["format"] !== "obduck/display-document/v1") {
+        throw new InvalidRequest("document.format must be obduck/display-document/v1");
+    }
+    return {
+        format: "obduck/display-document/v1",
+        revision: integer_of(fields, "revision", 0, MAX_UINT32),
+        id: text_of(fields, "id"),
+        name: text_of(fields, "name"),
+        display_profile_id: text_of(fields, "display_profile_id"),
+        default_view_id: text_of(fields, "default_view_id"),
+        follow_group: boolean_of(fields, "follow_group"),
+        styles: array_of(fields, "styles", MAX_DOCUMENT_STYLES).map((entry) => {
+            const style = object_of(entry);
+            const colors = object_of(style["colors"]);
+            return {
+                id: text_of(style, "id"),
+                name: text_of(style, "name"),
+                kind: one_of(style, "kind", GAUGE_KINDS),
+                colors: {
+                    background_rgb: number_of(colors, "background_rgb"),
+                    foreground_rgb: number_of(colors, "foreground_rgb"),
+                    accent_rgb: number_of(colors, "accent_rgb"),
+                    muted_rgb: number_of(colors, "muted_rgb"),
+                    warning_rgb: number_of(colors, "warning_rgb")
+                }
+            };
+        }),
+        views: array_of(fields, "views", MAX_DOCUMENT_VIEWS).map((entry) => {
+            const view = object_of(entry);
+            return {
+                id: text_of(view, "id"),
+                name: text_of(view, "name"),
+                widgets: array_of(view, "widgets", MAX_DOCUMENT_WIDGETS).map((item) => {
+                    const widget = object_of(item);
+                    const signal = object_of(widget["signal"]);
+                    const scale = object_of(widget["scale"]);
+                    const bounds = object_of(widget["bounds"]);
+                    return {
+                        id: text_of(widget, "id"),
+                        kind: one_of(widget, "kind", GAUGE_KINDS),
+                        style_id: text_of(widget, "style_id"),
+                        label: text_of(widget, "label"),
+                        signal: { signal_name: text_of(signal, "signal_name"), expected_unit: text_of(signal, "expected_unit") },
+                        scale: {
+                            minimum: number_of(scale, "minimum"),
+                            maximum: number_of(scale, "maximum"),
+                            decimals: number_of(scale, "decimals"),
+                            dirty_epsilon: number_of(scale, "dirty_epsilon")
+                        },
+                        bounds: {
+                            x: number_of(bounds, "x"),
+                            y: number_of(bounds, "y"),
+                            width: number_of(bounds, "width"),
+                            height: number_of(bounds, "height")
+                        }
+                    };
+                })
+            };
+        })
+    };
+};
+
 type Handler<M extends IpcMethod> = (service: ConsoleService, raw: unknown) => Promise<IpcResponse<M>>;
 
 /** One validator-and-call per method; the mapped type makes a missing method a compile error. */
@@ -200,7 +323,24 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
         object_of(raw);
         return service.list_recordings();
     },
-    recording_export: (service, raw) => service.export_recording(recording_id_of(object_of(raw)))
+    recording_export: (service, raw) => service.export_recording(recording_id_of(object_of(raw))),
+    display_status: (service, raw) => service.display_status({ device_id_hex: device_id_of(object_of(raw)) }),
+    display_identify: (service, raw) => {
+        const fields = object_of(raw);
+        return service.display_identify({
+            device_id_hex: device_id_of(fields),
+            duration_ms: integer_of(fields, "duration_ms", 0, MAX_IDENTIFY_DURATION_MS)
+        });
+    },
+    display_install_plan: (service, raw) => {
+        const fields = object_of(raw);
+        return service.display_install_plan({ device_id_hex: device_id_of(fields), document: document_of(fields["document"]) });
+    },
+    display_install: (service, raw) => {
+        const fields = object_of(raw);
+        return service.display_install({ device_id_hex: device_id_of(fields), sha256_hex: sha256_of(fields) });
+    },
+    display_install_cancel: (service, raw) => service.display_install_cancel({ device_id_hex: device_id_of(object_of(raw)) })
 };
 
 const error_of = (code: IpcErrorCode, error: Error): IpcError => ({ code, message: error.message, detail: null });
@@ -226,6 +366,9 @@ export const to_ipc_error = (error: unknown): IpcError => {
             }
         };
     }
+    if (error instanceof InstallRefusedError) {
+        return { code: "LAYOUT_REFUSED", message: error.message, detail: { kind: "layout_refused", refusal: error.refusal } };
+    }
     if (error instanceof VersionMismatchError) {
         return {
             code: "VERSION_MISMATCH",
@@ -247,7 +390,9 @@ export const to_ipc_error = (error: unknown): IpcError => {
         [MissingSecretError, "PROJECT_INVALID"],
         [SecretsFileFormatError, "PROJECT_INVALID"],
         [DictionaryMismatchError, "NOT_IN_PROJECT"],
-        [RecordingFormatError, "RECORDING_INVALID"]
+        [RecordingFormatError, "RECORDING_INVALID"],
+        [LayoutStorageError, "LAYOUT_STORAGE"],
+        [InstallCancelledError, "INSTALL_CANCELLED"]
     ];
     for (const [type, code] of table) {
         if (error instanceof type) {

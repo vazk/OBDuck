@@ -8,7 +8,7 @@
 //
 // Nothing here touches the DOM, so it is tested without a window.
 
-import type { IpcError, IpcErrorCode, IpcErrorDetail } from "../ipc/console_ipc";
+import type { InstallRefusal, IpcError, IpcErrorCode, IpcErrorDetail } from "../ipc/console_ipc";
 
 export interface OperatorMessage {
     code: IpcErrorCode;
@@ -75,8 +75,8 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     },
     DEVICE_BUSY: {
         title: "Another operation is using this device",
-        advice: "Wait for the provisioning or the Hub command to finish, or stop the live view that holds it. " +
-            "Hub commands share a live view's connection, so only provisioning keeps them out."
+        advice: "Wait for the provisioning, the layout install or the Hub command to finish, or stop the live view that holds it. " +
+            "Hub commands share a live view's connection, so only provisioning and a layout install keep them out."
     },
     NOT_PRODUCT_PORT: {
         title: "That interface is the Hub's SLCAN port, not its Console port",
@@ -149,10 +149,48 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         title: "The recording's file could not be written or read",
         advice: "Check the disk has room and the project folder is writable. A recording stopped by a storage error keeps what was flushed before it."
     },
+    DEVICE_NOT_ATTACHED: {
+        title: "That Gauge is not attached, or not scanned",
+        advice: "A layout goes to a Gauge by its stable device ID, never by port. Attach the Gauge by USB and scan, then try again."
+    },
+    LAYOUT_REFUSED: {
+        title: "The Console refused to install this layout",
+        advice: "The reason is below. The Gauge's active layout was left as it was."
+    },
+    LAYOUT_NOT_FOUND: {
+        title: "That layout is no longer available",
+        advice: "It was compiled in an earlier session and the project does not keep it. Compile the layout for this Gauge again."
+    },
+    LAYOUT_STORAGE: {
+        title: "The project's layout folder could not be read or written",
+        advice: "Check the disk has room and the project folder is writable. A kept bundle changed on disk is refused rather than sent."
+    },
+    INSTALL_CANCELLED: {
+        title: "The install was cancelled",
+        advice: "What the Gauge had staged is kept, so Install resumes it. The message says whether the commit had been sent."
+    },
     INTERNAL: {
         title: "Something failed inside the Console",
         advice: "Report it with the text below."
     }
+};
+
+/** Every reason the Console refuses a layout install, in words. */
+export const LAYOUT_REFUSAL_WORDING: Readonly<Record<InstallRefusal, string>> = {
+    NOT_A_GAUGE: "The unit that answered is not a Gauge. Only a Gauge takes a layout.",
+    NOT_PROVISIONED: "The Gauge is not provisioned, or its configuration is faulted. Provision it first, then install its layout.",
+    UNKNOWN_PROVISIONING_STATE: "The Gauge reports a provisioning state this Console has no name for. Update the Console.",
+    WRONG_DEVICE: "The unit that answered is not the Gauge this layout was compiled for. Check which Gauge is attached, scan, and compile again.",
+    WRONG_HARDWARE: "The Gauge reports other hardware than its project record. Provision it again, or replace the record.",
+    DICTIONARY_MISMATCH: "The Gauge holds another signal dictionary than the project's. Provision the Gauge again, then install.",
+    OBJECT_TRANSFER_UNSUPPORTED: "This Gauge's firmware cannot take a layout over USB. Update its firmware.",
+    FORMAT_UNSUPPORTED: "The Gauge does not support this bundle format. Update its firmware.",
+    BUNDLE_TOO_LARGE: "The bundle is larger than the Gauge accepts. Remove views or gauges and compile again.",
+    DISPLAY_UNAVAILABLE: "The Gauge's display did not start, so it can neither take a layout nor identify. Check the panel, then restart the Gauge.",
+    PANEL_MISMATCH: "The layout was compiled for another panel than this Gauge's. Read its status, then compile again.",
+    TRANSACTION_MISMATCH: "The Gauge answered for another transfer. Install again: it begins afresh.",
+    STORE_FAILED: "The Gauge could not store the layout. It still runs what it ran before; try again, and if it repeats, the Gauge's flash may be failing.",
+    NOT_CONFIRMED: "After the restart the Gauge does not run the new layout. Read its status: the boot outcome says which rule refused it."
 };
 
 export const describe_error_detail = (detail: IpcErrorDetail | null): string | null => {
@@ -167,6 +205,9 @@ export const describe_error_detail = (detail: IpcErrorDetail | null): string | n
         const human = detail.human_detail === "" ? "" : `: ${detail.human_detail}`;
         return `Request ${detail.request_id.toString(16).padStart(8, "0")} answered ${detail.status_name} ` +
             `(${String(detail.status)}), detail ${detail.detail_name} (${String(detail.detail_code)})${human}`;
+    }
+    if (detail.kind === "layout_refused") {
+        return `${detail.refusal}: ${LAYOUT_REFUSAL_WORDING[detail.refusal] ?? "a refusal this Console has no words for."}`;
     }
     return `The device speaks protocol ${String(detail.device_major)}.${String(detail.device_minor)}`;
 };

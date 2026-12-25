@@ -1,0 +1,426 @@
+// Step 7b's IPC handlers, driven without Electron, a window or a port (D-094).
+//
+// Handlers are registered on a recorder exactly as on `ipcMain`. The Gauge is a `SimulatedGauge`
+// behind the shipped code: the IPC router, `ConsoleService`, the project store, provisioning,
+// the desk compiler and encoder, the install session, the layout store and the framing. Each
+// Gauge is provisioned through the IPC first, as an operator would, so it holds the project's
+// stable ID and dictionary before a layout goes to it.
+
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { ipc_channel_of } from "../ipc/console_ipc";
+import type { ConsoleEvent, DisplayDocument, IpcMethod, IpcMethodResult, IpcRequest, IpcResponse } from "../ipc/console_ipc";
+import { create_display_document } from "../display_studio/domain/defaults";
+import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
+import { DETAIL_CODE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, STATUS_CODE } from "../protocol/usb_constants";
+import { SecretStore } from "../secret_store/secret_store";
+import type { EncryptionBackend } from "../secret_store/secret_store";
+import type { UsbDeviceGroup } from "../serial/serial_types";
+import { ConsoleService } from "./console_service";
+import { register_console_ipc } from "./ipc_router";
+import { SimulatedGauge } from "./simulated_gauge";
+import type { SimulatedGaugeOptions } from "./simulated_gauge";
+
+const DICTIONARY_PATH = resolve(__dirname, "../../../schema/generated/sigdict_canonical_v1.txt");
+
+let scratch = "";
+let events: ConsoleEvent[] = [];
+let groups: UsbDeviceGroup[] = [];
+let gauges = new Map<string, SimulatedGauge>();
+let handlers = new Map<string, (event: unknown, request: unknown) => Promise<unknown>>();
+let project_directory = "";
+
+const fake_backend: EncryptionBackend = {
+    is_available: () => true,
+    describe: () => "fake-os-backend",
+    encrypt_string: (plain_text: string) => Buffer.from(plain_text, "utf8").reverse(),
+    decrypt_string: (cipher_text: Buffer) => Buffer.from(cipher_text).reverse().toString("utf8")
+};
+
+const call = async <M extends IpcMethod>(method: M, request: IpcRequest<M> | unknown): Promise<IpcMethodResult<M>> => {
+    const handler = handlers.get(ipc_channel_of(method));
+    if (handler === undefined) {
+        throw new Error(`${method} is not registered`);
+    }
+    return (await handler(null, request)) as IpcMethodResult<M>;
+};
+
+const ok = async <M extends IpcMethod>(method: M, request: IpcRequest<M>): Promise<IpcResponse<M>> => {
+    const result = await call(method, request);
+    if (!result.ok) {
+        throw new Error(`${method} failed: ${result.error.code} ${result.error.message}`);
+    }
+    return result.value;
+};
+
+const failure = async <M extends IpcMethod>(method: M, request: unknown): Promise<{ code: string; message: string; refusal: string | null }> => {
+    const result = await call(method, request);
+    if (result.ok) {
+        return { code: "ok", message: "", refusal: null };
+    }
+    const detail = result.error.detail;
+    return { code: result.error.code, message: result.error.message, refusal: detail?.kind === "layout_refused" ? detail.refusal : null };
+};
+
+const espressif_group = (key: string, path: string): UsbDeviceGroup => ({
+    device_key: key,
+    vendor_id: "303a",
+    product_id: "1001",
+    serial_number: key,
+    location_id: null,
+    manufacturer: "Espressif",
+    has_stable_key: true,
+    ports: [{
+        path,
+        open_path: path,
+        vendor_id: "303a",
+        product_id: "1001",
+        serial_number: key,
+        manufacturer: "Espressif",
+        location_id: null,
+        pnp_id: null,
+        usb_interface_number: null
+    }]
+});
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+const wait_for = async (predicate: () => boolean, what: string): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (!predicate()) {
+        if (Date.now() > deadline) {
+            throw new Error(`timed out waiting for ${what}`);
+        }
+        await sleep(2);
+    }
+};
+
+beforeEach(async () => {
+    scratch = await mkdtemp(join(tmpdir(), "obduck-display-"));
+    events = [];
+    groups = [];
+    gauges = new Map();
+    handlers = new Map();
+    const secret_store = new SecretStore(join(scratch, "user-data", "project_secrets.json"), fake_backend);
+    await secret_store.load();
+    const service = new ConsoleService({
+        secret_store,
+        secret_store_available: () => true,
+        list_usb_devices: () => Promise.resolve(groups),
+        make_link: (open_path) => {
+            const gauge = gauges.get(open_path);
+            if (gauge === undefined) {
+                throw new Error(`no simulated Gauge at ${open_path}`);
+            }
+            return gauge;
+        },
+        load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
+        choose_directory: () => Promise.resolve(null),
+        emit: (event) => {
+            events.push(event);
+        },
+        session_options: { request_timeout_ms: 300, reconnect_attempts: 3, reconnect_delay_ms: 5, slcan_probe_ms: 2 },
+        command_attempts: 3,
+        probe_options: { request_timeout_ms: 100, reconnect_attempts: 1, reconnect_delay_ms: 1, slcan_probe_ms: 2 },
+        live_flush_interval_ms: 20,
+        live_reconnect_delay_ms: 10
+    });
+    register_console_ipc({ handle: (channel, listener) => { handlers.set(channel, listener); } }, service);
+    project_directory = join(scratch, "sti");
+    await ok("project_create", { directory: project_directory, name: "STI", espnow_channel: 6 });
+});
+
+afterEach(async () => {
+    await call("project_close", {});
+    await rm(scratch, { recursive: true, force: true });
+});
+
+const handle_of = async (key: string): Promise<string> => {
+    const found = (await ok("devices_discover", { include_unknown_vendors: false })).find((device) => device.usb.device_key === key);
+    if (found === undefined) {
+        throw new Error(`no device ${key}`);
+    }
+    return found.device_handle;
+};
+
+/** A Gauge attached, provisioned through the IPC as `name`, and scanned again. Its stable ID. */
+const provisioned_gauge = async (name: string, options: SimulatedGaugeOptions = {}): Promise<{ gauge: SimulatedGauge; id: string }> => {
+    const path = `/dev/${name}`;
+    const gauge = new SimulatedGauge({ factory_mac: Uint8Array.of(0x02, 0, 0, 0, 0, gauges.size + 1), ...options });
+    gauges.set(path, gauge);
+    groups.push(espressif_group(name, path));
+    await ok("device_provision", { device_handle: await handle_of(name), role: "gauge", name });
+    await ok("devices_discover", { include_unknown_vendors: false });
+    return { gauge, id: Buffer.from(gauge.device.device_id).toString("hex") };
+};
+
+const layout = (label = "RPM", profile: string = DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300): DisplayDocument => {
+    const base = create_display_document({ id: "road", name: "Road", display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300 });
+    return {
+        ...base,
+        display_profile_id: profile,
+        views: [{
+            ...base.views[0]!,
+            widgets: [{
+                id: "rpm",
+                kind: "dial",
+                style_id: "technical-dial",
+                label,
+                signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+                scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
+                bounds: { x: 40, y: 40, width: 380, height: 380 }
+            }]
+        }]
+    };
+};
+
+const progress_of = (id: string): Extract<ConsoleEvent, { type: "display_install_progress" }>[] =>
+    events.filter((event): event is Extract<ConsoleEvent, { type: "display_install_progress" }> =>
+        event.type === "display_install_progress" && event.device_id_hex === id);
+
+const begins_of = (gauge: SimulatedGauge): number => gauge.received.filter((type) => type === MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER).length;
+
+describe("installing a layout from Display Studio", () => {
+    it("compiles for the Gauge's stable ID, installs with progress, and keeps the bundle by its hash", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 64 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(plan.ok).toBe(true);
+        expect(plan.record_name).toBe("gauge-1");
+        expect(plan.sha256_hex).toMatch(/^[0-9a-f]{64}$/u);
+        expect(plan.encoded_size).toBeGreaterThan(0);
+        expect(plan.issues.filter((issue) => issue.severity === "error")).toStrictEqual([]);
+
+        const installed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(installed.outcome).toBe("installed");
+        // The reconnecting Gauge's own report, not the commit's answer, says what runs.
+        expect(installed.status?.active?.sha256_hex).toBe(plan.sha256_hex);
+        expect(installed.status?.active?.document?.name).toBe("Road");
+        expect(installed.status?.boot_outcome).toBe("active");
+        expect(Buffer.from(gauge.active?.sha256 ?? []).toString("hex")).toBe(plan.sha256_hex);
+        expect(gauge.restarts).toBe(1);
+        // Chunks honour the Gauge's advertised size.
+        expect(Math.max(...gauge.chunk_sizes)).toBeLessThanOrEqual(64);
+
+        const progress = progress_of(id);
+        const phases = progress.map((event) => event.phase).filter((phase, index, all) => all[index - 1] !== phase);
+        expect(phases).toStrictEqual(["connecting", "checking", "beginning", "transferring", "committing", "restarting", "confirming"]);
+        const acknowledged = progress.map((event) => event.acknowledged_bytes);
+        expect(acknowledged).toStrictEqual([...acknowledged].sort((left, right) => left - right));
+        expect(acknowledged.at(-1)).toBe(plan.encoded_size);
+        expect(progress.every((event) => event.total_bytes === plan.encoded_size)).toBe(true);
+
+        const kept = await readFile(join(project_directory, "layouts", "bundles", `${plan.sha256_hex!}.bin`));
+        expect(kept.length).toBe(plan.encoded_size);
+        const assignments = JSON.parse(await readFile(join(project_directory, "layouts", "assignments.json"), "utf8")) as {
+            gauges: Record<string, { installed: { sha256_hex: string }[]; pending: unknown; document: { name: string } }>;
+        };
+        expect(assignments.gauges[id]?.installed.map((entry) => entry.sha256_hex)).toStrictEqual([plan.sha256_hex]);
+        expect(assignments.gauges[id]?.pending).toBeNull();
+        expect(assignments.gauges[id]?.document.name).toBe("Road");
+
+        // Installing it again stops at GetObjectStatus.
+        const again = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(again.outcome).toBe("already_installed");
+        expect(begins_of(gauge)).toBe(1);
+    });
+
+    it("judges a document at the desk, sends nothing it refuses, and names a Gauge only by a project record", async () => {
+        const { id } = await provisioned_gauge("gauge-1");
+        const refused = await ok("display_install_plan", { device_id_hex: id, document: layout("A LABEL FAR TOO LONG FOR A GAUGE") });
+        expect(refused.ok).toBe(false);
+        expect(refused.sha256_hex).toBeNull();
+        expect(refused.issues.some((issue) => issue.severity === "error" && issue.code === "LABEL_TOO_LONG")).toBe(true);
+
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: "ab".repeat(32) })).code).toBe("LAYOUT_NOT_FOUND");
+        expect((await failure("display_install_plan", { device_id_hex: "11".repeat(16), document: layout() })).code).toBe("NOT_IN_PROJECT");
+        await ok("project_add_bridge", { name: "bridge-1" });
+        const bridge = (await ok("project_get", {}))?.devices.find((device) => device.role === "bridge");
+        expect((await failure("display_status", { device_id_hex: bridge?.device_id_hex })).code).toBe("WRONG_DEVICE_KIND");
+        await ok("project_add_gauge", { name: "gauge-2" });
+        const unattached = (await ok("project_get", {}))?.devices.find((device) => device.name === "gauge-2");
+        expect((await failure("display_status", { device_id_hex: unattached?.device_id_hex })).code).toBe("DEVICE_NOT_ATTACHED");
+        // A Gauge never provisioned has no stable identity on a unit to compile for.
+        const unprovisioned = await ok("display_install_plan", { device_id_hex: unattached!.device_id_hex, document: layout() });
+        expect(unprovisioned.issues.map((issue) => issue.code)).toStrictEqual(["NOT_PROVISIONED"]);
+
+        // The renderer's request is untrusted.
+        expect((await failure("display_install_plan", { device_id_hex: id, document: { ...layout(), views: "x" } })).code).toBe("INVALID_REQUEST");
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: "../../etc" })).code).toBe("INVALID_REQUEST");
+        expect((await failure("display_identify", { device_id_hex: id, duration_ms: 30001 })).code).toBe("INVALID_REQUEST");
+    });
+
+    it("reads the Gauge's layout status, and retargets a document between panels of one geometry only", async () => {
+        const { id } = await provisioned_gauge("gauge-1", { panel: 1 });
+        const status = await ok("display_status", { device_id_hex: id });
+        expect(status.panel?.profile_id).toBe(DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601);
+        expect(status.boot_outcome).toBe("none");
+        expect(status.built_in_layout).toBe(true);
+        expect(status.active).toBeNull();
+
+        const retargeted = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(retargeted.ok).toBe(true);
+        expect(retargeted.retargeted_from).toBe(DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300);
+        expect(retargeted.display_profile_id).toBe(DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601);
+        expect((await ok("display_install", { device_id_hex: id, sha256_hex: retargeted.sha256_hex! })).outcome).toBe("installed");
+
+        const portrait = await ok("display_install_plan", {
+            device_id_hex: id,
+            document: { ...layout(), display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1 }
+        });
+        expect(portrait.ok).toBe(false);
+        expect(portrait.issues.some((issue) => issue.code === "PANEL_MISMATCH")).toBe(true);
+    });
+
+    it("resumes inside one install after the cable is pulled and put back", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 32 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        gauge.pull_cable_after_chunks = 2;
+        const installed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(installed.outcome).toBe("installed");
+        expect(installed.resumed).toBe(true);
+        expect(installed.reconnects).toBeGreaterThan(0);
+        expect(begins_of(gauge)).toBe(2);
+    });
+
+    it("keeps the transfer after a lost link, and the next install resumes it under the same transaction", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 32 });
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        gauge.replug_after_ms = null;
+        gauge.pull_cable_after_chunks = 1;
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! })).code).toBe("LINK_LOST");
+        const staged = gauge.staging;
+        expect(staged?.staged.length).toBeGreaterThan(0);
+        // The project wrote the transfer down before Begin.
+        const status_after_loss = JSON.parse(await readFile(join(project_directory, "layouts", "assignments.json"), "utf8")) as {
+            gauges: Record<string, { pending: { transaction_id_hex: string } | null }>;
+        };
+        expect(status_after_loss.gauges[id]?.pending?.transaction_id_hex).toBe(Buffer.from(staged!.transaction_id).toString("hex"));
+
+        gauge.plug();
+        gauge.replug_after_ms = 5;
+        const resumed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(resumed.outcome).toBe("installed");
+        expect(resumed.resumed).toBe(true);
+    });
+
+    it("is DEVICE_BUSY to a live view while it runs, cancels on request, and resumes after the cancel", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { max_chunk_bytes: 32 });
+        const handle = await handle_of("gauge-1");
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        gauge.stall_after_chunks = 1;
+        const running = call("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        await wait_for(() => gauge.chunk_sizes.length >= 2, "the stalled chunk");
+        expect((await failure("live_start", { device_handle: handle, requested_hz: 10 })).code).toBe("DEVICE_BUSY");
+        expect((await failure("display_status", { device_id_hex: id })).code).toBe("DEVICE_BUSY");
+        expect((await failure("device_provision", { device_handle: handle, role: "gauge", name: "gauge-1" })).code).toBe("DEVICE_BUSY");
+
+        expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: true });
+        const cancelled = await running;
+        expect(cancelled.ok).toBe(false);
+        if (!cancelled.ok) {
+            expect(cancelled.error.code).toBe("INSTALL_CANCELLED");
+            expect(cancelled.error.message).toContain("before the commit");
+        }
+        expect(gauge.staging).not.toBeNull();
+        expect(gauge.active).toBeNull();
+        expect(await ok("display_install_cancel", { device_id_hex: id })).toStrictEqual({ cancelled: false });
+
+        // The port is free again at once, and the next install resumes what was staged.
+        gauge.plug();
+        gauge.stall_after_chunks = null;
+        const resumed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(resumed.outcome).toBe("installed");
+        expect(resumed.resumed).toBe(true);
+    });
+
+    it("reads what is staged after a refused commit, and resumes or begins again from that (D-090)", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+
+        gauge.refuse_next_commit = { status: { status: STATUS_CODE.WRONG_STATE, detail_code: DETAIL_CODE.INCOMPLETE_BUNDLE, human_detail: "" }, keep_staging: true };
+        const kept = await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(kept.code).toBe("DEVICE_REFUSED");
+        expect(kept.message).toContain("still stages the transfer");
+        const kept_id = Buffer.from(gauge.staging!.transaction_id).toString("hex");
+
+        gauge.refuse_next_commit = { status: { status: STATUS_CODE.INVALID_ARGUMENT, detail_code: DETAIL_CODE.BUNDLE_CONTENT_INVALID, human_detail: "SCALE_INVALID" }, keep_staging: false };
+        const dropped = await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(dropped.code).toBe("DEVICE_REFUSED");
+        expect(dropped.message).toContain("dropped the staged transfer");
+        expect(gauge.received.filter((type) => type === MESSAGE_TYPE.GET_OBJECT_TRANSFER_STATUS).length).toBeGreaterThanOrEqual(2);
+        // The second attempt resumed the kept transaction; nothing is staged now.
+        expect(gauge.staging).toBeNull();
+
+        const installed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(installed.outcome).toBe("installed");
+        expect(installed.resumed).toBe(false);
+        const assignments = JSON.parse(await readFile(join(project_directory, "layouts", "assignments.json"), "utf8")) as {
+            gauges: Record<string, { pending: unknown }>;
+        };
+        expect(assignments.gauges[id]?.pending).toBeNull();
+        expect(kept_id).toMatch(/^[0-9a-f]{32}$/u);
+    });
+
+    it("reinstalls the previous layout from the bundle the project kept (D-094 Q9)", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const first = await ok("display_install_plan", { device_id_hex: id, document: layout("FIRST") });
+        await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
+        const second = await ok("display_install_plan", { device_id_hex: id, document: layout("SECOND") });
+        const after_second = await ok("display_install", { device_id_hex: id, sha256_hex: second.sha256_hex! });
+        expect(after_second.status?.previous?.sha256_hex).toBe(first.sha256_hex);
+        expect(after_second.status?.reinstall_previous?.sha256_hex).toBe(first.sha256_hex);
+        expect(after_second.status?.reinstall_previous?.kept_in_project).toBe(true);
+
+        // A new session holds no compiled plan: the bundle comes back from the project.
+        await ok("project_close", {});
+        await ok("project_open", { directory: project_directory });
+        await ok("devices_discover", { include_unknown_vendors: false });
+        const back = await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
+        expect(back.outcome).toBe("installed");
+        expect(back.status?.active?.sha256_hex).toBe(first.sha256_hex);
+        expect(back.status?.previous?.sha256_hex).toBe(second.sha256_hex);
+        expect(gauge.commits).toBe(3);
+
+        // A kept bundle changed on disk is refused rather than sent.
+        await writeFile(join(project_directory, "layouts", "bundles", `${second.sha256_hex!}.bin`), Uint8Array.of(1, 2, 3));
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: second.sha256_hex! })).code).toBe("LAYOUT_STORAGE");
+    });
+
+    it("shows a boot fallback, identifies, and words each refusal of the Gauge's state", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const first = await ok("display_install_plan", { device_id_hex: id, document: layout("FIRST") });
+        await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
+        const second = await ok("display_install_plan", { device_id_hex: id, document: layout("SECOND") });
+        await ok("display_install", { device_id_hex: id, sha256_hex: second.sha256_hex! });
+        gauge.spoil_newest("SCALE_INVALID view 0 widget 0");
+        gauge.restart();
+        await sleep(30);
+        const fell_back = await ok("display_status", { device_id_hex: id });
+        expect(fell_back.boot_outcome).toBe("fell_back");
+        expect(fell_back.boot_outcome_value).toBe(OBJECT_BOOT_OUTCOME.FELL_BACK);
+        expect(fell_back.boot_detail).toBe("SCALE_INVALID view 0 widget 0");
+        expect(fell_back.active?.sha256_hex).toBe(first.sha256_hex);
+        expect(fell_back.recorded_sha256_hex).toBe(second.sha256_hex);
+
+        const identified = await ok("display_identify", { device_id_hex: id, duration_ms: 30000 });
+        expect(identified).toStrictEqual({ device_id_hex: id, duration_ms: 30000, shown_id: id.slice(0, 8) });
+        expect(gauge.identify_until_ms).toBeGreaterThan(Date.now());
+
+        gauge.holds_other_dictionary = new Uint8Array(32).fill(0xee);
+        expect((await failure("display_install", { device_id_hex: id, sha256_hex: second.sha256_hex! })).refusal).toBe("DICTIONARY_MISMATCH");
+        gauge.holds_other_dictionary = null;
+
+        gauge.panel = 0;
+        const dark = await failure("display_identify", { device_id_hex: id, duration_ms: 1000 });
+        expect([dark.code, dark.refusal]).toStrictEqual(["LAYOUT_REFUSED", "DISPLAY_UNAVAILABLE"]);
+        gauge.panel = 2;
+
+        gauge.object_service = false;
+        const old_firmware = await failure("display_status", { device_id_hex: id });
+        expect([old_firmware.code, old_firmware.refusal]).toStrictEqual(["LAYOUT_REFUSED", "OBJECT_TRANSFER_UNSUPPORTED"]);
+    });
+});

@@ -45,7 +45,12 @@ const METHODS = [
     "recording_stop",
     "recording_mark",
     "recording_list",
-    "recording_export"
+    "recording_export",
+    "display_status",
+    "display_identify",
+    "display_install_plan",
+    "display_install",
+    "display_install_cancel"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof METHODS)[number]>;

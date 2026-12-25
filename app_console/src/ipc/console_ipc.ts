@@ -19,6 +19,8 @@
 //
 // This module must stay free of Node imports: the renderer bundle includes it.
 
+import type { InstallRefusal } from "../display_install/install_session";
+import type { DisplayDocument } from "../display_studio/domain/model";
 import type { SecretStoreStatus } from "../main/ipc_channels";
 import type { DeviceRoleName } from "../provisioning/project_store";
 import type { RecordingStopReason } from "../recording/recording_format";
@@ -26,6 +28,8 @@ import type { SecretStoreKind } from "../secret_store/project_secrets";
 import type { UsbDeviceGroup } from "../serial/serial_types";
 
 // Type-only re-exports: erased from both bundles, so no Node module reaches the renderer.
+export type { InstallRefusal } from "../display_install/install_session";
+export type { DisplayDocument } from "../display_studio/domain/model";
 export type { SecretStoreStatus } from "../main/ipc_channels";
 export type { DeviceRoleName } from "../provisioning/project_store";
 export type { RecordingStopReason } from "../recording/recording_format";
@@ -103,11 +107,25 @@ export type IpcErrorCode =
     | "RECORDING_INVALID"
     /** The recording's file could not be created, read or written. */
     | "RECORDING_STORAGE"
+    /** No unit the last scan found is this Gauge: a layout goes to a Gauge by its stable device
+     * ID, never by port, so it must be attached and scanned. */
+    | "DEVICE_NOT_ATTACHED"
+    /** The Console refused to go on with a layout install, before sending or after reading the
+     * Gauge's own answers: another device, no provisioning, another dictionary, another panel,
+     * firmware without the object transfer. The detail names the refusal. */
+    | "LAYOUT_REFUSED"
+    /** The layout to install was neither compiled in this session nor kept in the project. */
+    | "LAYOUT_NOT_FOUND"
+    /** The project's layout folder could not be read or written. */
+    | "LAYOUT_STORAGE"
+    /** The operator cancelled the install. What the Gauge staged is kept, so Install resumes it. */
+    | "INSTALL_CANCELLED"
     | "INTERNAL";
 
 export type IpcErrorDetail =
     | { kind: "device_refused"; stage: string; status: number; detail_code: number; human_detail: string }
     | { kind: "version_mismatch"; device_major: number; device_minor: number }
+    | { kind: "layout_refused"; refusal: InstallRefusal }
     | {
           kind: "hub_command";
           command: HubCommandKind;
@@ -487,6 +505,143 @@ export interface RecordingExportResponse {
     ended: boolean;
 }
 
+// --- layouts on a Gauge (MVP step 7b, D-094) ---------------------------------------------------
+
+/** `obduck.usb.ObjectBootOutcome`, by name; "unknown" for a value this Console has no name for. */
+export type LayoutBootOutcome = "none" | "active" | "fell_back" | "refused" | "unknown";
+
+/** A Gauge is named by the stable device ID of its project record, never by a port (D-094). */
+export interface DisplayGaugeRequest {
+    device_id_hex: string;
+}
+
+/** One display slot's bundle, and what the project knows of it. */
+export interface StoredLayout {
+    sha256_hex: string;
+    encoded_size: number;
+    format_version: number;
+    /** The project keeps this bundle by its hash, so it can be installed again. */
+    kept_in_project: boolean;
+    /** The Display Studio document it was compiled from, when the project kept it. */
+    document: { id: string; name: string; revision: number } | null;
+}
+
+/** What a Gauge says it shows, from Hello and `GetObjectStatus`, beside the project's record. */
+export interface DisplayLayoutStatus {
+    device_id_hex: string;
+    record_name: string;
+    hardware: string;
+    firmware: string;
+    /** The panel the Gauge identified at boot, or null when its display did not start. */
+    panel: { wire_profile: number; profile_id: string | null; product_name: string | null; controller: string | null } | null;
+    supported_formats: number[];
+    max_encoded_bytes: number;
+    active: StoredLayout | null;
+    /** The other slot, when it holds a bundle valid for this Gauge. */
+    previous: StoredLayout | null;
+    boot_outcome: LayoutBootOutcome;
+    boot_outcome_value: number;
+    /** The rule that refused a stored bundle at boot. Diagnostic only. */
+    boot_detail: string;
+    /** No installed bundle is in use: the Gauge shows its built-in layout with a notice. */
+    built_in_layout: boolean;
+    /** The active bundle was compiled against the dictionary the Gauge holds now. */
+    dictionary_current: boolean;
+    /** A transfer the Gauge stages; empty when staging is clean. */
+    pending_transaction_id_hex: string;
+    /** The bundle the project recorded as installed last on this Gauge, or null. */
+    recorded_sha256_hex: string | null;
+    /** The bundle "Reinstall previous" installs (D-094: rollback is a reinstall), or null when the
+     * project keeps none to go back to. */
+    reinstall_previous: StoredLayout | null;
+}
+
+export interface DisplayIdentifyRequest {
+    device_id_hex: string;
+    /** 0 ends identification; otherwise 1 to 30000. */
+    duration_ms: number;
+}
+
+export interface DisplayIdentifyResponse {
+    device_id_hex: string;
+    /** What the Gauge will show, clamped to 30 s; 0 when identification ended. */
+    duration_ms: number;
+    /** The first 8 hex digits of the stable ID, which the Gauge's identify screen shows. */
+    shown_id: string;
+}
+
+export interface DisplayInstallPlanRequest {
+    device_id_hex: string;
+    /** The Display Studio document as the editor holds it. Untrusted: checked field by field. */
+    document: DisplayDocument;
+}
+
+export interface DisplayPlanIssue {
+    severity: "error" | "warning";
+    /** The document validator's code, or the bundle rule a Gauge would name. */
+    code: string;
+    message: string;
+}
+
+/** The current layout compiled for one Gauge, judged at the desk. Nothing was sent. */
+export interface DisplayInstallPlan {
+    device_id_hex: string;
+    record_name: string;
+    document: { id: string; name: string; revision: number };
+    /** The profile the bundle was compiled for. */
+    display_profile_id: string;
+    /** Set when the document was retargeted to the Gauge's panel, which shares its geometry. */
+    retargeted_from: string | null;
+    /** The Gauge's panel was known from its last status read; otherwise the document's is used. */
+    panel_known: boolean;
+    /** The desk would send it: no error below. */
+    ok: boolean;
+    issues: DisplayPlanIssue[];
+    /** Null when the desk refused. */
+    sha256_hex: string | null;
+    encoded_size: number | null;
+    /** The Gauge's limit, from its last status read. */
+    max_encoded_bytes: number | null;
+    dictionary_sha256_hex: string;
+    /** The Gauge's last status read shows this bundle active already. */
+    already_active: boolean;
+}
+
+export interface DisplayInstallRequest {
+    device_id_hex: string;
+    /** A bundle compiled by `display_install_plan` in this session, or one the project keeps. */
+    sha256_hex: string;
+}
+
+export interface DisplayInstallResponse {
+    /** installed: the reconnecting Gauge reports it active. already_installed: it was active, so
+     * nothing was sent. committed_unconfirmed: the commit was answered and the Gauge did not come
+     * back to say what it runs; read the status. */
+    outcome: "installed" | "already_installed" | "committed_unconfirmed";
+    sha256_hex: string;
+    resumed: boolean;
+    reconnects: number;
+    message: string | null;
+    /** What the Gauge reported after the install, or null when unconfirmed. */
+    status: DisplayLayoutStatus | null;
+}
+
+export interface DisplayInstallCancelResponse {
+    /** An install was running on that Gauge and has been stopped. */
+    cancelled: boolean;
+}
+
+/**
+ * connecting    opening the port and saying Hello.
+ * checking      reading the dictionary and the object status.
+ * beginning     opening or resuming the transfer.
+ * transferring  sending chunks; `acknowledged_bytes` counts what the Gauge took.
+ * committing    asking the Gauge to verify and activate.
+ * restarting    the Gauge restarts to show the new layout.
+ * confirming    reading what the reconnected Gauge runs.
+ */
+export type DisplayInstallPhase = "connecting" | "checking" | "beginning" | "transferring" | "committing" | "restarting" | "confirming";
+
 /** Every method: its request, its answer, and the error codes it may return. */
 export interface IpcMethods {
     choose_directory: { request: ChooseDirectoryRequest; response: string | null; errors: "INVALID_REQUEST" | "INTERNAL" };
@@ -640,6 +795,74 @@ export interface IpcMethods {
         response: RecordingListResponse;
         errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORDING_STORAGE" | "INTERNAL";
     };
+    /** Reads what an attached project Gauge shows: its panel, both display slots, the boot outcome
+     * and any staged transfer. Holds the port as provisioning does, so a busy port is refused. */
+    display_status: {
+        request: DisplayGaugeRequest;
+        response: DisplayLayoutStatus;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "NOT_IN_PROJECT"
+            | "WRONG_DEVICE_KIND"
+            | "DEVICE_NOT_ATTACHED"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "LAYOUT_REFUSED"
+            | "DEVICE_REFUSED"
+            | "INTERNAL";
+    };
+    /** `IdentifyGauge`: the Gauge shows its identify screen for `duration_ms`. */
+    display_identify: {
+        request: DisplayIdentifyRequest;
+        response: DisplayIdentifyResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "NOT_IN_PROJECT"
+            | "WRONG_DEVICE_KIND"
+            | "DEVICE_NOT_ATTACHED"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "LAYOUT_REFUSED"
+            | "DEVICE_REFUSED"
+            | "INTERNAL";
+    };
+    /** Compiles the editor's document for a project Gauge and judges it as the Gauge would. Sends
+     * nothing; a desk refusal is in the answer, not an error. */
+    display_install_plan: {
+        request: DisplayInstallPlanRequest;
+        response: DisplayInstallPlan;
+        errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "NOT_IN_PROJECT" | "WRONG_DEVICE_KIND" | "INTERNAL";
+    };
+    /** Installs a planned or kept bundle on the attached Gauge: staging, chunks, commit, restart,
+     * and the reconnecting Gauge's own report. Progress arrives as `display_install_progress`. */
+    display_install: {
+        request: DisplayInstallRequest;
+        response: DisplayInstallResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "NOT_IN_PROJECT"
+            | "WRONG_DEVICE_KIND"
+            | "DEVICE_NOT_ATTACHED"
+            | "DEVICE_BUSY"
+            | "NOT_PRODUCT_PORT"
+            | "LINK_LOST"
+            | "VERSION_MISMATCH"
+            | "LAYOUT_REFUSED"
+            | "DEVICE_REFUSED"
+            | "LAYOUT_NOT_FOUND"
+            | "LAYOUT_STORAGE"
+            | "INSTALL_CANCELLED"
+            | "INTERNAL";
+    };
+    /** Stops the install running on that Gauge. What it staged is kept for Install to resume. */
+    display_install_cancel: { request: DisplayGaugeRequest; response: DisplayInstallCancelResponse; errors: "INVALID_REQUEST" | "INTERNAL" };
     /** Writes a recording as CSV beside it: one column per signal, no data as an empty cell. */
     recording_export: {
         request: RecordingExportRequest;
@@ -685,7 +908,12 @@ export const IPC_METHODS = [
     "recording_stop",
     "recording_mark",
     "recording_list",
-    "recording_export"
+    "recording_export",
+    "display_status",
+    "display_identify",
+    "display_install_plan",
+    "display_install",
+    "display_install_cancel"
 ] as const satisfies readonly IpcMethod[];
 
 type UnlistedMethod = Exclude<IpcMethod, (typeof IPC_METHODS)[number]>;
@@ -744,7 +972,17 @@ export type ConsoleEvent =
       }
     | { type: "live_telemetry"; live_id: string; telemetry: LiveTelemetry }
     /** A recording started, stopped, took a marker, or ticked: about once a second while running. */
-    | { type: "recording_state"; recording: RecordingStatus };
+    | { type: "recording_state"; recording: RecordingStatus }
+    /** A layout install moved on: a new phase, acknowledged bytes, or a line from the session. */
+    | {
+          type: "display_install_progress";
+          device_id_hex: string;
+          sha256_hex: string;
+          phase: DisplayInstallPhase;
+          acknowledged_bytes: number;
+          total_bytes: number;
+          line: string | null;
+      };
 
 // --- the preload bridge ----------------------------------------------------------------------
 

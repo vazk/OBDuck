@@ -37,6 +37,7 @@ import {
 import {
     corpus_bundle,
     corpus_transaction,
+    OBJECT_CORPUS,
     object_field_mismatches,
     object_request_steps,
     object_response_record,
@@ -48,10 +49,10 @@ import type { ObjectRequestStep, ObjectScenario, ObjectStep } from "../protocol/
 import { DeviceRefusedError } from "../provisioning/provision_session";
 import type { DeviceLink, LinkHandlers } from "../provisioning/provision_session";
 import { DETAIL_CODE, FLAG_RESPONSE, MESSAGE_TYPE, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
-import { hex_from_bytes } from "../protocol/vector_corpus";
+import { as_array, field_of, has_field, hex_from_bytes, string_field } from "../protocol/vector_corpus";
 import { build_install_plan } from "./install_plan";
 import type { InstallPlan } from "./install_plan";
-import { DisplayInstallSession, InstallRefusedError } from "./install_session";
+import { DisplayInstallSession, InstallRefusedError, ObjectCommitRefusedError } from "./install_session";
 import type { InstallOutcome } from "./install_session";
 
 type Role = "sends" | "may_send" | "must_not_send";
@@ -732,14 +733,69 @@ describe("the session's install, answered with each refusal the corpus records",
         }
     );
 
+    /** Whether the corpus's Gauge still stages a transaction after this refusal (`state_after`). */
+    const staged_after = (step: ObjectRequestStep): boolean => {
+        const scenario = as_array(field_of(OBJECT_CORPUS, "scenarios")).find((entry) => string_field(entry, "name") === step.scenario);
+        const entry = as_array(field_of(scenario ?? {}, "steps"))[step.index] ?? {};
+        const state_after = field_of(field_of(entry, "expect"), "state_after");
+        return has_field(state_after, "staged") && field_of(state_after, "staged") !== null;
+    };
+
     it.each(commit_refusals.map((step) => [`${step.scenario}/${step.name}`, step] as const))(
-        "a commit answered as %s is reported, and nothing follows it",
+        "a commit answered as %s is reported after reading what is staged (D-090), and nothing else follows it",
         async (_name, refusal) => {
-            const device = await play_install(refused_run(refusal, "commit"), new Map([["commit", refusal]]));
+            const kept = staged_after(refusal);
+            // Answered as the corpus's Gauge answers GetObjectTransferStatus with this plan's
+            // transaction staged (fresh_install), or with nothing staged (abort).
+            const status_answer = kept ? at("fresh_install", "transfer_status") : at("abort", "transfer_status");
+            const run: InstallRun = {
+                ...refused_run(refusal, "commit"),
+                play: async (session) => {
+                    const caught = await session.install(plan_for("Y", "T1")).catch((error: unknown) => error);
+                    expect(caught).toBeInstanceOf(ObjectCommitRefusedError);
+                    const error = caught as ObjectCommitRefusedError;
+                    expect([error.status, error.detail_code]).toStrictEqual([refusal.expect.status, refusal.expect.detail_code]);
+                    expect(error.what).toBe("CommitObjectTransfer");
+                    expect(error.staging_kept).toBe(kept);
+                }
+            };
+            // A refused commit restarts nothing: the played run ends at the commit, so the Gauge
+            // stays connected for the status read.
+            const fresh_scenario = object_scenario_named(run.scenario);
+            const scenario = { ...fresh_scenario, steps: fresh_scenario.steps.slice(0, at("fresh_install", "commit").index + 1) };
+            const device = new PlayedGauge(scenario, {
+                mode: "installing",
+                roles: new Map(Object.entries(run.roles ?? {})),
+                extras: [status_answer],
+                answer_with: new Map([["commit", refusal]])
+            });
+            await run.play(session_on(device), device);
             expect(device.failures).toStrictEqual([]);
-            expect(device.played.at(-1)).toBe("commit");
+            expect(device.played.slice(-2)).toStrictEqual(["commit", `(${status_answer.scenario}/transfer_status)`]);
+            expect(device.remaining_extras()).toBe(0);
         }
     );
+
+    it("finds refusals that keep staging and refusals that drop it", () => {
+        const kept = commit_refusals.filter(staged_after).map((step) => step.name);
+        expect(kept.length).toBeGreaterThan(0);
+        expect(kept.length).toBeLessThan(commit_refusals.length);
+    });
+
+    it("reports staging as unknown when GetObjectTransferStatus does not answer after the refusal", async () => {
+        // fresh_install restarts after its commit, so the played Gauge drops the link there and
+        // the status read never gets an answer.
+        const refusal = commit_refusals.find((step) => step.name === "staged_bytes_corrupt") as ObjectRequestStep;
+        const device = new PlayedGauge(object_scenario_named("fresh_install"), {
+            mode: "installing",
+            roles: new Map([["transfer_status", "may_send"]]),
+            extras: [],
+            answer_with: new Map([["commit", refusal]])
+        });
+        const caught = await session_on(device).install(plan_for("Y", "T1")).catch((error: unknown) => error);
+        expect(caught).toBeInstanceOf(ObjectCommitRefusedError);
+        expect((caught as ObjectCommitRefusedError).staging_kept).toBeNull();
+    });
 
     it("found refusals to play", () => {
         expect(begin_refusals.length).toBeGreaterThan(12);

@@ -29,6 +29,16 @@
 // revision, the log commands' `WRONG_STATE` says the Hub has no log storage, and
 // `REQUEST_ID_CONFLICT` is never taken for success. Nothing branches on `human_detail`.
 //
+// Step 7b's layouts (D-094): Display Studio's document is compiled here for one project Gauge,
+// named by its record's stable device ID and found among the last discovery's units by the ID its
+// Hello gave, never by port. The install runs `DisplayInstallSession` over its own link to that
+// port and holds the port as provisioning does, so a port held by provisioning, a live view or a
+// command is `DEVICE_BUSY`, and a port a layout install holds is busy to them. Every bundle
+// installed is kept by its hash in the project's `layouts/` folder with the record of what each
+// Gauge was given (`layout_store.ts`), so "Reinstall previous" is a reinstall (D-094 Q9). A
+// transfer the Console began is written down before Begin, so the next install of the same
+// bundle resumes it, and after a refused commit the status read decides (D-090).
+//
 // Step 8's recordings (D-095): the MVP Hub has no log storage, so the Console records the log.
 // The operator starts a recording on a running live view of the Hub or a Bridge; it taps the
 // view before the window's coalescing (`recorder.ts`) and writes to the project's
@@ -61,21 +71,46 @@ import type {
     ProvisionRequest,
     ProvisionResponse,
     ConsoleEvent,
+    DisplayGaugeRequest,
+    DisplayIdentifyRequest,
+    DisplayIdentifyResponse,
+    DisplayInstallCancelResponse,
+    DisplayInstallPhase,
+    DisplayInstallPlan,
+    DisplayInstallPlanRequest,
+    DisplayInstallRequest,
+    DisplayInstallResponse,
+    DisplayLayoutStatus,
+    InstallRefusal,
     RecordingExportResponse,
     RecordingListResponse,
     RecordingStatus,
     RecordingSummary,
     TelemetryPlan
 } from "../ipc/console_ipc";
+import { build_install_plan, new_transaction_id } from "../display_install/install_plan";
+import { DisplayInstallSession, InstallRefusedError, ObjectCommitRefusedError } from "../display_install/install_session";
+import type { InstallOutcome } from "../display_install/install_session";
 import { wildcard_boot_nonce } from "../protocol/commands";
 import type { Command, ExecuteCommandResponse } from "../protocol/commands";
 import type { HelloResponse, StatusReport } from "../protocol/messages";
-import { DEVICE_ROLE, PROTOCOL_MAJOR, PROTOCOL_MINOR, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
+import { clamp_identify_duration } from "../protocol/object_messages";
+import type { GetObjectStatusResponse } from "../protocol/object_messages";
+import {
+    DETAIL_CODE,
+    DEVICE_ROLE,
+    OBJECT_TYPE,
+    PROTOCOL_MAJOR,
+    PROTOCOL_MINOR,
+    PROVISIONING_STATE,
+    STATUS_CODE
+} from "../protocol/usb_constants";
 import { ProjectLock } from "../provisioning/project_lock";
-import { hex_of, ProjectStore } from "../provisioning/project_store";
+import { bytes_of_hex, hex_of, ProjectStore } from "../provisioning/project_store";
 import type { DeviceRecord, SecretBackends } from "../provisioning/project_store";
 import { prepare_provision, role_of_kind, run_provision } from "../provisioning/provision_flow";
 import {
+    DeviceRefusedError,
     NotProductPortError,
     ProvisionSession,
     VersionMismatchError
@@ -93,6 +128,8 @@ import type { SecretStore } from "../secret_store/secret_store";
 import { select_probe_candidates } from "../serial/port_discovery";
 import type { SerialPortDescriptor, UsbDeviceGroup } from "../serial/serial_types";
 import { CommandNotSentError, CommandUnansweredError, DeviceConnection } from "./device_connection";
+import { dictionary_sha256_of, layout_status_of, plan_layout } from "./display_layouts";
+import type { CompiledLayout, KnownGauge } from "./display_layouts";
 import type { CommandExchange, ConnectionOptions } from "./device_connection";
 import {
     COMMAND_TITLES,
@@ -108,8 +145,14 @@ import {
     what_changed
 } from "./hub_commands";
 import { provisioned_hub_roster } from "./hub_roster";
+import { InstallCancelledError, InstallLink } from "./install_link";
+import { LayoutStore, record_installed } from "./layout_store";
+import type { KeptBundle } from "./layout_store";
 import { LiveView } from "./live_view";
 import { Recording } from "./recorder";
+
+/** How many compiled layouts the main process holds for `display_install`, newest kept. */
+export const MAX_HELD_PLANS = 16;
 
 /** Espressif's USB vendor ID: the Hub's TinyUSB device and the Gauge's USB-Serial-JTAG. */
 export const ESPRESSIF_VENDOR_ID = "303a";
@@ -286,6 +329,12 @@ export class ConsoleService {
     #recording: Recording | null = null;
     /** A `recording_start` is creating its file. */
     #recording_starting = false;
+    /** Layouts the desk accepted, by SHA-256, until installed or the project closes. */
+    #plans = new Map<string, CompiledLayout>();
+    /** Each Gauge's panel, limit and active bundle from its last status read, by stable ID. */
+    #known_gauges = new Map<string, KnownGauge>();
+    /** The install running on each Gauge, by stable ID, for `display_install_cancel`. */
+    #installs = new Map<string, { cancel: () => Promise<void> }>();
 
     constructor(deps: ConsoleServiceDependencies) {
         this.#deps = deps;
@@ -351,6 +400,11 @@ export class ConsoleService {
         for (const live_id of Array.from(this.#live.keys())) {
             await this.stop_live(live_id);
         }
+        for (const install of Array.from(this.#installs.values())) {
+            await install.cancel();
+        }
+        this.#plans.clear();
+        this.#known_gauges.clear();
         // The nonce and any interrupted command belong to this project's Console ID. Shut down,
         // not closed: a command still in flight is neither reconnected nor resent.
         for (const connection of this.#connections.values()) {
@@ -732,6 +786,384 @@ export class ConsoleService {
         }
     }
 
+    // --- layouts on a Gauge (MVP step 7b, D-094) -----------------------------------------------
+
+    /** What an attached project Gauge shows: its panel, both slots, the boot outcome, staging. */
+    async display_status(request: DisplayGaugeRequest): Promise<DisplayLayoutStatus> {
+        const store = this.#require_store();
+        const record = this.#gauge_record(store, request.device_id_hex);
+        const entry = this.#attached_gauge(request.device_id_hex);
+        return this.#with_device(entry.open_path, async () => {
+            const session = this.#display_session(this.#deps.make_link(entry.open_path), () => undefined);
+            try {
+                const hello = await session.connect();
+                this.#check_gauge_hello(hello, record);
+                const objects = await this.#read_object_status(session);
+                return await this.#layout_status(store, record, hello, objects);
+            } finally {
+                await session.close();
+            }
+        });
+    }
+
+    /** `IdentifyGauge`: the attached project Gauge shows its identify screen. */
+    async display_identify(request: DisplayIdentifyRequest): Promise<DisplayIdentifyResponse> {
+        const store = this.#require_store();
+        const record = this.#gauge_record(store, request.device_id_hex);
+        const entry = this.#attached_gauge(request.device_id_hex);
+        return this.#with_device(entry.open_path, async () => {
+            const session = this.#display_session(this.#deps.make_link(entry.open_path), () => undefined);
+            try {
+                this.#check_gauge_hello(await session.connect(), record);
+                let answer;
+                try {
+                    answer = await session.identify(clamp_identify_duration(request.duration_ms));
+                } catch (error: unknown) {
+                    throw this.#object_refusal(error);
+                }
+                return { device_id_hex: record.device_id_hex, duration_ms: answer.duration_ms, shown_id: record.device_id_hex.slice(0, 8) };
+            } finally {
+                await session.close();
+            }
+        });
+    }
+
+    /** The editor's document compiled for a project Gauge and judged at the desk. Sends nothing. */
+    async display_install_plan(request: DisplayInstallPlanRequest): Promise<DisplayInstallPlan> {
+        const store = this.#require_store();
+        const record = this.#gauge_record(store, request.device_id_hex);
+        const dictionary_text = await this.#deps.load_dictionary();
+        if (record.hardware === null || record.provisioned_revision === null) {
+            const document = request.document;
+            return {
+                device_id_hex: record.device_id_hex,
+                record_name: record.name,
+                document: { id: document.id, name: document.name, revision: document.revision },
+                display_profile_id: document.display_profile_id,
+                retargeted_from: null,
+                panel_known: false,
+                ok: false,
+                issues: [{
+                    severity: "error",
+                    code: "NOT_PROVISIONED",
+                    message: `${record.name} has not been provisioned yet: it has no stable ID or dictionary to install a layout against. Provision it first.`
+                }],
+                sha256_hex: null,
+                encoded_size: null,
+                max_encoded_bytes: null,
+                dictionary_sha256_hex: hex_of(dictionary_sha256_of(dictionary_text)),
+                already_active: false
+            };
+        }
+        let planned;
+        try {
+            planned = plan_layout(
+                request.document,
+                { device_id_hex: record.device_id_hex, record_name: record.name, hardware: record.hardware, dictionary_text },
+                this.#known_gauges.get(record.device_id_hex) ?? null
+            );
+        } catch (error: unknown) {
+            // The router checked the shape; a document that still breaks the compiler is not one
+            // the editor produced.
+            throw new ConsoleError("INVALID_REQUEST", `the document could not be compiled: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (planned.compiled !== null) {
+            this.#plans.delete(planned.compiled.sha256_hex);
+            this.#plans.set(planned.compiled.sha256_hex, planned.compiled);
+            while (this.#plans.size > MAX_HELD_PLANS) {
+                const oldest = this.#plans.keys().next().value;
+                if (oldest === undefined) {
+                    break;
+                }
+                this.#plans.delete(oldest);
+            }
+        }
+        return planned.plan;
+    }
+
+    /** Installs a planned or kept bundle on the attached Gauge, and records what it then runs. */
+    async display_install(request: DisplayInstallRequest): Promise<DisplayInstallResponse> {
+        const store = this.#require_store();
+        const record = this.#gauge_record(store, request.device_id_hex);
+        const entry = this.#attached_gauge(request.device_id_hex);
+        const layouts = new LayoutStore(store.directory);
+        const planned = this.#plans.get(request.sha256_hex) ?? null;
+        const bundle: KeptBundle | null = planned ?? await layouts.read(request.sha256_hex);
+        if (bundle === null) {
+            throw new ConsoleError("LAYOUT_NOT_FOUND",
+                `no layout ${request.sha256_hex.slice(0, 12)}… was compiled in this session or is kept in the project; compile it again`);
+        }
+        if (hex_of(bundle.model.target_device_id) !== record.device_id_hex) {
+            throw this.#layout_refused("WRONG_DEVICE", `that bundle was compiled for ${hex_of(bundle.model.target_device_id)}, not ${record.name}`);
+        }
+        return this.#with_device(entry.open_path, async () => {
+            if (planned !== null) {
+                await layouts.keep(planned);
+            }
+            const assignment = await layouts.assignment(record.device_id_hex);
+            const resuming = assignment.pending?.sha256_hex === bundle.sha256_hex;
+            const transaction_id = resuming && assignment.pending !== null
+                ? bytes_of_hex(assignment.pending.transaction_id_hex)
+                : new_transaction_id();
+            const plan = build_install_plan(bundle.bytes, bundle.model, transaction_id);
+            // Written down before Begin, so a crash or a pulled cable leaves a resumable record.
+            await layouts.update(record.device_id_hex, (current) => ({
+                ...current,
+                pending: { transaction_id_hex: hex_of(transaction_id), sha256_hex: bundle.sha256_hex }
+            }));
+            const total_bytes = bundle.bytes.length;
+            let phase: DisplayInstallPhase = "connecting";
+            let acknowledged_bytes = 0;
+            const progress = (line: string | null): void => {
+                this.#deps.emit({
+                    type: "display_install_progress",
+                    device_id_hex: record.device_id_hex,
+                    sha256_hex: bundle.sha256_hex,
+                    phase,
+                    acknowledged_bytes,
+                    total_bytes,
+                    line
+                });
+            };
+            const link = new InstallLink(this.#deps.make_link(entry.open_path), (moved) => {
+                phase = moved.phase;
+                acknowledged_bytes = moved.acknowledged_bytes;
+                progress(null);
+            });
+            let cancel = (): void => undefined;
+            const cancelled = new Promise<never>((_resolve, reject) => {
+                cancel = () => {
+                    reject(new InstallCancelledError("cancelled by the operator"));
+                };
+            });
+            this.#installs.set(record.device_id_hex, {
+                cancel: async () => {
+                    cancel();
+                    await link.cancel();
+                }
+            });
+            const session = this.#display_session(link, (line) => {
+                if (link.cancelled) {
+                    // The answer has gone already. Thrown from the session's next report, this ends
+                    // its reconnect loop sooner; it cannot reach the port either way.
+                    throw new InstallCancelledError("cancelled by the operator");
+                }
+                progress(line);
+            });
+            progress(resuming ? "resuming the transfer this Console began on this Gauge" : null);
+            const running = session.install(plan);
+            // A cancel answers at once; the session then runs out against a link that is closed.
+            running.catch(() => undefined);
+            try {
+                const outcome = await Promise.race([running, cancelled]);
+                return await this.#installed(store, layouts, record, session, bundle, outcome);
+            } catch (error: unknown) {
+                throw await this.#install_failed(layouts, record, link, error);
+            } finally {
+                this.#installs.delete(record.device_id_hex);
+                await session.close();
+            }
+        });
+    }
+
+    /** Stops the install running on that Gauge. Its staging stays for Install to resume. */
+    async display_install_cancel(request: DisplayGaugeRequest): Promise<DisplayInstallCancelResponse> {
+        const running = this.#installs.get(request.device_id_hex);
+        if (running === undefined) {
+            return { cancelled: false };
+        }
+        await running.cancel();
+        return { cancelled: true };
+    }
+
+    async #installed(
+        store: ProjectStore,
+        layouts: LayoutStore,
+        record: DeviceRecord,
+        session: DisplayInstallSession,
+        bundle: KeptBundle,
+        outcome: InstallOutcome
+    ): Promise<DisplayInstallResponse> {
+        if (outcome.kind === "committed_unconfirmed") {
+            // The record keeps the transfer: the next install asks the Gauge first, and stops if
+            // the bundle turns out to be active.
+            return {
+                outcome: outcome.kind,
+                sha256_hex: bundle.sha256_hex,
+                resumed: false,
+                reconnects: 0,
+                message: `the Gauge accepted the commit and did not come back to confirm it: ${outcome.reason}. Read its status.`,
+                status: null
+            };
+        }
+        await layouts.update(record.device_id_hex, (current) => record_installed(current, {
+            sha256_hex: bundle.sha256_hex,
+            document: bundle.document,
+            installed_utc: new Date().toISOString()
+        }));
+        const hello = session.device;
+        const status = hello === null ? null : await this.#layout_status(store, record, hello, outcome.status);
+        return {
+            outcome: outcome.kind,
+            sha256_hex: bundle.sha256_hex,
+            resumed: outcome.kind === "installed" ? outcome.resumed : false,
+            reconnects: outcome.kind === "installed" ? outcome.reconnects : 0,
+            message: null,
+            status
+        };
+    }
+
+    /** What a failed install leaves in the record, and the error the window gets. */
+    async #install_failed(layouts: LayoutStore, record: DeviceRecord, link: InstallLink, error: unknown): Promise<unknown> {
+        const forget = async (): Promise<void> => {
+            await layouts.update(record.device_id_hex, (current) => ({ ...current, pending: null })).catch(() => undefined);
+        };
+        if (error instanceof InstallCancelledError) {
+            return new ConsoleError("INSTALL_CANCELLED", link.commit_sent
+                ? "cancelled after the commit was sent: the Gauge may have activated the layout. Read its status to see what it runs."
+                : "cancelled before the commit: the Gauge's active layout is unchanged, and Install resumes the staged transfer.");
+        }
+        if (error instanceof ObjectCommitRefusedError) {
+            // D-090: the status read after the refusal decides between resuming and beginning again.
+            if (error.staging_kept === false) {
+                await forget();
+            }
+            const words = error.staging_kept === true
+                ? "The Gauge still stages the transfer, so Install resumes it."
+                : error.staging_kept === false
+                    ? "The Gauge dropped the staged transfer, so Install begins again."
+                    : "Whether the Gauge still stages the transfer is not known; Install asks it first.";
+            return new ConsoleError("DEVICE_REFUSED", `${error.message}. The active layout is unchanged. ${words}`, {
+                kind: "device_refused",
+                stage: error.what,
+                status: error.status,
+                detail_code: error.detail_code,
+                human_detail: error.human_detail
+            });
+        }
+        if (error instanceof InstallRefusedError) {
+            if (error.refusal === "STORE_FAILED" || error.refusal === "NOT_CONFIRMED" || error.refusal === "TRANSACTION_MISMATCH") {
+                await forget();
+            }
+            return this.#layout_refused(error.refusal, error.message);
+        }
+        if (error instanceof DeviceRefusedError) {
+            if (error.what === "BeginObjectTransfer") {
+                // Nothing was staged; the next install draws a fresh transaction.
+                await forget();
+            }
+            return this.#object_refusal(error);
+        }
+        // A lost link keeps the record's transfer: Install resumes it from the Gauge's staging.
+        return error;
+    }
+
+    #display_session(link: DeviceLink, report: (line: string) => void): DisplayInstallSession {
+        const session = this.#deps.session_options;
+        return new DisplayInstallSession(link, {
+            report,
+            ...(session.request_timeout_ms === undefined ? {} : { request_timeout_ms: session.request_timeout_ms }),
+            ...(session.reconnect_attempts === undefined ? {} : { reconnect_attempts: session.reconnect_attempts }),
+            ...(session.reconnect_delay_ms === undefined ? {} : { reconnect_delay_ms: session.reconnect_delay_ms }),
+            ...(session.slcan_probe_ms === undefined ? {} : { slcan_probe_ms: session.slcan_probe_ms }),
+            ...(session.random_request_id === undefined ? {} : { random_request_id: session.random_request_id })
+        });
+    }
+
+    /** The project's Gauge with this stable ID. A layout is assigned to a record, never a port. */
+    #gauge_record(store: ProjectStore, device_id_hex: string): DeviceRecord {
+        const record = store.device_by_id(device_id_hex);
+        if (record === null) {
+            throw new ConsoleError("NOT_IN_PROJECT", `the open project has no device ${device_id_hex.slice(0, 8)}…`);
+        }
+        if (record.role !== "gauge") {
+            throw new ConsoleError("WRONG_DEVICE_KIND", `${record.name} is a ${record.role}, and only a Gauge takes a layout`);
+        }
+        return record;
+    }
+
+    /** The port of the unit the last discovery identified by this stable ID. */
+    #attached_gauge(device_id_hex: string): HandleEntry {
+        for (const [handle, device] of this.#last_discovery) {
+            const entry = this.#handles.get(handle);
+            if (entry !== undefined && device.identification === "product" && device.hello?.device_id_hex === device_id_hex) {
+                return entry;
+            }
+        }
+        throw new ConsoleError("DEVICE_NOT_ATTACHED",
+            `no unit the last scan found is ${device_id_hex.slice(0, 8)}…; attach the Gauge and scan again`);
+    }
+
+    /** Hello must show this record's Gauge before anything else is asked of it. */
+    #check_gauge_hello(hello: HelloResponse, record: DeviceRecord): void {
+        if (hello.device_kind !== DEVICE_ROLE.GAUGE) {
+            throw this.#layout_refused("NOT_A_GAUGE", "the unit that answered is not a Gauge");
+        }
+        if (hex_of(hello.device_id) !== record.device_id_hex) {
+            throw this.#layout_refused("WRONG_DEVICE", `the unit that answered is ${hex_of(hello.device_id) || "a factory unit"}, not ${record.name}`);
+        }
+        if (record.hardware !== null && hello.hardware_revision !== record.hardware) {
+            throw this.#layout_refused("WRONG_HARDWARE",
+                `the unit reports hardware '${hello.hardware_revision}', and ${record.name} was provisioned as '${record.hardware}'`);
+        }
+    }
+
+    async #read_object_status(session: DisplayInstallSession): Promise<GetObjectStatusResponse> {
+        try {
+            return await session.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
+        } catch (error: unknown) {
+            throw this.#object_refusal(error);
+        }
+    }
+
+    /** A device refusal of the object family in the contract's words, where it has some. */
+    #object_refusal(error: unknown): unknown {
+        if (!(error instanceof DeviceRefusedError)) {
+            return error;
+        }
+        if (error.status === STATUS_CODE.UNSUPPORTED && error.what !== "BeginObjectTransfer") {
+            return this.#layout_refused("OBJECT_TRANSFER_UNSUPPORTED", `${error.message}: this Gauge's firmware takes no layout; update it`);
+        }
+        if (error.detail_code === DETAIL_CODE.DISPLAY_UNAVAILABLE) {
+            return this.#layout_refused("DISPLAY_UNAVAILABLE", `${error.message}: the Gauge's display did not start`);
+        }
+        if (error.detail_code === DETAIL_CODE.NOT_PROVISIONED) {
+            return this.#layout_refused("NOT_PROVISIONED", `${error.message}: provision the Gauge first`);
+        }
+        return error;
+    }
+
+    #layout_refused(refusal: InstallRefusal, message: string): ConsoleError {
+        return new ConsoleError("LAYOUT_REFUSED", message, { kind: "layout_refused", refusal });
+    }
+
+    async #layout_status(
+        store: ProjectStore,
+        record: DeviceRecord,
+        hello: HelloResponse,
+        objects: GetObjectStatusResponse
+    ): Promise<DisplayLayoutStatus> {
+        const layouts = new LayoutStore(store.directory);
+        const assignment = await layouts.assignment(record.device_id_hex);
+        const status = await layout_status_of(objects, {
+            device_id_hex: record.device_id_hex,
+            record_name: record.name,
+            hardware: hello.hardware_revision,
+            firmware: hello.firmware_version,
+            installed_history: assignment.installed.map((entry) => entry.sha256_hex),
+            describe: async (sha256_hex) => {
+                const document = await layouts.describe(sha256_hex);
+                return { kept: document !== null, document };
+            }
+        });
+        this.#known_gauges.set(record.device_id_hex, {
+            wire_profile: status.panel?.wire_profile ?? 0,
+            max_encoded_bytes: status.max_encoded_bytes,
+            active_sha256_hex: status.active?.sha256_hex ?? null
+        });
+        return status;
+    }
+
     // --- Hub commands (MVP step 7) -------------------------------------------------------------
 
     /** `ExecuteCommand(GetStatus)` with the zero nonce: the report, and the nonce learned. */
@@ -981,7 +1413,7 @@ export class ConsoleService {
 
     async #with_device<T>(open_path: string, work: () => Promise<T>): Promise<T> {
         if (this.#is_busy(open_path)) {
-            throw new ConsoleError("DEVICE_BUSY", "another operation holds this device: a provisioning, a live view or a Hub command");
+            throw new ConsoleError("DEVICE_BUSY", "another operation holds this device: a provisioning, a layout install, a live view or a Hub command");
         }
         this.#busy.add(open_path);
         try {

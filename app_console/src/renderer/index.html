@@ -396,6 +396,47 @@
                         <span id="selection_kind" class="kind-chip" hidden></span>
                     </div>
                     <div id="inspector_content" class="inspector-content"></div>
+
+                    <section id="install_pane" class="install-pane" aria-labelledby="install_heading">
+                        <div class="section-heading compact">
+                            <div>
+                                <span class="eyebrow">Gauge</span>
+                                <h2 id="install_heading">Install on a Gauge</h2>
+                            </div>
+                            <button id="install_scan_button" class="button quiet compact-button" type="button">Scan</button>
+                        </div>
+                        <label class="install-field">
+                            <span>Project Gauge</span>
+                            <select id="install_gauge" class="wizard-select"></select>
+                        </label>
+                        <p id="install_gauge_note" class="install-note" aria-live="polite"></p>
+                        <div class="install-actions">
+                            <button id="install_status_button" class="button quiet compact-button" type="button">Read status</button>
+                            <button id="install_identify_button" class="button quiet compact-button" type="button">Identify</button>
+                        </div>
+                        <div class="install-status-head">
+                            <span id="install_status_heading" class="phase-badge tone-neutral">Status not read</span>
+                        </div>
+                        <p id="install_status_explanation" class="install-note"></p>
+                        <dl id="install_status_facts" class="project-facts install-facts"></dl>
+                        <div class="install-actions">
+                            <button id="install_plan_button" class="button quiet compact-button" type="button">Compile for this Gauge</button>
+                        </div>
+                        <p id="install_plan_summary" class="install-note" aria-live="polite"></p>
+                        <ul id="install_plan_issues" class="install-issues"></ul>
+                        <div class="install-actions">
+                            <button id="install_button" class="button primary compact-button" type="button">Install</button>
+                            <button id="install_cancel_button" class="button danger-quiet compact-button" type="button">Cancel</button>
+                        </div>
+                        <div class="install-actions">
+                            <button id="install_reinstall_button" class="button quiet compact-button" type="button">Reinstall previous</button>
+                        </div>
+                        <div id="install_progress" class="install-progress" hidden>
+                            <progress id="install_progress_bar" max="100" value="0"></progress>
+                            <p id="install_progress_text" class="install-note" aria-live="polite"></p>
+                        </div>
+                        <pre id="install_log" class="provision-log install-log" hidden></pre>
+                    </section>
                 </aside>
             </main>
 

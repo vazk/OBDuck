@@ -1956,3 +1956,73 @@ button:disabled {
     color: var(--ink-muted);
     font-size: 0.72rem;
 }
+
+.install-pane {
+    display: grid;
+    gap: var(--space-2);
+    margin-top: var(--space-6);
+    padding-top: var(--space-6);
+    border-top: 1px solid var(--line);
+}
+
+.install-field {
+    display: grid;
+    gap: 4px;
+    color: var(--ink-muted);
+    font-size: 0.72rem;
+}
+
+.install-note {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.72rem;
+    line-height: 1.5;
+}
+
+.install-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.install-status-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.install-facts dd {
+    overflow-wrap: anywhere;
+}
+
+.install-issues {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.68rem;
+    line-height: 1.45;
+}
+
+.install-issues:empty {
+    display: none;
+}
+
+.install-progress {
+    display: grid;
+    gap: 4px;
+}
+
+.install-progress[hidden],
+.install-log[hidden] {
+    display: none;
+}
+
+.install-progress progress {
+    width: 100%;
+}
+
+.install-log {
+    max-height: 160px;
+}

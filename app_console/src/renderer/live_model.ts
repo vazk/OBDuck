@@ -89,7 +89,8 @@ export const begin_live = (device_handle: string, device_label: string, requeste
  * it was.
  */
 export const apply_live_event = (state: LiveViewState, event: ConsoleEvent, now_ms: number): LiveViewState => {
-    if (event.type === "provision_progress" || event.type === "recording_state" || state.live_id === null || event.live_id !== state.live_id) {
+    if (event.type === "provision_progress" || event.type === "recording_state" || event.type === "display_install_progress" ||
+        state.live_id === null || event.live_id !== state.live_id) {
         return state;
     }
     if (event.type === "live_state") {

@@ -25,12 +25,17 @@
 //   - A recording (D-095) starts only on the running live view, when it is live, one at a time;
 //     one recording request goes at a time; a recording that stops for any reason but the
 //     operator says why in a notice (`recording_model.ts`).
+//   - A layout (D-094) goes to a project Gauge named by its stable device ID, never a handle or a
+//     port. Install sends only a plan the desk accepted from the document as it is now, or resumes
+//     an install the Gauge may still stage; one request to a Gauge goes at a time, and Cancel is
+//     offered while an install runs (`display_install_model.ts`).
 
 import type {
     ConsoleBridge,
     ConsoleEvent,
     DeviceRoleName,
     DiscoveredDevice,
+    DisplayDocument,
     HubCommand,
     IpcError,
     IpcErrorCode,
@@ -43,6 +48,14 @@ import type {
 import { describe_device } from "./device_view";
 import { describe_ipc_error, rejected_call_error } from "./error_wording";
 import type { OperatorMessage } from "./error_wording";
+import {
+    document_noted,
+    IDENTIFY_DURATION_MS,
+    initial_display_state,
+    install_progress_applied,
+    install_target
+} from "./display_install_model";
+import type { DisplayPanelState, DisplayRequest } from "./display_install_model";
 import { begin_command, command_done, command_failed, initial_hub_state, status_read } from "./hub_model";
 import type { HubPanelState } from "./hub_model";
 import { apply_live_event, begin_live, is_live_active } from "./live_model";
@@ -90,6 +103,8 @@ export interface ConsoleState {
     live: LiveViewState | null;
     hub: HubPanelState;
     recording: RecordingPanelState;
+    /** Display Studio's install pane. */
+    display: DisplayPanelState;
     notices: Notice[];
 }
 
@@ -120,6 +135,7 @@ export const initial_console_state = (): ConsoleState => ({
     live: null,
     hub: initial_hub_state(),
     recording: initial_recording_state(),
+    display: initial_display_state(),
     notices: []
 });
 
@@ -561,10 +577,226 @@ export class ConsoleController {
         });
     }
 
+    // --- layouts on a Gauge (MVP step 7b, D-094) -----------------------------------------------
+
+    /** Chooses the project Gauge the install pane works on, by its stable device ID. */
+    choose_display_gauge(device_id_hex: string | null): void {
+        const display = this.#state.display;
+        if (display.device_id_hex === device_id_hex) {
+            return;
+        }
+        if (display.install?.state === "running") {
+            this.#notice("warn", "An install is running", "Wait for it to finish, or cancel it, before choosing another Gauge.");
+            return;
+        }
+        this.#set_display({ ...initial_display_state(), device_id_hex });
+    }
+
+    /** The editor's document changed: a plan compiled from another document is stale. */
+    note_display_document(document: DisplayDocument): void {
+        const next = document_noted(this.#state.display, JSON.stringify(document));
+        if (next !== this.#state.display) {
+            this.#set_display(next);
+        }
+    }
+
+    /** Compiles the editor's document for the chosen Gauge and shows the desk's judgement. */
+    async plan_display_install(document: DisplayDocument): Promise<boolean> {
+        const device_id_hex = this.#display_gauge();
+        if (device_id_hex === null) {
+            return false;
+        }
+        const document_json = JSON.stringify(document);
+        return this.#display_request("plan", async () => {
+            const result = await this.#call("display_install_plan", { device_id_hex, document });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#set_display({ ...this.#state.display, plan: result.value, planned_document: document_json, plan_stale: false });
+            return result.value.ok;
+        });
+    }
+
+    /** Reads what the chosen Gauge shows. */
+    async read_display_status(): Promise<boolean> {
+        const device_id_hex = this.#display_gauge();
+        if (device_id_hex === null) {
+            return false;
+        }
+        return this.#display_request("status", () => this.#read_display_status(device_id_hex));
+    }
+
+    /** The chosen Gauge shows its identify screen for ten seconds. */
+    async identify_display(): Promise<boolean> {
+        const device_id_hex = this.#display_gauge();
+        if (device_id_hex === null) {
+            return false;
+        }
+        return this.#display_request("identify", async () => {
+            const result = await this.#call("display_identify", { device_id_hex, duration_ms: IDENTIFY_DURATION_MS });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#set_display({ ...this.#state.display, identified: { shown_id: result.value.shown_id, duration_ms: result.value.duration_ms } });
+            this.#notice("info", "Identifying the Gauge",
+                `For ${String(Math.round(result.value.duration_ms / 1000))} s the Gauge shows IDENTIFY and ${result.value.shown_id}, the start of its stable ID.`);
+            return true;
+        });
+    }
+
+    /** Installs the accepted plan, or resumes the install the Gauge may still stage. */
+    async install_display(): Promise<boolean> {
+        const target = install_target(this.#state.display);
+        if (target === null) {
+            this.#notice("warn", "Compile the layout first", "Install sends a layout the desk accepted for this Gauge, compiled from the document as it is now.");
+            return false;
+        }
+        return this.#install_display(target.sha256_hex, target.title);
+    }
+
+    /** Rolls back by installing the previous bundle the project keeps (D-094 Q9). */
+    async reinstall_previous_display(): Promise<boolean> {
+        const status = this.#state.display.status;
+        const previous = status !== null && status.device_id_hex === this.#state.display.device_id_hex ? status.reinstall_previous : null;
+        if (previous === null) {
+            this.#notice("warn", "No previous layout to go back to", "Read the status: the project keeps every bundle it installed, and none other than the active one is kept for this Gauge.");
+            return false;
+        }
+        return this.#install_display(previous.sha256_hex, previous.document === null ? "the previous layout" : previous.document.name);
+    }
+
+    /** Stops the running install. What the Gauge staged is kept, so Resume continues it. */
+    async cancel_display_install(): Promise<boolean> {
+        const run = this.#state.display.install;
+        if (run === null || run.state !== "running" || this.#state.display.cancelling) {
+            return false;
+        }
+        this.#set_display({ ...this.#state.display, cancelling: true });
+        const result = await this.#call("display_install_cancel", { device_id_hex: run.device_id_hex });
+        this.#set_display({ ...this.#state.display, cancelling: false });
+        if (!result.ok) {
+            this.#error(result.error);
+            return false;
+        }
+        return result.value.cancelled;
+    }
+
+    async #install_display(sha256_hex: string, title: string): Promise<boolean> {
+        const device_id_hex = this.#display_gauge();
+        if (device_id_hex === null) {
+            return false;
+        }
+        return this.#display_request("install", async () => {
+            const total_bytes = this.#state.display.plan?.sha256_hex === sha256_hex ? this.#state.display.plan.encoded_size ?? 0 : 0;
+            this.#set_display({
+                ...this.#state.display,
+                install: {
+                    device_id_hex,
+                    sha256_hex,
+                    title,
+                    phase: "connecting",
+                    acknowledged_bytes: 0,
+                    total_bytes,
+                    state: "running",
+                    lines: [],
+                    error: null,
+                    resumed: false,
+                    reconnects: 0
+                }
+            });
+            const result = await this.#call("display_install", { device_id_hex, sha256_hex });
+            const run = this.#state.display.install;
+            if (run === null) {
+                return false;
+            }
+            if (!result.ok) {
+                const words = describe_ipc_error(result.error);
+                this.#set_display({
+                    ...this.#state.display,
+                    install: { ...run, state: result.error.code === "INSTALL_CANCELLED" ? "cancelled" : "failed", error: words }
+                });
+                this.#error(result.error);
+                return false;
+            }
+            const value = result.value;
+            const state = value.outcome === "committed_unconfirmed" ? "unconfirmed" : value.outcome;
+            this.#set_display({
+                ...this.#state.display,
+                install: { ...run, state, resumed: value.resumed, reconnects: value.reconnects },
+                status: value.status ?? this.#state.display.status
+            });
+            if (value.outcome === "committed_unconfirmed") {
+                this.#notice("warn", `${title} is not confirmed`, value.message ?? "The Gauge did not come back after the commit. Read its status.");
+                // The Gauge's own report decides; it may simply still be restarting.
+                await this.#read_display_status(device_id_hex);
+                return false;
+            }
+            this.#notice("success", value.outcome === "installed" ? `Installed ${title}` : `${title} was already active`,
+                value.outcome === "installed"
+                    ? "The Gauge restarted and reports it active." +
+                        (value.resumed ? " Resumed from an earlier transfer." : "") +
+                        (value.reconnects > 0 ? ` ${String(value.reconnects)} reconnect(s).` : "")
+                    : "Nothing was sent.");
+            return true;
+        });
+    }
+
+    async #read_display_status(device_id_hex: string): Promise<boolean> {
+        const result = await this.#call("display_status", { device_id_hex });
+        if (!result.ok) {
+            this.#error(result.error);
+            return false;
+        }
+        if (this.#state.display.device_id_hex === device_id_hex) {
+            this.#set_display({ ...this.#state.display, status: result.value });
+        }
+        return true;
+    }
+
+    /** The chosen Gauge, or null with a notice saying why nothing can be asked of it. */
+    #display_gauge(): string | null {
+        if (this.#state.project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return null;
+        }
+        const device_id_hex = this.#state.display.device_id_hex;
+        if (device_id_hex === null) {
+            this.#notice("warn", "Choose a Gauge", "Choose the project Gauge to work on.");
+            return null;
+        }
+        return device_id_hex;
+    }
+
+    async #display_request(request: DisplayRequest, work: () => Promise<boolean>): Promise<boolean> {
+        if (this.#state.display.in_flight !== null) {
+            this.#notice("warn", "Wait for the Gauge's last request", "One request to a Gauge at a time.");
+            return false;
+        }
+        this.#set_display({ ...this.#state.display, in_flight: request });
+        try {
+            return await work();
+        } finally {
+            this.#set_display({ ...this.#state.display, in_flight: null });
+        }
+    }
+
+    #set_display(display: DisplayPanelState): void {
+        this.#set({ display });
+    }
+
     /** One main-process event. Public so a test can deliver one directly. */
     handle_event(event: ConsoleEvent): void {
         if (event.type === "provision_progress") {
             this.#progress(event.device_handle, event.line);
+            return;
+        }
+        if (event.type === "display_install_progress") {
+            const next = install_progress_applied(this.#state.display, event);
+            if (next !== this.#state.display) {
+                this.#set_display(next);
+            }
             return;
         }
         if (event.type === "recording_state") {
@@ -732,6 +964,7 @@ export class ConsoleController {
             provisioning: null,
             hub: initial_hub_state(),
             recording: initial_recording_state(),
+            display: initial_display_state(),
             discovery: { ...this.#state.discovery, devices: [] }
         });
         if (project !== null) {

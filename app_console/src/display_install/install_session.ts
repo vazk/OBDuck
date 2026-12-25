@@ -15,7 +15,10 @@
 //   5. WriteObjectChunk from the device's own next_offset. After a disconnect or a reboot the
 //      session reconnects, reads GetObjectTransferStatus, and resumes only when the transaction
 //      ID and the manifest's SHA-256 are its own.
-//   6. CommitObjectTransfer. The Gauge restarts once its answer is queued.
+//   6. CommitObjectTransfer. The Gauge restarts once its answer is queued. After a refused
+//      commit the code does not say whether staging survived, so the session reads
+//      GetObjectTransferStatus next and reports what it found, as provisioning does (D-090): the
+//      caller resumes the transaction when it is still staged and begins again when it is not.
 //   7. A reconnecting Hello and GetObjectStatus prove which object is active. The session trusts
 //      them over the commit's answer: success is declared after them and only after them.
 //
@@ -106,6 +109,19 @@ export class InstallRefusedError extends Error {
     constructor(refusal: InstallRefusal, message: string) {
         super(`${refusal}: ${message}`);
         this.refusal = refusal;
+    }
+}
+
+/** The Gauge refused the commit. `staging_kept` is what GetObjectTransferStatus, read right after
+ * the refusal, found: true when this plan's transaction is still staged, so a later install under
+ * the same transaction ID resumes it; false when it is gone (D-085), so a later install begins
+ * again; null when that read did not answer. */
+export class ObjectCommitRefusedError extends DeviceRefusedError {
+    readonly staging_kept: boolean | null;
+
+    constructor(status: ResponseStatus, staging_kept: boolean | null) {
+        super("CommitObjectTransfer", status);
+        this.staging_kept = staging_kept;
     }
 }
 
@@ -608,7 +624,10 @@ export class DisplayInstallSession {
         try {
             return await this.commit_transfer(plan.transaction_id, plan.manifest.sha256, plan.manifest.encoded_size);
         } catch (error: unknown) {
-            if (error instanceof DeviceRefusedError && error.detail_code === DETAIL_CODE.CONFIGURATION_STORE_FAILED) {
+            if (!(error instanceof DeviceRefusedError)) {
+                throw error;
+            }
+            if (error.detail_code === DETAIL_CODE.CONFIGURATION_STORE_FAILED) {
                 // docs/17: after a store failure the Console trusts GetObjectStatus.
                 const status = await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
                 throw new InstallRefusedError(
@@ -616,7 +635,26 @@ export class DisplayInstallSession {
                     `the Gauge could not store the layout and runs ${status.active === null ? "no installed layout" : hex(status.active.sha256)}`
                 );
             }
-            throw error;
+            // D-090: whether staging survived is read, never inferred from the code. Several
+            // refusals share a detail, and a retried commit may be answered from the cache.
+            throw new ObjectCommitRefusedError(
+                { status: error.status, detail_code: error.detail_code, human_detail: error.human_detail },
+                await this.#still_staged(plan)
+            );
+        }
+    }
+
+    /** Whether the Gauge still stages this plan's transaction, or null when it does not say. */
+    async #still_staged(plan: InstallPlan): Promise<boolean | null> {
+        try {
+            const staged = await this.get_transfer_status();
+            const kept = staged.transaction_active && same(staged.transaction_id, plan.transaction_id) &&
+                same(staged.manifest_sha256, plan.manifest.sha256);
+            this.#options.report(kept ? "the refused transaction is still staged" : "the refused transaction is no longer staged");
+            return kept;
+        } catch (error: unknown) {
+            this.#options.report(`GetObjectTransferStatus after the refused commit failed: ${String(error)}`);
+            return null;
         }
     }
 
