@@ -185,8 +185,11 @@ public:
                         uint64_t encoded_size) const override;
 
 private:
+    // `bytes_examined` is false only for a refusal on the device's state, made before the
+    // staged bytes were read: the dispatcher then keeps staging (D-085).
     usb_protocol::ObjectActivationResult refuse(usb_protocol::StatusCode status,
                                                 uint32_t detail, const char* rule,
+                                                bool bytes_examined,
                                                 const BundleVerdict* verdict = nullptr);
 
     DisplayBundleStore& store_;

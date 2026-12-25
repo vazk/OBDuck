@@ -140,11 +140,12 @@ public:
     }
 
     static ObjectActivationResult refused(StatusCode status, DetailCode detail,
-                                          const char* reason) {
+                                          const char* reason, bool bytes_examined = true) {
         ObjectActivationResult result;
         result.status = status;
         result.detail_code = static_cast<uint32_t>(detail);
         result.reason = reason;
+        result.bytes_examined = bytes_examined;
         return result;
     }
 
@@ -1506,7 +1507,7 @@ OBDUCK_TEST(an_activator_refusal_on_the_devices_state_keeps_staging_and_the_tran
         device.activator.result = FakeActivator::refused(
             detail == DetailCode::OBJECT_TYPE_UNSUPPORTED ? StatusCode::UNSUPPORTED
                                                           : StatusCode::WRONG_STATE,
-            detail, "");
+            detail, "", false);
         const Answer refused = device.commit(id, manifest.sha256, manifest.encoded_size);
         OBDUCK_CHECK_EQ(refused.detail, code(detail));
         OBDUCK_CHECK(!refused.configuration_activated);
@@ -1521,5 +1522,45 @@ OBDUCK_TEST(an_activator_refusal_on_the_devices_state_keeps_staging_and_the_tran
         OBDUCK_CHECK(commit.configuration_activated);
         OBDUCK_CHECK(device.activator.staged == bytes);
         OBDUCK_CHECK(!device.dispatcher->object_staging_active());
+    }
+}
+
+OBDUCK_TEST(staging_follows_the_activators_bytes_examined_flag_never_its_detail_code) {
+    // D-085 by what the activator says it did, not by which code it chose. A device-state code
+    // after the bytes were judged drops staging; any code before they were looked at keeps it.
+    struct Case {
+        const char* name;
+        StatusCode status;
+        DetailCode detail;
+        bool bytes_examined;
+        bool kept;
+    };
+    const Case cases[] = {
+        {"a state code after judging", StatusCode::WRONG_STATE, DetailCode::NOT_PROVISIONED, true,
+         false},
+        {"a panel code after judging", StatusCode::WRONG_STATE, DetailCode::DISPLAY_UNAVAILABLE,
+         true, false},
+        {"another code before looking", StatusCode::INTERNAL_ERROR, DetailCode::NONE, false, true},
+        {"a content code before looking", StatusCode::INVALID_ARGUMENT,
+         DetailCode::BUNDLE_CONTENT_INVALID, false, true},
+    };
+    for (const Case& item : cases) {
+        Gauge device;
+        device.hello();
+        const std::vector<uint8_t> bytes = object_bytes(700, 61);
+        const ObjectManifest manifest = manifest_for(bytes);
+        const TransactionId id = transaction(0x10);
+        device.begin(id, manifest);
+        device.stage(id, bytes, MAX_OBJECT_CHUNK_BYTES);
+        device.activator.result =
+            FakeActivator::refused(item.status, item.detail, item.name, item.bytes_examined);
+
+        const Answer refused = device.commit(id, manifest.sha256, manifest.encoded_size);
+        OBDUCK_CHECK_EQ(refused.detail, code(item.detail));
+        OBDUCK_CHECK_EQ(std::string(item.name) + (device.dispatcher->object_staging_active()
+                                                      ? " kept"
+                                                      : " dropped"),
+                        std::string(item.name) + (item.kept ? " kept" : " dropped"));
+        OBDUCK_CHECK_EQ(device.staging.has_record, item.kept);
     }
 }

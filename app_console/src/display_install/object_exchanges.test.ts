@@ -728,8 +728,9 @@ describe("the object corpus, met by the session's own install", () => {
         const installed = new Set(INSTALL_RUNS.map((run) => run.scenario));
         const driven_only = OBJECT_SCENARIOS.map((scenario) => scenario.name).filter((name) => !installed.has(name));
         // A correct install never produces these: each Begin refusal, D-085's early and
-        // wrong-digest commits, and an abort by another ID. They are driven, above.
-        expect(driven_only).toStrictEqual(["begin_refusals", "commit_staging_rules", "abort"]);
+        // wrong-digest commits, a commit sent to a Gauge whose panel went down after the
+        // transfer, and an abort by another ID. They are driven, above.
+        expect(driven_only).toStrictEqual(["begin_refusals", "commit_staging_rules", "commit_kept_without_panel", "abort"]);
     });
 });
 

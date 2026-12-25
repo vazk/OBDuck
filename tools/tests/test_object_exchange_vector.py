@@ -324,13 +324,21 @@ class Gauge:
             return self.refuse("WRONG_STATE", "INCOMPLETE_BUNDLE")
         if sha != manifest["sha256_hex"]:
             return self.refuse("INVALID_ARGUMENT", "DIGEST_MISMATCH")
-        # From here the staged bytes are examined, and every refusal drops staging (D-085).
+        # docs/17's order from here: the staged SHA-256, then the activator, which refuses on
+        # the device's state before it reads the bytes and keeps staging (D-085), except that
+        # the active object's bytes again need no panel. Every other refusal drops staging.
         data = bytes(staged["data"])
-        self.staging = None
         if hashlib.sha256(data).hexdigest() != manifest["sha256_hex"]:
+            self.staging = None
             return self.refuse("INTEGRITY_FAILED", "DIGEST_MISMATCH", "STAGED_BYTES_MISMATCH")
+        if self.device["provisioning_state"] not in (PROVISIONED, PENDING):
+            return self.refuse("WRONG_STATE", "NOT_PROVISIONED")
         if active is not None and data == active:
+            self.staging = None
             return self.committed(True)
+        if self.device["panel"] == 0:
+            return self.refuse("WRONG_STATE", "DISPLAY_UNAVAILABLE")
+        self.staging = None
         _, refusal = self.judge(data, "install")
         if refusal is not None:
             status, detail = display.COMMIT.get(refusal.rule,
@@ -484,6 +492,8 @@ class ObjectExchangeVectorTests(unittest.TestCase):
                 if op == "reconnect":
                     device.reconnect()
                 elif op == "reboot":
+                    # how_to_run: a reboot's `device` changes those properties from here on.
+                    device.device.update(step.get("device", {}))
                     device.boot()
                 elif op == "corrupt_staged_byte":
                     device.staging["data"][step["offset"]] ^= 0xFF

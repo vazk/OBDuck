@@ -325,6 +325,16 @@ public:
         boot_.reset(new Boot(fixture_, device_, flash_));
     }
 
+    // A restart into a device whose properties changed, such as a panel that did not start.
+    void reboot(const Device& device) {
+        device_ = device;
+        reboot();
+    }
+
+    const Device& device() const {
+        return device_;
+    }
+
     Dispatcher& dispatcher() {
         return boot_->dispatcher();
     }
@@ -804,11 +814,8 @@ std::string compare_state(const JsonValue& state, Target& target) {
 
 // --- scenarios ----------------------------------------------------------------------------
 
-Device device_for(const Fixture& fixture, const JsonValue& overrides, std::string& problem) {
-    Device device;
-    device.provisioning_state = fixture.provisioning_state;
-    device.panel = fixture.panel;
-    device.max_chunk_bytes = fixture.max_chunk_bytes;
+// A scenario's `device`, or a reboot's: the properties it names change, the rest stay.
+void apply_overrides(Device& device, const JsonValue& overrides, std::string& problem) {
     if (known_keys(overrides, {"kind", "provisioning_state", "panel", "max_chunk_bytes"}) !=
         overrides.size()) {
         problem += "the scenario overrides a device property this runner does not set; ";
@@ -826,6 +833,14 @@ Device device_for(const Fixture& fixture, const JsonValue& overrides, std::strin
     if (overrides.has("max_chunk_bytes")) {
         device.max_chunk_bytes = static_cast<uint32_t>(overrides.at("max_chunk_bytes").as_uint64());
     }
+}
+
+Device device_for(const Fixture& fixture, const JsonValue& overrides, std::string& problem) {
+    Device device;
+    device.provisioning_state = fixture.provisioning_state;
+    device.panel = fixture.panel;
+    device.max_chunk_bytes = fixture.max_chunk_bytes;
+    apply_overrides(device, overrides, problem);
     return device;
 }
 
@@ -882,8 +897,8 @@ ScenarioRun run_scenario(const JsonValue& scenario, const Fixture& fixture) {
             continue;
         }
 
-        if (known_keys(step, {"op", "state_after", "note", "offset", "which", "bundle"}) !=
-            step.size()) {
+        if (known_keys(step, {"op", "state_after", "note", "offset", "which", "bundle",
+                              "device"}) != step.size()) {
             errors += "the op holds a key this runner does not read; ";
         }
         if (op == "hello") {
@@ -893,7 +908,14 @@ ScenarioRun run_scenario(const JsonValue& scenario, const Fixture& fixture) {
         } else if (op == "reconnect") {
             target.reconnect();
         } else if (op == "reboot") {
-            target.reboot();
+            if (step.has("device")) {
+                // how_to_run: these properties change from this restart on.
+                Device changed = target.device();
+                apply_overrides(changed, step.at("device"), errors);
+                target.reboot(changed);
+            } else {
+                target.reboot();
+            }
         } else if (op == "corrupt_staged_byte") {
             const std::size_t offset = static_cast<std::size_t>(step.at("offset").as_uint64());
             target.flash().staging.invert_byte(OBJECT_STAGING_METADATA_SECTORS * os::FLASH_SECTOR +

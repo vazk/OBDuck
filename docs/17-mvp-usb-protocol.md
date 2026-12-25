@@ -643,7 +643,9 @@ staging as it was.
 
 D-085's rule, unchanged: a commit refused before the staged bytes are examined leaves staging as
 it was, staged bytes that fail verification drop it, and every refusal leaves the active object
-as it was.
+as it was. After the staged SHA-256 the device's activator judges the bytes, and says with each
+refusal whether it made it on the device's state, before reading them; that, never the detail
+code, decides whether staging is kept.
 
 | Condition, in order | Status | Detail, and `human_detail` | Staging after |
 |---|---|---|---|
@@ -655,9 +657,12 @@ as it was.
 | A size other than the manifest's, complete or not | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` | kept |
 | Transfer incomplete | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
 | A SHA-256 other than the manifest's | `INVALID_ARGUMENT` | `DIGEST_MISMATCH` | kept |
-| The device cannot judge the bytes now: an object type it does not take, no active configuration, or a panel that did not identify | `UNSUPPORTED` or `WRONG_STATE` | `OBJECT_TYPE_UNSUPPORTED`, `NOT_PROVISIONED` or `DISPLAY_UNAVAILABLE` | kept |
 | The staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` | `DIGEST_MISMATCH`, `STAGED_BYTES_MISMATCH` | dropped |
-| The staged bytes are the active object | `OK`, `already_active`, no slot written, no restart | — | dropped |
+| An object type the device does not take: it cannot judge the bytes now | `UNSUPPORTED` | `OBJECT_TYPE_UNSUPPORTED` | kept |
+| Larger than the device's decode buffer, a build defect | `OUT_OF_SPACE` | `BUNDLE_TOO_LARGE` | dropped |
+| No active configuration: it cannot judge the bytes now | `WRONG_STATE` | `NOT_PROVISIONED` | kept |
+| The staged bytes are the active object, which needs no panel | `OK`, `already_active`, no slot written, no restart | — | dropped |
+| A panel that did not identify: it cannot judge the bytes now | `WRONG_STATE` | `DISPLAY_UNAVAILABLE` | kept |
 | The bundle does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD`, `DECODE_FAILED` | dropped |
 | Its format is unsupported or not the manifest's | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
 | Another device, hardware or panel | `INVALID_ARGUMENT` | `WRONG_TARGET`, `DEVICE_MISMATCH`, `HARDWARE_MISMATCH` or `DISPLAY_PROFILE_MISMATCH` | dropped |
@@ -883,7 +888,7 @@ mutation.
 2. The object transfer's scenarios against a Gauge built as `product_stack` builds one and
    against the Console's object session: install, resume after a disconnect and a reboot, the
    chunk rules on a Gauge advertising 512-byte chunks, every Begin refusal, D-085's commit
-   rules, content, dictionary and panel refusals, a store failure, idempotent commits, abort,
+   rules with a commit kept while the panel is down, content, dictionary and panel refusals, a store failure, idempotent commits, abort,
    rollback by reinstalling, the boot fallback and the built-in layout, a Hub and a Bridge, and
    `IdentifyGauge`,
    [`../schema/testvectors/usb_object_exchanges_v1.json`](../schema/testvectors/usb_object_exchanges_v1.json).

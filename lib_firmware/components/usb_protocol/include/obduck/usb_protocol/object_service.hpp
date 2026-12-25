@@ -122,6 +122,14 @@ struct ObjectActivationResult {
     // True when the staged bytes equal the active object: OK, already_active, no slot written,
     // no restart.
     bool already_active = false;
+    // On a refusal: whether the activator judged the staged object - its bytes or its size - or
+    // refused on the device's state before looking at it (its type is not accepted, it holds no
+    // valid configuration, its panel is not running). D-085: the dispatcher keeps staging only
+    // when this is false, so the same transfer commits once the device can take it, and drops
+    // it otherwise. True unless the activator says so, so a refusal that forgets to say drops
+    // staging rather than keeping bytes no retry can make acceptable. The detail code never
+    // decides it.
+    bool bytes_examined = true;
     StatusCode status = StatusCode::OK;
     uint32_t detail_code = 0;   // DetailCode, as dispatcher.hpp numbers it
     // For the operator: the rule that refused, such as "STYLE_KIND_MISMATCH view 1 widget 2".

@@ -297,6 +297,8 @@ OBDUCK_TEST(a_store_failure_is_reported_and_leaves_the_active_object) {
     OBDUCK_CHECK(result.status == StatusCode::INTERNAL_ERROR);
     OBDUCK_CHECK_EQ(result.detail_code,
                     static_cast<uint32_t>(obduck::usb_protocol::DetailCode::CONFIGURATION_STORE_FAILED));
+    // D-085: bytes that passed and could not be kept were examined; staging goes.
+    OBDUCK_CHECK(result.bytes_examined);
     OBDUCK_CHECK_EQ(active_hex(rig.status()), sha_hex_of(bundle_x()));
     rig.reboot();
     OBDUCK_CHECK_EQ(active_hex(rig.status()), sha_hex_of(bundle_x()));
@@ -369,8 +371,28 @@ OBDUCK_TEST(a_commit_with_no_panel_running_is_display_unavailable) {
     OBDUCK_CHECK(!result.activated);
     OBDUCK_CHECK(result.status == StatusCode::WRONG_STATE);
     OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::DISPLAY_UNAVAILABLE));
+    // Refused on the device's state, before the bytes were read: the dispatcher keeps staging.
+    OBDUCK_CHECK(!result.bytes_examined);
     OBDUCK_CHECK_EQ(rig.status().display_profile, obduck::usb_protocol::DISPLAY_PROFILE_UNSPECIFIED);
     OBDUCK_CHECK(!rig.status().active.present);
+}
+
+OBDUCK_TEST(a_commit_with_no_configuration_is_not_provisioned_before_the_bytes_are_read) {
+    GaugeRig rig;
+    rig.reboot(false);
+    const ObjectActivationResult result = rig.install(bundle_x());
+    OBDUCK_CHECK(!result.activated);
+    OBDUCK_CHECK(result.status == StatusCode::WRONG_STATE);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::NOT_PROVISIONED));
+    OBDUCK_CHECK(!result.bytes_examined);
+}
+
+OBDUCK_TEST(a_content_refusal_says_the_bytes_were_examined) {
+    GaugeRig rig;
+    const ObjectActivationResult result = rig.install(case_bytes("another_dictionary"));
+    OBDUCK_CHECK(!result.activated);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::DICTIONARY_MISMATCH));
+    OBDUCK_CHECK(result.bytes_examined);
 }
 
 OBDUCK_TEST(another_object_type_is_refused_unsupported) {
@@ -386,6 +408,7 @@ OBDUCK_TEST(another_object_type_is_refused_unsupported) {
     OBDUCK_CHECK(result.status == StatusCode::UNSUPPORTED);
     OBDUCK_CHECK_EQ(result.detail_code,
                     static_cast<uint32_t>(DetailCode::OBJECT_TYPE_UNSUPPORTED));
+    OBDUCK_CHECK(!result.bytes_examined);
 
     DisplayBundleStatus status(rig.store(), rig.target());
     OBDUCK_CHECK(status.accepts(obduck::usb_protocol::OBJECT_TYPE_DISPLAY_BUNDLE));
@@ -401,4 +424,5 @@ OBDUCK_TEST(a_manifest_format_other_than_the_bundles_is_format_unsupported) {
         manifest_for(bundle_x(), rig.device_id().data(), rig.hardware().c_str(), 2));
     OBDUCK_CHECK(result.status == StatusCode::UNSUPPORTED);
     OBDUCK_CHECK_EQ(std::string(result.reason), std::string("FORMAT_UNSUPPORTED"));
+    OBDUCK_CHECK(result.bytes_examined);
 }

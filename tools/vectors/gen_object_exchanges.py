@@ -554,6 +554,28 @@ def commit_staging_rules():
     return s.done()
 
 
+def commit_kept_without_panel():
+    s = Scenario("commit_kept_without_panel", 5, "D-085: a commit the activator refuses on the "
+                 "device's state, before it reads the staged bytes, keeps staging. A transfer "
+                 "staged while the panel ran meets a boot whose panel did not start: the commit is "
+                 "DISPLAY_UNAVAILABLE and the transfer stays; once the panel runs again, the same "
+                 "transfer commits without being sent again.")
+    s.hello()
+    s.begin("begin", "T1", "Y")
+    s.write_all("chunk", "T1", "Y")
+    s.op("reboot", device={"panel": 0},
+         note="The Gauge restarts and its panel does not identify this time.")
+    s.hello()
+    s.object_status("status_no_panel", outcome=NONE_OUTCOME, profile=0, pending="T1")
+    s.commit("commit_no_panel", "T1", "Y", "WRONG_STATE", "DISPLAY_UNAVAILABLE")
+    s.transfer_status("transfer_status", "T1", "Y", size("Y"))
+    s.op("reboot", device={"panel": CO5300},
+         note="The Gauge restarts and its panel identifies again.")
+    s.hello()
+    s.activate("commit", "T1", "Y", None)
+    return s.done()
+
+
 def content_refusals():
     s = Scenario("content_refusals", 6, "With X installed: a content refusal, a dictionary "
                  "refusal, a panel refusal and a store failure each drop staging and leave X "
@@ -751,7 +773,9 @@ def build():
                              "running.",
                 "reboot": "The device restarts from what it persisted, and a new connection "
                           "opens. After a commit that answered reboot_required, this is that "
-                          "restart.",
+                          "restart. Where the op carries `device`, those properties of the "
+                          "scenario's device change from this restart on (panel 0: the display "
+                          "did not start).",
                 "corrupt_staged_byte": "The runner inverts the staged byte at `offset`.",
                 "fail_next_store_write": "The next write to a display slot fails.",
                 "replace_slot": "The runner overwrites the payload of the display slot "
@@ -785,7 +809,7 @@ def build():
         "scenarios": [
             fresh_install(), resume_after_disconnect(), resume_after_reboot(), chunk_rules(),
             begin_refusals(), factory_gauge(), faulted_gauge(), display_unavailable(),
-            commit_staging_rules(), content_refusals(), idempotent_commits(), abort(),
+            commit_staging_rules(), commit_kept_without_panel(), content_refusals(), idempotent_commits(), abort(),
             rollback_by_reinstall(), boot_fallback(), boot_refused(), boot_foreign_newest(),
             boot_foreign_only(),
             not_a_gauge("hub_does_not_implement", 1, "Hub"),

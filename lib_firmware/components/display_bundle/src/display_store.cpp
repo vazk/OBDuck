@@ -297,6 +297,7 @@ DisplayBundleActivator::DisplayBundleActivator(DisplayBundleStore& store,
 usb_protocol::ObjectActivationResult DisplayBundleActivator::refuse(StatusCode status,
                                                                     uint32_t detail,
                                                                     const char* rule,
+                                                                    bool bytes_examined,
                                                                     const BundleVerdict* verdict) {
     int written = std::snprintf(reason_, sizeof(reason_), "%s", rule);
     if (verdict != nullptr) {
@@ -316,6 +317,7 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::refuse(StatusCode s
     }
     usb_protocol::ObjectActivationResult result;
     result.activated = false;
+    result.bytes_examined = bytes_examined;
     result.status = status;
     result.detail_code = detail;
     result.reason = reason_;
@@ -342,17 +344,19 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
     if (manifest.object_type != usb_protocol::OBJECT_TYPE_DISPLAY_BUNDLE) {
         return refuse(StatusCode::UNSUPPORTED,
                       static_cast<uint32_t>(DetailCode::OBJECT_TYPE_UNSUPPORTED),
-                      "OBJECT_TYPE_UNSUPPORTED");
+                      "OBJECT_TYPE_UNSUPPORTED", false);
     }
     // Begin bounded the size by the advertised maximum; the buffer is a limit of its own, and a
-    // device must refuse rather than overrun it.
+    // device must refuse rather than overrun it. The size is the staged object's own, so this
+    // judges it: no retry of these bytes fits either.
     if (length > sizeof(workspace.encoded) || length > store_.max_payload()) {
         return refuse(StatusCode::OUT_OF_SPACE, static_cast<uint32_t>(DetailCode::BUNDLE_TOO_LARGE),
-                      "BUNDLE_TOO_LARGE");
+                      "BUNDLE_TOO_LARGE", true);
     }
+    // The device's state, before the bytes are read: staging is kept (D-085).
     if (!target_.provisioned()) {
         return refuse(StatusCode::WRONG_STATE, static_cast<uint32_t>(DetailCode::NOT_PROVISIONED),
-                      "NOT_PROVISIONED");
+                      "NOT_PROVISIONED", false);
     }
     // docs/17: staged bytes equal to the active object are OK, already_active, no slot written
     // and no restart. Before the panel check: re-sending what is installed needs no panel.
@@ -366,11 +370,12 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
     if (target_.display_profile() == usb_protocol::DISPLAY_PROFILE_UNSPECIFIED) {
         return refuse(StatusCode::WRONG_STATE,
                       static_cast<uint32_t>(DetailCode::DISPLAY_UNAVAILABLE),
-                      "DISPLAY_UNAVAILABLE");
+                      "DISPLAY_UNAVAILABLE", false);
     }
     if (length != 0 && !staging.read(0, workspace.encoded, length)) {
+        // As provisioning's commit after a failed staging read: dropped.
         return refuse(StatusCode::INTERNAL_ERROR, static_cast<uint32_t>(DetailCode::NONE),
-                      "STAGING_READ_FAILED");
+                      "STAGING_READ_FAILED", true);
     }
 
     BundleExpectation expected;
@@ -384,7 +389,8 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
                                                workspace.decoded, workspace.candidate);
     if (!verdict.ok()) {
         const Mapping mapping = map_rule(verdict.rule);
-        return refuse(mapping.status, mapping.detail, bundle_rule_name(verdict.rule), &verdict);
+        return refuse(mapping.status, mapping.detail, bundle_rule_name(verdict.rule), true,
+                      &verdict);
     }
 
     // Persisted before the dispatcher is told anything, so "activated" means it survives the
@@ -395,7 +401,7 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
     if (stored != StoreError::OK) {
         return refuse(StatusCode::INTERNAL_ERROR,
                       static_cast<uint32_t>(DetailCode::CONFIGURATION_STORE_FAILED),
-                      provisioning::store_error_name(stored));
+                      provisioning::store_error_name(stored), true);
     }
 
     usb_protocol::ObjectActivationResult result;
