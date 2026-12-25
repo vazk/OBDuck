@@ -675,8 +675,8 @@ class TheDetailRegistryIsOne(unittest.TestCase):
         self.assertEqual([by_code[code] for code in range(28, 40)], D097_DETAILS)
 
     def test_usb_authority_agrees_with_the_table(self):
-        for name, code in load("usb_authority_v1.json")["detail_codes"].items():
-            self.assertEqual(self.table.get(name), code, name)
+        # Both ways: a row only one of them has fails too.
+        self.assertEqual(load("usb_authority_v1.json")["detail_codes"], self.table)
 
     def test_each_v1_corpus_agrees_with_the_table(self):
         for name in ("admin_envelope_v1.json", "management_envelope_v1.json", "join_proof_v1.json"):

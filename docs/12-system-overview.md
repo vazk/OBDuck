@@ -270,8 +270,9 @@ counter cannot survive a lost frame (D-096). RSSI helps the user choose a candid
 supplies no security.
 
 The transaction stages A, B, and C before activation. A promotes the member only after C
-proves possession of its assigned A/C key. Expired or interrupted records remain visibly
-pending/repairable and cannot silently become active.
+proves possession of its assigned A/C key. An interrupted record stays pending, visible and
+repairable, until it expires; expired records are deleted at boot (D-097) and never become
+active.
 
 ### Initial project, repair, and removal
 

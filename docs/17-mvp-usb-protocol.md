@@ -329,7 +329,7 @@ none, or dropped (D-085). A payload that does not decode is `INVALID_ARGUMENT`
 | C2 | Chunk: transaction ID not 16 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
 | C3 | Chunk: another transaction staged | `NOT_FOUND` / `TRANSACTION_MISMATCH` | as was |
 | C4 | Chunk: data empty, or more than `max_provision_chunk` | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` | as was |
-| C5 | Chunk: past the declared size | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
+| C5 | Chunk: at the next offset, its end past the declared size | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
 | C6 | Chunk: the previous offset with other bytes or another length | `INTEGRITY_FAILED` / `OVERLAP_CONFLICT` | as was |
 | C7 | Chunk: neither the next offset nor the previous one | `INVALID_ARGUMENT` / `NON_CONTIGUOUS_CHUNK` | as was |
 | C8 | Chunk: a storage write, progress record or read failed | `INTERNAL_ERROR` / `NONE` | as was |
@@ -635,8 +635,9 @@ staging as it was.
 | A transaction ID that is not 16 bytes | `INVALID_ARGUMENT` | `INVALID_IDENTIFIER` |
 | Another transaction ID | `NOT_FOUND` | `TRANSACTION_MISMATCH` |
 | No data, or more than the advertised `max_chunk_bytes` | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD` |
-| Data past the manifest's `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
-| At the previous chunk's offset with different bytes | `INTEGRITY_FAILED` | `OVERLAP_CONFLICT` |
+| At the next offset, the chunk's end past the manifest's `encoded_size` | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` |
+| At the next offset, a staging write or progress record fails | `INTERNAL_ERROR` | `NONE` |
+| At the previous chunk's offset, another length or different bytes | `INTEGRITY_FAILED` | `OVERLAP_CONFLICT` |
 | Any other offset | `INVALID_ARGUMENT` | `NON_CONTIGUOUS_CHUNK` |
 
 ### `CommitObjectTransfer` outcomes

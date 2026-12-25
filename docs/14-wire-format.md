@@ -1311,8 +1311,10 @@ payload.
   refusal, like a missing answer, as an unknown outcome until a sealed answer settles it
   (D-098):
   - for a runtime command, a sealed `GetStatus`, read once the command's deadline has passed,
-    shows whether its effect holds; before the deadline the Console may also resend it, which
-    the result cache or the state-revision check answers sealed;
+    shows whether its effect holds; before the deadline the Console may also resend it. The
+    result cache answers a resend with the first result, sealed; a sealed
+    `STATE_REVISION_MISMATCH` alone does not say whether the first applied, so the Console then
+    reads `GetStatus`;
   - for a roster or management request, the same request resent under a fresh challenge gets a
     sealed result: `OK` with `already_applied` when the first was applied, and otherwise the
     target's own answer.

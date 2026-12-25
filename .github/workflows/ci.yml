@@ -74,6 +74,12 @@ jobs:
       - name: Install the Console's packages
         run: cd app_console && npm ci
 
+      # gen_ts_proto.py's staleness check needs protoc on PATH, at versions.json's pin.
+      - uses: arduino/setup-protoc@v3
+        with:
+          version: "29.0"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: make schema-test
         run: make schema-test
 
