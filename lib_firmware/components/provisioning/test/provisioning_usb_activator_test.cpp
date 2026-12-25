@@ -197,7 +197,8 @@ struct Device {
         DispatcherConfig config;
         config.origin = TransportOrigin::LOCAL_USB;
         config.device.kind = DEVICE_ROLE_GAUGE;
-        config.device.hardware_revision.assign("rev-a");
+        // Hello's hardware string is the one a bundle names (D-093).
+        config.device.hardware_revision.assign(HARDWARE);
         const uint8_t mac[6] = {0x02, 0xdf, 0xa1, 0x01, 0x02, 0x03};
         config.device.factory_wifi_mac.assign(mac, sizeof(mac));
         // Factory fresh: no stable ID until the first commit assigns one.

@@ -588,6 +588,19 @@
         "console_protocol_minor": 0,
         "console_version": "0.1.0"
       }
+    },
+    {
+      "name": "enum_value_at_2_31_is_unknown",
+      "message": "obduck.usb.GetStatusResponse",
+      "description": "status.status is the five-byte varint of 2^31, which fits 32 bits and names no status. D-091: an enum field is the unsigned value of its varint, so it reads as 2147483648, never as a negative number, never as a known status and never as OK: a refusal. Built by hand, because protoc's text format holds an enum value to int32.",
+      "encoded_hex": "0a06088080808008",
+      "fields": {
+        "status": {
+          "status": 2147483648,
+          "detail_code": 0,
+          "human_detail": ""
+        }
+      }
     }
   ],
   "rejected": [
@@ -656,6 +669,18 @@
       "message": "obduck.usb.HelloRequest",
       "description": "A well-formed five-byte varint encoding 2^32 on the uint32 field console_protocol_major. Out of the field's domain, so rejected rather than truncated to zero.",
       "encoded_hex": "088080808010"
+    },
+    {
+      "name": "enum_field_beyond_32_bits",
+      "message": "obduck.usb.HelloResponse",
+      "description": "device_kind as the ten-byte varint protobuf writes for -1. D-091: an enum field is the unsigned value of its varint, and above 2^32 - 1 it is malformed, as on a uint32 field. A decoder that reads enums as int32 would keep its low bits.",
+      "encoded_hex": "10ffffffffffffffffff01"
+    },
+    {
+      "name": "enum_field_beyond_32_bits_with_a_known_value_in_its_low_bits",
+      "message": "obduck.usb.HelloResponse",
+      "description": "device_kind as the varint of 2^32 + 1, whose low 32 bits are DEVICE_ROLE_HUB. D-091: malformed, never truncated into a known value.",
+      "encoded_hex": "108180808010"
     }
   ]
 }

@@ -37,7 +37,9 @@ using ChunkData = pb::BoundedBytes<1024>;
 using HumanDetail = pb::BoundedString<96>;
 using VersionString = pb::BoundedString<32>;
 using HardwareString = pb::BoundedString<32>;
-using HardwareRevision = pb::BoundedString<24>;
+// Hello's hardware string is the one a bundle names (D-093): one value, one size, which
+// messages.cpp asserts against usb.options.
+using HardwareRevision = HardwareString;
 
 // obduck.ctl.DeviceRole
 constexpr uint32_t DEVICE_ROLE_UNSPECIFIED = 0;

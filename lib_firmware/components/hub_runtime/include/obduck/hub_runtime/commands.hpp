@@ -20,7 +20,8 @@
 //   SelectTelemetryPlan  The Hub holds one plan, its dictionary's topic, whose plan_id is the
 //                        dictionary's topic.id (docs/17). Selecting it changes nothing; any
 //                        other plan is NOT_FOUND.
-//   StartLog, StopLog,   WRONG_STATE: there is no log storage before step 8.
+//   StartLog, StopLog,   UNSUPPORTED (NOT_IMPLEMENTED_IN_THIS_BUILD) until the Hub has log
+//                        storage (D-093, D-095): in MVP the Console records the log.
 //   AddLogMarker,
 //   GetLogStatus
 //

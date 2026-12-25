@@ -40,7 +40,7 @@ rather than toggling one, so a retry the cache no longer holds changes nothing (
 |---|---|
 | `SetStreaming` | The desired RT state for the current boot only (D-049). The publisher stops or resumes RT frames; its beacons continue, the `StatusBeacon` says which, and acquisition carries on, so the Console's live view stays live. Reports a change, and so advances the state revision, only when the desired state moved. A Hub whose radio never started takes the desired state and keeps reporting what is true |
 | `SelectTelemetryPlan` | The Hub holds one plan, its dictionary's topic, whose `plan_id` is the dictionary's `topic.id` (docs/17). Selecting it changes nothing; any other is `NOT_FOUND` |
-| `StartLog`, `StopLog`, `AddLogMarker`, `GetLogStatus` | `WRONG_STATE` with `NOT_IMPLEMENTED_IN_THIS_BUILD`: there is no log storage before step 8 |
+| `StartLog`, `StopLog`, `AddLogMarker`, `GetLogStatus` | `UNSUPPORTED` with `NOT_IMPLEMENTED_IN_THIS_BUILD` until the Hub has log storage (D-093, D-095): in MVP the Console records the log |
 
 `GetStatus` never reaches it: the dispatcher answers that itself.
 

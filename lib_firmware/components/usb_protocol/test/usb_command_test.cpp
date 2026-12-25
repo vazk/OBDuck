@@ -622,8 +622,18 @@ OBDUCK_TEST(the_dispatchers_own_cache_never_answers_execute_command) {
     const Exchange first = hub.send(request);
     OBDUCK_CHECK_EQ(hub.target.cached_entry_count(), std::size_t{1});
     // A provisioning request under the same request ID is its own request, in its own cache.
+    // It names a 16-byte transaction that is not staged, which is OK (D-090).
+    AbortProvisionRequest abort;
+    const uint8_t transaction[16] = {0x16, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07,
+                                     0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f};
+    abort.transaction_id.assign(transaction, sizeof(transaction));
+    uint8_t abort_payload[64] = {};
+    std::size_t abort_length = 0;
+    OBDUCK_CHECK(encode_abort_provision_request(abort, abort_payload, sizeof(abort_payload),
+                                                abort_length));
     const Exchange other = exchange(*hub.dispatcher,
-                                    static_cast<uint16_t>(MessageType::ABORT_PROVISION), 0x160, {});
+                                    static_cast<uint16_t>(MessageType::ABORT_PROVISION), 0x160,
+                                    std::vector<uint8_t>(abort_payload, abort_payload + abort_length));
     OBDUCK_CHECK(other.has_record);
     OBDUCK_CHECK_EQ(other.message_type, static_cast<uint16_t>(MessageType::ABORT_PROVISION));
     OBDUCK_CHECK_EQ(other.preamble.status, OK);

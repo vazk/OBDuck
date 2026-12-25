@@ -297,8 +297,20 @@ describe("tolerance and rejection", () => {
             (entry) => [string_field(entry, "name"), entry] as const
         )
     )("%s decodes with the known fields intact", (_name, entry) => {
-        const message = decode_hello_request(hex_field(entry, "encoded_hex"));
         const fields = field_of(entry, "fields");
+        if (string_field(entry, "message") === "obduck.usb.GetStatusResponse") {
+            // D-091: an enum value with no name is its unsigned number, never a known value,
+            // and a status that is not OK is a refusal.
+            const status = decode_get_status_response(hex_field(entry, "encoded_hex"));
+            expect(status).not.toBeNull();
+            const preamble = field_of(fields, "status");
+            expect(status?.status.status).toBe(number_field(preamble, "status"));
+            expect(status?.status.detail_code).toBe(number_field(preamble, "detail_code"));
+            expect(status?.status.status).not.toBe(0);
+            return;
+        }
+        expect(string_field(entry, "message")).toBe("obduck.usb.HelloRequest");
+        const message = decode_hello_request(hex_field(entry, "encoded_hex"));
         expect(message).not.toBeNull();
         expect((message as NonNullable<typeof message>).console_protocol_major).toBe(
             number_field(fields, "console_protocol_major")

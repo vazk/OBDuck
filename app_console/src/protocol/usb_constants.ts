@@ -148,7 +148,8 @@ export const PROVISIONING_STATE = {
 export const BOUNDS = {
     HUMAN_DETAIL: 96,
     VERSION_STRING: 32,
-    HARDWARE_REVISION: 24,
+    /** D-093: Hello's hardware string is the one a bundle names, so it has that size. */
+    HARDWARE_REVISION: 32,
     HARDWARE_STRING: 32,
     DEVICE_ID: 16,
     PROJECT_ID: 16,

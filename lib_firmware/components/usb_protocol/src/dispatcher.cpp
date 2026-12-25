@@ -571,14 +571,22 @@ Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& val
         return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
                                   "STAGING_UNAVAILABLE");
     }
-    if (!is_identifier_16(request.transaction_id) || !request.has_manifest) {
+    // D-090: the order of docs/17's Refusal codes table, rows B2 to B10. Every one of these is
+    // refused before a single byte is written to staging.
+    if (!is_identifier_16(request.transaction_id) || !request.has_manifest ||
+        request.manifest.sha256.length() != 32) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
     }
 
     const BundleManifest& manifest = request.manifest;
 
-    // Every one of these is refused before a single byte is written to staging.
+    // An identifier of the wrong length is refused here whatever the device holds, a factory
+    // device included, rather than after the whole transfer at commit.
+    if (manifest.target_device_id.length() != 16 || manifest.project_id.length() != 16) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
+    }
     if (manifest.bundle_format_version != SUPPORTED_BUNDLE_FORMAT_VERSION) {
         return make_status_reply(type, request_id, StatusCode::UNSUPPORTED,
                                  static_cast<uint32_t>(DetailCode::UNSUPPORTED_BUNDLE_FORMAT));
@@ -588,24 +596,32 @@ Dispatcher::Reply Dispatcher::handle_begin_provision(const ValidationResult& val
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::WRONG_TARGET));
     }
+    // The hardware string Hello reports is the one a bundle for this device names (D-093). The
+    // activator checks the bundle's own at commit; the manifest's is checked before a byte.
+    if (!manifest.target_hardware.equals(device_.hardware_revision.data(),
+                                         device_.hardware_revision.length())) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::WRONG_TARGET));
+    }
     // D-086: a device holding a configuration, even one that no longer validates, stays in its
     // project. Another project's manifest is refused before a byte is staged; moving a device to
-    // another project takes the gesture. The activator checks again at commit.
+    // another project takes erasing its provisioning partitions (D-087). The activator checks
+    // again at commit.
     if (!device_.project_id.empty() &&
         !bounded_equal(manifest.project_id, device_.project_id)) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::WRONG_TARGET));
     }
-    if (manifest.sha256.length() != 32) {
-        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
-                                 static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
-    }
     if (manifest.project_revision < device_.project_revision) {
         return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
                                  static_cast<uint32_t>(DetailCode::ROLLBACK_REVISION));
     }
-    if (manifest.encoded_size == 0 ||
-        manifest.encoded_size > static_cast<uint64_t>(device_.max_bundle_bytes) ||
+    // A manifest declaring no bytes is malformed, not too large.
+    if (manifest.encoded_size == 0) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD));
+    }
+    if (manifest.encoded_size > static_cast<uint64_t>(device_.max_bundle_bytes) ||
         manifest.encoded_size > static_cast<uint64_t>(staging_->capacity())) {
         return make_status_reply(type, request_id, StatusCode::OUT_OF_SPACE,
                                  static_cast<uint32_t>(DetailCode::BUNDLE_TOO_LARGE));
@@ -668,9 +684,14 @@ Dispatcher::Reply Dispatcher::handle_write_chunk(const ValidationResult& validat
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD));
     }
+    // D-090: rows C1 to C3. Nothing staged is NOT_FOUND, as a commit answers it.
     if (!staging_active_ || staging_ == nullptr) {
-        return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
+        return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
                                  static_cast<uint32_t>(DetailCode::NO_TRANSACTION));
+    }
+    if (!is_identifier_16(request.transaction_id)) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
     }
     if (!bounded_equal(staged_transaction_id_, request.transaction_id)) {
         return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
@@ -823,6 +844,12 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
                                  static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD));
     }
 
+    // D-090 row K1: an identifier of the wrong length, wherever it appears.
+    if (!is_identifier_16(request.transaction_id)) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
+    }
+
     CommitProvisionResponse response;
     bool activated = false;
 
@@ -847,8 +874,12 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
     } else if (!bounded_equal(staged_transaction_id_, request.transaction_id)) {
         return make_status_reply(type, request_id, StatusCode::NOT_FOUND,
                                  static_cast<uint32_t>(DetailCode::TRANSACTION_MISMATCH));
-    } else if (request.encoded_size != staged_manifest_.encoded_size ||
-               static_cast<uint64_t>(staged_next_offset_) != staged_manifest_.encoded_size) {
+    } else if (request.encoded_size != staged_manifest_.encoded_size) {
+        // K4 before K5: a request naming another size is wrong whatever was transferred, and
+        // INCOMPLETE_BUNDLE would tell the Console to resume a transfer that may be complete.
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::DECLARED_SIZE_MISMATCH));
+    } else if (static_cast<uint64_t>(staged_next_offset_) != staged_manifest_.encoded_size) {
         return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
                                  static_cast<uint32_t>(DetailCode::INCOMPLETE_BUNDLE));
     } else if (!bounded_equal(request.sha256, staged_manifest_.sha256)) {
@@ -924,6 +955,11 @@ Dispatcher::Reply Dispatcher::handle_abort_provision(const ValidationResult& val
                                  static_cast<uint32_t>(DetailCode::MALFORMED_PAYLOAD));
     }
 
+    if (!is_identifier_16(request.transaction_id)) {
+        return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
+                                 static_cast<uint32_t>(DetailCode::INVALID_IDENTIFIER));
+    }
+
     AbortProvisionResponse response;
     response.status.status = static_cast<uint32_t>(StatusCode::OK);
     // Abort never touches the active slot, and it never clears a *different* transaction's
@@ -960,6 +996,15 @@ Dispatcher::Reply Dispatcher::handle_subscribe(const ValidationResult& validatio
     if (request.requested_hz == 0) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::RATE_REQUIRED));
+    }
+    // D-090 row S3. A factory device holds no dictionary, and a faulted one's configuration
+    // failed validation at boot, so it holds none either (load_active_configuration() sets
+    // the hash only for a configuration that validates): there is nothing to decode values
+    // against (invariant 1). Before S2, because a device with no dictionary has none to
+    // mismatch, and DICTIONARY_MISMATCH tells the Console the two dictionaries differ.
+    if (device_.project_id.empty() || device_.configuration_fault) {
+        return make_status_reply(type, request_id, StatusCode::WRONG_STATE,
+                                 static_cast<uint32_t>(DetailCode::NONE));
     }
     // Invariant 1: never render data you cannot prove you understand. A Console that named a
     // dictionary is refused rather than fed values under a different one.

@@ -404,7 +404,7 @@ const OBDUCK_USB_HELLO_REQUEST: MessageSpec = {
 const OBDUCK_USB_HELLO_RESPONSE: MessageSpec = {
     1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
     2: { name: "device_kind", wire_types: [0], shape: "scalar", bits: 32 },
-    3: { name: "hardware_revision", wire_types: [2], shape: "string", bound: 24 },
+    3: { name: "hardware_revision", wire_types: [2], shape: "string", bound: 32 },
     4: { name: "firmware_version", wire_types: [2], shape: "string", bound: 32 },
     5: { name: "supported", wire_types: [2], shape: "message", message: "obduck.usb.ProtocolRange" },
     6: { name: "provisioning_state", wire_types: [0], shape: "scalar", bits: 32 },

@@ -21,7 +21,10 @@
 #          docs/17-mvp-usb-protocol.md section Transaction sequence step 3
 #
 # String budgets match control.options where the same value appears on both planes,
-# so one field does not have two sizes. For a string, max_size is the character budget
+# so one field does not have two sizes. One value has one size within this file too:
+# HelloResponse.hardware_revision is the device's hardware string, the one
+# BundleManifest.target_hardware and ProvisioningBundle.hardware name, so all three
+# hold 32 characters (D-093). For a string, max_size is the character budget
 # PLUS ONE: nanopb's char array carries the terminator, so human_detail at 97 holds the
 # 96 characters the protocol allows. Bytes budgets are exact.
 #
@@ -37,7 +40,7 @@ obduck.usb.ResponseStatus.human_detail                      max_size:97
 
 obduck.usb.HelloRequest.console_version                     max_size:33
 
-obduck.usb.HelloResponse.hardware_revision                  max_size:25
+obduck.usb.HelloResponse.hardware_revision                  max_size:33
 obduck.usb.HelloResponse.firmware_version                   max_size:33
 obduck.usb.HelloResponse.factory_wifi_mac                   max_size:6
 obduck.usb.HelloResponse.device_id                          max_size:16

@@ -464,7 +464,9 @@ OBDUCK_TEST(select_telemetry_plan_knows_only_the_dictionarys_topic) {
     OBDUCK_CHECK_EQ(hub.dispatcher->device().state_revision, 0u);
 }
 
-OBDUCK_TEST(the_log_commands_answer_wrong_state_until_there_is_storage) {
+OBDUCK_TEST(the_log_commands_are_unsupported_until_the_hub_has_log_storage) {
+    // D-093 and D-095: no state makes StopLog wrong (D-064), so the answer is the build's,
+    // UNSUPPORTED, as GetLogStatus already answers on the radio (D-083).
     HubBoot hub(BOOT_1);
     OBDUCK_CHECK(hub.ready);
     const CommandKind kinds[] = {CommandKind::START_LOG, CommandKind::STOP_LOG,
@@ -473,7 +475,9 @@ OBDUCK_TEST(the_log_commands_answer_wrong_state_until_there_is_storage) {
     for (const CommandKind kind : kinds) {
         const Answer answer = hub.send(command(kind, request_id));
         request_id = request_id + 1;
-        OBDUCK_CHECK_EQ(status_of(answer), WRONG_STATE);
+        OBDUCK_CHECK_EQ(status_of(answer), static_cast<uint32_t>(StatusCode::UNSUPPORTED));
+        OBDUCK_CHECK_EQ(answer.response.result.detail_code,
+                        static_cast<uint32_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
         OBDUCK_CHECK_EQ(answer.response.status.detail_code,
                         static_cast<uint32_t>(DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD));
         OBDUCK_CHECK(answer.response.result.human_detail.equals("NO_LOG_STORAGE"));

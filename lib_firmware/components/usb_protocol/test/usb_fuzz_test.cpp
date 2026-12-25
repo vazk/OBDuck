@@ -540,7 +540,7 @@ DecodeCheck decode_checked(G2Payload payload, const uint8_t* data, std::size_t l
             HelloResponse message;
             check.decoded = decode_hello_response(data, length, message);
             check.bounds_held = status_within(message.status) &&
-                                message.hardware_revision.length() <= 24 &&
+                                message.hardware_revision.length() <= 32 &&
                                 message.firmware_version.length() <= 32 &&
                                 message.factory_wifi_mac.length() <= 6 &&
                                 message.device_id.length() <= 16 &&
@@ -1146,6 +1146,8 @@ OBDUCK_TEST(fuzzed_requests_never_activate_a_configuration_or_change_the_active_
     DispatcherConfig config;
     config.origin = TransportOrigin::LOCAL_USB;
     config.device.kind = DEVICE_ROLE_HUB;
+    // The hardware string the manifest below names, as Hello reports it (D-093).
+    config.device.hardware_revision.assign("obduck-hub");
     config.device.device_id.assign(device_id, sizeof(device_id));
     config.device.project_id.assign(project_id, sizeof(project_id));
     config.device.project_revision = 5;

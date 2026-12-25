@@ -259,6 +259,12 @@ OBDUCK_TEST(an_event_record_carries_the_latest_state_and_the_drop_count) {
         dictionary[index] = static_cast<uint8_t>((index * 7 + 3) & 0xff);
     }
     config.device.dictionary_sha256.assign(dictionary, sizeof(dictionary));
+    // A provisioned Hub: a device with no valid configuration refuses the subscription (D-090).
+    uint8_t project[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        project[index] = static_cast<uint8_t>(0x30 + index);
+    }
+    config.device.project_id.assign(project, sizeof(project));
     config.staging = &staging;
 
     Dispatcher dispatcher(config);

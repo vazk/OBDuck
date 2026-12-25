@@ -182,6 +182,7 @@ OBDUCK_TEST(a_faulted_device_still_refuses_another_projects_bundle) {
     OBDUCK_CHECK(rig.store.commit(active.data(), active.size(), 3) == StoreError::OK);
     DeviceState state;
     state.kind = DEVICE_ROLE_GAUGE;
+    state.hardware_revision.assign(GAUGE_HARDWARE);
     const RefusingDictionaryCheck tightened;
     rig.loaded = load_active_configuration(rig.store, tightened, gauge_identity(), rig.buffer.data(),
                                            rig.buffer.size(), *rig.decoded, state);

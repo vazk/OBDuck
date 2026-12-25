@@ -4,7 +4,7 @@
 // produce the bytes; each decode_* lets pb_decode fill the generated struct and converts back.
 // nanopb enforces the bounds in schema/usb.options (a bytes field over its size, a string over
 // its budget, a repeated field over its count, a wrong wire type, a truncated varint, a zero
-// field number) and skips unknown fields, which is the D-053 minor-version behaviour. The
+// field number, and an enum varint above 2^32 - 1, D-091) and skips unknown fields, which is the D-053 minor-version behaviour. The
 // conversions never invent a value: a generated string longer than the typed field can hold
 // is a failure, not a truncation, although the bounds are sized so it cannot happen.
 //
@@ -42,12 +42,25 @@ static_assert(MAX_EXECUTE_COMMAND_RESPONSE_ENCODED >= obduck_usb_ExecuteCommandR
               "MAX_EXECUTE_COMMAND_RESPONSE_ENCODED is smaller than nanopb's bound");
 static_assert(sizeof(obduck_ctl_StartLogCommand::label) == LogLabel::MAX_CHARS + 1,
               "control.options StartLogCommand.label and LogLabel must agree");
+// D-093: Hello's hardware string is the one a manifest names, so one size holds both.
+static_assert(sizeof(obduck_usb_HelloResponse::hardware_revision) == HardwareRevision::MAX_CHARS + 1,
+              "usb.options HelloResponse.hardware_revision and HardwareRevision must agree");
+static_assert(sizeof(obduck_usb_BundleManifest::target_hardware) ==
+                  sizeof(obduck_usb_HelloResponse::hardware_revision),
+              "Hello's hardware string and the manifest's have one size");
 
 // --- generic plumbing ----------------------------------------------------------------------
 
 // The number an enum field arrived with. nanopb stores whatever number the wire carried, and in
 // C++ loading a number outside a C enum's range through the enum type is undefined behaviour,
 // so the field is read as the integer its storage holds.
+//
+// D-091: that number is unsigned and at most 2^32 - 1. nanopb generates every enum of
+// schema/ as UENUM, because none declares a negative value, and decodes a UENUM through its
+// unsigned path, which refuses a varint wider than the field ("integer too large") rather than
+// keeping its low bits. tools/tests/test_proto.py keeps every enum free of negative values,
+// which is what keeps nanopb on that path: an enum with one becomes ENUM, whose decoder casts
+// to int32_t first and would accept the ten-byte form.
 template <typename Enum>
 uint32_t enum_number(const Enum& field) {
     typename std::underlying_type<Enum>::type number = 0;

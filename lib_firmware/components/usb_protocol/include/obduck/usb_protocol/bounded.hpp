@@ -120,6 +120,19 @@ public:
         return text[index] == '\0';
     }
 
+    // Exactly these characters, compared by length: neither side need be terminated.
+    bool equals(const char* source, std::size_t source_length) const {
+        if (source_length != length_) {
+            return false;
+        }
+        for (std::size_t index = 0; index < length_; ++index) {
+            if (source[index] != chars_[index]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
 private:
     char chars_[CAPACITY] = {};
     std::size_t length_ = 0;

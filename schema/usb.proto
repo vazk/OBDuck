@@ -96,6 +96,14 @@ enum UsbMessageType {
 //
 // It is field 1 of every response message in this file so a Console can read
 // the outcome of a response whose remaining fields it does not understand.
+//
+// docs/17 section Refusal codes gives every refusal its status and detail
+// (D-090). An OK answer carries detail NONE, and a response field says which
+// kind of success it was. A refusal carries this preamble alone, except an
+// ExecuteCommand refused from its step 2 on and an UNSUPPORTED_MAJOR Hello.
+// `status` is the unsigned value of its varint, and one with no name is a
+// refusal, never OK (D-091). `detail_code` is a uint32, not an enum: its
+// registry is append-only and lives in docs/17 and usb_authority_v1.json.
 message ResponseStatus {
     obduck.ctl.StatusCode status = 1;
     uint32 detail_code = 2;
@@ -154,6 +162,8 @@ message HelloRequest {
 message HelloResponse {
     ResponseStatus status = 1;
     obduck.ctl.DeviceRole device_kind = 2;
+    // The device's hardware string: the one its bundle names in `hardware` and
+    // its manifest in `target_hardware`, so it has their size (D-093).
     string hardware_revision = 3;
     string firmware_version = 4;
     ProtocolRange supported = 5;
@@ -200,7 +210,9 @@ message BundleManifest {
     string target_hardware = 3;
     bytes project_id = 4;           // 16 bytes
     uint32 project_revision = 5;
-    uint64 encoded_size = 6;
+    uint64 encoded_size = 6;                // at most SizeLimits.max_bundle_bytes
+    // The largest decoded size the bundle needs. In format 1 it equals
+    // encoded_size, and a device ignores it (D-090).
     uint64 decoded_size_limit = 7;
     bytes sha256 = 8;               // 32 bytes
 }
@@ -208,9 +220,11 @@ message BundleManifest {
 message BeginProvisionRequest {
     bytes transaction_id = 1;       // 16 random bytes chosen by the Console
     BundleManifest manifest = 2;
-    // MVP has one staging slot. Replacing a *different* pending transaction is
-    // an explicitly confirmed operation, never an implicit consequence of
-    // beginning a new one.
+    // MVP has one staging slot. A *different* pending transaction ends only by
+    // AbortProvision, or by a BeginProvision with this set; without it the
+    // device refuses BUSY rather than clobber it. Under D-088 the Console
+    // aborts a pending transaction it does not know as its own, then begins,
+    // and leaves this false.
     bool replace_pending = 3;
 }
 
@@ -218,7 +232,7 @@ message BeginProvisionResponse {
     ResponseStatus status = 1;
     bytes transaction_id = 2;       // 16 bytes, echoed
     uint32 next_offset = 3;         // nonzero when an identical transaction resumed
-    uint32 max_chunk_bytes = 4;
+    uint32 max_chunk_bytes = 4;     // equals SizeLimits.max_provision_chunk (D-090)
     bool resumed = 5;
 }
 
@@ -234,6 +248,8 @@ message WriteProvisionChunkResponse {
     bool duplicate_accepted = 3;    // an identical rewrite of the previous chunk
 }
 
+// Reports the transaction staged, whatever transaction the request names, so
+// the Console can find a mismatch (D-090).
 message GetProvisionStatusRequest {
     bytes transaction_id = 1;       // 16 bytes
 }
@@ -257,8 +273,10 @@ message CommitProvisionResponse {
     ResponseStatus status = 1;
     uint32 activated_project_revision = 2;
     bool reboot_required = 3;
-    // Commit of the already-active transaction/revision is idempotent, and the
-    // Console needs to distinguish "applied now" from "was already applied".
+    // Commit of the already-active bytes is idempotent, and the Console needs
+    // to distinguish "applied now" from "was already applied". Answered when
+    // nothing is staged and the commit names the active bytes' SHA-256 and
+    // size, whatever transaction ID it names (D-090).
     bool already_active = 4;
 }
 
@@ -268,7 +286,7 @@ message AbortProvisionRequest {
 
 message AbortProvisionResponse {
     ResponseStatus status = 1;
-    bool staging_cleared = 2;       // false when the named transaction was not the staged one
+    bool staging_cleared = 2;       // false, and OK, when the named transaction was not the staged one
 }
 
 // ---------------------------------------------------------------------------

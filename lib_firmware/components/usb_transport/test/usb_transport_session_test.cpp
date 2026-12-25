@@ -496,6 +496,10 @@ struct TelemetryRig {
         uint8_t dictionary[32];
         std::memset(dictionary, 0x5a, sizeof(dictionary));
         config.device.dictionary_sha256.assign(dictionary, sizeof(dictionary));
+        // A provisioned Bridge: one with no valid configuration refuses a subscription (D-090).
+        uint8_t project[16];
+        std::memset(project, 0xa5, sizeof(project));
+        config.device.project_id.assign(project, sizeof(project));
         config.staging = &staging;
         config.digest = &digest;
         config.activator = &activator;

@@ -139,7 +139,9 @@ Answer exchange(Dispatcher& dispatcher, uint16_t message_type, uint32_t request_
 DeviceState make_hub_state() {
     DeviceState state;
     state.kind = DEVICE_ROLE_HUB;
-    state.hardware_revision.assign("rev-b");
+    // The hardware string a bundle for this device names (D-093), and the project
+    // make_manifest() names: a provisioned Hub, which is what serves a subscription (D-090).
+    state.hardware_revision.assign("esp32s3-hub-rev-b");
     state.firmware_version.assign("0.1.0+test");
     const uint8_t mac[6] = {0x7c, 0xdf, 0xa1, 0x01, 0x02, 0x03};
     state.factory_wifi_mac.assign(mac, sizeof(mac));
@@ -148,6 +150,11 @@ DeviceState make_hub_state() {
         device_id[index] = static_cast<uint8_t>(0x10 + index);
     }
     state.device_id.assign(device_id, sizeof(device_id));
+    uint8_t project[16];
+    for (std::size_t index = 0; index < 16; ++index) {
+        project[index] = static_cast<uint8_t>(0xa0 + index);
+    }
+    state.project_id.assign(project, sizeof(project));
     uint8_t dictionary[32];
     for (std::size_t index = 0; index < 32; ++index) {
         dictionary[index] = static_cast<uint8_t>((index * 7 + 3) & 0xff);
@@ -741,6 +748,31 @@ OBDUCK_TEST(the_registry_properties_match_the_shared_vector_file) {
                             (is_implemented_in_g2(message_type) ? "true" : "false"),
                         name + ":g2=" +
                             (entry.at("implemented_in_g2").as_boolean() ? "true" : "false"));
+
+        // `served_by`: which device kinds serve the type. A Hub-only type is served by the
+        // Hub, and the telemetry subscription by the receive-only Bridge too (D-069).
+        const JsonValue& served_by = entry.at("served_by");
+        const struct {
+            const char* kind_name;
+            uint32_t kind;
+        } kinds[] = {{"hub", DEVICE_ROLE_HUB}, {"gauge", DEVICE_ROLE_GAUGE},
+                     {"bridge", DEVICE_ROLE_BRIDGE}};
+        std::size_t named = 0;
+        for (const auto& kind : kinds) {
+            bool listed = false;
+            for (std::size_t item = 0; item < served_by.size(); ++item) {
+                listed = listed || served_by.at(item).as_string() == kind.kind_name;
+            }
+            named = named + (listed ? 1 : 0);
+            OBDUCK_CHECK_EQ(name + ":served_by_" + kind.kind_name + "=" +
+                                (is_served_by(message_type, kind.kind) ? "true" : "false"),
+                            name + ":served_by_" + kind.kind_name + "=" +
+                                (listed ? "true" : "false"));
+        }
+        OBDUCK_CHECK_EQ(named, served_by.size());
+        OBDUCK_CHECK_EQ(name + ":hub_only=" + (served_by.size() == 3 ? "false" : "true"),
+                        name + ":hub_only=" +
+                            (entry.at("hub_only").as_boolean() ? "true" : "false"));
     }
 }
 
@@ -867,7 +899,7 @@ OBDUCK_TEST(hello_reports_identity_limits_and_the_supported_protocol_range) {
     OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.limits.max_provision_chunk),
                     static_cast<uint64_t>(MAX_PROVISION_CHUNK_BYTES));
     OBDUCK_CHECK_EQ(static_cast<uint64_t>(response.provisioning_state),
-                    static_cast<uint64_t>(PROVISIONING_STATE_FACTORY));
+                    static_cast<uint64_t>(PROVISIONING_STATE_PROVISIONED));
     OBDUCK_CHECK(fixture.dispatcher().hello_completed());
 }
 
@@ -1213,7 +1245,7 @@ OBDUCK_TEST(a_commit_whose_staged_bytes_do_not_match_the_manifest_hash_changes_n
                     static_cast<uint64_t>(StatusCode::INTEGRITY_FAILED));
     OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().device().project_revision),
                     static_cast<uint64_t>(0));
-    OBDUCK_CHECK(fixture.dispatcher().device().project_id.empty());
+    OBDUCK_CHECK(fixture.dispatcher().device().active_bundle_sha256.empty());
 }
 
 OBDUCK_TEST(a_commit_naming_a_different_hash_than_the_manifest_is_refused) {
@@ -1781,4 +1813,212 @@ OBDUCK_TEST(the_detail_registry_agrees_with_the_authority_corpus_in_both_directi
                         std::string(entry.name) + "=" + std::to_string(static_cast<uint32_t>(entry.value)));
     }
     OBDUCK_CHECK_EQ(codes.size(), sizeof(entries) / sizeof(entries[0]));
+}
+
+// --- D-090: one status and detail for each refusal ------------------------------------------
+
+namespace {
+
+TransactionId short_transaction_id() {
+    TransactionId id;
+    const uint8_t bytes[15] = {0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48,
+                               0x49, 0x4a, 0x4b, 0x4c, 0x4d, 0x4e, 0x4f};
+    id.assign(bytes, sizeof(bytes));
+    return id;
+}
+
+std::vector<uint8_t> encode_abort(const TransactionId& transaction) {
+    AbortProvisionRequest request;
+    request.transaction_id = transaction;
+    uint8_t buffer[64] = {};
+    std::size_t length = 0;
+    encode_abort_provision_request(request, buffer, sizeof(buffer), length);
+    return std::vector<uint8_t>(buffer, buffer + length);
+}
+
+void check_refusal(const Answer& answer, StatusCode status, DetailCode detail) {
+    OBDUCK_CHECK(answer.has_record);
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.status), static_cast<uint64_t>(status));
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(answer.detail), static_cast<uint64_t>(detail));
+}
+
+Answer begin_with(Fixture& fixture, uint32_t request_id, const BundleManifest& manifest) {
+    return exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION),
+                    request_id, encode_begin(make_transaction_id(0x30), manifest, false),
+                    console_peer());
+}
+
+}  // namespace
+
+OBDUCK_TEST(a_chunk_naming_no_transaction_is_not_found_and_a_short_id_is_an_invalid_identifier) {
+    Fixture fixture;
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+
+    // C1: nothing staged is NOT_FOUND, as a commit answers it.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 140,
+                           encode_chunk(transaction, 0, bundle.data(), 100), console_peer()),
+                  StatusCode::NOT_FOUND, DetailCode::NO_TRANSACTION);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 141,
+             encode_begin(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+
+    // C2, K1 and abort: an identifier of the wrong length is INVALID_IDENTIFIER, and staging
+    // stays as it was.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 142,
+                           encode_chunk(short_transaction_id(), 0, bundle.data(), 100),
+                           console_peer()),
+                  StatusCode::INVALID_ARGUMENT, DetailCode::INVALID_IDENTIFIER);
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 143,
+                           encode_commit(short_transaction_id(), manifest, false),
+                           console_peer()),
+                  StatusCode::INVALID_ARGUMENT, DetailCode::INVALID_IDENTIFIER);
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::ABORT_PROVISION), 144,
+                           encode_abort(short_transaction_id()), console_peer()),
+                  StatusCode::INVALID_ARGUMENT, DetailCode::INVALID_IDENTIFIER);
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().staged_next_offset()), 0ull);
+
+    // C3: another 16-byte transaction is still TRANSACTION_MISMATCH.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 145,
+                           encode_chunk(make_transaction_id(0x80), 0, bundle.data(), 100),
+                           console_peer()),
+                  StatusCode::NOT_FOUND, DetailCode::TRANSACTION_MISMATCH);
+}
+
+OBDUCK_TEST(a_commit_naming_another_size_is_a_size_mismatch_before_it_is_incomplete) {
+    Fixture fixture;
+    fixture.complete_hello();
+    const std::vector<uint8_t> bundle = bundle_bytes(256);
+    const TransactionId transaction = make_transaction_id(0x30);
+    const BundleManifest manifest = make_manifest(make_hub_state(), bundle, 2);
+    BundleManifest other_size = manifest;
+    other_size.encoded_size = manifest.encoded_size + 1;
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 150,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             151, encode_chunk(transaction, 0, bundle.data(), 100), console_peer());
+
+    // K4 before K5: the transfer is incomplete too, but the request is wrong whatever it holds.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 152,
+                           encode_commit(transaction, other_size, false), console_peer()),
+                  StatusCode::INVALID_ARGUMENT, DetailCode::DECLARED_SIZE_MISMATCH);
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 153,
+                           encode_commit(transaction, manifest, false), console_peer()),
+                  StatusCode::WRONG_STATE, DetailCode::INCOMPLETE_BUNDLE);
+
+    exchange(fixture.dispatcher(), static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK),
+             154, encode_chunk(transaction, 100, bundle.data() + 100, 156), console_peer());
+    // Complete now: the code no longer tells the Console to resume a finished transfer.
+    check_refusal(exchange(fixture.dispatcher(),
+                           static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 155,
+                           encode_commit(transaction, other_size, false), console_peer()),
+                  StatusCode::INVALID_ARGUMENT, DetailCode::DECLARED_SIZE_MISMATCH);
+    OBDUCK_CHECK(fixture.dispatcher().staging_active());
+    OBDUCK_CHECK_EQ(static_cast<uint64_t>(fixture.dispatcher().staged_next_offset()), 256ull);
+}
+
+OBDUCK_TEST(begin_refuses_short_ids_other_hardware_and_a_zero_size_before_any_byte) {
+    const std::vector<uint8_t> bundle = bundle_bytes(128);
+    const uint8_t fifteen[15] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+
+    // B3, on a factory device too: it used to accept a short target and refuse it at commit,
+    // after the whole transfer.
+    for (const bool assigned : {true, false}) {
+        Fixture fixture(TransportOrigin::LOCAL_USB, DEVICE_ROLE_HUB, true, assigned);
+        fixture.complete_hello();
+        BundleManifest short_target = make_manifest(make_hub_state(), bundle, 1);
+        short_target.target_device_id.assign(fifteen, sizeof(fifteen));
+        check_refusal(begin_with(fixture, 160, short_target), StatusCode::INVALID_ARGUMENT,
+                      DetailCode::INVALID_IDENTIFIER);
+        BundleManifest short_project = make_manifest(make_hub_state(), bundle, 1);
+        short_project.project_id.assign(fifteen, sizeof(fifteen));
+        check_refusal(begin_with(fixture, 161, short_project), StatusCode::INVALID_ARGUMENT,
+                      DetailCode::INVALID_IDENTIFIER);
+        OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+    }
+
+    Fixture fixture;
+    fixture.complete_hello();
+    // B6: the hardware string is checked at Begin, not only after the transfer.
+    BundleManifest other_hardware = make_manifest(make_hub_state(), bundle, 1);
+    other_hardware.target_hardware.assign("esp32s3-gauge-1.43");
+    check_refusal(begin_with(fixture, 162, other_hardware), StatusCode::INVALID_ARGUMENT,
+                  DetailCode::WRONG_TARGET);
+    // B9: a zero size is a malformed manifest, not a bundle too large.
+    BundleManifest empty = make_manifest(make_hub_state(), bundle, 1);
+    empty.encoded_size = 0;
+    check_refusal(begin_with(fixture, 163, empty), StatusCode::INVALID_ARGUMENT,
+                  DetailCode::MALFORMED_PAYLOAD);
+    OBDUCK_CHECK(!fixture.dispatcher().staging_active());
+    check_refusal(begin_with(fixture, 164, make_manifest(make_hub_state(), bundle, 1)),
+                  StatusCode::OK, DetailCode::NONE);
+}
+
+OBDUCK_TEST(a_device_without_a_valid_configuration_refuses_a_subscription) {
+    // S3, invariant 1: a factory or faulted device has nothing to decode against.
+    for (int variant = 0; variant < 2; ++variant) {
+        DispatcherConfig config;
+        MemoryStagingStore<STAGING_CAPACITY> staging;
+        config.origin = TransportOrigin::LOCAL_USB;
+        config.device = make_hub_state();
+        config.staging = &staging;
+        if (variant == 0) {
+            config.device.project_id.clear();
+            config.device.device_id.clear();
+        } else {
+            config.device.configuration_fault = true;
+        }
+        Dispatcher dispatcher(config);
+        exchange(dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1, encode_payload_hello(),
+                 console_peer());
+        check_refusal(exchange(dispatcher,
+                               static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY), 170,
+                               encode_subscribe(10), console_peer()),
+                      StatusCode::WRONG_STATE, DetailCode::NONE);
+        OBDUCK_CHECK(!dispatcher.telemetry_subscribed());
+        // Naming a dictionary changes nothing: a device that holds none has none to mismatch.
+        SubscribeTelemetryRequest named;
+        named.requested_hz = 10;
+        named.expected_dictionary_sha256 = make_hub_state().dictionary_sha256;
+        uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+        std::size_t length = 0;
+        OBDUCK_CHECK(encode_subscribe_telemetry_request(named, buffer, sizeof(buffer), length));
+        check_refusal(exchange(dispatcher,
+                               static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY), 172,
+                               std::vector<uint8_t>(buffer, buffer + length), console_peer()),
+                      StatusCode::WRONG_STATE, DetailCode::NONE);
+        // S1 still comes first.
+        check_refusal(exchange(dispatcher,
+                               static_cast<uint16_t>(MessageType::SUBSCRIBE_TELEMETRY), 171,
+                               encode_subscribe(0), console_peer()),
+                      StatusCode::INVALID_ARGUMENT, DetailCode::RATE_REQUIRED);
+    }
+}
+
+OBDUCK_TEST(hello_carries_a_hardware_string_as_long_as_a_bundle_names) {
+    // D-093: one value, one size. Hello's hardware string is the bundle's, 32 characters.
+    const char* const hardware = "esp32s3-hub-rev-b-0123456789abcd";
+    DispatcherConfig config;
+    config.device = make_hub_state();
+    OBDUCK_CHECK(config.device.hardware_revision.assign(hardware));
+    Dispatcher dispatcher(config);
+    const Answer answer = exchange(dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                                   encode_payload_hello(), console_peer());
+    HelloResponse response;
+    OBDUCK_CHECK(decode_hello_response(answer.payload.data(), answer.payload.size(), response));
+    OBDUCK_CHECK_EQ(std::string(response.hardware_revision.data(),
+                                response.hardware_revision.length()),
+                    std::string(hardware));
 }

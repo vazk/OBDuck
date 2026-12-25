@@ -124,6 +124,14 @@ export enum ObjectBootOutcome {
  *
  * It is field 1 of every response message in this file so a Console can read
  * the outcome of a response whose remaining fields it does not understand.
+ *
+ * docs/17 section Refusal codes gives every refusal its status and detail
+ * (D-090). An OK answer carries detail NONE, and a response field says which
+ * kind of success it was. A refusal carries this preamble alone, except an
+ * ExecuteCommand refused from its step 2 on and an UNSUPPORTED_MAJOR Hello.
+ * `status` is the unsigned value of its varint, and one with no name is a
+ * refusal, never OK (D-091). `detail_code` is a uint32, not an enum: its
+ * registry is append-only and lives in docs/17 and usb_authority_v1.json.
  */
 export interface ResponseStatus {
   status: StatusCode;
@@ -176,6 +184,10 @@ export interface HelloRequest {
 export interface HelloResponse {
   status: ResponseStatus | undefined;
   device_kind: DeviceRole;
+  /**
+   * The device's hardware string: the one its bundle names in `hardware` and
+   * its manifest in `target_hardware`, so it has their size (D-093).
+   */
   hardware_revision: string;
   firmware_version: string;
   supported: ProtocolRange | undefined;
@@ -230,7 +242,12 @@ export interface BundleManifest {
   /** 16 bytes */
   project_id: Uint8Array;
   project_revision: number;
+  /** at most SizeLimits.max_bundle_bytes */
   encoded_size: number;
+  /**
+   * The largest decoded size the bundle needs. In format 1 it equals
+   * encoded_size, and a device ignores it (D-090).
+   */
   decoded_size_limit: number;
   /** 32 bytes */
   sha256: Uint8Array;
@@ -243,9 +260,11 @@ export interface BeginProvisionRequest {
     | BundleManifest
     | undefined;
   /**
-   * MVP has one staging slot. Replacing a *different* pending transaction is
-   * an explicitly confirmed operation, never an implicit consequence of
-   * beginning a new one.
+   * MVP has one staging slot. A *different* pending transaction ends only by
+   * AbortProvision, or by a BeginProvision with this set; without it the
+   * device refuses BUSY rather than clobber it. Under D-088 the Console
+   * aborts a pending transaction it does not know as its own, then begins,
+   * and leaves this false.
    */
   replace_pending: boolean;
 }
@@ -258,6 +277,7 @@ export interface BeginProvisionResponse {
   transaction_id: Uint8Array;
   /** nonzero when an identical transaction resumed */
   next_offset: number;
+  /** equals SizeLimits.max_provision_chunk (D-090) */
   max_chunk_bytes: number;
   resumed: boolean;
 }
@@ -278,6 +298,10 @@ export interface WriteProvisionChunkResponse {
   duplicate_accepted: boolean;
 }
 
+/**
+ * Reports the transaction staged, whatever transaction the request names, so
+ * the Console can find a mismatch (D-090).
+ */
 export interface GetProvisionStatusRequest {
   /** 16 bytes */
   transaction_id: Uint8Array;
@@ -307,8 +331,10 @@ export interface CommitProvisionResponse {
   activated_project_revision: number;
   reboot_required: boolean;
   /**
-   * Commit of the already-active transaction/revision is idempotent, and the
-   * Console needs to distinguish "applied now" from "was already applied".
+   * Commit of the already-active bytes is idempotent, and the Console needs
+   * to distinguish "applied now" from "was already applied". Answered when
+   * nothing is staged and the commit names the active bytes' SHA-256 and
+   * size, whatever transaction ID it names (D-090).
    */
   already_active: boolean;
 }
@@ -322,7 +348,7 @@ export interface AbortProvisionResponse {
   status:
     | ResponseStatus
     | undefined;
-  /** false when the named transaction was not the staged one */
+  /** false, and OK, when the named transaction was not the staged one */
   staging_cleared: boolean;
 }
 

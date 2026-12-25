@@ -280,6 +280,21 @@ OBDUCK_TEST(a_field_a_newer_minor_added_is_skipped_and_the_rest_still_decodes) {
         const std::string name = entry.at("name").as_string();
         const std::vector<uint8_t> encoded = hex_bytes(entry.at("encoded_hex"));
 
+        if (entry.at("message").as_string() == "obduck.usb.GetStatusResponse") {
+            // D-091: an enum value with no name is its unsigned number, never a known value.
+            GetStatusResponse status;
+            OBDUCK_CHECK_EQ(name + (decode_get_status_response(encoded.data(), encoded.size(),
+                                                               status)
+                                        ? " decodes"
+                                        : " fails"),
+                            name + " decodes");
+            OBDUCK_CHECK_EQ(static_cast<uint64_t>(status.status.status),
+                            entry.at("fields").at("status").at("status").as_uint64());
+            OBDUCK_CHECK_EQ(static_cast<uint64_t>(status.status.detail_code),
+                            entry.at("fields").at("status").at("detail_code").as_uint64());
+            continue;
+        }
+        OBDUCK_CHECK_EQ(entry.at("message").as_string(), std::string("obduck.usb.HelloRequest"));
         HelloRequest message;
         OBDUCK_CHECK_EQ(name + (decode_hello_request(encoded.data(), encoded.size(), message)
                                     ? " decodes"

@@ -5,7 +5,6 @@
 #define PB_OBDUCK_USB_USB_PB_H_INCLUDED
 #include <pb.h>
 #include "control.pb.h"
-#include "display.pb.h"
 
 #if PB_PROTO_HEADER_VERSION != 40
 #error Regenerate this file with the current version of nanopb generator.
@@ -38,16 +37,7 @@ typedef enum _obduck_usb_UsbMessageType {
     obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_GET_CAN_MODE = 64, /* 0x0040, Hub only */
     obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_SET_CAN_MODE = 65, /* 0x0041, Hub-local USB only */
     obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_SET_DIAGNOSTIC_POLLER = 66, /* 0x0042, Hub-local USB only */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80, /* 0x0050, step 7 */
-    /* The typed object transfer, step 7b (D-094). Local USB only. In MVP only a Gauge
- accepts an object, a display bundle; a Hub or Bridge answers all six
- NOT_IMPLEMENTED_IN_THIS_BUILD. */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_BEGIN_OBJECT_TRANSFER = 96, /* 0x0060 */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_WRITE_OBJECT_CHUNK = 97, /* 0x0061 */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_GET_OBJECT_TRANSFER_STATUS = 98, /* 0x0062 */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_COMMIT_OBJECT_TRANSFER = 99, /* 0x0063 */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_ABORT_OBJECT_TRANSFER = 100, /* 0x0064 */
-    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_GET_OBJECT_STATUS = 101 /* 0x0065 */
+    obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND = 80 /* 0x0050, step 7 */
 } obduck_usb_UsbMessageType;
 
 /* Whether the device holds an active, valid project, and whether a provisioning
@@ -63,22 +53,21 @@ typedef enum _obduck_usb_ProvisioningState {
     obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED = 4
 } obduck_usb_ProvisioningState;
 
-/* What a device chose at boot for one object type (D-094). */
-typedef enum _obduck_usb_ObjectBootOutcome {
-    obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_UNSPECIFIED = 0,
-    obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_NONE = 1, /* nothing stored for this device */
-    obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_ACTIVE = 2, /* the newest acceptable object is in use */
-    obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_FELL_BACK = 3, /* the newest was refused; the other slot is in use */
-    obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_REFUSED = 4 /* objects are stored and none is acceptable */
-} obduck_usb_ObjectBootOutcome;
-
 /* Struct definitions */
 /* docs/17-mvp-usb-protocol.md section Request, response, and event rules: every
  response payload begins semantically with status, detail and an optional
  bounded diagnostic string. Logic never branches on `human_detail`.
 
  It is field 1 of every response message in this file so a Console can read
- the outcome of a response whose remaining fields it does not understand. */
+ the outcome of a response whose remaining fields it does not understand.
+
+ docs/17 section Refusal codes gives every refusal its status and detail
+ (D-090). An OK answer carries detail NONE, and a response field says which
+ kind of success it was. A refusal carries this preamble alone, except an
+ ExecuteCommand refused from its step 2 on and an UNSUPPORTED_MAJOR Hello.
+ `status` is the unsigned value of its varint, and one with no name is a
+ refusal, never OK (D-091). `detail_code` is a uint32, not an enum: its
+ registry is append-only and lives in docs/17 and usb_authority_v1.json. */
 typedef struct _obduck_usb_ResponseStatus {
     obduck_ctl_StatusCode status;
     uint32_t detail_code;
@@ -126,7 +115,9 @@ typedef struct _obduck_usb_HelloResponse {
     bool has_status;
     obduck_usb_ResponseStatus status;
     obduck_ctl_DeviceRole device_kind;
-    char hardware_revision[25];
+    /* The device's hardware string: the one its bundle names in `hardware` and
+ its manifest in `target_hardware`, so it has their size (D-093). */
+    char hardware_revision[33];
     char firmware_version[33];
     bool has_supported;
     obduck_usb_ProtocolRange supported;
@@ -173,7 +164,9 @@ typedef struct _obduck_usb_BundleManifest {
     char target_hardware[33];
     obduck_usb_BundleManifest_project_id_t project_id; /* 16 bytes */
     uint32_t project_revision;
-    uint64_t encoded_size;
+    uint64_t encoded_size; /* at most SizeLimits.max_bundle_bytes */
+    /* The largest decoded size the bundle needs. In format 1 it equals
+ encoded_size, and a device ignores it (D-090). */
     uint64_t decoded_size_limit;
     obduck_usb_BundleManifest_sha256_t sha256; /* 32 bytes */
 } obduck_usb_BundleManifest;
@@ -183,9 +176,11 @@ typedef struct _obduck_usb_BeginProvisionRequest {
     obduck_usb_BeginProvisionRequest_transaction_id_t transaction_id; /* 16 random bytes chosen by the Console */
     bool has_manifest;
     obduck_usb_BundleManifest manifest;
-    /* MVP has one staging slot. Replacing a *different* pending transaction is
- an explicitly confirmed operation, never an implicit consequence of
- beginning a new one. */
+    /* MVP has one staging slot. A *different* pending transaction ends only by
+ AbortProvision, or by a BeginProvision with this set; without it the
+ device refuses BUSY rather than clobber it. Under D-088 the Console
+ aborts a pending transaction it does not know as its own, then begins,
+ and leaves this false. */
     bool replace_pending;
 } obduck_usb_BeginProvisionRequest;
 
@@ -195,7 +190,7 @@ typedef struct _obduck_usb_BeginProvisionResponse {
     obduck_usb_ResponseStatus status;
     obduck_usb_BeginProvisionResponse_transaction_id_t transaction_id; /* 16 bytes, echoed */
     uint32_t next_offset; /* nonzero when an identical transaction resumed */
-    uint32_t max_chunk_bytes;
+    uint32_t max_chunk_bytes; /* equals SizeLimits.max_provision_chunk (D-090) */
     bool resumed;
 } obduck_usb_BeginProvisionResponse;
 
@@ -215,6 +210,8 @@ typedef struct _obduck_usb_WriteProvisionChunkResponse {
 } obduck_usb_WriteProvisionChunkResponse;
 
 typedef PB_BYTES_ARRAY_T(16) obduck_usb_GetProvisionStatusRequest_transaction_id_t;
+/* Reports the transaction staged, whatever transaction the request names, so
+ the Console can find a mismatch (D-090). */
 typedef struct _obduck_usb_GetProvisionStatusRequest {
     obduck_usb_GetProvisionStatusRequest_transaction_id_t transaction_id; /* 16 bytes */
 } obduck_usb_GetProvisionStatusRequest;
@@ -244,8 +241,10 @@ typedef struct _obduck_usb_CommitProvisionResponse {
     obduck_usb_ResponseStatus status;
     uint32_t activated_project_revision;
     bool reboot_required;
-    /* Commit of the already-active transaction/revision is idempotent, and the
- Console needs to distinguish "applied now" from "was already applied". */
+    /* Commit of the already-active bytes is idempotent, and the Console needs
+ to distinguish "applied now" from "was already applied". Answered when
+ nothing is staged and the commit names the active bytes' SHA-256 and
+ size, whatever transaction ID it names (D-090). */
     bool already_active;
 } obduck_usb_CommitProvisionResponse;
 
@@ -257,7 +256,7 @@ typedef struct _obduck_usb_AbortProvisionRequest {
 typedef struct _obduck_usb_AbortProvisionResponse {
     bool has_status;
     obduck_usb_ResponseStatus status;
-    bool staging_cleared; /* false when the named transaction was not the staged one */
+    bool staging_cleared; /* false, and OK, when the named transaction was not the staged one */
 } obduck_usb_AbortProvisionResponse;
 
 typedef PB_BYTES_ARRAY_T(32) obduck_usb_SubscribeTelemetryRequest_expected_dictionary_sha256_t;
@@ -326,19 +325,6 @@ typedef struct _obduck_usb_TelemetryEvent {
     uint32_t sequence; /* wraps; gaps are expected and are not an error */
 } obduck_usb_TelemetryEvent;
 
-/* For duration_ms the Gauge shows a full-screen pattern: a ring, the word IDENTIFY and the
- first 8 hex digits of its stable device ID (the last 6 of its factory MAC when
- unprovisioned), and no signal value. A repeat only moves the deadline; 0 ends it. */
-typedef struct _obduck_usb_IdentifyGaugeRequest {
-    uint32_t duration_ms; /* 0 ends identification; otherwise 1 to 30000 */
-} obduck_usb_IdentifyGaugeRequest;
-
-typedef struct _obduck_usb_IdentifyGaugeResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    uint32_t duration_ms; /* what the Gauge will show, clamped to 30000 */
-} obduck_usb_IdentifyGaugeResponse;
-
 /* The request payload is `obduck.ctl.CommandRequest` itself, whose request_id
  equals the header's (docs/17-mvp-usb-protocol.md). It needs no wrapper: a
  request carries no preamble.
@@ -358,120 +344,6 @@ typedef struct _obduck_usb_ExecuteCommandResponse {
     obduck_ctl_StatusReport report; /* GetStatus only */
 } obduck_usb_ExecuteCommandResponse;
 
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_BeginObjectTransferRequest_transaction_id_t;
-typedef struct _obduck_usb_BeginObjectTransferRequest {
-    obduck_usb_BeginObjectTransferRequest_transaction_id_t transaction_id; /* 16 random bytes chosen by the Console */
-    bool has_manifest;
-    obduck_ctl_ObjectManifest manifest;
-} obduck_usb_BeginObjectTransferRequest;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_BeginObjectTransferResponse_transaction_id_t;
-typedef struct _obduck_usb_BeginObjectTransferResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    obduck_usb_BeginObjectTransferResponse_transaction_id_t transaction_id; /* 16 bytes, echoed */
-    uint32_t next_offset; /* nonzero when a transaction resumed */
-    uint32_t max_chunk_bytes; /* at most 1024; the Console honours less */
-    bool resumed;
-} obduck_usb_BeginObjectTransferResponse;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_WriteObjectChunkRequest_transaction_id_t;
-typedef PB_BYTES_ARRAY_T(1024) obduck_usb_WriteObjectChunkRequest_data_t;
-typedef struct _obduck_usb_WriteObjectChunkRequest {
-    obduck_usb_WriteObjectChunkRequest_transaction_id_t transaction_id; /* 16 bytes */
-    uint32_t offset; /* contiguous only */
-    obduck_usb_WriteObjectChunkRequest_data_t data; /* 1 to max_chunk_bytes */
-} obduck_usb_WriteObjectChunkRequest;
-
-typedef struct _obduck_usb_WriteObjectChunkResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    uint32_t next_offset;
-    bool duplicate_accepted; /* an identical rewrite of the previous chunk */
-} obduck_usb_WriteObjectChunkResponse;
-
-typedef struct _obduck_usb_GetObjectTransferStatusRequest {
-    char dummy_field;
-} obduck_usb_GetObjectTransferStatusRequest;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_GetObjectTransferStatusResponse_transaction_id_t;
-typedef PB_BYTES_ARRAY_T(32) obduck_usb_GetObjectTransferStatusResponse_manifest_sha256_t;
-typedef struct _obduck_usb_GetObjectTransferStatusResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    bool transaction_active;
-    obduck_usb_GetObjectTransferStatusResponse_transaction_id_t transaction_id; /* 16 bytes; empty when staging is clean */
-    obduck_ctl_ObjectType object_type;
-    obduck_usb_GetObjectTransferStatusResponse_manifest_sha256_t manifest_sha256; /* 32 bytes, the manifest's declared hash */
-    uint32_t next_offset;
-    uint64_t declared_size;
-} obduck_usb_GetObjectTransferStatusResponse;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_CommitObjectTransferRequest_transaction_id_t;
-typedef PB_BYTES_ARRAY_T(32) obduck_usb_CommitObjectTransferRequest_sha256_t;
-typedef struct _obduck_usb_CommitObjectTransferRequest {
-    obduck_usb_CommitObjectTransferRequest_transaction_id_t transaction_id; /* 16 bytes */
-    obduck_usb_CommitObjectTransferRequest_sha256_t sha256; /* 32 bytes, repeated as in CommitProvision */
-    uint64_t encoded_size;
-} obduck_usb_CommitObjectTransferRequest;
-
-typedef PB_BYTES_ARRAY_T(32) obduck_usb_CommitObjectTransferResponse_active_sha256_t;
-typedef struct _obduck_usb_CommitObjectTransferResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    obduck_ctl_ObjectType object_type;
-    obduck_usb_CommitObjectTransferResponse_active_sha256_t active_sha256; /* 32 bytes, what is active now */
-    bool reboot_required;
-    bool already_active;
-} obduck_usb_CommitObjectTransferResponse;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_AbortObjectTransferRequest_transaction_id_t;
-typedef struct _obduck_usb_AbortObjectTransferRequest {
-    obduck_usb_AbortObjectTransferRequest_transaction_id_t transaction_id; /* 16 bytes */
-} obduck_usb_AbortObjectTransferRequest;
-
-typedef struct _obduck_usb_AbortObjectTransferResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    bool staging_cleared; /* false when another transaction is staged */
-} obduck_usb_AbortObjectTransferResponse;
-
-typedef PB_BYTES_ARRAY_T(32) obduck_usb_StoredObject_sha256_t;
-typedef struct _obduck_usb_StoredObject {
-    obduck_usb_StoredObject_sha256_t sha256; /* 32 bytes */
-    uint64_t encoded_size;
-    uint32_t format_version;
-} obduck_usb_StoredObject;
-
-typedef struct _obduck_usb_DisplayObjectStatus {
-    obduck_display_DisplayProfile display_profile; /* UNSPECIFIED: the panel is not running */
-    bool dictionary_current; /* the active bundle was compiled against this Gauge's dictionary */
-    bool built_in_layout; /* no installed bundle is in use */
-} obduck_usb_DisplayObjectStatus;
-
-typedef struct _obduck_usb_GetObjectStatusRequest {
-    obduck_ctl_ObjectType object_type;
-} obduck_usb_GetObjectStatusRequest;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_usb_GetObjectStatusResponse_pending_transaction_id_t;
-typedef struct _obduck_usb_GetObjectStatusResponse {
-    bool has_status;
-    obduck_usb_ResponseStatus status;
-    obduck_ctl_ObjectType object_type;
-    pb_size_t supported_formats_count;
-    uint32_t supported_formats[4];
-    uint32_t max_encoded_bytes;
-    bool has_active;
-    obduck_usb_StoredObject active; /* absent when none is in use */
-    bool has_previous;
-    obduck_usb_StoredObject previous; /* the other slot, when valid for this device */
-    obduck_usb_ObjectBootOutcome boot_outcome;
-    char boot_detail[33]; /* the rule that refused; diagnostic only */
-    bool has_display;
-    obduck_usb_DisplayObjectStatus display; /* OBJECT_TYPE_DISPLAY_BUNDLE only */
-    obduck_usb_GetObjectStatusResponse_pending_transaction_id_t pending_transaction_id; /* 16 bytes; empty when staging is clean */
-} obduck_usb_GetObjectStatusResponse;
-
 
 #ifdef __cplusplus
 extern "C" {
@@ -479,16 +351,12 @@ extern "C" {
 
 /* Helper constants for enums */
 #define _obduck_usb_UsbMessageType_MIN obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_UNSPECIFIED
-#define _obduck_usb_UsbMessageType_MAX obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_GET_OBJECT_STATUS
-#define _obduck_usb_UsbMessageType_ARRAYSIZE ((obduck_usb_UsbMessageType)(obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_GET_OBJECT_STATUS+1))
+#define _obduck_usb_UsbMessageType_MAX obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND
+#define _obduck_usb_UsbMessageType_ARRAYSIZE ((obduck_usb_UsbMessageType)(obduck_usb_UsbMessageType_USB_MESSAGE_TYPE_EXECUTE_COMMAND+1))
 
 #define _obduck_usb_ProvisioningState_MIN obduck_usb_ProvisioningState_PROVISIONING_STATE_UNSPECIFIED
 #define _obduck_usb_ProvisioningState_MAX obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED
 #define _obduck_usb_ProvisioningState_ARRAYSIZE ((obduck_usb_ProvisioningState)(obduck_usb_ProvisioningState_PROVISIONING_STATE_FAULTED+1))
-
-#define _obduck_usb_ObjectBootOutcome_MIN obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_UNSPECIFIED
-#define _obduck_usb_ObjectBootOutcome_MAX obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_REFUSED
-#define _obduck_usb_ObjectBootOutcome_ARRAYSIZE ((obduck_usb_ObjectBootOutcome)(obduck_usb_ObjectBootOutcome_OBJECT_BOOT_OUTCOME_REFUSED+1))
 
 #define obduck_usb_ResponseStatus_status_ENUMTYPE obduck_ctl_StatusCode
 
@@ -522,28 +390,6 @@ extern "C" {
 
 
 
-
-
-
-
-
-
-#define obduck_usb_GetObjectTransferStatusResponse_object_type_ENUMTYPE obduck_ctl_ObjectType
-
-
-#define obduck_usb_CommitObjectTransferResponse_object_type_ENUMTYPE obduck_ctl_ObjectType
-
-
-
-
-#define obduck_usb_DisplayObjectStatus_display_profile_ENUMTYPE obduck_display_DisplayProfile
-
-#define obduck_usb_GetObjectStatusRequest_object_type_ENUMTYPE obduck_ctl_ObjectType
-
-#define obduck_usb_GetObjectStatusResponse_object_type_ENUMTYPE obduck_ctl_ObjectType
-#define obduck_usb_GetObjectStatusResponse_boot_outcome_ENUMTYPE obduck_usb_ObjectBootOutcome
-
-
 /* Initializer values for message structs */
 #define obduck_usb_ResponseStatus_init_default   {_obduck_ctl_StatusCode_MIN, 0, ""}
 #define obduck_usb_ResponsePreamble_init_default {false, obduck_usb_ResponseStatus_init_default}
@@ -571,23 +417,7 @@ extern "C" {
 #define obduck_usb_TelemetrySignal_init_default  {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_default   {0, 0, 0}
 #define obduck_usb_TelemetryEvent_init_default   {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default, obduck_usb_TelemetrySignal_init_default}, 0, {obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default, obduck_usb_AcquisitionAge_init_default}, 0, 0}
-#define obduck_usb_IdentifyGaugeRequest_init_default {0}
-#define obduck_usb_IdentifyGaugeResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0}
 #define obduck_usb_ExecuteCommandResponse_init_default {false, obduck_usb_ResponseStatus_init_default, false, obduck_ctl_CommandResult_init_default, false, obduck_ctl_StatusReport_init_default}
-#define obduck_usb_BeginObjectTransferRequest_init_default {{0, {0}}, false, obduck_ctl_ObjectManifest_init_default}
-#define obduck_usb_BeginObjectTransferResponse_init_default {false, obduck_usb_ResponseStatus_init_default, {0, {0}}, 0, 0, 0}
-#define obduck_usb_WriteObjectChunkRequest_init_default {{0, {0}}, 0, {0, {0}}}
-#define obduck_usb_WriteObjectChunkResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0, 0}
-#define obduck_usb_GetObjectTransferStatusRequest_init_default {0}
-#define obduck_usb_GetObjectTransferStatusResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0, {0, {0}}, _obduck_ctl_ObjectType_MIN, {0, {0}}, 0, 0}
-#define obduck_usb_CommitObjectTransferRequest_init_default {{0, {0}}, {0, {0}}, 0}
-#define obduck_usb_CommitObjectTransferResponse_init_default {false, obduck_usb_ResponseStatus_init_default, _obduck_ctl_ObjectType_MIN, {0, {0}}, 0, 0}
-#define obduck_usb_AbortObjectTransferRequest_init_default {{0, {0}}}
-#define obduck_usb_AbortObjectTransferResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0}
-#define obduck_usb_StoredObject_init_default     {{0, {0}}, 0, 0}
-#define obduck_usb_DisplayObjectStatus_init_default {_obduck_display_DisplayProfile_MIN, 0, 0}
-#define obduck_usb_GetObjectStatusRequest_init_default {_obduck_ctl_ObjectType_MIN}
-#define obduck_usb_GetObjectStatusResponse_init_default {false, obduck_usb_ResponseStatus_init_default, _obduck_ctl_ObjectType_MIN, 0, {0, 0, 0, 0}, 0, false, obduck_usb_StoredObject_init_default, false, obduck_usb_StoredObject_init_default, _obduck_usb_ObjectBootOutcome_MIN, "", false, obduck_usb_DisplayObjectStatus_init_default, {0, {0}}}
 #define obduck_usb_ResponseStatus_init_zero      {_obduck_ctl_StatusCode_MIN, 0, ""}
 #define obduck_usb_ResponsePreamble_init_zero    {false, obduck_usb_ResponseStatus_init_zero}
 #define obduck_usb_ProtocolRange_init_zero       {0, 0, 0}
@@ -614,23 +444,7 @@ extern "C" {
 #define obduck_usb_TelemetrySignal_init_zero     {0, 0, 0, 0}
 #define obduck_usb_AcquisitionAge_init_zero      {0, 0, 0}
 #define obduck_usb_TelemetryEvent_init_zero      {{0, {0}}, 0, 0, {obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero, obduck_usb_TelemetrySignal_init_zero}, 0, {obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero, obduck_usb_AcquisitionAge_init_zero}, 0, 0}
-#define obduck_usb_IdentifyGaugeRequest_init_zero {0}
-#define obduck_usb_IdentifyGaugeResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0}
 #define obduck_usb_ExecuteCommandResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, false, obduck_ctl_CommandResult_init_zero, false, obduck_ctl_StatusReport_init_zero}
-#define obduck_usb_BeginObjectTransferRequest_init_zero {{0, {0}}, false, obduck_ctl_ObjectManifest_init_zero}
-#define obduck_usb_BeginObjectTransferResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, {0, {0}}, 0, 0, 0}
-#define obduck_usb_WriteObjectChunkRequest_init_zero {{0, {0}}, 0, {0, {0}}}
-#define obduck_usb_WriteObjectChunkResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0, 0}
-#define obduck_usb_GetObjectTransferStatusRequest_init_zero {0}
-#define obduck_usb_GetObjectTransferStatusResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0, {0, {0}}, _obduck_ctl_ObjectType_MIN, {0, {0}}, 0, 0}
-#define obduck_usb_CommitObjectTransferRequest_init_zero {{0, {0}}, {0, {0}}, 0}
-#define obduck_usb_CommitObjectTransferResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, _obduck_ctl_ObjectType_MIN, {0, {0}}, 0, 0}
-#define obduck_usb_AbortObjectTransferRequest_init_zero {{0, {0}}}
-#define obduck_usb_AbortObjectTransferResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0}
-#define obduck_usb_StoredObject_init_zero        {{0, {0}}, 0, 0}
-#define obduck_usb_DisplayObjectStatus_init_zero {_obduck_display_DisplayProfile_MIN, 0, 0}
-#define obduck_usb_GetObjectStatusRequest_init_zero {_obduck_ctl_ObjectType_MIN}
-#define obduck_usb_GetObjectStatusResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, _obduck_ctl_ObjectType_MIN, 0, {0, 0, 0, 0}, 0, false, obduck_usb_StoredObject_init_zero, false, obduck_usb_StoredObject_init_zero, _obduck_usb_ObjectBootOutcome_MIN, "", false, obduck_usb_DisplayObjectStatus_init_zero, {0, {0}}}
 
 /* Field tags (for use in manual encoding/decoding) */
 #define obduck_usb_ResponseStatus_status_tag     1
@@ -726,60 +540,9 @@ extern "C" {
 #define obduck_usb_TelemetryEvent_ages_tag       4
 #define obduck_usb_TelemetryEvent_dropped_since_last_tag 5
 #define obduck_usb_TelemetryEvent_sequence_tag   6
-#define obduck_usb_IdentifyGaugeRequest_duration_ms_tag 1
-#define obduck_usb_IdentifyGaugeResponse_status_tag 1
-#define obduck_usb_IdentifyGaugeResponse_duration_ms_tag 2
 #define obduck_usb_ExecuteCommandResponse_status_tag 1
 #define obduck_usb_ExecuteCommandResponse_result_tag 2
 #define obduck_usb_ExecuteCommandResponse_report_tag 3
-#define obduck_usb_BeginObjectTransferRequest_transaction_id_tag 1
-#define obduck_usb_BeginObjectTransferRequest_manifest_tag 2
-#define obduck_usb_BeginObjectTransferResponse_status_tag 1
-#define obduck_usb_BeginObjectTransferResponse_transaction_id_tag 2
-#define obduck_usb_BeginObjectTransferResponse_next_offset_tag 3
-#define obduck_usb_BeginObjectTransferResponse_max_chunk_bytes_tag 4
-#define obduck_usb_BeginObjectTransferResponse_resumed_tag 5
-#define obduck_usb_WriteObjectChunkRequest_transaction_id_tag 1
-#define obduck_usb_WriteObjectChunkRequest_offset_tag 2
-#define obduck_usb_WriteObjectChunkRequest_data_tag 3
-#define obduck_usb_WriteObjectChunkResponse_status_tag 1
-#define obduck_usb_WriteObjectChunkResponse_next_offset_tag 2
-#define obduck_usb_WriteObjectChunkResponse_duplicate_accepted_tag 3
-#define obduck_usb_GetObjectTransferStatusResponse_status_tag 1
-#define obduck_usb_GetObjectTransferStatusResponse_transaction_active_tag 2
-#define obduck_usb_GetObjectTransferStatusResponse_transaction_id_tag 3
-#define obduck_usb_GetObjectTransferStatusResponse_object_type_tag 4
-#define obduck_usb_GetObjectTransferStatusResponse_manifest_sha256_tag 5
-#define obduck_usb_GetObjectTransferStatusResponse_next_offset_tag 6
-#define obduck_usb_GetObjectTransferStatusResponse_declared_size_tag 7
-#define obduck_usb_CommitObjectTransferRequest_transaction_id_tag 1
-#define obduck_usb_CommitObjectTransferRequest_sha256_tag 2
-#define obduck_usb_CommitObjectTransferRequest_encoded_size_tag 3
-#define obduck_usb_CommitObjectTransferResponse_status_tag 1
-#define obduck_usb_CommitObjectTransferResponse_object_type_tag 2
-#define obduck_usb_CommitObjectTransferResponse_active_sha256_tag 3
-#define obduck_usb_CommitObjectTransferResponse_reboot_required_tag 4
-#define obduck_usb_CommitObjectTransferResponse_already_active_tag 5
-#define obduck_usb_AbortObjectTransferRequest_transaction_id_tag 1
-#define obduck_usb_AbortObjectTransferResponse_status_tag 1
-#define obduck_usb_AbortObjectTransferResponse_staging_cleared_tag 2
-#define obduck_usb_StoredObject_sha256_tag       1
-#define obduck_usb_StoredObject_encoded_size_tag 2
-#define obduck_usb_StoredObject_format_version_tag 3
-#define obduck_usb_DisplayObjectStatus_display_profile_tag 1
-#define obduck_usb_DisplayObjectStatus_dictionary_current_tag 2
-#define obduck_usb_DisplayObjectStatus_built_in_layout_tag 3
-#define obduck_usb_GetObjectStatusRequest_object_type_tag 1
-#define obduck_usb_GetObjectStatusResponse_status_tag 1
-#define obduck_usb_GetObjectStatusResponse_object_type_tag 2
-#define obduck_usb_GetObjectStatusResponse_supported_formats_tag 3
-#define obduck_usb_GetObjectStatusResponse_max_encoded_bytes_tag 4
-#define obduck_usb_GetObjectStatusResponse_active_tag 5
-#define obduck_usb_GetObjectStatusResponse_previous_tag 6
-#define obduck_usb_GetObjectStatusResponse_boot_outcome_tag 7
-#define obduck_usb_GetObjectStatusResponse_boot_detail_tag 8
-#define obduck_usb_GetObjectStatusResponse_display_tag 9
-#define obduck_usb_GetObjectStatusResponse_pending_transaction_id_tag 10
 
 /* Struct field encoding specification for nanopb */
 #define obduck_usb_ResponseStatus_FIELDLIST(X, a) \
@@ -997,18 +760,6 @@ X(a, STATIC,   SINGULAR, UINT32,   sequence,          6)
 #define obduck_usb_TelemetryEvent_signals_MSGTYPE obduck_usb_TelemetrySignal
 #define obduck_usb_TelemetryEvent_ages_MSGTYPE obduck_usb_AcquisitionAge
 
-#define obduck_usb_IdentifyGaugeRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       1)
-#define obduck_usb_IdentifyGaugeRequest_CALLBACK NULL
-#define obduck_usb_IdentifyGaugeRequest_DEFAULT NULL
-
-#define obduck_usb_IdentifyGaugeResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       2)
-#define obduck_usb_IdentifyGaugeResponse_CALLBACK NULL
-#define obduck_usb_IdentifyGaugeResponse_DEFAULT NULL
-#define obduck_usb_IdentifyGaugeResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
 #define obduck_usb_ExecuteCommandResponse_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  result,            2) \
@@ -1018,121 +769,6 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  report,            3)
 #define obduck_usb_ExecuteCommandResponse_status_MSGTYPE obduck_usb_ResponseStatus
 #define obduck_usb_ExecuteCommandResponse_result_MSGTYPE obduck_ctl_CommandResult
 #define obduck_usb_ExecuteCommandResponse_report_MSGTYPE obduck_ctl_StatusReport
-
-#define obduck_usb_BeginObjectTransferRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    1) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  manifest,          2)
-#define obduck_usb_BeginObjectTransferRequest_CALLBACK NULL
-#define obduck_usb_BeginObjectTransferRequest_DEFAULT NULL
-#define obduck_usb_BeginObjectTransferRequest_manifest_MSGTYPE obduck_ctl_ObjectManifest
-
-#define obduck_usb_BeginObjectTransferResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    2) \
-X(a, STATIC,   SINGULAR, UINT32,   next_offset,       3) \
-X(a, STATIC,   SINGULAR, UINT32,   max_chunk_bytes,   4) \
-X(a, STATIC,   SINGULAR, BOOL,     resumed,           5)
-#define obduck_usb_BeginObjectTransferResponse_CALLBACK NULL
-#define obduck_usb_BeginObjectTransferResponse_DEFAULT NULL
-#define obduck_usb_BeginObjectTransferResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
-#define obduck_usb_WriteObjectChunkRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    1) \
-X(a, STATIC,   SINGULAR, UINT32,   offset,            2) \
-X(a, STATIC,   SINGULAR, BYTES,    data,              3)
-#define obduck_usb_WriteObjectChunkRequest_CALLBACK NULL
-#define obduck_usb_WriteObjectChunkRequest_DEFAULT NULL
-
-#define obduck_usb_WriteObjectChunkResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, UINT32,   next_offset,       2) \
-X(a, STATIC,   SINGULAR, BOOL,     duplicate_accepted,   3)
-#define obduck_usb_WriteObjectChunkResponse_CALLBACK NULL
-#define obduck_usb_WriteObjectChunkResponse_DEFAULT NULL
-#define obduck_usb_WriteObjectChunkResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
-#define obduck_usb_GetObjectTransferStatusRequest_FIELDLIST(X, a) \
-
-#define obduck_usb_GetObjectTransferStatusRequest_CALLBACK NULL
-#define obduck_usb_GetObjectTransferStatusRequest_DEFAULT NULL
-
-#define obduck_usb_GetObjectTransferStatusResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, BOOL,     transaction_active,   2) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    3) \
-X(a, STATIC,   SINGULAR, UENUM,    object_type,       4) \
-X(a, STATIC,   SINGULAR, BYTES,    manifest_sha256,   5) \
-X(a, STATIC,   SINGULAR, UINT32,   next_offset,       6) \
-X(a, STATIC,   SINGULAR, UINT64,   declared_size,     7)
-#define obduck_usb_GetObjectTransferStatusResponse_CALLBACK NULL
-#define obduck_usb_GetObjectTransferStatusResponse_DEFAULT NULL
-#define obduck_usb_GetObjectTransferStatusResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
-#define obduck_usb_CommitObjectTransferRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    1) \
-X(a, STATIC,   SINGULAR, BYTES,    sha256,            2) \
-X(a, STATIC,   SINGULAR, UINT64,   encoded_size,      3)
-#define obduck_usb_CommitObjectTransferRequest_CALLBACK NULL
-#define obduck_usb_CommitObjectTransferRequest_DEFAULT NULL
-
-#define obduck_usb_CommitObjectTransferResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, UENUM,    object_type,       2) \
-X(a, STATIC,   SINGULAR, BYTES,    active_sha256,     3) \
-X(a, STATIC,   SINGULAR, BOOL,     reboot_required,   4) \
-X(a, STATIC,   SINGULAR, BOOL,     already_active,    5)
-#define obduck_usb_CommitObjectTransferResponse_CALLBACK NULL
-#define obduck_usb_CommitObjectTransferResponse_DEFAULT NULL
-#define obduck_usb_CommitObjectTransferResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
-#define obduck_usb_AbortObjectTransferRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BYTES,    transaction_id,    1)
-#define obduck_usb_AbortObjectTransferRequest_CALLBACK NULL
-#define obduck_usb_AbortObjectTransferRequest_DEFAULT NULL
-
-#define obduck_usb_AbortObjectTransferResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, BOOL,     staging_cleared,   2)
-#define obduck_usb_AbortObjectTransferResponse_CALLBACK NULL
-#define obduck_usb_AbortObjectTransferResponse_DEFAULT NULL
-#define obduck_usb_AbortObjectTransferResponse_status_MSGTYPE obduck_usb_ResponseStatus
-
-#define obduck_usb_StoredObject_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, BYTES,    sha256,            1) \
-X(a, STATIC,   SINGULAR, UINT64,   encoded_size,      2) \
-X(a, STATIC,   SINGULAR, UINT32,   format_version,    3)
-#define obduck_usb_StoredObject_CALLBACK NULL
-#define obduck_usb_StoredObject_DEFAULT NULL
-
-#define obduck_usb_DisplayObjectStatus_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UENUM,    display_profile,   1) \
-X(a, STATIC,   SINGULAR, BOOL,     dictionary_current,   2) \
-X(a, STATIC,   SINGULAR, BOOL,     built_in_layout,   3)
-#define obduck_usb_DisplayObjectStatus_CALLBACK NULL
-#define obduck_usb_DisplayObjectStatus_DEFAULT NULL
-
-#define obduck_usb_GetObjectStatusRequest_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UENUM,    object_type,       1)
-#define obduck_usb_GetObjectStatusRequest_CALLBACK NULL
-#define obduck_usb_GetObjectStatusRequest_DEFAULT NULL
-
-#define obduck_usb_GetObjectStatusResponse_FIELDLIST(X, a) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  status,            1) \
-X(a, STATIC,   SINGULAR, UENUM,    object_type,       2) \
-X(a, STATIC,   REPEATED, UINT32,   supported_formats,   3) \
-X(a, STATIC,   SINGULAR, UINT32,   max_encoded_bytes,   4) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  active,            5) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  previous,          6) \
-X(a, STATIC,   SINGULAR, UENUM,    boot_outcome,      7) \
-X(a, STATIC,   SINGULAR, STRING,   boot_detail,       8) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  display,           9) \
-X(a, STATIC,   SINGULAR, BYTES,    pending_transaction_id,  10)
-#define obduck_usb_GetObjectStatusResponse_CALLBACK NULL
-#define obduck_usb_GetObjectStatusResponse_DEFAULT NULL
-#define obduck_usb_GetObjectStatusResponse_status_MSGTYPE obduck_usb_ResponseStatus
-#define obduck_usb_GetObjectStatusResponse_active_MSGTYPE obduck_usb_StoredObject
-#define obduck_usb_GetObjectStatusResponse_previous_MSGTYPE obduck_usb_StoredObject
-#define obduck_usb_GetObjectStatusResponse_display_MSGTYPE obduck_usb_DisplayObjectStatus
 
 extern const pb_msgdesc_t obduck_usb_ResponseStatus_msg;
 extern const pb_msgdesc_t obduck_usb_ResponsePreamble_msg;
@@ -1160,23 +796,7 @@ extern const pb_msgdesc_t obduck_usb_UnsubscribeTelemetryResponse_msg;
 extern const pb_msgdesc_t obduck_usb_TelemetrySignal_msg;
 extern const pb_msgdesc_t obduck_usb_AcquisitionAge_msg;
 extern const pb_msgdesc_t obduck_usb_TelemetryEvent_msg;
-extern const pb_msgdesc_t obduck_usb_IdentifyGaugeRequest_msg;
-extern const pb_msgdesc_t obduck_usb_IdentifyGaugeResponse_msg;
 extern const pb_msgdesc_t obduck_usb_ExecuteCommandResponse_msg;
-extern const pb_msgdesc_t obduck_usb_BeginObjectTransferRequest_msg;
-extern const pb_msgdesc_t obduck_usb_BeginObjectTransferResponse_msg;
-extern const pb_msgdesc_t obduck_usb_WriteObjectChunkRequest_msg;
-extern const pb_msgdesc_t obduck_usb_WriteObjectChunkResponse_msg;
-extern const pb_msgdesc_t obduck_usb_GetObjectTransferStatusRequest_msg;
-extern const pb_msgdesc_t obduck_usb_GetObjectTransferStatusResponse_msg;
-extern const pb_msgdesc_t obduck_usb_CommitObjectTransferRequest_msg;
-extern const pb_msgdesc_t obduck_usb_CommitObjectTransferResponse_msg;
-extern const pb_msgdesc_t obduck_usb_AbortObjectTransferRequest_msg;
-extern const pb_msgdesc_t obduck_usb_AbortObjectTransferResponse_msg;
-extern const pb_msgdesc_t obduck_usb_StoredObject_msg;
-extern const pb_msgdesc_t obduck_usb_DisplayObjectStatus_msg;
-extern const pb_msgdesc_t obduck_usb_GetObjectStatusRequest_msg;
-extern const pb_msgdesc_t obduck_usb_GetObjectStatusResponse_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
 #define obduck_usb_ResponseStatus_fields &obduck_usb_ResponseStatus_msg
@@ -1205,67 +825,35 @@ extern const pb_msgdesc_t obduck_usb_GetObjectStatusResponse_msg;
 #define obduck_usb_TelemetrySignal_fields &obduck_usb_TelemetrySignal_msg
 #define obduck_usb_AcquisitionAge_fields &obduck_usb_AcquisitionAge_msg
 #define obduck_usb_TelemetryEvent_fields &obduck_usb_TelemetryEvent_msg
-#define obduck_usb_IdentifyGaugeRequest_fields &obduck_usb_IdentifyGaugeRequest_msg
-#define obduck_usb_IdentifyGaugeResponse_fields &obduck_usb_IdentifyGaugeResponse_msg
 #define obduck_usb_ExecuteCommandResponse_fields &obduck_usb_ExecuteCommandResponse_msg
-#define obduck_usb_BeginObjectTransferRequest_fields &obduck_usb_BeginObjectTransferRequest_msg
-#define obduck_usb_BeginObjectTransferResponse_fields &obduck_usb_BeginObjectTransferResponse_msg
-#define obduck_usb_WriteObjectChunkRequest_fields &obduck_usb_WriteObjectChunkRequest_msg
-#define obduck_usb_WriteObjectChunkResponse_fields &obduck_usb_WriteObjectChunkResponse_msg
-#define obduck_usb_GetObjectTransferStatusRequest_fields &obduck_usb_GetObjectTransferStatusRequest_msg
-#define obduck_usb_GetObjectTransferStatusResponse_fields &obduck_usb_GetObjectTransferStatusResponse_msg
-#define obduck_usb_CommitObjectTransferRequest_fields &obduck_usb_CommitObjectTransferRequest_msg
-#define obduck_usb_CommitObjectTransferResponse_fields &obduck_usb_CommitObjectTransferResponse_msg
-#define obduck_usb_AbortObjectTransferRequest_fields &obduck_usb_AbortObjectTransferRequest_msg
-#define obduck_usb_AbortObjectTransferResponse_fields &obduck_usb_AbortObjectTransferResponse_msg
-#define obduck_usb_StoredObject_fields &obduck_usb_StoredObject_msg
-#define obduck_usb_DisplayObjectStatus_fields &obduck_usb_DisplayObjectStatus_msg
-#define obduck_usb_GetObjectStatusRequest_fields &obduck_usb_GetObjectStatusRequest_msg
-#define obduck_usb_GetObjectStatusResponse_fields &obduck_usb_GetObjectStatusResponse_msg
 
 /* Maximum encoded size of messages (where known) */
 #define OBDUCK_USB_USB_PB_H_MAX_SIZE             obduck_usb_WriteProvisionChunkRequest_size
-#define obduck_usb_AbortObjectTransferRequest_size 18
-#define obduck_usb_AbortObjectTransferResponse_size 110
 #define obduck_usb_AbortProvisionRequest_size    18
 #define obduck_usb_AbortProvisionResponse_size   110
 #define obduck_usb_AcquisitionAge_size           14
-#define obduck_usb_BeginObjectTransferRequest_size 171
-#define obduck_usb_BeginObjectTransferResponse_size 140
 #define obduck_usb_BeginProvisionRequest_size    161
 #define obduck_usb_BeginProvisionResponse_size   140
 #define obduck_usb_BundleManifest_size           138
-#define obduck_usb_CommitObjectTransferRequest_size 63
-#define obduck_usb_CommitObjectTransferResponse_size 148
 #define obduck_usb_CommitProvisionRequest_size   63
 #define obduck_usb_CommitProvisionResponse_size  118
-#define obduck_usb_DisplayObjectStatus_size      6
 #define obduck_usb_ExecuteCommandResponse_size   392
-#define obduck_usb_GetObjectStatusRequest_size   2
-#define obduck_usb_GetObjectStatusResponse_size  308
-#define obduck_usb_GetObjectTransferStatusRequest_size 0
-#define obduck_usb_GetObjectTransferStatusResponse_size 181
 #define obduck_usb_GetProvisionStatusRequest_size 18
 #define obduck_usb_GetProvisionStatusResponse_size 179
 #define obduck_usb_GetStatusRequest_size         0
 #define obduck_usb_GetStatusResponse_size        296
 #define obduck_usb_HelloRequest_size             46
-#define obduck_usb_HelloResponse_size            292
-#define obduck_usb_IdentifyGaugeRequest_size     6
-#define obduck_usb_IdentifyGaugeResponse_size    114
+#define obduck_usb_HelloResponse_size            300
 #define obduck_usb_ProtocolRange_size            18
 #define obduck_usb_ResponsePreamble_size         108
 #define obduck_usb_ResponseStatus_size           106
 #define obduck_usb_SizeLimits_size               30
-#define obduck_usb_StoredObject_size             51
 #define obduck_usb_SubscribeTelemetryRequest_size 40
 #define obduck_usb_SubscribeTelemetryResponse_size 154
 #define obduck_usb_TelemetryEvent_size           521
 #define obduck_usb_TelemetrySignal_size          19
 #define obduck_usb_UnsubscribeTelemetryRequest_size 0
 #define obduck_usb_UnsubscribeTelemetryResponse_size 110
-#define obduck_usb_WriteObjectChunkRequest_size  1051
-#define obduck_usb_WriteObjectChunkResponse_size 116
 #define obduck_usb_WriteProvisionChunkRequest_size 1051
 #define obduck_usb_WriteProvisionChunkResponse_size 116
 

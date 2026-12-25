@@ -53,9 +53,11 @@ CommandOutcome HubCommands::execute(const usb_protocol::CommandRequest& command,
         case CommandKind::STOP_LOG:
         case CommandKind::ADD_LOG_MARKER:
         case CommandKind::GET_LOG_STATUS:
-            // Step 8 brings the storage. Until then there is no log to start, stop, mark or
-            // describe, and saying OK to StopLog would claim a state the Hub cannot have.
-            return outcome(StatusCode::WRONG_STATE, DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD,
+            // The MVP Hub has no log storage, and the Console records the log (D-095). Until
+            // the Hub has storage these are a feature this build does not have, UNSUPPORTED, as
+            // GetLogStatus answers on the radio (D-083). No state makes StopLog wrong: it
+            // ensures no log exists (D-064), so WRONG_STATE would misname it (D-093).
+            return outcome(StatusCode::UNSUPPORTED, DetailCode::NOT_IMPLEMENTED_IN_THIS_BUILD,
                            "NO_LOG_STORAGE", false);
         case CommandKind::GET_STATUS:
         case CommandKind::NONE:

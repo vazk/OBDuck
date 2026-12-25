@@ -1,6 +1,7 @@
 """control.proto: it compiles, and nothing in it can allocate at decode time."""
 
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -129,6 +130,67 @@ class ProtoContentTests(unittest.TestCase):
         # The RT encoding is the step-4 bench's decision. Defining a telemetry
         # frame now would pre-empt it.
         self.assertNotIn("TelemetryFrame", self.text)
+
+
+# D-091: an enum field is the unsigned 32-bit value of its varint, and wider is malformed.
+# nanopb makes that check only on its unsigned path: it generates an enum with no negative
+# value as UENUM, which refuses a varint wider than the field, and an enum with one as ENUM,
+# whose decoder casts to int32_t first and keeps the low bits of a ten-byte varint. A signed
+# integer field takes that path too. These keep every enum of schema/ on the unsigned path.
+
+PROTOS = ("control.proto", "usb.proto", "provisioning.proto")
+GENERATED_HEADERS = ("control.pb.h", "usb.pb.h", "provisioning.pb.h")
+SIGNED_TYPES = ("int32", "sint32", "sfixed32", "int64", "sint64", "sfixed64")
+
+
+def negative_enum_values(text):
+    """The `NAME = -n;` entries of every enum in a .proto text."""
+    found, depth, in_enum = [], 0, False
+    for line in text.splitlines():
+        code = line.split("//")[0]
+        if re.match(r"^\s*enum\s+\w+\s*\{", code):
+            in_enum, depth = True, 0
+        if in_enum:
+            match = re.match(r"^\s*(\w+)\s*=\s*(-\s*\d+)\s*;", code)
+            if match:
+                found.append(match.group(1))
+            depth += code.count("{") - code.count("}")
+            if depth == 0 and "}" in code:
+                in_enum = False
+    return found
+
+
+def signed_fields(text):
+    """The fields of a .proto text declared with a signed integer type."""
+    pattern = r"^\s*(?:repeated\s+)?({0})\s+(\w+)\s*=".format("|".join(SIGNED_TYPES))
+    return [match.group(2) for match in re.finditer(pattern, text, re.M)]
+
+
+class EnumWidthTests(unittest.TestCase):
+    def test_no_enum_declares_a_negative_value(self):
+        for name in PROTOS:
+            text = support.read(os.path.join(support.SCHEMA_DIR, name))
+            self.assertEqual(negative_enum_values(text), [], name)
+            self.assertEqual(signed_fields(text), [], name)
+
+    def test_a_negative_enum_value_or_a_signed_field_is_found(self):
+        text = support.read(os.path.join(support.SCHEMA_DIR, "usb.proto"))
+        self.assertEqual(negative_enum_values(text.replace(
+            "PROVISIONING_STATE_FAULTED = 4;",
+            "PROVISIONING_STATE_FAULTED = 4;\n    PROVISIONING_STATE_BELOW = -1;")),
+            ["PROVISIONING_STATE_BELOW"])
+        self.assertEqual(signed_fields(text.replace(
+            "uint32 project_revision = 10;", "int32 project_revision = 10;")),
+            ["project_revision"])
+
+    def test_nanopb_decodes_every_enum_field_unsigned(self):
+        # The generated descriptors say UENUM wherever a field is an enum, and never ENUM.
+        unsigned = 0
+        for name in GENERATED_HEADERS:
+            text = support.read(os.path.join(support.SCHEMA_DIR, "generated", name))
+            self.assertNotRegex(text, r"X\(a,\s*\w+,\s*\w+,\s*ENUM,", name)
+            unsigned += len(re.findall(r"X\(a,\s*\w+,\s*\w+,\s*UENUM,", text))
+        self.assertGreaterEqual(unsigned, 12)
 
 
 if __name__ == "__main__":
