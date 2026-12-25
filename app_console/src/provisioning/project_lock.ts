@@ -16,10 +16,28 @@
 // exclusive as the server makes it.
 //
 // A crash leaves the lock behind; the next taker reclaims it when its PID is no longer alive on
-// the same machine. The same machine is the same machine ID when both records carry one, and
-// the same host name otherwise: macOS may rename the host (a network change, a Sharing setting),
-// and two machines may share a name. A lock from another machine is never reclaimed here, since
-// this machine cannot see that process: it is removed by hand once nothing there holds it.
+// the same machine, since a machine can only see its own processes. Which machine took a lock is
+// judged in one of two ways:
+//
+//   - Both records carry a machine ID: the IDs decide, and the host names are not compared. macOS
+//     may rename the host (a network change, a Sharing setting), so a renamed Mac still reclaims
+//     its own stale lock; and another machine that shares this host name but carries another ID
+//     is another machine, whose lock is not reclaimed here.
+//   - Either record has none (an OS where none could be read, or a lock written before IDs were
+//     recorded): the host names decide. A namesake machine is then taken for this one, and its
+//     lock is reclaimed once no process here has the holder's PID.
+//
+// A lock judged to be another machine's is never reclaimed here: it is removed by hand once
+// nothing there holds it.
+//
+// Cloned machines break the ID rule, and it is kept anyway, for the renamed Mac. A virtual
+// machine cloned from an image that carries its ID (Linux's /etc/machine-id copied with the disk,
+// Windows's MachineGuid kept when the image was not generalised with sysprep, a macOS VM whose
+// hardware UUID was copied with its configuration) has the original's ID whatever its host name.
+// Two such clones each take the other for themselves: a lock held by a live Console on one is
+// reclaimed by the other once no process there has the holder's PID, and both then hold the
+// project. Give each clone its own ID before it opens a shared project (on Linux, empty
+// /etc/machine-id and run `systemd-machine-id-setup`; on Windows, sysprep the image).
 //
 // Reclaiming is serialised by a second file, `console.lock.reclaim`, created with O_EXCL. Only
 // its holder removes a stale lock, and only after reading the lock again under it and finding
@@ -78,6 +96,9 @@ export interface ProjectLockOptions {
     machine_id?: () => Promise<string | null>;
     /** For tests: how long to wait for another taker's reclaim, ms. */
     reclaim_wait_ms?: number;
+    /** For tests: runs once the reclaim file is held and before the lock is read again under it,
+     * so a test can play another taker changing the lock in that window. */
+    after_reclaim_guard?: () => Promise<void>;
 }
 
 /** Another Console or `provision_cli` holds the project open. */
@@ -189,7 +210,9 @@ const public_holder = (record: LockRecord): LockHolder => ({
     taken_at: record.taken_at
 });
 
-/** By machine ID when both records carry one, else by host name. */
+/** By machine ID when both records carry one, else by host name. Two records with one ID are one
+ * machine whatever their host names: right for a renamed Mac, wrong for clones that share an ID
+ * (see the head of this file). */
 const same_machine = (held: Machine, here: Machine): boolean =>
     held.machine_id !== null && here.machine_id !== null ? held.machine_id === here.machine_id : held.host === here.host;
 
@@ -230,7 +253,12 @@ const lock_failure = (root: string, error: unknown): Error =>
 type Reclaim = "removed" | "changed" | "busy";
 
 /** Under the reclaim file, removes the lock if it still holds the stale record read. */
-const reclaim = async (path: string, stale_text: string, record_text: string): Promise<Reclaim> => {
+const reclaim = async (
+    path: string,
+    stale_text: string,
+    record_text: string,
+    after_guard: () => Promise<void>
+): Promise<Reclaim> => {
     const guard = `${path}${RECLAIM_SUFFIX}`;
     try {
         await write_new_file(guard, record_text);
@@ -241,6 +269,9 @@ const reclaim = async (path: string, stale_text: string, record_text: string): P
         throw error;
     }
     try {
+        await after_guard();
+        // The stale record was read before the guard was held: another taker may have reclaimed
+        // it and taken the lock since. Only the record judged stale is ever removed.
         if ((await read_if_present(path)) !== stale_text) {
             return "changed";
         }
@@ -273,6 +304,7 @@ export class ProjectLock {
         const is_alive = options.is_alive ?? process_alive;
         const link_name = options.link ?? link;
         const reclaim_wait_ms = options.reclaim_wait_ms ?? RECLAIM_WAIT_MS;
+        const after_reclaim_guard = options.after_reclaim_guard ?? (() => Promise.resolve());
         const record: LockRecord = {
             format: LOCK_FORMAT,
             pid: process.pid,
@@ -341,7 +373,7 @@ export class ProjectLock {
                 if (!same_machine(held, record) || is_alive(held.pid)) {
                     throw new ProjectLockedError(path, last, record);
                 }
-                if (await reclaim(path, held_text, text) === "busy") {
+                if (await reclaim(path, held_text, text, after_reclaim_guard) === "busy") {
                     reclaim_busy += 1;
                     await sleep(reclaim_wait_ms);
                 }

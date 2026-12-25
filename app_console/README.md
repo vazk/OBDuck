@@ -80,8 +80,14 @@ written whole, then hard-linked to the lock's name) and released on close. On a 
 hard links (exFAT, many SMB shares) it is created with `O_EXCL` alone instead: a taker that reads
 it in the instant before its record is written is refused, and a crash in that instant leaves an
 empty lock to remove by hand. A lock left by a crash is reclaimed once its PID is no longer alive
-on the same machine, judged by machine ID when both records carry one (macOS may rename the
-host) and by host name otherwise; a lock from another machine is never reclaimed automatically.
+on the same machine. When both records carry a machine ID, the IDs alone decide which machine
+that is, so a renamed Mac reclaims its own stale lock and a namesake machine with another ID does
+not; when either record has none, the host names decide, and a namesake machine is taken for
+this one. A lock judged to be another machine's is never reclaimed automatically. Cloned virtual
+machines that share an ID (a copied `/etc/machine-id`, a `MachineGuid` kept because the image was
+not sysprepped, a macOS VM's copied hardware UUID) are taken for one machine whatever their host
+names, so one clone can reclaim a lock a live Console holds on the other: give each clone its own
+ID before it opens a shared project.
 Reclaims are serialised by `console.lock.reclaim`, so several takers meeting one stale lock leave
 exactly one holder. A crash during a reclaim leaves that file, and a taker that then meets a stale
 lock is refused, naming it, until it is removed by hand.

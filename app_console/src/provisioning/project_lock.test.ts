@@ -140,6 +140,32 @@ describe("ProjectLock", () => {
         }
     });
 
+    it("reads the lock again under the reclaim file, and leaves a lock another taker took since", async () => {
+        // This taker judged the lock stale; before it held the reclaim file, another taker
+        // reclaimed it and took the lock. The re-read under the reclaim file must find that.
+        const directory = await project_directory();
+        const lock_path = join(directory, PROJECT_LOCK_FILE);
+        await writeFile(lock_path, stale_holder(999_999, hostname()));
+        const live_pid = 4242;
+        const other = JSON.stringify({ ...JSON.parse(stale_holder(live_pid, hostname())) as object, token: "cd".repeat(16) });
+        let hooked = 0;
+        const refused = await ProjectLock.acquire(directory, {
+            tool: "console",
+            is_alive: (pid) => pid === live_pid,
+            after_reclaim_guard: async () => {
+                hooked += 1;
+                await rm(lock_path);
+                await writeFile(lock_path, other);
+            }
+        }).catch((error: unknown) => error);
+        expect(hooked).toBe(1);
+        expect(refused).toBeInstanceOf(ProjectLockedError);
+        expect((refused as ProjectLockedError).holder).toMatchObject({ pid: live_pid });
+        // The other taker's lock is untouched, and nothing of this taker's is left behind.
+        expect(await readFile(lock_path, "utf8")).toBe(other);
+        expect(await readdir(directory)).toStrictEqual([PROJECT_LOCK_FILE]);
+    });
+
     it("refuses, naming it, a reclaim left unfinished by a crash, and reclaims nothing under it", async () => {
         const directory = await project_directory();
         await writeFile(join(directory, PROJECT_LOCK_FILE), stale_holder(999_999, hostname()));
@@ -186,7 +212,9 @@ describe("ProjectLock", () => {
         });
         await reclaimed.release();
 
-        // Another machine that happens to share this host name is never reclaimed from here.
+        // Another machine that shares this host name, with both records carrying different
+        // machine IDs, is not reclaimed from here. (Without an ID on either side, the host name
+        // decides, and a namesake is taken for this machine.)
         const namesake = JSON.stringify({ ...JSON.parse(stale_holder(999_999, hostname())) as object, machine_id: "machine-b" });
         await writeFile(join(directory, PROJECT_LOCK_FILE), namesake);
         const refused = await ProjectLock.acquire(directory, { tool: "console", is_alive: () => false, machine_id: () => Promise.resolve("machine-a") })
