@@ -65,6 +65,20 @@ OBDUCK_TEST(the_window_is_right_across_the_clock_wrap) {
     OBDUCK_CHECK(!window.showing(now + 5000u));
 }
 
+OBDUCK_TEST(an_expired_deadline_never_shows_again_half_a_clock_later) {
+    // The signed difference is right only within 2^31 ms. A deadline left in place after it
+    // passed reads as ahead again about 24.9 days later, so the first expiry seen clears it.
+    IdentifyWindow window;
+    const uint32_t requested = 1000;
+    window.request(MAX_IDENTIFY_MS, requested);
+    OBDUCK_CHECK(!window.showing(requested + MAX_IDENTIFY_MS));
+    OBDUCK_CHECK(!window.showing(requested + 0x80000000u + 30001u));
+    OBDUCK_CHECK(!window.showing(requested + 0x80000000u + 30001u + 5000u));
+    // A request after it starts a window of its own.
+    window.request(2000, requested + 0x80000000u + 40000u);
+    OBDUCK_CHECK(window.showing(requested + 0x80000000u + 41000u));
+}
+
 OBDUCK_TEST(a_deadline_that_lands_on_zero_still_shows) {
     // Zero is the word for "off"; a request whose deadline is exactly zero must not read as one.
     IdentifyWindow window;

@@ -35,9 +35,20 @@ uint32_t IdentifyWindow::request(uint32_t duration_ms, uint32_t now_ms) {
 }
 
 bool IdentifyWindow::showing(uint32_t now_ms) const {
-    const uint32_t deadline = deadline_ms_.load(std::memory_order_acquire);
+    uint32_t deadline = deadline_ms_.load(std::memory_order_acquire);
+    if (deadline == OFF) {
+        return false;
+    }
     // The signed difference is right across the clock's wrap, for any window under 2^31 ms.
-    return deadline != OFF && static_cast<int32_t>(deadline - now_ms) > 0;
+    if (static_cast<int32_t>(deadline - now_ms) > 0) {
+        return true;
+    }
+    // Expired. Cleared on the first expiry seen: left in place, the same difference reads as
+    // ahead again 2^31 ms later. Only this deadline is cleared, so a request the product task
+    // made meanwhile stands.
+    deadline_ms_.compare_exchange_strong(deadline, OFF, std::memory_order_acq_rel,
+                                         std::memory_order_acquire);
+    return false;
 }
 
 bool identify_code(const uint8_t* device_id, std::size_t device_id_bytes, const uint8_t* mac,

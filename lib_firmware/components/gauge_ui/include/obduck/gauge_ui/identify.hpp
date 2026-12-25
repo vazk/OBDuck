@@ -30,13 +30,16 @@ public:
     // request clamped to MAX_IDENTIFY_MS, or 0 when it ends it.
     uint32_t request(uint32_t duration_ms, uint32_t now_ms);
 
-    // Whether the pattern shows at `now_ms`. Wraps with the millisecond clock.
+    // Whether the pattern shows at `now_ms`. Wraps with the millisecond clock. The first call
+    // that finds the deadline passed clears it, so an expired window never reads as open again
+    // when the clock has moved 2^31 ms on; the render task asks often enough to see it.
     bool showing(uint32_t now_ms) const;
 
 private:
     // The deadline, or OFF. A deadline that lands on OFF is moved one millisecond later.
+    // Mutable: clearing an expired deadline changes no observable answer.
     static constexpr uint32_t OFF = 0;
-    std::atomic<uint32_t> deadline_ms_{OFF};
+    mutable std::atomic<uint32_t> deadline_ms_{OFF};
 };
 
 // The code the pattern shows: the first 8 hex digits of the stable device ID, or on a Gauge
