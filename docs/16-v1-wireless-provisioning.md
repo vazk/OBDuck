@@ -66,9 +66,10 @@ root.
 
 ### Ephemeral material
 
-- C generates a cryptographically random eight-digit code for each provisioning window and
-  renders it as `1234 5678` for readability.
-- C also generates a random 64-bit provisioning `session_id`.
+- C draws a fresh eight-digit code for each window, uniformly: a random u32 at or above
+  4,200,000,000 is drawn again, and the rest is reduced mod 10^8. It renders as `1234 5678`;
+  the PAKE password is the eight digits without the space.
+- C also generates a random 64-bit provisioning `session_id`, never all zero.
 - The code is used only as the PAKE password. It is erased as soon as PAKE succeeds or when
   the discovery window otherwise closes.
 - PAKE session keys are erased after commit, abort, or timeout.
@@ -134,23 +135,23 @@ While B is away from the runtime channel, A continues to broadcast telemetry and
 devices continue to render it. Only laptop-to-project traffic through B is paused. Electron
 must show this state rather than implying that B can monitor both channels simultaneously.
 
-The public beacon contains only:
-
-- protocol version and supported PAKE suite;
-- provisioning `session_id`;
-- device type and hardware revision;
-- a short, non-secret visual identifier for candidate selection;
-- capabilities required to determine compatibility.
-
-The displayed code, stable project device ID, and all keys are excluded.
+The `DISCOVERY` frame (`14-wire-format.md` § *V1 provisioning bootstrap — frozen*) carries
+only the PAKE suite, the device role, the seconds left in the window, the hardware revision and
+self-declared capabilities; its header carries the protocol version and `session_id`. C sends
+it every 500 ms. The visual identifier is the first two bytes of `session_id`, shown on C and
+in Electron as four hexadecimal digits. The displayed code, stable project device ID, and all
+keys are excluded.
 
 ## Cryptographic session
 
-The V1 implementation should first test whether ESP-IDF `protocomm_security2` can be cleanly
-used over a custom ESP-NOW transport. Security 2 supplies SRP6a PAKE and AES-GCM protection.
-If the component cannot be separated from the standard transports without fragile patches,
-use another maintained, reviewed PAKE implementation. Do not create a custom password
-handshake from ECDH, hashes, or HMACs.
+The PAKE is SRP6a from ESP-IDF's `esp_srp.c`, used unmodified (D-096): RFC 5054's 3072-bit
+group, SHA-512, a fixed identity, and the displayed code as password. C computes its own salt
+and verifier for each window. ESP-IDF's protocomm component and its AES-GCM session are not
+used: that session's implicit shared counter cannot survive a lost frame. After both proofs
+verify, Electron and C derive two directional keys from the SRP key with HKDF-SHA-256, bound to
+the whole transcript. Everything after the PAKE travels in ChaCha20-Poly1305 records with an
+explicit nonce. The frames, rules and vectors are in `14-wire-format.md` § *V1 provisioning
+bootstrap — frozen*. Do not create a custom password handshake from ECDH, hashes, or HMACs.
 
 The logical endpoints are Electron and C. B forwards opaque provisioning frames and may add
 transport correlation metadata, but it does not terminate the PAKE session. A recorded
@@ -159,7 +160,8 @@ must not reveal the resulting project keys.
 
 Before accepting project configuration, Electron validates the authenticated device report:
 device type, hardware revision, firmware version, radio capabilities, stable factory
-identity if present, and whether the device claims to belong to another project.
+identity if present, and whether the device claims to belong to another project. The device
+report is `Hello` over the sealed session.
 
 ## Existing-project transaction
 
@@ -185,29 +187,36 @@ Electron creates:
 - the next `project_revision`;
 - a random per-device `device_management_root` for confidential future repair/configuration;
 - independent random A-to-C and B-to-C pair roots;
-- C's permissions, display identity, and initial configuration;
-- a transaction expiry and a hash of the complete proposed configuration.
+- C's role, which carries its permissions (D-068), its display identity, and its initial
+  configuration;
+- a transaction expiry and the **configuration hash**: the SHA-256 the provisioning manifest
+  declares for the exact bundle bytes.
 
 The one-time code is not forwarded to A and is not included in the project record.
 
 ### 3. Stage A and B
 
 B returns to the runtime project channel and first obtains a fresh, bounded
-`AdminChallenge` from A. The challenge includes A's boot identity, a random nonce, current
-project revision, and expiry. A records it as one-use. Electron then sends:
+`AdminChallenge` from A. The challenge (`14-wire-format.md` § *V1 end-to-end envelopes*,
+class 10) includes A's `boot_nonce`, a random 16-byte challenge ID, the current project
+revision, A's uptime and the challenge's expiry on A's uptime clock. A records it as one-use.
+Electron then sends:
 
 - A an end-to-end encrypted and authenticated `StageMember` envelope containing the
-  consumed challenge, transaction ID,
-  project revision, C device ID and MAC, permissions, A-to-C root, configuration hash, and
-  expiry. The envelope uses an AEAD key derived from `project_admin_key`; B cannot read,
-  create, modify, or replay it.
+  consumed challenge, A's boot nonce, the transaction ID, the current and next project
+  revisions, C's device ID, MAC, role and logical address, the A-to-C root, the configuration
+  hash, and the pending record's expiry on A's uptime. The envelope uses an AEAD key derived
+  from `project_admin_key`; B cannot read, create, modify, or replay it.
 - B its own pending member record containing C device ID and MAC, B-to-C root, permissions,
   project revision, configuration hash, and expiry.
 
 A and B persist these records as **pending**, never active. A verifies the project ID,
 current revision, challenge/boot binding, expiry, AEAD tag, and replay/transaction uniqueness
 before staging. A consumes the challenge whether the authorized request succeeds or fails.
-Conflicting revisions fail visibly; they are not merged by last writer wins.
+Conflicting revisions fail visibly; they are not merged by last writer wins. A's pending record
+holds only within the boot that staged it, and is deleted at A's boot: no clock survives A's
+reboot to judge an expiry. Electron re-stages it under the same transaction with a fresh
+challenge.
 
 ### 4. Stage and commit C
 
@@ -222,23 +231,29 @@ B returns to the commissioning channel. Over the PAKE-protected session, Electro
 - permissions and initial display configuration;
 - transaction ID, expiry, and configuration hash.
 
-C validates fixed field bounds and hardware compatibility, writes the data to an inactive
-configuration slot, reads it back, verifies its hash, and replies `READY_TO_COMMIT`.
-Electron then sends `COMMIT`. C atomically activates the slot, erases the one-time code and
-PAKE state, and reboots onto the runtime project channel.
+The configuration travels as `17-mvp-usb-protocol.md`'s provisioning records inside sealed
+bootstrap records: `BeginProvision`, `WriteProvisionChunk`, `GetProvisionStatus` and
+`CommitProvision`, so the radio and USB share one staging and activation path. C validates
+fixed field bounds and hardware compatibility, writes the inactive slot and reads it back.
+Its `GetProvisionStatus` reporting the whole bundle staged is `READY_TO_COMMIT`. Electron then
+sends `CommitProvision`, which is `COMMIT`. C atomically activates the slot, erases the
+one-time code and PAKE state, and reboots onto the runtime project channel.
 
 ### 5. Prove join and promote
 
-On the runtime channel, C sends A a `JoinProof` authenticated with the join-proof key derived
-from the new A-to-C root and bound to the transaction ID, project revision, and A's fresh
+On the runtime channel, C opens its pairwise session with A, reads A's boot nonce with a
+zero-nonce `GetStatus`, and sends A a `JOIN_PROOF` authenticated with the join-proof key
+derived from the new A-to-C root and bound to the transaction ID, project revision, and A's
 boot nonce. A promotes C's pending roster entry only after this proof verifies.
 
-A returns an authenticated and encrypted `JoinAccepted` containing the current application
-broadcast key, dictionary binding, and activation revision. C stores the broadcast key only
-at this point and then accepts normal telemetry, pairwise status/proof messages, and permitted
-B-to-C display-object traffic. It does not gain Hub command authority. B promotes its pending
-B-to-C peer after an authenticated B/C confirmation. Electron records the committed revision
-only after it observes the required confirmations.
+A returns `JOIN_ACCEPTED`, authenticated under the reverse join-proof key and encrypted by the
+pairwise session, containing the current application broadcast key, A's dictionary hash, and
+A's active revision. C stores the broadcast key only at this point and then accepts normal
+telemetry, pairwise status/proof messages, and permitted B-to-C display-object traffic. It does
+not gain Hub command authority. C proves itself to B the same way under the B-to-C root, and B
+promotes its pending B-to-C peer on that proof and answers `PEER_CONFIRMED`. Electron records
+the committed revision only after it observes the required confirmations. The bodies and
+checks are frozen in `14-wire-format.md` § *V1 join proof — frozen* (vector class 16).
 
 The device UI ends with either `Linked` or a specific recoverable failure—not a silent
 timeout.
@@ -261,12 +276,16 @@ configuration stages because A's identity/MAC and A-to-C roots do not exist yet:
    A-to-B and A-to-C roots, and writes `project_admin_key`, the complete initial roster, and
    A's required roots directly to A as one project image. Electron also installs B's A peer
    record and A-to-B root directly over the already connected USB link.
-5. For each waiting C, Electron encrypts an `InstallManagerPeer` patch end to end under a key
-   derived from that C's `device_management_root`. The patch binds project revision,
-   transaction ID, A identity/MAC, A-to-C root, configuration hash, and expiry. B transports
-   this nested ciphertext but cannot read or alter it.
+5. For each waiting C, Electron first obtains a one-use `ManagementChallenge` from C through
+   B, then sends an `InstallManagerPeer` envelope (class 11) encrypted end to end under a key
+   derived from that C's `device_management_root`. The envelope binds the challenge, C's
+   `boot_nonce`, the current and next project revisions, the transaction ID, the SHA-256 of
+   the partial configuration it patches, A's identity, MAC and logical address, and the A-to-C
+   root. B transports this nested ciphertext but cannot read, alter or replay it. A waiting C
+   generates a boot nonce at each boot and issues challenges as a management target; it has no
+   clock that could enforce an expiry.
 6. C atomically installs the manager peer, erases the superseded partial slot, and performs
-   its normal join proof. A supplies the broadcast key only in `JoinAccepted`; Electron
+   its normal join proof. A supplies the broadcast key only in `JOIN_ACCEPTED`; Electron
    marks the member active as A confirms it. B receives the broadcast key through its own
    authenticated A/B activation if it is allowed to subscribe to `rt`.
 
@@ -279,7 +298,8 @@ waiting devices; B cannot reconstruct the management roots.
 ## Failure and recovery rules
 
 - Every stage is idempotent by `(project_id, project_revision, transaction_id)`.
-- Pending records have a bounded expiry and are garbage-collected after abort or timeout.
+- Pending records are deleted after abort. A's pending record also holds only within the boot
+  that staged it, and its expiry runs on A's uptime clock.
 - Before C commits, any failure leaves its previous configuration active.
 - If C commits but cannot prove the join, it enters `LINK_REPAIR`; it does not erase the new
   configuration or pretend to be active. Electron can resume the same transaction while it
@@ -300,7 +320,8 @@ waiting devices; B cannot reconstruct the management roots.
   secret-bearing change only when the nested envelope also authenticates under its existing
   `device_management_root` and names the same project/device ID. The displayed code alone
   cannot replace project keys. Reconcile the existing roster record; do not create a
-  duplicate member.
+  duplicate member. The nested envelope travels inside the sealed bootstrap session as inner
+  type `0x02`.
 - **Replace device:** provision the replacement as a new device, transfer only explicitly
   selected display configuration, confirm it works, then revoke the old member.
 - **Remove device:** A and B delete their pairwise records, Electron marks the member
@@ -340,16 +361,14 @@ Provisioning happens before a device has a project address or project keys. It t
 uses a separate bootstrap envelope and **must not** pretend to be a normal encrypted RT/CTL
 frame.
 
-Before implementation, `docs/14-wire-format.md` must freeze test vectors for the bootstrap
-prefix, version, message type, session ID, sequence/replay rules, maximum length, and the
-mapping of PAKE messages onto ESP-NOW packets. Until that spike is complete, this document
-defines the required semantics but intentionally does not invent byte offsets.
+The bootstrap frame, the PAKE mapping, the session rules and their vectors are frozen in
+`14-wire-format.md` § *V1 provisioning bootstrap — frozen* (D-096).
 
 After C joins, all traffic uses the normal project transport. Roster administration messages
 remain application-layer encrypted and authenticated for Electron-to-A so B can neither
-read newly assigned pair roots nor exercise the authority of its transport link. Exact admin
-challenge and AEAD encodings require committed vectors in `docs/14-wire-format.md` before
-implementation.
+read newly assigned pair roots nor exercise the authority of its transport link. The
+challenge and envelope encodings are frozen in `14-wire-format.md` § *V1 end-to-end
+envelopes — frozen*, and the join proof in § *V1 join proof — frozen* (D-097).
 
 ## Hardware and manufacturing requirements
 
@@ -393,7 +412,8 @@ V1 provisioning is not complete until automated or fixture-driven tests cover:
 ## Implementation references
 
 - ESP-NOW user guide: <https://github.com/espressif/esp-now/blob/master/User_Guide.md>
-- ESP-IDF unified provisioning, Security 2 (SRP6a + AES-GCM):
-  <https://docs.espressif.com/projects/esp-idf/en/v5.3.3/esp32s3/api-reference/provisioning/provisioning.html>
-- ESP-IDF Protocomm custom-transport support:
-  <https://docs.espressif.com/projects/esp-idf/en/v5.0.8/esp32s3/api-reference/provisioning/protocomm.html>
+- ESP-IDF v5.5.5 SRP6a: `components/protocomm/src/crypto/srp6a/esp_srp.c`, vendored at
+  `lib_firmware/third_party/esp_srp`.
+- IDF's reference SRP6a client, which the Console's client transcribes, with the salt used as
+  bytes: `tools/esp_prov/security/srp6a.py`.
+- RFC 5054 (SRP for TLS), Appendix A, for the group.

@@ -34,14 +34,10 @@ keys. Any provisioning trust profile therefore uses a separate, versioned bootst
 protocol. V1's private-fleet wireless flow is specified semantically in
 [`16-v1-wireless-provisioning.md`](16-v1-wireless-provisioning.md).
 
-The implementation spike must freeze this bootstrap envelope and committed test vectors
-before firmware work starts. At minimum, the envelope needs an immutable magic/version
-prefix, message type, random session ID, sequence/replay rule, bounded payload length, and
-an unambiguous mapping of PAKE messages onto ESP-NOW packets. PAKE-protected configuration
-data is opaque to B. Do not reuse `NetHeader` with zero/fake project addresses, and do not
-invent byte offsets until the `protocomm_security2` transport spike establishes the actual
-payload constraints. A later certificate/Noise enrollment profile gets its own bootstrap
-message types/versioning; it does not reinterpret V1 PAKE frames.
+V1's bootstrap is frozen in § *V1 provisioning bootstrap — frozen* below (D-096): its own
+frame, beginning `0xA8`, never `NetHeader` with zero or fake addresses. PAKE-protected
+configuration data is opaque to B. A later certificate or Noise enrollment profile gets its
+own bootstrap kinds or major. It does not reinterpret V1 PAKE frames.
 
 ## Frame anatomy
 
@@ -906,7 +902,7 @@ Partly yes, and the part that matters most is the part I was most likely to get 
 
 | Layer | Verdict |
 |---|---|
-| V1 provisioning authentication | Evaluate ESP-IDF `protocomm_security2` (SRP6a + AES-GCM) over a custom ESP-NOW transport; otherwise use a maintained PAKE. |
+| V1 provisioning authentication | SRP6a from ESP-IDF's `esp_srp.c` (RFC 5054 3072-bit group, SHA-512), vendored unmodified, inside the class-12 bootstrap frame. Protocomm and its AES-GCM session are not used (D-096). |
 | V1 runtime pairwise channel | Provision an independent random root secret per peer edge and derive purpose/direction-separated application keys plus any native ESP-NOW LMK. |
 | Conditional public/multi-owner join | Use a certificate-backed reviewed Noise handshake when that trust profile is triggered; do not burden V1 with it. |
 | Control messages | Keep nanopb. Already standard. |
@@ -1027,25 +1023,570 @@ pattern choice (`IK`, `XX`, or another reviewed pattern), certificate encoding, 
 and vectors are intentionally not frozen until the profile has a real owner-transfer or
 third-party enrollment requirement.
 
-### V1 administrator and per-device management envelopes
+### V1 provisioning bootstrap — frozen
 
-Two nested end-to-end channels can travel inside an ordinary B relay/transport message:
+A device without project keys speaks only this protocol, on the commissioning channel, in
+ESP-NOW frames of at most 250 bytes without native ESP-NOW encryption (D-096). Its bytes are
+frozen by vector class 12, `schema/testvectors/provisioning_bootstrap_v1.json`; the section
+takes effect for an endpoint once that endpoint passes the vectors.
 
-- Electron↔A roster envelopes derive AEAD keys from `project_admin_key` and bind a fresh
-  one-use A challenge, A boot identity, current/next project revisions, transaction ID, and
-  expiry.
-- Electron↔A runtime-control envelopes use a separate purpose-derived key from
-  `project_admin_key` and bind the Console identity, A boot nonce, project/state revision,
-  request ID, desired state, and deadline. This is the V1 path by which B relays a command
-  without gaining the ability to create one.
-- Electron↔C secret configuration/repair envelopes derive AEAD keys from that C's unique
-  `device_management_root` and bind project revision, target device ID, transaction ID,
-  expiry, and configuration hash.
+- **C** broadcasts `DISCOVERY`, and unicasts every response to the MAC the request came from,
+  taken from receive metadata.
+- **B** forwards frames unchanged, in both directions, between the Console's USB and the
+  candidate's MAC. B may read bytes 0–13 to route frames and to report candidates. It never
+  reassembles, alters, delays on purpose, or originates a bootstrap frame.
+- **The Console** is the PAKE client and the only requester. C is the server and the only
+  responder.
 
-B sees routing metadata and ciphertext only. In particular, A/C pair roots must never occur
-in B-readable payload. As with pair-root derivation, the exact KDF labels, nonce fields,
-canonical serialization, maximum plaintext size, and byte-exact vectors remain a normative
-gate before implementation.
+`NetHeader` is never used here, and a bootstrap frame cannot be taken for a project frame: its
+first byte is `0xA8`, never `0xA7`.
+
+#### Frame
+
+| Off | Size | Field | Rule |
+|---:|---:|---|---|
+| 0 | u8 | `magic` | `0xA8`. Frozen forever. Any other value: drop silently. |
+| 1 | u8 | `major` | `1`. Offset and meaning frozen forever, as for `NetHeader`. |
+| 2 | u8 | `minor` | `0`. A higher minor is accepted (§ *Versions* below). |
+| 3 | u8 | `kind` | Registry below |
+| 4 | 8 B | `session_id` | C's random window identity, raw bytes, never all zero |
+| 12 | u16 | `seq` | `0` for `DISCOVERY`. At least 1 for every request and response. |
+| 14 | u8 | `frag_index` | `0 … frag_total − 1` |
+| 15 | u8 | `frag_total` | `1 … 10` |
+| 16 | ≤ 234 B | fragment | Every fragment but a message's last carries exactly 234 bytes. The last carries 1–234. |
+
+A message is at most 10 × 234 = **2340 bytes**, and fragment *k* starts at byte 234 × *k* of
+its message. A sender refuses to send a longer one. Integers in the header are little-endian;
+the SRP values (A, B, salt, M1, M2) are big-endian octet strings.
+
+| `kind` | Name | Direction | Message bytes |
+|---:|---|---|---|
+| `0x01` | `DISCOVERY` | C → broadcast | § *DISCOVERY*, one fragment, `seq` 0 |
+| `0x10` | `PAKE_START` | Console → C | `suite (u8) ‖ A (384 B)` = 385 |
+| `0x11` | `PAKE_CHALLENGE` | C → Console | `salt (16 B) ‖ B (384 B)` = 400 |
+| `0x12` | `PAKE_PROOF` | Console → C | `M1 (64 B)` |
+| `0x13` | `PAKE_CONFIRM` | C → Console | `M2 (64 B)` |
+| `0x14` | `PAKE_REJECT` | C → Console | `reason (u8) ‖ attempts_left (u8)` |
+| `0x20` | `SEALED` | both | `ciphertext ‖ tag (16 B)` (§ *Key schedule and sealed records*) |
+
+C answers request *n* with response `seq` *n*.
+
+| `PAKE_REJECT` reason | Name | Meaning |
+|---:|---|---|
+| 1 | `WRONG_PROOF` | M1 did not verify. One attempt used. |
+| 2 | `LOCKED_OUT` | The third failed proof. The window is closed. |
+| 3 | `UNSUPPORTED_SUITE` | |
+| 4 | `BAD_STATE` | A proof with no attempt open, a sealed record before `PAKE_CONFIRM`, or a `PAKE_START` or `PAKE_PROOF` after it |
+| 5 | `BAD_PUBLIC_VALUE` | A is shorter than 384 bytes or not in `[1, N − 1]` |
+
+`attempts_left` is 3 minus the failed proofs so far. A reject is unauthenticated, so the
+Console treats it only as "this attempt failed".
+
+#### `DISCOVERY`
+
+| Off | Size | Field | Rule |
+|---:|---:|---|---|
+| 0 | u8 | `suite` | `0x01` = SRP6a-3072-SHA512 with the key schedule below |
+| 1 | u8 | `device_role` | `DeviceRole` from `control.proto`. `3` (Gauge) in V1. |
+| 2 | u8 | `window_seconds_left` | Whole seconds left in the window, 0–120, advisory, for the Console's countdown |
+| 3 | u8 | `hw_rev_len` | 0–24 |
+| 4 | u32 | `capabilities` | Self-declared and not trustworthy. Zero in V1. Bits are appended only. |
+| 8 | `hw_rev_len` B | `hw_rev` | Printable ASCII |
+
+- C sends it every 500 ms while its window is open and no PAKE has completed, and stops at
+  `PAKE_CONFIRM`.
+- It carries no code, verifier, key or stable device ID. Its fields are advisory: the
+  authoritative device report is `Hello` over the sealed session.
+- The visual identifier is the first two bytes of `session_id`, which C shows beside the code
+  and the Console beside the candidate, as four uppercase hexadecimal digits.
+
+#### SRP6a, matching ESP-IDF v5.5.5 `esp_srp.c` byte for byte
+
+| Symbol | Definition |
+|---|---|
+| N, g | RFC 5054 Appendix A, the 3072-bit group, g = 5 |
+| H | SHA-512 |
+| I | ASCII `OBDuck/pake/v1` (14 bytes). Fixed and never transmitted. |
+| P | The eight displayed digits as ASCII, no separator. C draws them from its CSPRNG: a u32, drawn again while it is at least 4,200,000,000, then reduced mod 10^8 and written with leading zeros. |
+| salt | 16 random bytes, always 16, always used as bytes and never as an integer |
+| x | `H(salt ‖ H(I ‖ ":" ‖ P))`, as a 512-bit big-endian integer |
+| v | `g^x mod N` |
+| k | `H(PAD(N) ‖ PAD(g))`. PAD left-pads with zeros to 384 bytes. |
+| a, A | Console. `a` is at least 256 random bits. `A = g^a mod N`, sent as exactly 384 bytes. |
+| b, B | C, inside `esp_srp.c`. `b` is 256 random bits. `B = (k·v + g^b) mod N`, sent left-padded to 384 bytes. |
+| u | `H(PAD(A) ‖ PAD(B))`. Abort if u = 0. |
+| S | C: `(A · v^u)^b mod N`. Console: `(B − k·g^x)^(a + u·x) mod N`. |
+| K | `H(S_min)`, 64 bytes. **`S_min` is S big-endian with no leading zero byte.** |
+| M1 | `H( (H(N) ⊕ H(PAD(g))) ‖ H(I) ‖ salt ‖ A ‖ B_min ‖ K )`. **A is its 384 bytes; `B_min` is B with no leading zero byte.** |
+| M2 | `H( A ‖ M1 ‖ K )` |
+
+- The quirks in bold are `esp_srp.c`'s and are normative here. Vector class 12 pins both,
+  with a 383-byte B and a short S, and ESP-IDF's published `wifiprov` salt and verifier anchor
+  x and v.
+- C computes the salt and verifier itself once per window and never calls
+  `esp_srp_gen_salt_verifier()` or `esp_srp_srv_pubkey()`: ESP-IDF v5.5.5 returns a 15-byte
+  salt from them about one time in 256 (D-096). It then uses `esp_srp_set_salt_verifier()`,
+  `esp_srp_srv_pubkey_from_salt_verifier()`, `esp_srp_get_session_key()` and
+  `esp_srp_exchange_proofs()`.
+- C refuses an A outside `[1, N − 1]` before `esp_srp.c` sees it. The Console aborts on a B
+  outside `[1, N − 1]`, and compares M2 in constant time.
+
+#### Session rules
+
+**Lockstep.** The Console has at most one outstanding request.
+
+- Its first `PAKE_START` in a session has `seq` 1. Every new request takes the next `seq`,
+  including a new `PAKE_START` after a reject. A retransmission repeats the identical frames.
+- C keeps the last answered `seq` *L* (0 before its first answer) and the exact frames of that
+  answer. A complete request with `seq` = *L* is answered by resending those frames, and
+  nothing else happens. `seq` = *L* + 1 is processed. Every other `seq`, `seq` 0 included, is
+  dropped.
+- A request C drops, ignores or rate-limits does not advance *L*. **A `SEALED` request that
+  fails authentication is dropped and does not advance *L*,** so an injected frame cannot
+  desynchronise the session.
+- The Console accepts response frames only for its outstanding `seq`.
+- `seq` never wraps. At `0xFFFF` the session ends.
+
+**Reassembly.** Each side reassembles one message at a time.
+
+- A fragment whose `seq`, `kind` or `frag_total` differs from the message in progress replaces
+  it. A repeated fragment overwrites its copy. Fragments may arrive in any order.
+- These frames are malformed and dropped: shorter than 16 or longer than 250 bytes,
+  `frag_total` 0 or above 10, `frag_index` ≥ `frag_total`, an empty fragment, a fragment before
+  the last of other than 234 bytes, or, at C, a `session_id` other than its current one or a
+  `major` other than 1.
+
+**What C does with a complete request,** in this order:
+
+1. After `PAKE_CONFIRM`, frames of the session are accepted only from the MAC that completed
+   the PAKE.
+2. `PAKE_START`: after `PAKE_CONFIRM`, `BAD_STATE`. Otherwise, if C has acted on two
+   `PAKE_START`s in the last 1000 ms, the request is dropped. Otherwise it discards the
+   previous attempt's b and B, and answers `UNSUPPORTED_SUITE` for a suite other than 1,
+   `BAD_PUBLIC_VALUE` for an unusable A, or `PAKE_CHALLENGE` from a fresh b.
+3. `PAKE_PROOF`: after `PAKE_CONFIRM`, or with no attempt open, `BAD_STATE`. Otherwise the
+   attempt ends: a valid M1 is answered `PAKE_CONFIRM`; an invalid one, or one shorter than 64
+   bytes, is a failed proof, answered `WRONG_PROOF`, or `LOCKED_OUT` at the third, after which
+   C drops every frame of the session and a new window waits the delay
+   `16-v1-wireless-provisioning.md` sets.
+4. `SEALED`: before `PAKE_CONFIRM`, `BAD_STATE`. Otherwise the record is opened (§ *Key
+   schedule and sealed records*) and its inner message handled (§ *Inner types*).
+5. Any other `kind` is ignored.
+
+Bytes after the known fields of a message are ignored.
+
+**C's timers, on its monotonic clock.** The window runs 120 s from the gesture to
+`PAKE_CONFIRM`; the transaction then has 300 s to `CommitProvision`. A frame that arrives at
+or after either limit is dropped. On expiry, and on cancel (a short press), C erases the code,
+verifier, SRP state, session keys and staging, and forgets `session_id`.
+
+**The Console's timers, recommended rather than wire-visible.** First retransmission at
+250 ms, doubling to 1 s, at most 8 sends; then an explicit failure, never a silent retry
+(invariant 13's spirit). At most three `PAKE_START`s per typed code, and never a silent retry
+of a code.
+
+#### Key schedule and sealed records
+
+```text
+TH    = SHA-256( ASCII("OBDuck/pake/transcript/v1") ‖ 0x00 ‖ session_id (8) ‖ suite (1) ‖
+                 salt (16) ‖ A (384) ‖ B (384, padded) ‖ M1 (64) ‖ M2 (64) )
+prk   = HKDF-Extract-SHA256(salt = TH, IKM = K (64))
+k_c2d = HKDF-Expand-SHA256(prk, ASCII("OBDuck/pake/console-to-device/v1") ‖ 0x00, 32)
+k_d2c = HKDF-Expand-SHA256(prk, ASCII("OBDuck/pake/device-to-console/v1") ‖ 0x00, 32)
+```
+
+A `SEALED` message is `ChaCha20-Poly1305(key, nonce, AAD, inner) ‖ tag`, then fragmented.
+
+- `key` is `k_c2d` from the Console and `k_d2c` from C.
+- `nonce[12] = dir (1) ‖ 0x00 0x00 ‖ seq (u32 LE) ‖ 0x00 × 5`. `dir` is `0x01` for
+  Console → C and `0x02` for C → Console: this document's nonce shape, with `src` replaced by
+  the direction and a zero epoch.
+- `AAD` is frame bytes 0–13 (`magic` to `seq`), which every fragment of the message shares.
+- `inner = inner_type (u8) ‖ inner_body`, at most 2340 − 16 = 2324 bytes.
+
+Each `(key, nonce)` protects one plaintext. C seals its answer to `seq` *n* once and resends
+those exact bytes; the Console never re-encrypts a request under a used `seq`. Both ends erase
+the keys at commit, abort, cancel or expiry. Neither key is stored.
+
+#### Inner types
+
+| `inner_type` | Direction | `inner_body` |
+|---:|---|---|
+| `0x00` | C → Console | `ERROR`: `u16 code`. `1` = unsupported inner type, `2` = an empty inner message. |
+| `0x01` | both | `PRODUCT_RECORD`: one `17-mvp-usb-protocol.md` decoded record without its CRC (`UsbHeader ‖ payload`). Requests carry the `REQUEST` flag, responses `RESPONSE`. |
+| `0x02` | both | `E2E_ENVELOPE`: one class-11 envelope (§ *V1 end-to-end envelopes*), for repair |
+
+Over this path C serves only `Hello`, `GetStatus`, `BeginProvision`, `WriteProvisionChunk`,
+`GetProvisionStatus`, `CommitProvision` and `AbortProvision`, and refuses every other type
+`UNSUPPORTED` under `17-mvp-usb-protocol.md`'s own rule. The transaction, staging and D-085
+rules are that document's, unchanged. Over the radio, `Hello` advertises a chunk limit of at
+most 1024 bytes, so a `WriteProvisionChunk` record seals into five fragments.
+
+#### Versions
+
+- C drops a frame whose `major` is not 1: it cannot answer in a format the sender understands.
+- The Console reads C's `major` and `minor` from `DISCOVERY` and refuses to start with an
+  unsupported major ("incompatible device firmware").
+- A higher `minor` is accepted. An unknown `kind` is ignored, an unknown `suite` draws
+  `UNSUPPORTED_SUITE`, and an unknown `inner_type` draws `ERROR 1`.
+- A later certificate or Noise enrollment profile takes new `kind` and `suite` values, or a
+  new major. It never reinterprets these.
+
+### V1 end-to-end envelopes — frozen
+
+One format carries every end-to-end message between the Console and a target that B relays
+(D-097): Console ↔ A roster and runtime messages (vector class 10,
+`schema/testvectors/admin_envelope_v1.json`) and Console ↔ C management messages (class 11,
+`schema/testvectors/management_envelope_v1.json`). The section takes effect for an endpoint
+once that endpoint passes its class.
+
+B sees routing metadata and ciphertext only. A/C pair roots must never occur in B-readable
+payload.
+
+#### Envelope
+
+| Off | Size | Field | Rule |
+|---:|---:|---|---|
+| 0 | u8 | `magic` | `0xAE`. Frozen forever. |
+| 1 | u8 | `major` | `1` |
+| 2 | u8 | `minor` | `0` |
+| 3 | u8 | `purpose` | `0x01` roster (class 10), `0x02` runtime (class 10), `0x03` management (class 11) |
+| 4 | u8 | `direction` | `0x01` Console → target, `0x02` target → Console |
+| 5 | u8 | `kind` | Per purpose, below |
+| 6 | u16 | `body_length` | Ciphertext length, 0–512 |
+| 8 | 16 B | `project_id` | |
+| 24 | 16 B | `target_id` | The stable ID of the target, A (class 10) or the C (class 11), in both directions. B routes by it. |
+| 40 | 12 B | `nonce` | 12 bytes from the sender's CSPRNG, fresh for every envelope |
+| 52 | `body_length` | ciphertext | ChaCha20-Poly1305 of the protobuf body |
+| 52 + n | 16 B | tag | AAD = bytes 0–51 |
+
+- An envelope is at most 580 bytes.
+- **Random nonces** are safe here: a key protects at most thousands of envelopes over a
+  project's life, far below the 2^32 bound for random 96-bit nonces, and they need no state on
+  a Console that keeps no continuity across restarts (D-064's reasoning). A sender whose random
+  source fails sends nothing.
+- Bodies are protobuf messages of package `obduck.admin`, defined by the tables below:
+  `schema/admin.proto` must match them field for field, and its `admin.options` bounds every
+  `bytes` field at the size its rule gives. An encoder writes fields in
+  ascending field-number order, once each, with default values omitted, and always writes a
+  set message field even when it is empty, which is what nanopb and ts-proto do. A receiver
+  decodes any valid encoding and never re-encodes to compare: the tag covers the exact bytes.
+- **Refusals before the envelope opens are a plain, unauthenticated `CommandResult`** with
+  request ID 0 and state revision 0. **Every answer after it opens is an envelope** of the
+  purpose's answer kind, sealed under its target → Console key.
+
+#### Keys
+
+```text
+admin_salt  = SHA-256( ASCII("OBDuck/project-admin/salt/v1") ‖ 0x00 ‖ project_id ‖ hub_id )
+admin_prk   = HKDF-Extract-SHA256(admin_salt, project_admin_key (32))
+roster_c2h  = HKDF-Expand(admin_prk, ASCII("OBDuck/project-admin/roster/console-to-hub/v1")  ‖ 0x00, 32)
+roster_h2c  = HKDF-Expand(admin_prk, ASCII("OBDuck/project-admin/roster/hub-to-console/v1")  ‖ 0x00, 32)
+runtime_c2h = HKDF-Expand(admin_prk, ASCII("OBDuck/project-admin/runtime/console-to-hub/v1") ‖ 0x00, 32)
+runtime_h2c = HKDF-Expand(admin_prk, ASCII("OBDuck/project-admin/runtime/hub-to-console/v1") ‖ 0x00, 32)
+
+mgmt_salt   = SHA-256( ASCII("OBDuck/device-management/salt/v1") ‖ 0x00 ‖ project_id ‖ device_id )
+mgmt_prk    = HKDF-Extract-SHA256(mgmt_salt, device_management_root (32))
+mgmt_c2d    = HKDF-Expand(mgmt_prk, ASCII("OBDuck/device-management/console-to-device/v1") ‖ 0x00, 32)
+mgmt_d2c    = HKDF-Expand(mgmt_prk, ASCII("OBDuck/device-management/device-to-console/v1") ‖ 0x00, 32)
+```
+
+D-044's rules apply: never slice one output, never skip Extract or use a zero salt, IDs are raw
+16 bytes, and a target uses the one key that `purpose` and `direction` name. A key of one
+purpose cannot open another's envelope, and an answer cannot be reflected as a request.
+
+#### What a target checks before the envelope opens
+
+In this order, each refused with a plain `CommandResult`:
+
+1. Shorter than 68 bytes, or `magic` not `0xAE`: `INVALID_ARGUMENT / MALFORMED_PAYLOAD`.
+2. `major` not 1: `UNSUPPORTED_MAJOR / NONE`.
+3. `body_length` above 512, or not the length that arrived: `INVALID_ARGUMENT / MALFORMED_PAYLOAD`.
+4. `project_id` or `target_id` not the target's: `INVALID_ARGUMENT / WRONG_TARGET`.
+5. `direction` not `0x01`: `INVALID_ARGUMENT / MALFORMED_PAYLOAD`.
+6. A `purpose` the target does not serve (A serves roster and runtime, C management), or a
+   `kind` that is not one of the purpose's requests: `UNSUPPORTED / UNKNOWN_MESSAGE_TYPE`.
+7. The tag does not verify under the purpose's Console → target key:
+   `PERMISSION_DENIED / ENVELOPE_AUTH_FAILED`. Nothing is consumed.
+
+A body that then does not decode is answered `INVALID_ARGUMENT / MALFORMED_PAYLOAD`, sealed,
+and consumes nothing.
+
+#### Challenges
+
+Roster and management requests bind a one-use challenge the target issued, and the target's
+`boot_nonce`. A target holds at most 4 outstanding challenges, in RAM only; a fifth evicts the
+oldest. Each lives 60 s on the target's uptime clock. A target issues at most 4 in any second
+and drops further challenge requests. Deadlines and expiries run on the target's monotonic
+uptime, within the boot its `boot_nonce` names: no clock is shared.
+
+#### Class 10, roster (`purpose 0x01`)
+
+| `kind` | Dir | Body |
+|---:|---|---|
+| `0x01` | C→A | `AdminChallengeRequest {}`, empty. Authenticated so that only the Console can make A issue challenges. |
+| `0x02` | A→C | `AdminChallenge` |
+| `0x03` | C→A | `RosterRequest` |
+| `0x04` | A→C | `RosterResult` |
+
+| Message | Field | # | Type | Rule |
+|---|---|---:|---|---|
+| `AdminChallenge`, `ManagementChallenge` | `challenge_id` | 1 | bytes | 16, random |
+| | `boot_nonce` | 2 | bytes | 16, the target's current one |
+| | `project_revision` | 3 | uint32 | The target's active revision |
+| | `uptime_us` | 4 | uint64 | The target's uptime when it issued the challenge |
+| | `expires_uptime_us` | 5 | uint64 | `uptime_us` + 60 s |
+| `RosterRequest` | `challenge_id` | 1 | bytes | 16 |
+| | `boot_nonce` | 2 | bytes | 16 |
+| | `current_revision` | 3 | uint32 | |
+| | `next_revision` | 4 | uint32 | |
+| | `transaction_id` | 5 | bytes | 16, random, nonzero |
+| | `expires_uptime_us` | 6 | uint64 | The pending record's expiry on A's uptime |
+| | `op`: `stage_member` | 10 | `StageMember` | oneof |
+| | `op`: `abort_transaction` | 11 | `AbortTransaction {}` | oneof |
+| `StageMember` | `device_id` | 1 | bytes | 16 |
+| | `factory_mac` | 2 | bytes | 6 |
+| | `role` | 3 | `obduck.ctl.DeviceRole` | `DEVICE_ROLE_GAUGE` |
+| | `pair_root` | 4 | bytes | 32, the A-to-C root |
+| | `logical_address` | 5 | uint32 | `0x20`–`0x3F` (D-084) |
+| | `configuration_sha256` | 6 | bytes | 32, the manifest SHA-256 of C's bundle |
+| `RosterResult` | `challenge_id` | 1 | bytes | The request's, echoed |
+| | `transaction_id` | 2 | bytes | |
+| | `status` | 3 | `obduck.ctl.StatusCode` | |
+| | `detail_code` | 4 | uint32 | |
+| | `project_revision` | 5 | uint32 | A's active revision |
+| | `pending_revision` | 6 | uint32 | The pending record's next revision, 0 when none |
+
+`StageMember` carries `RosterEntry`'s fields with their numbers (`provisioning.proto`), plus
+the configuration hash. Permissions follow the role, as in the bundle (D-068). Oneof numbers
+12 and 13 are reserved for `RemoveMember` and `RotateBroadcastKey`, which
+`16-v1-wireless-provisioning.md` § *Remove, replace, and repair* needs; they are specified with
+vectors before they are implemented.
+
+**After the envelope opens, A checks a `RosterRequest` in this order:**
+
+1. `challenge_id` is outstanding: otherwise `WRONG_STATE / CHALLENGE_UNKNOWN`. **From here the
+   challenge is consumed, whatever the outcome.**
+2. `boot_nonce` is A's current one: `WRONG_STATE / NONE`.
+3. A's uptime is at most the challenge's expiry: `WRONG_STATE / CHALLENGE_EXPIRED`.
+4. `current_revision` equals A's active revision: `WRONG_STATE / REVISION_CONFLICT`.
+   Conflicting revisions fail visibly. `next_revision` is above it: `WRONG_STATE /
+   ROLLBACK_REVISION`.
+5. `expires_uptime_us` is in the future, `INVALID_ARGUMENT / DEADLINE_EXPIRED`, and at most
+   600 s ahead, `INVALID_ARGUMENT / DEADLINE_TOO_FAR`.
+6. `transaction_id` is 16 nonzero bytes and an op is set: `INVALID_ARGUMENT /
+   MALFORMED_PAYLOAD`.
+7. `AbortTransaction` deletes the pending record if it has this `transaction_id`, and is
+   answered OK either way.
+8. A pending record with the same `transaction_id` and the same content (current and next
+   revisions and op) is answered OK, with only its expiry refreshed; with other content,
+   `INVALID_ARGUMENT / TRANSACTION_CONFLICT`. A pending record of another transaction is
+   aborted and replaced without asking (D-088).
+9. `StageMember`'s content: a nonzero 16-byte ID that is not A's, a unicast nonzero MAC,
+   `DEVICE_ROLE_GAUGE`, a nonzero root, an address from `0x20` to `0x3F` and a 32-byte hash,
+   else `INVALID_ARGUMENT / BUNDLE_CONTENT_INVALID`. An ID, MAC or address an active member
+   already holds: `INVALID_ARGUMENT / MEMBER_CONFLICT`.
+10. A persists the pending record atomically and answers OK.
+
+**A pending record holds only within the boot that staged it,** and A deletes it at boot:
+A's expiry could not be evaluated after a reboot without a trusted clock. The Console
+re-stages it under the same transaction with a fresh challenge. Promotion follows the join
+proof (§ *V1 join proof*).
+
+#### Class 10, runtime (`purpose 0x02`)
+
+| `kind` | Dir | Body |
+|---:|---|---|
+| `0x01` | C→A | `RuntimeCommand` |
+| `0x02` | A→C | `RuntimeResult` |
+
+| Message | Field | # | Type | Rule |
+|---|---|---:|---|---|
+| `RuntimeCommand` | `deadline_uptime_us` | 1 | uint64 | On A's uptime. 0 for `GetStatus` and `GetLogStatus`. |
+| | `expected_state_revision` | 2 | uint32 | A's `state_revision` the command was composed against |
+| | `request` | 3 | `obduck.ctl.CommandRequest` | The existing message, unchanged |
+| `RuntimeResult` | `result` | 1 | `obduck.ctl.CommandResult` | |
+| | `status` | 2 | `obduck.ctl.StatusReport` | For `GetStatus` only |
+
+The command binds the Console identity (`request.sender_id`), the boot (`request.boot_nonce`),
+the project revision, the state revision, the request ID, the desired state and the deadline.
+
+**After the envelope opens, A checks a `RuntimeCommand` in this order:**
+
+1. `sender_id` is 16 bytes and not zero: `PERMISSION_DENIED / INVALID_IDENTIFIER`. It is not
+   compared with the relaying peer; this is the envelope's own rule that D-077 rule 12 leaves
+   to it. The key authenticates the Console, and the ID scopes the result cache.
+2. A command is set: `UNSUPPORTED / UNKNOWN_MESSAGE_TYPE`. The request ID is not zero:
+   `INVALID_ARGUMENT / MALFORMED_PAYLOAD`. `boot_nonce` is 16 bytes: `INVALID_ARGUMENT /
+   INVALID_IDENTIFIER`.
+3. `boot_nonce` is A's current one, or zero for `GetStatus` only: `WRONG_STATE / NONE`
+   (D-045). After a reboot, an old envelope's deadline could look current on the new uptime
+   clock; this check comes first and refuses it.
+4. `GetStatus` is answered now, with the `StatusReport`; it is neither deadline-checked nor
+   recorded.
+5. A's uptime is at most `deadline_uptime_us`, `WRONG_STATE / DEADLINE_EXPIRED`, and the
+   deadline is at most 30 s ahead, `INVALID_ARGUMENT / DEADLINE_TOO_FAR`.
+6. `CommandTarget`'s result cache, keyed by `(sender_id, boot_nonce, request_id)`: a replay
+   is answered with the recorded result (D-064, D-082).
+7. `expected_state_revision` equals A's `state_revision`: `WRONG_STATE /
+   STATE_REVISION_MISMATCH`.
+8. The project revision, then execution, both `CommandTarget`'s existing steps. A records an
+   executed command's result and seals it.
+
+A refusal reports state revision 0 (D-083) and is not recorded.
+
+**Why the state revision is a precondition.** Suppose the Console sends `SetStreaming{false}`,
+then `SetStreaming{true}`, inside one deadline. If B replays the first after its cache entry
+is evicted, the stream would stop again, an effect the Console did not command at that time.
+The second command moved the revision, so the replay is refused. A lost answer is still
+recovered: the retry hits the cache or draws `STATE_REVISION_MISMATCH`, and the Console reads
+status and sees its desired state, as D-064 intends.
+
+The Console takes A's uptime and state revision from a sealed `GetStatus` and then from each
+result, sets a deadline of at most 10 s, and never reports a timeout before its deadline has
+passed, so no command it reported as failed can still run. `SetCanMode` and
+`SetDiagnosticPoller` have no field in `CommandRequest` and so no radio path (D-047). Over
+direct USB, `ExecuteCommand` is unchanged.
+
+#### Class 11, management (`purpose 0x03`)
+
+| `kind` | Dir | Body |
+|---:|---|---|
+| `0x01` | C→device | `ManagementChallengeRequest {}`, empty |
+| `0x02` | device→C | `ManagementChallenge`, the fields of `AdminChallenge`, with C's own `boot_nonce` and uptime |
+| `0x03` | C→device | `ManagementRequest` |
+| `0x04` | device→C | `ManagementResult` |
+
+| Message | Field | # | Type | Rule |
+|---|---|---:|---|---|
+| `ManagementRequest` | `challenge_id` | 1 | bytes | 16 |
+| | `boot_nonce` | 2 | bytes | 16 |
+| | `current_revision` | 3 | uint32 | |
+| | `next_revision` | 4 | uint32 | |
+| | `transaction_id` | 5 | bytes | 16, random, nonzero |
+| | `base_configuration_sha256` | 6 | bytes | 32, the manifest SHA-256 of the configuration it patches |
+| | `op`: `install_manager_peer` | 10 | `InstallManagerPeer` | oneof |
+| `InstallManagerPeer` | `hub_device_id` | 1 | bytes | 16 |
+| | `hub_mac` | 2 | bytes | 6 |
+| | `hub_logical_address` | 3 | uint32 | `0x01` |
+| | `a_to_c_pair_root` | 4 | bytes | 32 |
+| `ManagementResult` | `challenge_id` | 1 | bytes | Echoed |
+| | `transaction_id` | 2 | bytes | |
+| | `status` | 3 | `obduck.ctl.StatusCode` | |
+| | `detail_code` | 4 | uint32 | |
+| | `project_revision` | 5 | uint32 | C's active revision |
+
+**After the envelope opens, C checks a `ManagementRequest` in this order:**
+
+1. to 3. The challenge, consumed from here, its boot nonce and its expiry, as A checks them.
+4. The same `transaction_id` C last applied, with `next_revision` its active revision: `OK /
+   ALREADY_APPLIED`.
+5. `current_revision` equals C's active revision, `WRONG_STATE / REVISION_CONFLICT`, and
+   `next_revision` is above it, `WRONG_STATE / ROLLBACK_REVISION`.
+6. C holds a partial configuration (no manager peer) whose manifest SHA-256 is
+   `base_configuration_sha256`: `WRONG_STATE / BASE_CONFIGURATION_MISMATCH`.
+7. `transaction_id` and the op are set, as for A; then the peer's content: a nonzero 16-byte
+   ID that is not C's, a unicast nonzero MAC, address `0x01` and a nonzero root, else
+   `INVALID_ARGUMENT / BUNDLE_CONTENT_INVALID`.
+8. C writes the manager peer into its inactive slot, verifies it, activates it atomically at
+   `next_revision`, answers OK, then joins.
+
+A Gauge generates a 16-byte `boot_nonce` at each boot and uses it as a management-command
+target only. It changes nothing on any other plane.
+
+#### Carriage and sizes
+
+- **Radio.** `CtlEnvelope{ msg_type = 9 E2E_ENVELOPE, critical = true, body = envelope }`
+  over the relaying peer's pairwise `ctl` stream. The answer is the same type carrying the
+  sealed answer, or a `CommandResult` (type 4) for a refusal before the envelope opens. A
+  receiver that does not know type 9 closes the stream `UNSUPPORTED_CRITICAL`, as an MVP Hub
+  does. A accepts type 9 from any roster peer, at most 4 a second per peer: authority is the
+  key, never the peer's role (invariant 6).
+- **USB, Console ↔ B.** The Bridge courier surface carries the envelope bytes and
+  `target_id` unchanged.
+- **Inside class 12.** `inner_type 0x02`.
+
+| Envelope | Body ≤ | Envelope ≤ | 211-byte `ctl` fragments |
+|---|---:|---:|---:|
+| `AdminChallengeRequest`, `ManagementChallengeRequest` | 0 | 68 | 1 |
+| `AdminChallenge`, `ManagementChallenge` | 56 | 124 | 1 |
+| `RosterRequest` with `StageMember` | 185 | 253 | 2 |
+| `RosterResult`, `ManagementResult` | 60 | 128 | 1 |
+| `RuntimeCommand` (`StartLog` with a 32-character label) | 110 | 178 | 1 |
+| `RuntimeResult` with `StatusReport` | 300 | 368 | 2 |
+| `ManagementRequest` with `InstallManagerPeer` | 170 | 238 | 2 |
+| Bound | 512 | 580 | 3 |
+
+`CtlEnvelope.body`'s 1034-byte bound covers the 580-byte maximum.
+
+**Detail codes.** These envelopes and the join proof use twelve new detail names, appended to
+the detail registry of `17-mvp-usb-protocol.md`, which gives their numbers:
+`ENVELOPE_AUTH_FAILED`, `CHALLENGE_UNKNOWN`, `CHALLENGE_EXPIRED`, `DEADLINE_EXPIRED`,
+`DEADLINE_TOO_FAR`, `STATE_REVISION_MISMATCH`, `REVISION_CONFLICT`, `TRANSACTION_CONFLICT`,
+`MEMBER_CONFLICT`, `BASE_CONFIGURATION_MISMATCH`, `ALREADY_APPLIED`, and `JOIN_PROOF_INVALID`.
+The vectors name them; none of their byte-exact bodies carries a nonzero detail code.
+
+### V1 join proof — frozen
+
+After C activates a configuration that names A (class 12's commit, or class 11's
+`InstallManagerPeer`), it proves to A, and to B, that it holds the edge's new root, and A
+answers with the broadcast key (D-097). The bodies are frozen by vector class 16,
+`schema/testvectors/join_proof_v1.json`.
+
+A JOIN body is the whole `CtlEnvelope.body` of `msg_type = 10 JOIN`, critical, on the pairwise
+`ctl` session between C and the verifier, which encrypts and authenticates it under that
+edge's `ctl` keys. A installs a pending member as a pairwise peer when it stages it, and grants
+it nothing but `GetStatus` and JOIN until it is promoted. C learns the verifier's
+`boot_nonce` from a zero-nonce `GetStatus` on the same session. B generates a `boot_nonce` at
+each boot for this purpose and reports it the same way.
+
+| Off | Size | Field | Rule |
+|---:|---:|---|---|
+| 0 | u8 | `kind` | `0x01` `JOIN_PROOF` (C → A or B), `0x02` `JOIN_ACCEPTED` (A → C), `0x03` `PEER_CONFIRMED` (B → C) |
+| 1 | u8 | `version` | `1` |
+| 2 | u16 | reserved | Zero on transmit, covered by the tag |
+| 4 | 16 B | `project_id` | |
+| 20 | 16 B | `prover_id` | C's stable ID |
+| 36 | 16 B | `verifier_id` | A's or B's stable ID |
+| 52 | 16 B | `transaction_id` | The transaction that staged C |
+| 68 | u32 | `project_revision` | The revision C activated |
+| 72 | 16 B | `verifier_boot_nonce` | The verifier's current boot nonce |
+| 88 | u32 | `active_revision` | `JOIN_ACCEPTED` only: A's active revision after promotion |
+| 92 | 32 B | `dictionary_sha256` | `JOIN_ACCEPTED` only: A's dictionary hash |
+| 124 | 32 B | `broadcast_key` | `JOIN_ACCEPTED` only |
+| end − 32 | 32 B | `tag` | `HMAC-SHA256(key, ASCII("OBDuck/join/v1") ‖ 0x00 ‖ every byte before the tag)` |
+
+`JOIN_PROOF` and `PEER_CONFIRMED` are 120 bytes, `JOIN_ACCEPTED` 188, each one `ctl`
+fragment. The key is the frozen `join_proof(sender, receiver)` of the edge's pair root
+(§ *MVP/V1 private-fleet pairwise key separation*): `join_proof(C, A)` for C's proof to A,
+`join_proof(A, C)` for A's answer, and likewise with B on the B-to-C root.
+
+**A verifier checks a JOIN body in this order,** each refusal a `CommandResult` (type 4):
+
+1. The authenticated peer is a pending or active member: `PERMISSION_DENIED /
+   INVALID_IDENTIFIER`.
+2. `kind` is `JOIN_PROOF`, `INVALID_ARGUMENT / MALFORMED_PAYLOAD`; `version` is 1,
+   `UNSUPPORTED_MAJOR / NONE`; the body is 120 bytes, `INVALID_ARGUMENT / MALFORMED_PAYLOAD`.
+3. `prover_id` is the authenticated peer's device ID: `PERMISSION_DENIED / INVALID_IDENTIFIER`.
+4. `project_id` and `verifier_id` are the verifier's: `INVALID_ARGUMENT / WRONG_TARGET`.
+5. The tag verifies under `join_proof(C, verifier)`: `PERMISSION_DENIED / JOIN_PROOF_INVALID`.
+6. `verifier_boot_nonce` is the current one: `WRONG_STATE / NONE`.
+7. `transaction_id` and `project_revision` are the member's: `WRONG_STATE /
+   TRANSACTION_MISMATCH`.
+8. A pending member is promoted atomically, and A makes `project_revision` its active
+   revision. An active member is not changed. Either way the answer is `JOIN_ACCEPTED` (A) or
+   `PEER_CONFIRMED` (B), which echoes bytes 4–87.
+
+A proof repeated after a lost answer is answered again, byte for byte. A pending member does
+not survive A's reboot (§ *Class 10, roster*); an active one does, and proves again under the
+new boot nonce.
+
+**C accepts `JOIN_ACCEPTED`** only when its tag verifies under `join_proof(A, C)`, it is 188
+bytes, bytes 4–87 equal its proof's, and `active_revision` is at least its own revision
+(D-084). It then stores `broadcast_key`, and only then, if `dictionary_sha256` is its own;
+otherwise it keeps no key and shows that it needs provisioning, as for a `ProjectBeacon` of
+another dictionary. Any other answer is ignored, and C keeps proving from `LINK_REPAIR`.
+`PEER_CONFIRMED` is accepted on the same rules under `join_proof(B, C)`, without the key fields.
 
 The group-keyed `rt` broadcast is separate from pairwise control. Its insider limitation is
 documented rather than papered over; see [`05-security.md`](05-security.md).
@@ -1079,13 +1620,21 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
    target reboot; a retry within a boot answered from the result cache; the cache cleared
    across boot identities; and a cache miss that re-executes with no state change (D-064).
    [`../schema/testvectors/command_authority_v1.json`](../schema/testvectors/command_authority_v1.json).
-10. **Administrator/control envelopes** — an A challenge plus roster mutation, and a Console
-   runtime command plus target boot nonce → exact ciphertext/tag and accept/reject results for
-   replay, wrong authority, wrong boot, wrong revision, expiry/deadline, and mutation.
-11. **Device-management envelope** — fixed C management root and manager-peer patch → exact
-   ciphertext/tag plus wrong-device, wrong-project, stale-revision, and replay failures.
-12. **Provisioning bootstrap** — byte-exact discovery and PAKE fragment envelopes, boundary
-    lengths, reordering/duplicate behavior, timeout, and unsupported major version.
+10. **Administrator and runtime envelopes** — the KDF; the six envelope kinds byte for byte;
+    roster and runtime scenarios covering replay, wrong authority, wrong boot, wrong revision,
+    challenge expiry and deadline, tampered bytes, transaction conflicts, bounded challenges,
+    and the state-revision precondition (D-097).
+    [`../schema/testvectors/admin_envelope_v1.json`](../schema/testvectors/admin_envelope_v1.json).
+11. **Device-management envelope** — the KDF; the four kinds byte for byte; `InstallManagerPeer`
+    with wrong-device, wrong-project, wrong-key, stale-revision, base-mismatch, replay and
+    already-applied cases (D-097).
+    [`../schema/testvectors/management_envelope_v1.json`](../schema/testvectors/management_envelope_v1.json).
+12. **Provisioning bootstrap** — SRP6a known answers through `esp_srp.c`'s encodings,
+    including a leading-zero salt, a 383-byte B and a short S, anchored on ESP-IDF's published
+    verifier; the key schedule; every frame and sealed record byte for byte; boundary lengths,
+    reassembly and malformed frames; device scenarios for the lockstep rule, attempts and
+    lockout, rate limit, timeouts, versions and public values; the Console's refusals (D-096).
+    [`../schema/testvectors/provisioning_bootstrap_v1.json`](../schema/testvectors/provisioning_bootstrap_v1.json).
 13. **CTL fragment framing** — byte-exact fragment headers for every valid flag combination,
     the ACK, NACK and close records, reserved flag bits ignored, and the refusals: invalid
     combinations, zero or overrun `frag_total`/`frag_index`, a zero `stream_id`, short or
@@ -1099,6 +1648,11 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     verdicts at both stages, against a fixture dictionary the file carries (D-094). Written by
     `tools/vectors/gen_display_vectors.py`.
     [`../schema/testvectors/display_bundle_v1.json`](../schema/testvectors/display_bundle_v1.json).
+15. **Reserved** — for the Hub's own run log, deferred until the Hub has log storage (D-095).
+16. **Join proof** — the join-proof keys of both edges; `JOIN_PROOF`, `JOIN_ACCEPTED` and
+    `PEER_CONFIRMED` byte for byte; A's promotion and B's confirmation with every refusal,
+    the idempotent repeat and a reboot; and C's verdict on each answer (D-097).
+    [`../schema/testvectors/join_proof_v1.json`](../schema/testvectors/join_proof_v1.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP
 radio classes 1–8 and 13, the endpoints are Hub/Gauge firmware: run the host-built firmware
@@ -1106,6 +1660,9 @@ tests and the two-board bench; do not add an otherwise unused Console radio impl
 class 9 and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass
 because they are the actual command/USB endpoints. Class 14 is run by the Gauge firmware's
 decoder and validator and by the Console's encoder and validator, the bundle's two endpoints.
-V1 similarly requires TypeScript for the
-Console-originated envelope classes 10–12. This endpoint rule catches interpretation drift
-without creating test-only production protocol stacks.
+V1 classes 10–12 run in Console TypeScript and in the firmware that terminates them: the Hub for
+class 10, the Gauge for classes 11 and 12. Class 16 runs in Hub, Gauge and Bridge firmware; the
+Console is not its endpoint. Each endpoint runs the cases for its role, and the Bridge relays
+classes 10–12 and implements none of them. The generated corpora are written by the scripts in
+`tools/vectors/`, whose `--check` mode `make schema-test` runs. This endpoint rule catches
+interpretation drift without creating test-only production protocol stacks.
