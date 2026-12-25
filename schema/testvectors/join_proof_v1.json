@@ -1,0 +1,639 @@
+{
+  "spec": "OBDuck wire-format class 16: V1 join proof v1",
+  "wire_format_class": 16,
+  "source": "docs/14-wire-format.md § V1 join proof — frozen; docs/16-v1-wireless-provisioning.md § 5; D-044, D-097",
+  "generated_by": "tools/vectors/gen_join_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key with cryptography and every tag with hmac)",
+  "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
+  "how_to_run": {
+    "keys": "Join-proof keys from the frozen pair-root KDF (class 7): join_proof(prover, verifier) of the edge's root.",
+    "bodies": "The JOIN body is the whole CtlEnvelope.body of message type 10, JOIN, critical, on the pairwise ctl session between C and the verifier. tag = HMAC-SHA256(key, ASCII(\"OBDuck/join/v1\") || 0x00 || unsigned).",
+    "scenarios": "Hub and Bridge firmware run the verifier from `initial`: each proof step delivers body_hex as if from the authenticated pairwise peer named, and the verifier answers with exactly body_hex of the expected JOIN_ACCEPTED or PEER_CONFIRMED, or with a CommandResult (CtlMessageType 4) of the status and detail named (numbers from docs/17's registries). state_after is compared after each step.",
+    "prover": "Gauge firmware: having sent proof_sent, C gives each answer the verdict shown: accept, ignore (and keep proving), or out_of_sync."
+  },
+  "constants": {
+    "kinds": {
+      "JOIN_PROOF": 1,
+      "JOIN_ACCEPTED": 2,
+      "PEER_CONFIRMED": 3
+    },
+    "version": 1,
+    "lengths": {
+      "JOIN_PROOF": 120,
+      "JOIN_ACCEPTED": 188,
+      "PEER_CONFIRMED": 120
+    },
+    "tag_bytes": 32,
+    "tag_label_ascii": "OBDuck/join/v1"
+  },
+  "fixture": {
+    "project_id_hex": "00112233445566778899aabbccddeeff",
+    "hub_id_hex": "102132435465768798a9babcbddcedfe",
+    "gauge_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+    "bridge_id_hex": "5061728394a5b6c7d8e9fa0b1c2d3e4f",
+    "a_to_c_root_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "b_to_c_root_hex": "8d8950d07073e9c0e82b47e3e0b4e27819506fce0eaac19e448b93b69b65e863",
+    "transaction_id_hex": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+    "join_revision": 8,
+    "hub_boot_nonce_hex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+    "bridge_boot_nonce_hex": "a1cb577aa258486f87abfd9824ed320c",
+    "broadcast_key_hex": "93da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67",
+    "dictionary_sha256_hex": "4e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b0"
+  },
+  "keys": {
+    "join_c_to_a_hex": "5a332f41d5d970a86f3df278444c6f19391ddedec82a6ae801e52f724f468b55",
+    "join_a_to_c_hex": "6c61e1e24d7f9611ef1833a40d8d7234ca2293dda4c604b9460c82a386127c10",
+    "join_c_to_b_hex": "c72b65c39fae317e210f47554e9d15e29805bff1bd255319f1edda9a412eaa62",
+    "join_b_to_c_hex": "2dcb6d9f36a8433eada9d2ff8c70359fefc8340da8df0163d212d0e79cb7aa20"
+  },
+  "bodies": [
+    {
+      "name": "join_proof_to_a",
+      "key": "join_c_to_a",
+      "length": 120,
+      "unsigned_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "tag_hex": "35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+      "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023"
+    },
+    {
+      "name": "join_accepted",
+      "key": "join_a_to_c",
+      "length": 188,
+      "unsigned_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67",
+      "tag_hex": "ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15",
+      "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15"
+    },
+    {
+      "name": "join_proof_to_b",
+      "key": "join_c_to_b",
+      "length": 120,
+      "unsigned_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c",
+      "tag_hex": "5092b995535e101300e9a19232b78b08157b4d2b049add172f21853795f6f208",
+      "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c5092b995535e101300e9a19232b78b08157b4d2b049add172f21853795f6f208"
+    },
+    {
+      "name": "peer_confirmed",
+      "key": "join_b_to_c",
+      "length": 120,
+      "unsigned_hex": "0301000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c",
+      "tag_hex": "3d1473ca841a9b368d4b9619a2bfd4d130f48ca3649ebf3cd9a21ad4a085430f",
+      "body_hex": "0301000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c3d1473ca841a9b368d4b9619a2bfd4d130f48ca3649ebf3cd9a21ad4a085430f"
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "a_promotes_on_a_valid_proof",
+      "description": "Every refusal before the valid proof leaves the member pending. The valid proof promotes it, makes revision 8 active, and is answered JOIN_ACCEPTED with the broadcast key. The same proof again gets the same answer, byte for byte, and changes nothing. After A reboots, the old boot nonce is refused, and a proof naming the new one is answered again.",
+      "verifier": "hub",
+      "verifier_id_hex": "102132435465768798a9babcbddcedfe",
+      "steps": [
+        {
+          "op": "proof",
+          "step": "prover_is_not_the_authenticated_peer",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff3041526374859607b8c9daebfc0d1e2f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebfdc22816391f168e8eb9aaff29566be6e0073dc0005edfb4838fcd7802fed34bd",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          },
+          "note": "prover_id must be the device the pairwise ctl session authenticated."
+        },
+        {
+          "op": "proof",
+          "step": "wrong_kind",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c",
+          "expect": {
+            "answer": "command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          },
+          "note": "A verifier accepts only JOIN_PROOF."
+        },
+        {
+          "op": "proof",
+          "step": "version_2",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0102000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+          "expect": {
+            "answer": "command_result",
+            "status": "UNSUPPORTED_MAJOR",
+            "detail": "NONE",
+            "result": {
+              "request_id": 0,
+              "status": 10,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "one_byte_short",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f0",
+          "expect": {
+            "answer": "command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "one_byte_long",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f02300",
+          "expect": {
+            "answer": "command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "MALFORMED_PAYLOAD",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "another_project",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "01010000ffeeddccbbaa998877665544332211002031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebfb50f15858bd803f9588e5fa28a4181b14a5a2017d09b7e33784ea1e682e19ec2",
+          "expect": {
+            "answer": "command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "WRONG_TARGET",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "another_verifier",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebfd6f93b65bc6e9570cc60fefaba8f2192af1abb3a6037593f1192399bce12e23a",
+          "expect": {
+            "answer": "command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "WRONG_TARGET",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "tampered_transaction_byte",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d9d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "JOIN_PROOF_INVALID",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "tampered_tag",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f0a3",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "JOIN_PROOF_INVALID",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "reflected_key",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf02b442fd7c8e49560f797493e7f011d1bc484bdeecd204a8bc81345a44612417",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "JOIN_PROOF_INVALID",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          },
+          "note": "Tagged with the A-to-C direction's key: refused."
+        },
+        {
+          "op": "proof",
+          "step": "ctl_key_instead_of_join_key",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf296c897a1ea7c86c2200597695c93200c43062f37ff3712631ffe910c19bd3b5",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "JOIN_PROOF_INVALID",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "another_boot_nonce",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000e0e1e2e3e4e5e6e7e8e9eaebecedeeef60c87b33a141dcc473f869d9cdb807f4837e64585a87a92ea330b022da9606ad",
+          "expect": {
+            "answer": "command_result",
+            "status": "WRONG_STATE",
+            "detail": "NONE",
+            "result": {
+              "request_id": 0,
+              "status": 3,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "another_transaction",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfee0e1e2e3e4e5e6e7e8e9eaebecedeeef08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf840c190bd7225be381d0b351fecf86d9ae05ffbe7999f3890dbb5bf859e4aa1c",
+          "expect": {
+            "answer": "command_result",
+            "status": "WRONG_STATE",
+            "detail": "TRANSACTION_MISMATCH",
+            "result": {
+              "request_id": 0,
+              "status": 3,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "another_revision",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf09000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35f5b990b54b814716d125c8ba6e7f9b9efc23ed29e6b051ea8272051fe3d20d",
+          "expect": {
+            "answer": "command_result",
+            "status": "WRONG_STATE",
+            "detail": "TRANSACTION_MISMATCH",
+            "result": {
+              "request_id": 0,
+              "status": 3,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "valid_proof",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+          "expect": {
+            "answer": "JOIN_ACCEPTED",
+            "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15"
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": 8
+          }
+        },
+        {
+          "op": "proof",
+          "step": "valid_proof_again",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+          "expect": {
+            "answer": "JOIN_ACCEPTED",
+            "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15"
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": 8
+          },
+          "note": "A lost JOIN_ACCEPTED is recovered by proving again."
+        },
+        {
+          "op": "reboot",
+          "boot_nonce_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": 8
+          }
+        },
+        {
+          "op": "proof",
+          "step": "old_boot_nonce_after_reboot",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+          "expect": {
+            "answer": "command_result",
+            "status": "WRONG_STATE",
+            "detail": "NONE",
+            "result": {
+              "request_id": 0,
+              "status": 3,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": 8
+          }
+        },
+        {
+          "op": "proof",
+          "step": "new_boot_nonce_after_reboot",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000e0e1e2e3e4e5e6e7e8e9eaebecedeeef60c87b33a141dcc473f869d9cdb807f4837e64585a87a92ea330b022da9606ad",
+          "expect": {
+            "answer": "JOIN_ACCEPTED",
+            "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000e0e1e2e3e4e5e6e7e8e9eaebecedeeef080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a6786a521bbdf1b30b6bf5610cbc4090329816ac35e6fabd8ba6414f499059f7fdb"
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": 8
+          },
+          "note": "The member is active and persists across the reboot."
+        }
+      ],
+      "initial": {
+        "active_revision": 7,
+        "boot_nonce_hex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "pending": {
+          "device_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "transaction_id_hex": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "next_revision": 8,
+          "pair_root_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+        }
+      }
+    },
+    {
+      "name": "a_pending_record_does_not_survive_a_reboot",
+      "description": "A pending roster record holds only within the boot that staged it (D-097). After A reboots, C's proof finds no member: the session that would carry it cannot exist, and a runner that delivers it anyway gets INVALID_IDENTIFIER.",
+      "verifier": "hub",
+      "verifier_id_hex": "102132435465768798a9babcbddcedfe",
+      "steps": [
+        {
+          "op": "reboot",
+          "boot_nonce_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef",
+          "state_after": {
+            "pending": null,
+            "active_member": null,
+            "active_revision": 7
+          }
+        },
+        {
+          "op": "proof",
+          "step": "proof_after_reboot",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000e0e1e2e3e4e5e6e7e8e9eaebecedeeef60c87b33a141dcc473f869d9cdb807f4837e64585a87a92ea330b022da9606ad",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "INVALID_IDENTIFIER",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": null,
+            "active_revision": 7
+          }
+        }
+      ],
+      "initial": {
+        "active_revision": 7,
+        "boot_nonce_hex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+        "pending": {
+          "device_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "transaction_id_hex": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "next_revision": 8,
+          "pair_root_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+        }
+      }
+    },
+    {
+      "name": "b_confirms_its_peer",
+      "description": "B promotes its pending B-to-C peer on a proof under the B-to-C root, and answers PEER_CONFIRMED. A proof keyed from the A-to-C root is refused: each edge has its own root.",
+      "verifier": "bridge",
+      "verifier_id_hex": "5061728394a5b6c7d8e9fa0b1c2d3e4f",
+      "steps": [
+        {
+          "op": "proof",
+          "step": "keyed_from_the_a_to_c_root",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320cc2b6707f0408a648a90b9cd7f9208ddcb28a1feaf29f0bc5b213d6ef9bd4056f",
+          "expect": {
+            "answer": "command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "JOIN_PROOF_INVALID",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "pending": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_member": null,
+            "active_revision": null
+          }
+        },
+        {
+          "op": "proof",
+          "step": "valid_proof",
+          "authenticated_peer_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "body_hex": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c5092b995535e101300e9a19232b78b08157b4d2b049add172f21853795f6f208",
+          "expect": {
+            "answer": "PEER_CONFIRMED",
+            "body_hex": "0301000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c3d1473ca841a9b368d4b9619a2bfd4d130f48ca3649ebf3cd9a21ad4a085430f"
+          },
+          "state_after": {
+            "pending": null,
+            "active_member": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+            "active_revision": null
+          }
+        }
+      ],
+      "initial": {
+        "boot_nonce_hex": "a1cb577aa258486f87abfd9824ed320c",
+        "pending": {
+          "device_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+          "transaction_id_hex": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "next_revision": 8,
+          "pair_root_hex": "8d8950d07073e9c0e82b47e3e0b4e27819506fce0eaac19e448b93b69b65e863"
+        }
+      }
+    }
+  ],
+  "prover": {
+    "proof_sent": "0101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf35455a4826493e3e0fcd903c6a8972a5ebc3102bd0c7953e920124066396f023",
+    "own_dictionary_sha256_hex": "4e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b0",
+    "cases": [
+      {
+        "name": "accepted",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15",
+        "verdict": "accept",
+        "note": "C stores broadcast_key only now, and becomes PROVISIONED."
+      },
+      {
+        "name": "tampered_broadcast_key",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470457e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f15",
+        "verdict": "ignore"
+      },
+      {
+        "name": "tagged_with_the_reflected_key",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a676f502ee26f69b7e0696659392426b071831e4affb6d0a917b35da7102589bde6",
+        "verdict": "ignore"
+      },
+      {
+        "name": "another_transaction",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfee0e1e2e3e4e5e6e7e8e9eaebecedeeef08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a6743979d4479337c112606e6c3a075aca87103cf3072fa7aa612959e7f6a59f786",
+        "verdict": "ignore"
+      },
+      {
+        "name": "another_boot_nonce",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000e0e1e2e3e4e5e6e7e8e9eaebecedeeef080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a6786a521bbdf1b30b6bf5610cbc4090329816ac35e6fabd8ba6414f499059f7fdb",
+        "verdict": "ignore",
+        "note": "Every field before active_revision must equal the proof's."
+      },
+      {
+        "name": "active_revision_below_the_join_revision",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf070000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67622dfd969793ef532495c2897183e2ecf337abd4264b4fb2403f5cb19907af42",
+        "verdict": "ignore"
+      },
+      {
+        "name": "active_revision_above_the_join_revision",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf090000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67b5e90d5b3842232ca867fac4bdb253c39a69e708861dc051312d69f77379255c",
+        "verdict": "accept",
+        "note": "A Hub of a higher revision is joined when the dictionary matches (D-084)."
+      },
+      {
+        "name": "another_dictionary",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf0800000017225492a5c7e1b7490a41d1444d2ace88ae57a81890a59c537633702281d50093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67f494ff860f8b1f620c32ed3c6871a4c1bd7bf60a851113c21f578e6370f4ddad",
+        "verdict": "out_of_sync",
+        "note": "C keeps no broadcast key and shows that it needs provisioning, as for a ProjectBeacon of another dictionary."
+      },
+      {
+        "name": "one_byte_short",
+        "body_hex": "0201000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f102132435465768798a9babcbddcedfed0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000b0b1b2b3b4b5b6b7b8b9babbbcbdbebf080000004e8feaed3eaaadcef94bd2988becb482d687e1a6eb932b90cd56ff5c8f0d67b093da137af470447e1291d73d2e53659dd76e1463881c77d448a9ef8938723a67ffb9327fd239f7248bdc8a5122e66c100c7a73ba690346af700c72dc87788f",
+        "verdict": "ignore"
+      },
+      {
+        "name": "peer_confirmed_from_b",
+        "from": "bridge",
+        "body_hex": "0301000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f5061728394a5b6c7d8e9fa0b1c2d3e4fd0d1d2d3d4d5d6d7d8d9dadbdcdddedf08000000a1cb577aa258486f87abfd9824ed320c3d1473ca841a9b368d4b9619a2bfd4d130f48ca3649ebf3cd9a21ad4a085430f",
+        "verdict": "accept",
+        "note": "Against C's proof to B (TRANSACTION_1, revision 8, B's boot nonce)."
+      }
+    ]
+  }
+}

@@ -13,6 +13,7 @@ idf_component_register(
         crypto
         wire
         pair_keys
+        srp6a
         beacon
         boot_identity
         usb_protocol

@@ -1,7 +1,8 @@
 # Vendored mbedTLS — the host build's copy
 
 Upstream **Mbed TLS 3.6.6**, byte for byte, reduced to the files the four primitives in
-[`../../components/crypto`](../../components/crypto) actually reach. **This copy is for the
+[`../../components/crypto`](../../components/crypto) and the vendored SRP6a in
+[`../esp_srp`](../esp_srp) actually reach. **This copy is for the
 host build only.** The device gets mbedTLS from ESP-IDF, and D-057 is explicit that the
 device copy is not a second dependency to track.
 
@@ -19,7 +20,7 @@ tests are a valid answer.
 
 | Option | Verdict |
 |---|---|
-| **Vendored source subset** (this) | ✅ Offline from a clean checkout, pinned by content rather than by a version string, and reviewable — 36 files, ~13k lines |
+| **Vendored source subset** (this) | ✅ Offline from a clean checkout, pinned by content rather than by a version string, and reviewable — 44 files, ~21k lines |
 | Vendored full upstream tree | ❌ Same property, ~8 MB and ~4000 files of tests, sample programs and TLS/X.509 code this repository does not build. Provenance is easier; everything else is worse |
 | `brew install mbedtls` / `apt install libmbedtls-dev` | ❌ **Spends the W0 property.** It also stops being the pinned version: whatever the distribution ships is what the tests prove, and macOS and Linux CI would not agree |
 | CMake `FetchContent` at a pinned tag | ❌ Needs the network at configure time. A pinned URL is still a fetch, and W0's property is about a clean checkout with no network, not about reproducibility alone |
@@ -47,15 +48,27 @@ ever compiles it.
 
 | | |
 |---|---|
-| `library/*.c` | The 8 modules: `sha256`, `md`, `hkdf`, `chacha20`, `poly1305`, `chachapoly`, `platform_util`, `constant_time` |
-| `library/*.h` | The 5 private headers those 8 include |
-| `include/mbedtls/*.h` | The 22 public headers reached from them |
+| `library/*.c` | The 11 modules: `sha256`, `md`, `hkdf`, `chacha20`, `poly1305`, `chachapoly`, `platform_util`, `constant_time`, and for SRP6a `bignum`, `bignum_core`, `sha512` |
+| `library/*.h` | The 9 private headers those 11 include |
+| `include/mbedtls/*.h` | The 23 public headers reached from them |
 | `LICENSE` | Upstream's, unchanged. Apache-2.0 OR GPL-2.0-or-later, at the user's choice |
 
-The file list is not a guess: it is the `cc -MM` closure of those 8 sources under
+The file list is not a guess: it is the `cc -MM` closure of those 11 sources and of the two
+vendored `esp_srp` sources under
 [`../../components/crypto/src/obduck_mbedtls_config.h`](../../components/crypto/src/obduck_mbedtls_config.h),
-which replaces upstream's default configuration and enables six modules and nothing else. No
-TLS, no X.509, no PSA, no RNG, no bignum, no AES.
+which replaces upstream's default configuration and enables eight modules and nothing else. No
+TLS, no X.509, no PSA, no RNG, no AES.
+
+D-096 added the last eight files (`bignum.h`, `bignum.c`, `bignum_core.c`, `bignum_core.h`,
+`bignum_core_invasive.h`, `bignum_internal.h`, `bn_mul.h`, `sha512.c`) for ESP-IDF's SRP6a,
+taken from the same release tarball. Espressif's fork changes `bignum.h` and `bignum.c` to add
+its hardware-MPI hooks (`MBEDTLS_BIGNUM_ALT`, `MBEDTLS_MPI_EXP_MOD_ALT`), so those two are
+upstream's and differ from the copies in ESP-IDF; `sha512.c` is identical in both.
+`esp_srp_mpi.h` also includes `mbedtls/entropy.h` and `mbedtls/ctr_drbg.h` and uses nothing from
+either. Without `MBEDTLS_AES_C` those two would pull in 23 PSA headers, so the host build
+satisfies them with two empty headers in
+[`../../components/srp6a/host/private`](../../components/srp6a/host/private) instead of
+vendoring headers nothing reads.
 
 **A missing file cannot degrade the build quietly.** A `.c` left out is an undefined symbol at
 link time and a `.h` left out is a failed `#include`; neither can silently produce a different

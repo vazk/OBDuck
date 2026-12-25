@@ -99,6 +99,7 @@ same target on Linux and macOS.
 | [`epoch_store_nvs`](components/epoch_store_nvs) | **Device only.** The epoch's cell as one NVS key |
 | [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
 | [`pair_keys`](components/pair_keys) | D-044 pair-root derivation. Reproduces `pair_root_kdf_v1.json` exactly |
+| [`srp6a`](components/srp6a) | ESP-IDF's SRP6a, the V1 PAKE (D-096), compiled on both builds from the byte-for-byte copy in `third_party/esp_srp`, its debug logging compiled out. Its test runs vector class 12's SRP known answers through `esp_srp.c` |
 | [`wire`](components/wire) | `NetHeader` and its version gate, nonce construction, the epoch/counter sequencer, replay windows, frame protect and open |
 | [`beacon`](components/beacon) | D-046 plane `0x03` — both fixed bodies, receive verdicts, peer binding, cadence and rate limit |
 | [`boot_identity`](components/boot_identity) | D-045 `boot_nonce` validation and the duplicate-result cache |

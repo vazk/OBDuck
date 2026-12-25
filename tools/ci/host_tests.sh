@@ -25,11 +25,20 @@ fi
 obduck_heading "Vendored mbedTLS manifest"
 python3 "${OBDUCK_REPO_ROOT}/tools/ci/check_manifest.py" "${OBDUCK_REPO_ROOT}/lib_firmware/third_party/mbedtls/MANIFEST.sha256"
 
+# D-096: ESP-IDF's SRP6a, vendored byte for byte. Against $IDF_PATH too when it is set.
+obduck_heading "Vendored esp_srp manifest"
+python3 "${OBDUCK_REPO_ROOT}/tools/vendor_esp_srp.py" --check
+
 obduck_heading "Configure ($(cmake --version | head -1))"
 cmake -S "${OBDUCK_REPO_ROOT}/lib_firmware" -B "${build_dir}" -DCMAKE_BUILD_TYPE=Debug
 
 obduck_heading "Build"
 cmake --build "${build_dir}" --parallel
+
+# D-096: esp_srp.c logs the setup code and key material at debug level. The srp6a component
+# compiles that out; this proves the object it built carries none of it.
+obduck_heading "esp_srp compiled without its debug logging"
+python3 "${OBDUCK_REPO_ROOT}/tools/ci/check_secret_logging.py" "${build_dir}"
 
 obduck_heading "CTest"
 ctest --test-dir "${build_dir}" --output-on-failure

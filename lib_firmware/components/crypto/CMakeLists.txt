@@ -56,7 +56,11 @@ if(OBDUCK_CRYPTO_BACKEND STREQUAL "mbedtls")
     # The host build root declares CXX only, and these are C.
     enable_language(C)
 
+    # bignum, bignum_core and sha512 are ESP-IDF's SRP6a's (D-096), which the srp6a component
+    # compiles; they are listed here so the host has one mbedTLS archive under one config.
     add_library(obduck_mbedtls STATIC
+        "${OBDUCK_MBEDTLS_DIR}/library/bignum.c"
+        "${OBDUCK_MBEDTLS_DIR}/library/bignum_core.c"
         "${OBDUCK_MBEDTLS_DIR}/library/chacha20.c"
         "${OBDUCK_MBEDTLS_DIR}/library/chachapoly.c"
         "${OBDUCK_MBEDTLS_DIR}/library/constant_time.c"
@@ -65,6 +69,7 @@ if(OBDUCK_CRYPTO_BACKEND STREQUAL "mbedtls")
         "${OBDUCK_MBEDTLS_DIR}/library/platform_util.c"
         "${OBDUCK_MBEDTLS_DIR}/library/poly1305.c"
         "${OBDUCK_MBEDTLS_DIR}/library/sha256.c"
+        "${OBDUCK_MBEDTLS_DIR}/library/sha512.c"
     )
     target_compile_features(obduck_mbedtls PRIVATE c_std_99)
 

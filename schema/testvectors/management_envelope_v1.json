@@ -1,0 +1,973 @@
+{
+  "spec": "OBDuck wire-format class 11: V1 device-management envelope v1",
+  "wire_format_class": 11,
+  "source": "docs/14-wire-format.md § V1 end-to-end envelopes — frozen; docs/16-v1-wireless-provisioning.md § Initial project and \"A connected last\"; D-097",
+  "generated_by": "tools/vectors/gen_envelopes_v1.py (run with --check to compare; tools/tests/test_v1_vectors.py recomputes every key, header, ciphertext and tag with cryptography)",
+  "key_material_warning": "Every key and identifier here is a public test pattern. None may appear in a product image (D-060).",
+  "how_to_run": {
+    "envelopes": "Both ends: sealing body_hex with ChaCha20-Poly1305 under the named key, nonce_hex, and header_hex as the AAD gives ciphertext_hex and tag_hex, and header_hex || ciphertext || tag is envelope_hex. The Console encodes the console-to-target bodies byte for byte from `fields` and decodes the target-to-console ones; the firmware does the reverse. protoc_text reproduces body_hex with protoc --encode once schema/admin.proto exists.",
+    "scenarios": "Firmware runs the target from a fresh state with each `boot` step's nonce and the fixture's state; its challenge IDs are drawn, in order, from SHA-256(ASCII \"obduck/<challenge_tag>/challenge/<n>\")[0:16] for n = 1, 2, ... across the whole scenario. Each request step delivers envelope_hex at the target uptime uptime_us. expect.answer is plain_command_result (a CommandResult outside any envelope, with the result fields shown), sealed (an envelope of `kind` under the target-to-console key of the request's purpose, whose decrypted body has the fields shown; its nonce is the target's own random draw and is not compared), or none. status and detail are names: the numbers are docs/17's registries. one_of lists acceptable answers. state_after is compared with the target's state after the step. Console TypeScript re-seals every step that has `body` and sealed_with naming its own key, and must produce envelope_hex."
+  },
+  "constants": {
+    "magic": 174,
+    "major": 1,
+    "minor": 0,
+    "header_bytes": 52,
+    "tag_bytes": 16,
+    "max_body_bytes": 512,
+    "purposes": {
+      "ROSTER": 1,
+      "RUNTIME": 2,
+      "MANAGEMENT": 3
+    },
+    "directions": {
+      "CONSOLE_TO_TARGET": 1,
+      "TARGET_TO_CONSOLE": 2
+    },
+    "management_kinds": {
+      "MANAGEMENT_CHALLENGE_REQUEST": 1,
+      "MANAGEMENT_CHALLENGE": 2,
+      "MANAGEMENT_REQUEST": 3,
+      "MANAGEMENT_RESULT": 4
+    },
+    "challenge_lifetime_us": 60000000
+  },
+  "kdf": {
+    "inputs": {
+      "device_management_root_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "device_id_hex": "2031425364758697a8b9cadbecfd0e1f"
+    },
+    "labels_ascii": {
+      "salt": "OBDuck/device-management/salt/v1",
+      "mgmt_c2d": "OBDuck/device-management/console-to-device/v1",
+      "mgmt_d2c": "OBDuck/device-management/device-to-console/v1"
+    },
+    "expected": {
+      "salt_hex": "c0d74c5dc63ce081cb876213d8947e864266e65be78f371a8cff2937e242e307",
+      "prk_hex": "01edb270b1c67246dc8c3b0fe8d6e63d26bdee716f328beb94e74b8f7c47a14f",
+      "mgmt_c2d_hex": "83a2b77ac54f431e748f7797ad432726ae2cd791e7688b0157b81badd6cd3bf2",
+      "mgmt_d2c_hex": "25e56008557fcfeeb567822f33c79905ef7bde7cd7955faf22c3209b56312f34"
+    }
+  },
+  "fixture": {
+    "challenge_tag": "class11",
+    "project_id_hex": "00112233445566778899aabbccddeeff",
+    "gauge_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+    "hub_id_hex": "102132435465768798a9babcbddcedfe",
+    "hub_mac_hex": "7cdfa1a0b0c1",
+    "a_to_c_root_hex": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+    "active_project_revision": 3,
+    "base_configuration_sha256_hex": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+    "note": "The Gauge holds a partial configuration (no manager peer) at revision 3 whose manifest SHA-256 is base_configuration_sha256. Every boot clears challenges and draws the boot step's nonce; the active configuration persists."
+  },
+  "envelopes": [
+    {
+      "name": "management_challenge_request",
+      "note": "Empty body.",
+      "key": "mgmt_c2d",
+      "purpose": 3,
+      "direction": 1,
+      "kind": 1,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+      "nonce_hex": "6494a667135e0d0e45e43aaf",
+      "header_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f6494a667135e0d0e45e43aaf",
+      "body": {
+        "message": "obduck.admin.ManagementChallengeRequest",
+        "fields": {},
+        "protoc_text": "",
+        "body_hex": ""
+      },
+      "ciphertext_hex": "",
+      "tag_hex": "baf6f8c782ee5816ab5afc614875f787",
+      "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f6494a667135e0d0e45e43aafbaf6f8c782ee5816ab5afc614875f787",
+      "envelope_length": 68
+    },
+    {
+      "name": "management_challenge",
+      "note": "C's own boot nonce and uptime.",
+      "key": "mgmt_d2c",
+      "purpose": 3,
+      "direction": 2,
+      "kind": 2,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+      "nonce_hex": "d255624e84a7e986eb98cb92",
+      "header_hex": "ae01000302022f0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fd255624e84a7e986eb98cb92",
+      "body": {
+        "message": "obduck.admin.ManagementChallenge",
+        "fields": {
+          "challenge_id": "fe0a58645b0727d4ae26a7a3590fe094",
+          "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+          "project_revision": 3,
+          "uptime_us": 1000000,
+          "expires_uptime_us": 61000000
+        },
+        "protoc_text": "challenge_id: \"\\376\\012Xd[\\007\\047\\324\\256&\\247\\243Y\\017\\340\\224\"\nboot_nonce: \"0123456789:;<=>?\"\nproject_revision: 3\nuptime_us: 1000000\nexpires_uptime_us: 61000000",
+        "body_hex": "0a10fe0a58645b0727d4ae26a7a3590fe0941210303132333435363738393a3b3c3d3e3f180320c0843d28c0928b1d"
+      },
+      "ciphertext_hex": "1506387445e7bf09f095d3e3ff45482f131e45b449c744d672c0461c76f51a1a8225bed52a9471e88e3a948be43748",
+      "tag_hex": "bf0915db4373b62bc866c2986ea31353",
+      "envelope_hex": "ae01000302022f0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fd255624e84a7e986eb98cb921506387445e7bf09f095d3e3ff45482f131e45b449c744d672c0461c76f51a1a8225bed52a9471e88e3a948be43748bf0915db4373b62bc866c2986ea31353",
+      "envelope_length": 115
+    },
+    {
+      "name": "management_request_install_manager_peer",
+      "note": "A's identity, MAC, logical address 0x01 and the A-to-C root.",
+      "key": "mgmt_c2d",
+      "purpose": 3,
+      "direction": 1,
+      "kind": 3,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+      "nonce_hex": "58829c021c84467cde3ef564",
+      "header_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f58829c021c84467cde3ef564",
+      "body": {
+        "message": "obduck.admin.ManagementRequest",
+        "fields": {
+          "challenge_id": "fe0a58645b0727d4ae26a7a3590fe094",
+          "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+          "current_revision": 3,
+          "next_revision": 4,
+          "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+          "install_manager_peer": {
+            "hub_device_id": "102132435465768798a9babcbddcedfe",
+            "hub_mac": "7cdfa1a0b0c1",
+            "hub_logical_address": 1,
+            "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          }
+        },
+        "protoc_text": "challenge_id: \"\\376\\012Xd[\\007\\047\\324\\256&\\247\\243Y\\017\\340\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+        "body_hex": "0a10fe0a58645b0727d4ae26a7a3590fe0941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+      },
+      "ciphertext_hex": "9a5e82d4839010b86b515d6efe44532d4b04dcd710dbd7a8474d3d531ddcd1a09a8d8f66828dd0f033aa48f283d714737405e4f3c453200562cd17effc6555436acb8217cda3296d55d3999ddf181765ed9ecc7d36b66a78a9207f74896301593a3ad2d8e577a161f30a93220914a9e5528151117b2891a139d9de1de0652f8ce4f99f7a1de41488ff56ea557196b918ed5f9f39f56bda3805786685",
+      "tag_hex": "c0a3cb5325a7c527d9ee902f09bee2e6",
+      "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f58829c021c84467cde3ef5649a5e82d4839010b86b515d6efe44532d4b04dcd710dbd7a8474d3d531ddcd1a09a8d8f66828dd0f033aa48f283d714737405e4f3c453200562cd17effc6555436acb8217cda3296d55d3999ddf181765ed9ecc7d36b66a78a9207f74896301593a3ad2d8e577a161f30a93220914a9e5528151117b2891a139d9de1de0652f8ce4f99f7a1de41488ff56ea557196b918ed5f9f39f56bda3805786685c0a3cb5325a7c527d9ee902f09bee2e6",
+      "envelope_length": 224
+    },
+    {
+      "name": "management_result_ok",
+      "note": "OK at the new revision.",
+      "key": "mgmt_d2c",
+      "purpose": 3,
+      "direction": 2,
+      "kind": 4,
+      "project_id_hex": "00112233445566778899aabbccddeeff",
+      "target_id_hex": "2031425364758697a8b9cadbecfd0e1f",
+      "nonce_hex": "8d281e22c4a0f843f47d7bd5",
+      "header_hex": "ae0100030204260000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f8d281e22c4a0f843f47d7bd5",
+      "body": {
+        "message": "obduck.admin.ManagementResult",
+        "fields": {
+          "challenge_id": "fe0a58645b0727d4ae26a7a3590fe094",
+          "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+          "status": 0,
+          "detail_code": 0,
+          "project_revision": 4
+        },
+        "protoc_text": "challenge_id: \"\\376\\012Xd[\\007\\047\\324\\256&\\247\\243Y\\017\\340\\224\"\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nproject_revision: 4",
+        "body_hex": "0a10fe0a58645b0727d4ae26a7a3590fe0941210d0d1d2d3d4d5d6d7d8d9dadbdcdddedf2804"
+      },
+      "ciphertext_hex": "2b23952b814c4331cc51b956e51f029c5c9cde34670c526103813e2796bbc978d7ef8b7f5518",
+      "tag_hex": "ce8dace411405b85d6510531cb8bc665",
+      "envelope_hex": "ae0100030204260000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f8d281e22c4a0f843f47d7bd52b23952b814c4331cc51b956e51f029c5c9cde34670c526103813e2796bbc978d7ef8b7f5518ce8dace411405b85d6510531cb8bc665",
+      "envelope_length": 106
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "install_manager_peer",
+      "description": "A waiting Gauge issues a challenge, then accepts InstallManagerPeer: it writes its inactive slot, activates revision 4 and joins. The same envelope replayed: CHALLENGE_UNKNOWN. The same transaction under a fresh challenge: OK, ALREADY_APPLIED. After the Gauge reboots, the old envelope finds no challenge.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot_nonce_hex": "303132333435363738393a3b3c3d3e3f"
+        },
+        {
+          "op": "request",
+          "step": "challenge",
+          "uptime_us": 1000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1ffb6b5c550ce1d56574633d11ab1f572c63bf302dbe09bb80e975fb4b",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "fb6b5c550ce1d56574633d11",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 1000000,
+              "expires_uptime_us": 61000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "install_manager_peer",
+          "uptime_us": 2000000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f11b132e29f536808e32a7a870608db64bc72bd0e8f963e3d1a774eca3fbf5a723523394ca8ca6208541bf6b7f6305862b8a59f152d9a85453abf9e9e7317c9ac39a46b02e34d5ac71c1b9a1a5b432269d1b86b070397c70cdbdf8822a0684bfa85df4be02aad8cbc87d125752ddbc9192fb60b0b535d44908d1e4dca85c911c65a91e29d45245199b9be2c974bf87986c9d621408d6e6f9a617bdbdf94d3490542a9283dfda5058923d627bb4e3d73f89fed1db26622d5e2",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "11b132e29f536808e32a7a87",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 0,
+              "project_revision": 4
+            },
+            "status": "OK",
+            "detail": "NONE"
+          },
+          "state_after": {
+            "active_revision": 4,
+            "manager_peer": "102132435465768798a9babcbddcedfe"
+          }
+        },
+        {
+          "op": "request",
+          "step": "replayed",
+          "uptime_us": 2100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f11b132e29f536808e32a7a870608db64bc72bd0e8f963e3d1a774eca3fbf5a723523394ca8ca6208541bf6b7f6305862b8a59f152d9a85453abf9e9e7317c9ac39a46b02e34d5ac71c1b9a1a5b432269d1b86b070397c70cdbdf8822a0684bfa85df4be02aad8cbc87d125752ddbc9192fb60b0b535d44908d1e4dca85c911c65a91e29d45245199b9be2c974bf87986c9d621408d6e6f9a617bdbdf94d3490542a9283dfda5058923d627bb4e3d73f89fed1db26622d5e2",
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 4
+            },
+            "status": "WRONG_STATE",
+            "detail": "CHALLENGE_UNKNOWN"
+          },
+          "state_after": {
+            "active_revision": 4,
+            "manager_peer": "102132435465768798a9babcbddcedfe"
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_2",
+          "uptime_us": 3000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1ffc250ad1637d589520a9296f365c40742f9fce507521ffb4c510e109",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "fc250ad1637d589520a9296f",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 4,
+              "uptime_us": 3000000,
+              "expires_uptime_us": 63000000
+            }
+          },
+          "state_after": {
+            "active_revision": 4,
+            "manager_peer": "102132435465768798a9babcbddcedfe"
+          }
+        },
+        {
+          "op": "request",
+          "step": "same_transaction_again",
+          "uptime_us": 3100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f3d0f645e283875685832a003d1d3e192a6229d95803fb3e4edca8bb431607f6f32f6915890830e41b4c138d93c85d4218ead2eeae16c1ad46d11b5d0bd427ff9a20eb74f550f05e793600a2e39928c52ad5c2d0f0367cd210e867d922800e66b965cedcac3ef303fa7febcfa5ef645d0f328fd86f7d0becdcf4ca06f62d8e607ca3233660eed0fff6578e2652ece0e20491bfb2a879843e982b67f27b19b6ee0795630bc641af63f6db8dda4e58e16854f9ebd7f9e8998e2",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "3d0f645e283875685832a003",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"\\207\\216\\377\\236\\240\\372\\204d\\326\\211\\267\\234\\2237\\206\\243\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a10878eff9ea0fa8464d689b79c933786a31210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 0,
+              "project_revision": 4
+            },
+            "status": "OK",
+            "detail": "ALREADY_APPLIED"
+          },
+          "state_after": {
+            "active_revision": 4,
+            "manager_peer": "102132435465768798a9babcbddcedfe"
+          }
+        },
+        {
+          "op": "boot",
+          "boot_nonce_hex": "707172737475767778797a7b7c7d7e7f"
+        },
+        {
+          "op": "request",
+          "step": "replayed_after_reboot",
+          "uptime_us": 1000000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f11b132e29f536808e32a7a870608db64bc72bd0e8f963e3d1a774eca3fbf5a723523394ca8ca6208541bf6b7f6305862b8a59f152d9a85453abf9e9e7317c9ac39a46b02e34d5ac71c1b9a1a5b432269d1b86b070397c70cdbdf8822a0684bfa85df4be02aad8cbc87d125752ddbc9192fb60b0b535d44908d1e4dca85c911c65a91e29d45245199b9be2c974bf87986c9d621408d6e6f9a617bdbdf94d3490542a9283dfda5058923d627bb4e3d73f89fed1db26622d5e2",
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 4
+            },
+            "status": "WRONG_STATE",
+            "detail": "CHALLENGE_UNKNOWN"
+          },
+          "state_after": {
+            "active_revision": 4,
+            "manager_peer": "102132435465768798a9babcbddcedfe"
+          }
+        }
+      ]
+    },
+    {
+      "name": "management_refusals",
+      "description": "Wrong device, wrong project, a key derived for another device, a tampered byte, a stale revision, a base configuration that is not the Gauge's, another boot's nonce and an expired challenge.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot_nonce_hex": "303132333435363738393a3b3c3d3e3f"
+        },
+        {
+          "op": "request",
+          "step": "challenge",
+          "uptime_us": 1000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f674ec78cfd8bc1d05076482827f4f224ddd0c317951201856712725f",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "674ec78cfd8bc1d050764828",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 1000000,
+              "expires_uptime_us": 61000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "another_device_target_id",
+          "uptime_us": 1100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff3041526374859607b8c9daebfc0d1e2f626f80f8311d9888c55e238a476e9b1bd42abbabe76dc0f24e2f430e32140ae6a144b6b395591dbcd1bf87d4f151fad9c8a80e9acaf7cbb262d7d4c7b534d3c1b3c6079a7084bc47b60bbacac91bf110f61e41b5b5481e5ec2c1fe3b84c778fa71555b002e0a5b03a7140ab71ab96c405ab2e9fffefd1b9f068daefef6c81515d972a8cdfc8ba10b2cfdfc34f9ea338de9376c0ef9db26f65eac58907d7731ea0d092597f43f6011e91df79d6524de1b6577c0fbc6332bbc",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "626f80f8311d9888c55e238a",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "plain_command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "WRONG_TARGET",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "another_project",
+          "uptime_us": 1100000,
+          "envelope_hex": "ae01000301039c00ffeeddccbbaa998877665544332211002031425364758697a8b9cadbecfd0e1fe9908b457992a3aae29c216f8a7aeb81b5123ea89ec3dc4bcf28bec2858e49a5b56a11d7ed78bc01d497a97a3feccbc6d60d2fa5d81bd2acf3fb44d3fa16af99c144fb28a71591bdb3addc2c69f739d3c13c2620cb0d6c2bdb8a6670d2878c252c4dddaecdde9869ed105ef77783e1765067aeb3e8cea61ac4b5e5dfaca3bc0aff47364f55569b3262bba2150b982697ce2c38fc042409b804abf56f0127c29c55ccb18e8eaaff637293435d27209b2b9d1360cfe72564b5",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "e9908b457992a3aae29c216f",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "plain_command_result",
+            "status": "INVALID_ARGUMENT",
+            "detail": "WRONG_TARGET",
+            "result": {
+              "request_id": 0,
+              "status": 1,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "key_of_another_device",
+          "uptime_us": 1200000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f85e774d30eb7fa86899283d1b9fb56ba2ceb81d62b93306579371c4cd129e5ea923af8ee1068c9d992157c1d855cf8d9036b8631751be120fd84f28247355a7b481246b2553803e5b74aa68025bbc37cca7221a56b5e5d41c558dfba2cb291940db8760656a2c1383c7d25285594091f3eed0992c2948c38492175f2cd0b71ad92357ca124b48453fce1f5bcc419e4be6089a67bbf997713727d02e9f0dd41866b357ecb07bbe8583f55e6f744db16c85559e4da68d522db",
+          "sealed_with": "mgmt_c2d_of_another_device",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "85e774d30eb7fa86899283d1",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "plain_command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "ENVELOPE_AUTH_FAILED",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "tampered_ciphertext_byte",
+          "uptime_us": 1300000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f8bfae4567cf8c225101eca3361996eb766ae028e255229dd5342679c2595ef4a9adc58581ad200add5d80cc00575a3b56c36bf52efdf59d2b9bc3de5be6979ccee8315399c0e0ba9d00de0e6f9d5147ce6be776466b9d4754f69c3001a9d6bb1238e7a2187b637c6cded6faa0f53419204d97c14bced8dde04061d4a2b0ed30c73ff776ff1ef88efff3f2c2267c5e6ea78ad98d56b7b3f639247ebaecb2fa3e27620b00891bfeb23f190b95c6f54eec04aa39d792b721bc7",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "8bfae4567cf8c225101eca33",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "tampered_offset": 55,
+          "tampered_xor": 16,
+          "expect": {
+            "answer": "plain_command_result",
+            "status": "PERMISSION_DENIED",
+            "detail": "ENVELOPE_AUTH_FAILED",
+            "result": {
+              "request_id": 0,
+              "status": 4,
+              "state_revision": 0
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "stale_revision",
+          "uptime_us": 1400000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f93096626053dd2e7756e3913bc83cffcdb4d56043e55e0c2ae391bed852d3943621f660b2860a6e68f3d39a08e6cbe91c9bcf32da638f60165c31d5cc07da0cf4287db28961741f9c506cf7c73780a76f0a5bf5e138aec77d278a9bc623409bc1f705aaebd10edc5809b8b49575da8f7feb46c5d9d4223b44e354807dd60cc70421e6e19568ffeddbcd1a4d92bd40571b52e7918d7125e7d64a23c145112f1f054c5e0b7976bdac3789952787beffe91935b1010a4b4cec8",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "93096626053dd2e7756e3913",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 2,
+              "next_revision": 3,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"q\\266 \\217\\353\\351\\212\\212\\302\\305sG\\244\\375\\250\\224\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 2\nnext_revision: 3\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1071b6208febe98a8ac2c57347a4fda8941210303132333435363738393a3b3c3d3e3f180220032a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "71b6208febe98a8ac2c57347a4fda894",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 3
+            },
+            "status": "WRONG_STATE",
+            "detail": "REVISION_CONFLICT"
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_2",
+          "uptime_us": 2000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f1d9cce7ccab0ce75c74cccb8987aebd9badba1f92226bcdd043e1152",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "1d9cce7ccab0ce75c74cccb8",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 2000000,
+              "expires_uptime_us": 62000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "next_revision_not_above_current",
+          "uptime_us": 2100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f7019548919cd50f535080032b35cc005e2c228e5eff80bfd88213f65e7eb11b9facb8187fc71899fd26bcccc56a96bd53955e967c38f69abfc92c2d6269bc8e20265e7b6023c80a67491bd21ed6d759aea5ba04bec905d719924115794f66d36e97260da8a0cc09c3bbfe0484bcdfaabc0b91da0d8149e12272e5703a2b784ea8ac896ffdd2d4568afd4a94451b742a55de5af8a8bac69cb73102d3b09eb698cb9522a092c0aff41e559a4c358df748c2fd88155ca9ffef4",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "7019548919cd50f535080032",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 3,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"\\207\\216\\377\\236\\240\\372\\204d\\326\\211\\267\\234\\2237\\206\\243\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 3\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a10878eff9ea0fa8464d689b79c933786a31210303132333435363738393a3b3c3d3e3f180320032a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "878eff9ea0fa8464d689b79c933786a3",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 3
+            },
+            "status": "WRONG_STATE",
+            "detail": "ROLLBACK_REVISION"
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_3",
+          "uptime_us": 3000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fde7712b3403ec813ac0e53babca56d075d21ef0475bc55fb8616d3fe",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "de7712b3403ec813ac0e53ba",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "1bc73f9c8bbd976a673db99d6a494e72",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 3000000,
+              "expires_uptime_us": 63000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "base_configuration_mismatch",
+          "uptime_us": 3100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f3c30b96fbf457dbba08782a4ef3fdb051801fe8707fbb452254d1f5f92e640b9099d07be9c52d4606fda7cefad1ea9e834c33744ce673724ac2c2204aeb22f6870afbefd6ae02feb9a6ee901b3482f2788c7ff87e04e6904dc58986382d14bef97976839395d04c1d2df0bc97ac03e6fd5247adc37171817d852bc2bdde52c579f0a4dfc4b213bde5d73388a1b6caa7df94ad6842af78bb6f986c090c2fd473c829fe6934355708e041666185fb4c15552a94eb8e64bffb6",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "3c30b96fbf457dbba08782a4",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "1bc73f9c8bbd976a673db99d6a494e72",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "d68399783d3362f674242d355f79cd76c73f262d14752266dbc9804e1b7d6098",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"\\033\\307?\\234\\213\\275\\227jg=\\271\\235jINr\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\326\\203\\231x=3b\\366t$-5_y\\315v\\307?&-\\024u\\042f\\333\\311\\200N\\033}`\\230\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a101bc73f9c8bbd976a673db99d6a494e721210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220d68399783d3362f674242d355f79cd76c73f262d14752266dbc9804e1b7d6098523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "1bc73f9c8bbd976a673db99d6a494e72",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 3
+            },
+            "status": "WRONG_STATE",
+            "detail": "BASE_CONFIGURATION_MISMATCH"
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_4",
+          "uptime_us": 4000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f1ff5ae8e575be34b43f9a300260feddd7097f5b757d03cce4551df2a",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "1ff5ae8e575be34b43f9a300",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "f29a56bc62bc26954fef8042bf3aa323",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 4000000,
+              "expires_uptime_us": 64000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "boot_nonce_of_another_boot",
+          "uptime_us": 4100000,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f64ad60dedde1ff9fc1ccc68b5281c15a9016e43351cf6624be7d1cb4080be4340ba2b4751bf2f960277cfdcb52319e6b4e4a316365425cec9e15f6c7c5961fb5c35057b85a4bff5cabe150a08e020992a9620435d1946bfa658e3bf00c2e77307b39dcb56b71fda97a6471a2d7bc997d37f1f55d5e941620642d3e9ec67df12e44e329c78e3e783f61e67f124ce4ebc69c6a6f28a750893d64ec4788624e9483102647142e8c98d0c274672a8b21d2b8b83982fa164b3a3f",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "64ad60dedde1ff9fc1ccc68b",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "f29a56bc62bc26954fef8042bf3aa323",
+              "boot_nonce": "707172737475767778797a7b7c7d7e7f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"\\362\\232V\\274b\\274&\\225O\\357\\200B\\277:\\243#\"\nboot_nonce: \"pqrstuvwxyz{|}~\\177\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a10f29a56bc62bc26954fef8042bf3aa3231210707172737475767778797a7b7c7d7e7f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "f29a56bc62bc26954fef8042bf3aa323",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 3
+            },
+            "status": "WRONG_STATE",
+            "detail": "NONE"
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_5",
+          "uptime_us": 5000000,
+          "envelope_hex": "ae0100030101000000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1f8784ebb9d0ee021e3806fae4149ad50e343f31d71437846571bb40d6",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "8784ebb9d0ee021e3806fae4",
+          "body": {
+            "message": "obduck.admin.ManagementChallengeRequest",
+            "fields": {},
+            "protoc_text": "",
+            "body_hex": ""
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "challenge_id": "58ff7e04a6720293a0c05befc5390b40",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "project_revision": 3,
+              "uptime_us": 5000000,
+              "expires_uptime_us": 65000000
+            }
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        },
+        {
+          "op": "request",
+          "step": "challenge_expired",
+          "uptime_us": 65000001,
+          "envelope_hex": "ae01000301039c0000112233445566778899aabbccddeeff2031425364758697a8b9cadbecfd0e1fd3e87e93214fe72ef1a994b4d21dc2477ecdea95b777c5c64352cd75e6b8fc8c7a701aad57c106cf8b4d19bf1fa67840812e289af8f0c6e27ad7ba8163a8aecb1738249db9bae1ad742238bc1d285d0ccb6b46aac8bf16d738072cd4352ab2d9c902b7fe53f26b070b32a48a714d92519f41447c3f6ce489a3078e159952a21be6c56d49df16bab1054a2ece46b2ab6b6c9a2e512713a160ae94599497e42189089090bbd873aafeb5fb7027e579febb0e8fc88763d5cc0d",
+          "sealed_with": "mgmt_c2d",
+          "purpose": 3,
+          "direction": 1,
+          "kind": 3,
+          "nonce_hex": "d3e87e93214fe72ef1a994b4",
+          "body": {
+            "message": "obduck.admin.ManagementRequest",
+            "fields": {
+              "challenge_id": "58ff7e04a6720293a0c05befc5390b40",
+              "boot_nonce": "303132333435363738393a3b3c3d3e3f",
+              "current_revision": 3,
+              "next_revision": 4,
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "base_configuration_sha256": "b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330",
+              "install_manager_peer": {
+                "hub_device_id": "102132435465768798a9babcbddcedfe",
+                "hub_mac": "7cdfa1a0b0c1",
+                "hub_logical_address": 1,
+                "a_to_c_pair_root": "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+              }
+            },
+            "protoc_text": "challenge_id: \"X\\377~\\004\\246r\\002\\223\\240\\300[\\357\\3059\\013@\"\nboot_nonce: \"0123456789:;<=>?\"\ncurrent_revision: 3\nnext_revision: 4\ntransaction_id: \"\\320\\321\\322\\323\\324\\325\\326\\327\\330\\331\\332\\333\\334\\335\\336\\337\"\nbase_configuration_sha256: \"\\262d\\021\\332^f\\366\\235\\014~%\\337Eh]\\267h\\023\\177\\365\\007HNK\\315\\307XR\\316\\355s0\"\ninstall_manager_peer { hub_device_id: \"\\020!2CTev\\207\\230\\251\\272\\274\\275\\334\\355\\376\" hub_mac: \"|\\337\\241\\240\\260\\301\" hub_logical_address: 1 a_to_c_pair_root: \"\\200\\201\\202\\203\\204\\205\\206\\207\\210\\211\\212\\213\\214\\215\\216\\217\\220\\221\\222\\223\\224\\225\\226\\227\\230\\231\\232\\233\\234\\235\\236\\237\" }",
+            "body_hex": "0a1058ff7e04a6720293a0c05befc5390b401210303132333435363738393a3b3c3d3e3f180320042a10d0d1d2d3d4d5d6d7d8d9dadbdcdddedf3220b26411da5e66f69d0c7e25df45685db768137ff507484e4bcdc75852ceed7330523e0a10102132435465768798a9babcbddcedfe12067cdfa1a0b0c118012220808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 4,
+            "body": {
+              "challenge_id": "58ff7e04a6720293a0c05befc5390b40",
+              "transaction_id": "d0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+              "status": 3,
+              "project_revision": 3
+            },
+            "status": "WRONG_STATE",
+            "detail": "CHALLENGE_EXPIRED"
+          },
+          "state_after": {
+            "active_revision": 3,
+            "manager_peer": null
+          }
+        }
+      ]
+    }
+  ]
+}

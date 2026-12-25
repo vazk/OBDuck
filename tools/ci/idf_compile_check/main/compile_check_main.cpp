@@ -41,6 +41,7 @@
 #include "obduck/wire/replay.hpp"
 #include "obduck/wire/rt.hpp"
 
+#include "esp_srp.h"
 #include "pb_encode.h"
 #include "usb.pb.h"
 
@@ -201,6 +202,24 @@ bool check_pair_keys() {
     const DeriveStatus status = derive_espnow_lmk(context, lmk);
     ESP_LOGI(TAG, "pair_keys: lmk derivation %s", derive_status_name(status));
     return status == DeriveStatus::OK;
+}
+
+// The vendored ESP-IDF SRP6a (D-096): a server public value B from a salt and verifier, the
+// first half of what the class-12 bootstrap asks of it.
+bool check_srp6a() {
+    esp_srp_handle_t* handle = esp_srp_init(ESP_NG_3072);
+    if (handle == nullptr) {
+        return false;
+    }
+    const char salt[16] = {1};
+    const char verifier[1] = {4};
+    char* bytes_b = nullptr;
+    int length_b = 0;
+    const bool ok = esp_srp_set_salt_verifier(handle, salt, sizeof(salt), verifier, sizeof(verifier)) == ESP_OK &&
+                    esp_srp_srv_pubkey_from_salt_verifier(handle, &bytes_b, &length_b) == ESP_OK;
+    ESP_LOGI(TAG, "srp6a: B is %d bytes", length_b);
+    esp_srp_free(handle);
+    return ok && length_b > 0;
 }
 
 bool check_beacon() {
@@ -580,6 +599,7 @@ const Check CHECKS[] = {
     {"crypto", check_crypto},
     {"wire", check_wire},
     {"pair_keys", check_pair_keys},
+    {"srp6a", check_srp6a},
     {"beacon", check_beacon},
     {"boot_identity", check_boot_identity},
     {"usb_protocol", check_usb_protocol},

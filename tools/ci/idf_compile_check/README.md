@@ -23,3 +23,9 @@ run, because they need Wi-Fi and NVS brought up first.
 `main/compile_check_main.cpp` calls one small round trip per component and uses the result,
 so each component is linked, not merely compiled. It is not a test suite; the host suites are.
 Nothing here is flashed and no board runs it.
+
+D-096 added `srp6a`, which compiles ESP-IDF's SRP6a from the copy vendored in
+`lib_firmware/third_party/esp_srp` rather than through the protocomm component. It computes one
+server public value here. `tools/ci/build_firmware.sh` then runs
+`tools/ci/check_secret_logging.py` on this build, which fails if the compiled `esp_srp.c` still
+carries the debug logging that prints the setup code.

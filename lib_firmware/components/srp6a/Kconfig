@@ -1,0 +1,13 @@
+# Component: srp6a - the mbedTLS module the vendored ESP-IDF SRP6a needs on the device.
+#
+# esp_srp.c hashes with SHA-512. ESP-IDF enables CONFIG_MBEDTLS_SHA512_C by default; selecting
+# it here keeps the requirement with the component that has it, as the crypto component does
+# for ChaCha20-Poly1305 and HKDF, so no application's sdkconfig can switch it off under SRP6a.
+# Bignum has no switch in ESP-IDF's mbedTLS.
+
+config OBDUCK_SRP6A_MBEDTLS_PRIMITIVES
+    bool
+    default y
+    select MBEDTLS_SHA512_C
+    help
+        Not a user option. The vendored ESP-IDF SRP6a (D-096) hashes with SHA-512.

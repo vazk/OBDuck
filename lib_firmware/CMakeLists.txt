@@ -39,6 +39,10 @@ add_subdirectory(components/wire)
 add_subdirectory(components/beacon)
 add_subdirectory(components/boot_identity)
 
+# ESP-IDF's SRP6a, vendored from the pinned ESP-IDF (D-096), for the V1 provisioning bootstrap.
+# Listed after crypto, whose vendored mbedTLS it links.
+add_subdirectory(components/srp6a)
+
 # The frozen rules above assembled into one send path and one receive path over `link`, with
 # every refusal counted by reason (MVP-PLAN.md step 4). Its tests run over link_loopback,
 # faults included.

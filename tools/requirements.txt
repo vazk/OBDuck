@@ -2,9 +2,11 @@
 #
 #     python3 -m pip install -r tools/requirements.txt
 #
-# PyYAML is the only package the checks need: tools/gen_schema.py, check_slots.py,
-# run_vectors.py and the test suite are otherwise standard library. CI installs this file
-# before the schema targets (.github/workflows/ci.yml).
+# PyYAML is what the schema checks need: tools/gen_schema.py, check_slots.py and run_vectors.py
+# are otherwise standard library. cryptography is for tools/tests/test_v1_vectors.py only: it
+# recomputes every byte of the V1 vector corpora (classes 10, 11, 12 and 16) with code that
+# shares nothing with their standard-library generators in tools/vectors/ (D-096, D-097). CI
+# installs this file before the schema targets (.github/workflows/ci.yml).
 #
 # The nanopb generator is deliberately NOT here. There is no pip route to the pinned
 # version (D-065): PyPI stops at 0.4.9.1 and the pinned tag carries no Python packaging
@@ -13,6 +15,7 @@
 # in versions.json under "protobuf". Checking them needs nothing beyond this file.
 #
 # The pin of record for shared versions is versions.json. This file exists because pip
-# needs a file; it repeats one pin, and that pin must match versions.json's python section
-# when one is added there.
+# needs a file; its pins must match versions.json's python section when one is added there.
+# cryptography 46.0.5 is the version installed and run on the development host.
 PyYAML==6.0.3
+cryptography==46.0.5

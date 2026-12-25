@@ -76,6 +76,11 @@ if [ -n "${transmit_symbols}" ]; then
 fi
 printf 'fw_bridge links none of esp_now_send, esp_wifi_80211_tx, esp_now_add_peer, esp_wifi_scan_start, esp_wifi_connect\n'
 
+# D-096: esp_srp.c logs the setup code and key material at debug level. The compile check
+# builds the srp6a component with LOG_LOCAL_LEVEL at INFO; its object must carry none of it.
+obduck_heading "esp_srp compiled without its debug logging"
+python3 "${OBDUCK_REPO_ROOT}/tools/ci/check_secret_logging.py" "${OBDUCK_REPO_ROOT}/build/idf_compile_check" || obduck_fail "esp_srp was compiled with its debug logging (D-096)."
+
 # The protocol bench (MVP-PLAN.md step 4): test equipment, one application with a build-time
 # role. Both roles are built because both are flashed, into the directories
 # tools/flash_board.py and tools/protocol_bench/README.md name. Each build keeps its own
