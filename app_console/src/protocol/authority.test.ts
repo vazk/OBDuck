@@ -70,15 +70,33 @@ describe("the frozen registry", () => {
         }
     );
 
-    it("implements in this build the G2 families and ExecuteCommand, and nothing else", () => {
-        // The shared file says implemented_in_g2, which stays false for ExecuteCommand: step 7
-        // added it after the gate. This build's notion mirrors the firmware dispatcher's
-        // `!is_implemented_in_g2(type) && !(execute_command && commands_available())`.
+    it("implements in this build the G2 families, ExecuteCommand and the object family, and nothing else", () => {
+        // The shared file says implemented_in_g2, which stays false for ExecuteCommand and for
+        // the object family: steps 7 and 7b added them after the gate. This build's notion
+        // mirrors the firmware dispatcher's `!is_implemented_in_g2(type) && !(execute_command &&
+        // commands_available())` and its object rule for a Gauge with an object service.
+        const object_family = new Set<number>([
+            MESSAGE_TYPE.IDENTIFY_GAUGE,
+            MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER,
+            MESSAGE_TYPE.WRITE_OBJECT_CHUNK,
+            MESSAGE_TYPE.GET_OBJECT_TRANSFER_STATUS,
+            MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER,
+            MESSAGE_TYPE.ABORT_OBJECT_TRANSFER,
+            MESSAGE_TYPE.GET_OBJECT_STATUS
+        ]);
         for (const entry of types) {
             const message_type = number_field(entry, "message_type");
             const expected = boolean_field(entry, "implemented_in_g2") ||
-                message_type === MESSAGE_TYPE.EXECUTE_COMMAND;
+                message_type === MESSAGE_TYPE.EXECUTE_COMMAND || object_family.has(message_type);
             expect(is_implemented_in_this_build(message_type), string_field(entry, "name")).toBe(expected);
+        }
+    });
+
+    it("lets the Console send the object family on a directly attached interface, and a Hub refuse it", () => {
+        for (const message_type of [MESSAGE_TYPE.IDENTIFY_GAUGE, MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER, MESSAGE_TYPE.GET_OBJECT_STATUS]) {
+            expect(guard_outbound_request(message_type, TRANSPORT_ORIGIN.LOCAL_USB).allowed).toBe(true);
+            const hub = expected_dispatch_refusal(message_type, TRANSPORT_ORIGIN.LOCAL_USB, PEER_ROLE.CONSOLE);
+            expect(hub.detail_code).toBe(DETAIL_CODE.NOT_IMPLEMENTED_IN_THIS_BUILD);
         }
     });
 

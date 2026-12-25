@@ -58,7 +58,14 @@ export const MESSAGE_TYPE = {
     GET_CAN_MODE: 0x0040,
     SET_CAN_MODE: 0x0041,
     SET_DIAGNOSTIC_POLLER: 0x0042,
-    EXECUTE_COMMAND: 0x0050
+    EXECUTE_COMMAND: 0x0050,
+    // The typed object transfer, step 7b (D-094).
+    BEGIN_OBJECT_TRANSFER: 0x0060,
+    WRITE_OBJECT_CHUNK: 0x0061,
+    GET_OBJECT_TRANSFER_STATUS: 0x0062,
+    COMMIT_OBJECT_TRANSFER: 0x0063,
+    ABORT_OBJECT_TRANSFER: 0x0064,
+    GET_OBJECT_STATUS: 0x0065
 } as const;
 
 export type MessageTypeValue = (typeof MESSAGE_TYPE)[keyof typeof MESSAGE_TYPE];
@@ -114,8 +121,40 @@ export const DETAIL_CODE = {
     /** D-068: the bundle arrived intact and a content rule refused it; human_detail names it. */
     BUNDLE_CONTENT_INVALID: 23,
     /** The bundle was acceptable and could not be persisted. Trust the next Hello, not this. */
-    CONFIGURATION_STORE_FAILED: 24
+    CONFIGURATION_STORE_FAILED: 24,
+    /** D-094: an object type this device does not accept. */
+    OBJECT_TYPE_UNSUPPORTED: 25,
+    /** D-094: a `FACTORY` or `FAULTED` device takes no object. */
+    NOT_PROVISIONED: 26,
+    /** D-094: a Gauge whose panel did not identify takes no display bundle and cannot identify. */
+    DISPLAY_UNAVAILABLE: 27
 } as const;
+
+/** `obduck.ctl.ObjectType`: what an object transfer carries. In MVP only a display bundle. */
+export const OBJECT_TYPE = {
+    UNSPECIFIED: 0,
+    SIGNAL_DICTIONARY: 1,
+    VEHICLE_PROFILE: 2,
+    DISPLAY_BUNDLE: 3,
+    RUN_LOG: 4,
+    FIRMWARE_IMAGE: 5,
+    ECU_PACKAGE: 6
+} as const;
+
+/** `obduck.usb.ObjectBootOutcome`: what a device chose at boot for one object type. */
+export const OBJECT_BOOT_OUTCOME = {
+    UNSPECIFIED: 0,
+    NONE: 1,
+    ACTIVE: 2,
+    FELL_BACK: 3,
+    REFUSED: 4
+} as const;
+
+/** The data cap on one object chunk. A device may advertise less, which binds the Console. */
+export const MAX_OBJECT_CHUNK_BYTES = 1024;
+
+/** `IdentifyGaugeRequest.duration_ms` is clamped to this; 0 ends identification. */
+export const MAX_IDENTIFY_DURATION_MS = 30000;
 
 /** `obduck.ctl.DeviceRole`. */
 export const DEVICE_ROLE = {
@@ -160,5 +199,10 @@ export const BOUNDS = {
     CHUNK_DATA: MAX_PROVISION_CHUNK_BYTES,
     /** D-081: one topic, which carries at most 16 slots (D-055). */
     TELEMETRY_SIGNALS: 16,
-    ACQUISITION_GROUPS: 8
+    ACQUISITION_GROUPS: 8,
+    /** The typed object transfer (D-094). */
+    OBJECT_CHUNK_DATA: MAX_OBJECT_CHUNK_BYTES,
+    OBJECT_ID: 32,
+    SUPPORTED_FORMATS: 4,
+    BOOT_DETAIL: 32
 } as const;

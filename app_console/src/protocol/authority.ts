@@ -36,7 +36,9 @@ const REGISTERED: ReadonlySet<number> = new Set(Object.values(MESSAGE_TYPE));
  * `SetCanMode` and `SetDiagnosticPoller` because the specification says so outright;
  * `ExecuteCommand` because MVP gives it no radio alias; the provisioning family because MVP
  * authorizes secret provisioning through direct physical USB possession and V1 wireless
- * provisioning is a separate protocol rather than a radio alias of these types.
+ * provisioning is a separate protocol rather than a radio alias of these types. The typed
+ * object transfer and `IdentifyGauge` for the same reason (D-094): MVP's authority to install a
+ * layout is physical possession of the port, and V1's radio delivery is its own path.
  */
 const LOCAL_USB_ONLY: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.SET_CAN_MODE,
@@ -46,10 +48,21 @@ const LOCAL_USB_ONLY: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.WRITE_PROVISION_CHUNK,
     MESSAGE_TYPE.GET_PROVISION_STATUS,
     MESSAGE_TYPE.COMMIT_PROVISION,
-    MESSAGE_TYPE.ABORT_PROVISION
+    MESSAGE_TYPE.ABORT_PROVISION,
+    MESSAGE_TYPE.IDENTIFY_GAUGE,
+    MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER,
+    MESSAGE_TYPE.WRITE_OBJECT_CHUNK,
+    MESSAGE_TYPE.GET_OBJECT_TRANSFER_STATUS,
+    MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER,
+    MESSAGE_TYPE.ABORT_OBJECT_TRANSFER,
+    MESSAGE_TYPE.GET_OBJECT_STATUS
 ]);
 
-/** Types that change Hub state. A Gauge is refused every one of them (D-048). */
+/**
+ * State-changing types. A Gauge peer is refused every one of them (D-048), and a reconnect keeps
+ * an interrupted one for a retry. The object transfer's Begin, Write, Commit and Abort are here
+ * because they change the receiver's state, though in MVP only a Gauge accepts them (D-094).
+ */
 const MUTATES_HUB_STATE: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.BEGIN_PROVISION,
     MESSAGE_TYPE.WRITE_PROVISION_CHUNK,
@@ -59,7 +72,22 @@ const MUTATES_HUB_STATE: ReadonlySet<number> = new Set([
     MESSAGE_TYPE.UNSUBSCRIBE_TELEMETRY,
     MESSAGE_TYPE.SET_CAN_MODE,
     MESSAGE_TYPE.SET_DIAGNOSTIC_POLLER,
-    MESSAGE_TYPE.EXECUTE_COMMAND
+    MESSAGE_TYPE.EXECUTE_COMMAND,
+    MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER,
+    MESSAGE_TYPE.WRITE_OBJECT_CHUNK,
+    MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER,
+    MESSAGE_TYPE.ABORT_OBJECT_TRANSFER
+]);
+
+/** The typed object transfer and `IdentifyGauge`, which step 7b adds to the Console (D-094). */
+const OBJECT_FAMILY: ReadonlySet<number> = new Set([
+    MESSAGE_TYPE.IDENTIFY_GAUGE,
+    MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER,
+    MESSAGE_TYPE.WRITE_OBJECT_CHUNK,
+    MESSAGE_TYPE.GET_OBJECT_TRANSFER_STATUS,
+    MESSAGE_TYPE.COMMIT_OBJECT_TRANSFER,
+    MESSAGE_TYPE.ABORT_OBJECT_TRANSFER,
+    MESSAGE_TYPE.GET_OBJECT_STATUS
 ]);
 
 const HUB_ONLY: ReadonlySet<number> = new Set([
@@ -109,13 +137,20 @@ export const is_implemented_in_g2 = (message_type: number): boolean =>
     IMPLEMENTED_IN_G2.has(message_type);
 
 /**
- * What this build implements: the G2 families, and `ExecuteCommand` since step 7. The same
- * rule as the firmware dispatcher's `!is_implemented_in_g2(type) && !(execute_command &&
- * commands_available())`, for a Hub whose command target is wired, which is the only device
- * that serves the type.
+ * What this build implements: the G2 families, `ExecuteCommand` since step 7, and the object
+ * family with `IdentifyGauge` since step 7b. The same rule as the firmware dispatcher's
+ * `!is_implemented_in_g2(type) && !(execute_command && commands_available())`, for a Hub whose
+ * command target is wired, and its object rule for a Gauge whose object service is wired: each
+ * is served by the one device that has the service (D-094), and a device without it answers
+ * `NOT_IMPLEMENTED_IN_THIS_BUILD` itself.
  */
 export const is_implemented_in_this_build = (message_type: number): boolean =>
-    is_implemented_in_g2(message_type) || message_type === MESSAGE_TYPE.EXECUTE_COMMAND;
+    is_implemented_in_g2(message_type) ||
+    message_type === MESSAGE_TYPE.EXECUTE_COMMAND ||
+    OBJECT_FAMILY.has(message_type);
+
+/** Whether a type belongs to the typed object transfer or is `IdentifyGauge` (D-094). */
+export const is_object_family = (message_type: number): boolean => OBJECT_FAMILY.has(message_type);
 
 export interface GuardResult {
     allowed: boolean;
@@ -208,7 +243,8 @@ export const expected_dispatch_refusal = (
             reason: "a Gauge has no Hub-mutation authority"
         };
     }
-    if (!is_implemented_in_this_build(message_type)) {
+    // A Hub serves no object: its dispatcher has no object service in MVP (D-094).
+    if (!is_implemented_in_this_build(message_type) || is_object_family(message_type)) {
         return {
             allowed: false,
             status: STATUS_CODE.UNSUPPORTED,
