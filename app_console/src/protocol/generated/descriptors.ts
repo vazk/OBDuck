@@ -31,7 +31,8 @@ export interface FieldSpec {
     readonly wire_types: readonly number[];
     /** How the field is shaped, which decides what its bound counts. */
     readonly shape: "scalar" | "string" | "bytes" | "message" | "repeated";
-    /** 32 or 64: how wide a varint field's domain is. Absent when not a varint. */
+    /** 32 or 64: how wide a varint field's domain is, each element's for a repeated
+     * one. Absent when not a varint. */
     readonly bits?: 32 | 64;
     /** The submessage's full name, so a walker can recurse into it. */
     readonly message?: string;
@@ -347,7 +348,7 @@ const OBDUCK_USB_GET_OBJECT_STATUS_REQUEST: MessageSpec = {
 const OBDUCK_USB_GET_OBJECT_STATUS_RESPONSE: MessageSpec = {
     1: { name: "status", wire_types: [2], shape: "message", message: "obduck.usb.ResponseStatus" },
     2: { name: "object_type", wire_types: [0], shape: "scalar", bits: 32 },
-    3: { name: "supported_formats", wire_types: [0, 2], shape: "repeated", bound: 4 },
+    3: { name: "supported_formats", wire_types: [0, 2], shape: "repeated", bits: 32, bound: 4 },
     4: { name: "max_encoded_bytes", wire_types: [0], shape: "scalar", bits: 32 },
     5: { name: "active", wire_types: [2], shape: "message", message: "obduck.usb.StoredObject" },
     6: { name: "previous", wire_types: [2], shape: "message", message: "obduck.usb.StoredObject" },

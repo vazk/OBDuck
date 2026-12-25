@@ -51,14 +51,6 @@ const MAX_UINT32 = 0xffffffff;
 /** How deep a message may nest before the walk gives up rather than recursing forever. */
 const MAX_DEPTH = 8;
 
-/**
- * How wide a varint field's domain is. The generator gives `bits` for a singular field only; a
- * repeated scalar is read as 32 bits, which every one in the frozen schemas is (D-094's
- * `supported_formats`, a `uint32`). A repeated 64-bit scalar would need the generator to say so.
- */
-const element_bits = (field: FieldSpec): 32 | 64 | undefined =>
-    field.bits ?? (field.shape === "repeated" ? 32 : undefined);
-
 class Cursor {
     readonly #data: Uint8Array;
     #offset: number;
@@ -200,7 +192,7 @@ const walk = (
                 // 64-bit one is already bounded by the ten-byte varint rule above. Only a
                 // declared field is checked: an unknown one belongs to a minor this build
                 // does not implement, and its width is not ours to assume.
-                if (field !== undefined && element_bits(field) === 32 && value > MAX_UINT32) {
+                if (field !== undefined && field.bits === 32 && value > MAX_UINT32) {
                     return refuse(path, "carries a value outside the field's domain");
                 }
                 // An unpacked repeated scalar is one record per element, and the bound is on
@@ -251,7 +243,7 @@ const walk = (
                         if (element === null) {
                             return refuse(path, "packs an element that is not a well-formed varint");
                         }
-                        if (element_bits(field) === 32 && element > MAX_UINT32) {
+                        if (field.bits === 32 && element > MAX_UINT32) {
                             return refuse(path, "packs a value outside the field's domain");
                         }
                         seen += 1;

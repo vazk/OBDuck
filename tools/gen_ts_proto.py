@@ -283,8 +283,8 @@ class DescribedField:
 
     @property
     def varint_bits(self):
-        if self.label == LABEL_REPEATED:
-            return None
+        # A repeated varint scalar is bounded element by element, packed or not, so it
+        # carries its width as a singular one does.
         return VARINT_BITS_BY_KIND.get(self.kind)
 
     @property
@@ -465,7 +465,8 @@ def render_descriptors(schema_dir, messages):
         "    readonly wire_types: readonly number[];",
         "    /** How the field is shaped, which decides what its bound counts. */",
         '    readonly shape: "scalar" | "string" | "bytes" | "message" | "repeated";',
-        "    /** 32 or 64: how wide a varint field's domain is. Absent when not a varint. */",
+        "    /** 32 or 64: how wide a varint field's domain is, each element's for a repeated",
+        "     * one. Absent when not a varint. */",
         "    readonly bits?: 32 | 64;",
         "    /** The submessage's full name, so a walker can recurse into it. */",
         "    readonly message?: string;",

@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { MESSAGES } from "./generated/descriptors";
 import { accepts, inspect } from "./wire_guard";
 
 /** A field key: the number and its wire type, as protobuf packs them into one varint. */
@@ -199,5 +200,17 @@ describe("nested messages", () => {
 describe("the descriptor registry", () => {
     it("throws for a message it does not know, rather than accepting it unchecked", () => {
         expect(() => inspect(new Uint8Array(0), "obduck.usb.NotAMessage")).toThrow();
+    });
+
+    it("gives every varint field its width, repeated ones included, so the guard assumes none", () => {
+        const varint_fields = Object.entries(MESSAGES).flatMap(([message, spec]) =>
+            Object.values(spec)
+                .filter((field) => field.message === undefined && field.wire_types.includes(0))
+                .map((field) => [`${message}.${field.name}`, field] as const));
+        expect(varint_fields.some(([, field]) => field.shape === "repeated")).toBe(true);
+        for (const [name, field] of varint_fields) {
+            expect([32, 64], name).toContain(field.bits);
+        }
+        expect(MESSAGES["obduck.usb.GetObjectStatusResponse"]?.[3]?.bits).toBe(32);
     });
 });
