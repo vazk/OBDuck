@@ -281,7 +281,12 @@
       "local_usb_only": true,
       "mutates_hub_state": true,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     },
     {
       "message_type": 97,
@@ -289,7 +294,12 @@
       "local_usb_only": true,
       "mutates_hub_state": true,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     },
     {
       "message_type": 98,
@@ -297,7 +307,12 @@
       "local_usb_only": true,
       "mutates_hub_state": false,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     },
     {
       "message_type": 99,
@@ -305,7 +320,12 @@
       "local_usb_only": true,
       "mutates_hub_state": true,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     },
     {
       "message_type": 100,
@@ -313,7 +333,12 @@
       "local_usb_only": true,
       "mutates_hub_state": true,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     },
     {
       "message_type": 101,
@@ -321,7 +346,12 @@
       "local_usb_only": true,
       "mutates_hub_state": false,
       "hub_only": false,
-      "implemented_in_g2": false
+      "implemented_in_g2": false,
+      "served_by": [
+        "hub",
+        "gauge",
+        "bridge"
+      ]
     }
   ],
   "checks": [
