@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-24. `main` is at `399faf6` or later, and nothing is in flight.
+Date of this record: 2026-12-25. `main` is at `260e3f6` or later, and nothing is in flight.
 
 ## Start here
 
@@ -101,10 +101,15 @@ Date of this record: 2026-12-24. `main` is at `399faf6` or later, and nothing is
   `JOIN_PROOF`, a 188-byte `JOIN_ACCEPTED` carrying the broadcast key over the encrypted pairwise
   channel, a Bridge confirmation, ctl type 10, and a boot nonce for the Bridge. Nothing in MVP
   depends on it.
+- **D-098:** two V1 envelope answers. Already applied is `OK / NONE` with an `already_applied`
+  field; a plain refusal before an envelope opens is an unknown outcome until a sealed answer
+  settles it. It also corrects D-096: the salt defect has not been reported upstream, and no
+  TypeScript SRP client exists yet.
 
-The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093.
+The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
+D-098.
 
-**The next decision is D-098.**
+**The next decision is D-099.**
 
 ## Nothing is in flight
 
@@ -134,8 +139,8 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Gate | Result |
 |---|---|
 | Host C++ tests | 66 programs, and the same 66 under ASan and UBSan (`make host-sanitize`) |
-| Schema and tool tests | 388 (2026-12-24, after the sniff tools' 34). `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 1726 |
+| Schema and tool tests | 394, all committed (2026-12-25). `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
+| Console tests | 1805 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -269,8 +274,11 @@ decision, and the two V1 envelope answers.
 | Question | Blocks | Recommendation or note |
 |---|---|---|
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
-| D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare; docs/12's "expired records remain visibly pending" contradicts D-097's delete-at-boot | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
+| D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
 | The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified |
+| Not yet proven on a hosted runner: the workflow's schema job now installs Node, the Console's packages and protoc 29.0, so its ts-proto check and strict-mode tsc tests should run there instead of skipping | Nothing | Check the next hosted run's log for SKIPPED |
+| A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, and the renderer's "Another Console has this project open" misdescribes that case. Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | Reword the renderer's message when the reclaim guard is the cause |
+| D-098's management resend assumes the Gauge keeps its last applied `transaction_id` across a restart; docs/14 and docs/16 never say so, and without it a resend after a restart gets a sealed conflict, not `already_applied` | V1-B6 | Raised by the fix-round review |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 
 Open on evidence, not decision: the STI signal set (step 2), the ESP-NOW channel (step 9), and the

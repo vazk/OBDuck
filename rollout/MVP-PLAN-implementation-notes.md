@@ -2845,6 +2845,43 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The batch review's fix round, D-098, and its review — 2026-12-25
+
+The owner chose to align the object family with D-090, to settle the V1 envelope answers as
+recommended (D-098), and to fix every medium and low finding except the join-proof gaps, which
+wait for V1-B6 in the handover. Three Opus agents in worktrees, then a short extra-high review,
+then one more agent and document fixes for what that review found.
+
+- **Firmware and vectors** (`0c9d097` to `2ab7f90`): the object codes follow D-090 (nothing
+  staged `NOT_FOUND`, size 0 `MALFORMED_PAYLOAD`, a wrong commit size `DECLARED_SIZE_MISMATCH`,
+  a short ID `INVALID_IDENTIFIER`); `ObjectActivationResult.bytes_examined` decides whether
+  staging is kept, defaulting to true; D-090 part 5's cache rules are tested, and the corpus
+  retries a dropped commit; the identify deadline clears on first expiry; FACTORY and FAULTED
+  answer GetObjectStatus NONE, and the FAULTED rule is host-tested in `GaugeDisplay::boot`;
+  D-091's guard covers `display.proto`, and `bundle.cpp`'s unreachable wide-enum scan is gone.
+- **Console** (`543cd55` to `c9c4e9e`, then `7ec8052` to `2ef92ad`): the recorder counts every
+  device drop, skips and counts a corrupt mid-file line, and stops when another unit answers;
+  the lock falls back to `O_EXCL` on exFAT and SMB, records a machine ID, and serialises reclaim
+  under `console.lock.reclaim`; LayoutStore updates are serialised; the install session gives up
+  after one silence limit on a monotonic clock, reports a lost commit answer as unconfirmed, and
+  honours an early cancel without leaving a pending record; identify works by discovery handle;
+  the simulated Gauge matches the firmware. macOS durability holds to the drive: libuv's fsync
+  issues `F_FULLFSYNC`.
+- **V1 and documents** (`4a0d2fa`, `57266f6`, `fe8e6cf`, `feb57d4`): D-098; `control.proto`
+  types 9 and 10; detail codes 28-39 in docs/17, the V1 vectors, `DetailCode` and the authority
+  registry, checked both ways; D-096's and D-097's rewrites, including `rollout/V1.md`,
+  `rollout/README.md` and docs/12's expiry sentence; docs/17's chunk rows in the code's order;
+  `make ci` installs the Console's packages first, and the hosted schema job gains Node and
+  protoc (unproven on a hosted runner).
+- **The review** found no high-severity issue. It ran 37 mutations; the 7 that survived now each
+  have a test that catches them (`e3dac19`, `0f930c7`, `260e3f6`, and the registry test).
+- Gates at `260e3f6`: `make ci`, 66 host programs plain and sanitized, 394 schema tests, 1805
+  Console tests, six firmware builds, the key search; nothing skipped.
+
+Open from this round: D-098's management resend needs the Gauge to keep its last applied
+transaction across a restart (V1-B6); the reclaim guard's manual recovery and the renderer's
+wording for it.
+
 ## Layouts, Console recording, the outcome rules and V1-B0 — 2026-12-24
 
 The owner chose four pieces of work: the single-Console rule with layout install, the open
