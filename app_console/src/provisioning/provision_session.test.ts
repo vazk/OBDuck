@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import {
+    CommitRefusedError,
     DeviceRefusedError,
     LinkLostError,
     NotProductPortError,
@@ -69,6 +70,16 @@ interface FakeDeviceOptions {
     /** The first commit drops staging without activating, and its answer never leaves: a
      * storage failure, then the restart (docs/17 step 6). */
     lose_unactivated_commit?: boolean;
+    /** A refused commit drops staging, as one whose staged bytes fail verification does
+     * (D-085). Otherwise the refusal leaves staging as it was. */
+    refuse_commit_drops_staging?: boolean;
+    /** Hello's provisioning_state, in place of the one the fake's state gives. */
+    provisioning_state?: number;
+    /** Hello's project ID, in place of this project's. */
+    project_id?: Uint8Array;
+    /** Hello's limits.max_provision_chunk and BeginProvision's max_chunk_bytes. */
+    max_provision_chunk?: number;
+    max_chunk_bytes?: number;
 }
 
 const OK: ResponseStatus = { status: STATUS_CODE.OK, detail_code: 0, human_detail: "" };
@@ -189,18 +200,18 @@ class FakeDevice implements DeviceLink {
             hardware_revision: "bench-hw",
             firmware_version: "fake",
             supported: { min_major: PROTOCOL_MAJOR, max_major: PROTOCOL_MAJOR, max_minor: PROTOCOL_MINOR },
-            provisioning_state: this.#pending !== null
+            provisioning_state: this.#options.provisioning_state ?? (this.#pending !== null
                 ? PROVISIONING_STATE.PENDING_TRANSACTION
                 : has_project
                   ? PROVISIONING_STATE.PROVISIONED
-                  : PROVISIONING_STATE.FACTORY,
+                  : PROVISIONING_STATE.FACTORY),
             factory_wifi_mac: Uint8Array.from([2, 1, 2, 3, 4, 5]),
             device_id: has_project ? DEVICE_ID : new Uint8Array(0),
-            project_id: has_project ? PROJECT_ID : new Uint8Array(0),
+            project_id: has_project ? this.#options.project_id ?? PROJECT_ID : new Uint8Array(0),
             project_revision: this.#project_revision,
             limits: {
                 max_record_payload: 2048,
-                max_provision_chunk: 1024,
+                max_provision_chunk: this.#options.max_provision_chunk ?? 1024,
                 max_bundle_bytes: MAX_BUNDLE,
                 max_pipelined_requests: 1,
                 max_telemetry_signals: 16
@@ -269,7 +280,7 @@ class FakeDevice implements DeviceLink {
                         status: OK,
                         transaction_id: begin.transaction_id,
                         next_offset: this.staged.length,
-                        max_chunk_bytes: 1024,
+                        max_chunk_bytes: this.#options.max_chunk_bytes ?? 1024,
                         resumed: resuming
                     })
                 );
@@ -308,6 +319,10 @@ class FakeDevice implements DeviceLink {
                     return;
                 }
                 if (this.#options.refuse_commit !== undefined) {
+                    if (this.#options.refuse_commit_drops_staging === true) {
+                        this.#pending = null;
+                        this.staged = new Uint8Array(0);
+                    }
                     this.#reply(
                         message_type,
                         request_id,
@@ -528,6 +543,61 @@ describe("ProvisionSession", () => {
         expect(refused.detail_code).toBe(DETAIL_CODE.BUNDLE_CONTENT_INVALID);
         expect(refused.human_detail).toBe("CHANNEL_INVALID");
         expect(refused.message).toContain("CHANNEL_INVALID");
+    });
+
+    it("reads GetProvisionStatus after a refused commit and reports whether staging survived (D-090)", async () => {
+        const refusal = { status: STATUS_CODE.WRONG_STATE, detail_code: DETAIL_CODE.INCOMPLETE_BUNDLE, human_detail: "" };
+        for (const drops of [false, true]) {
+            const device = new FakeDevice({ refuse_commit: refusal, refuse_commit_drops_staging: drops });
+            const session = new ProvisionSession(device, OPTIONS);
+            await session.connect();
+            const error = await session.provision(plan_for(bundle_of(100))).catch((failure: unknown) => failure);
+            expect(error).toBeInstanceOf(CommitRefusedError);
+            const refused = error as CommitRefusedError;
+            expect(refused.what).toBe("CommitProvision");
+            expect(refused.detail_code).toBe(DETAIL_CODE.INCOMPLETE_BUNDLE);
+            // The code is not what says whether staging survived: the status read after it is.
+            expect(refused.staging_kept).toBe(!drops);
+            const commit_at = device.requests.lastIndexOf(MESSAGE_TYPE.COMMIT_PROVISION);
+            expect(device.requests.slice(commit_at + 1)).toStrictEqual([MESSAGE_TYPE.GET_PROVISION_STATUS]);
+        }
+    });
+
+    it("begins nothing on a provisioning state it has no name for (D-091)", async () => {
+        const device = new FakeDevice({ provisioning_state: 99 });
+        const session = new ProvisionSession(device, OPTIONS);
+        await session.connect();
+        await expect(session.provision(plan_for(bundle_of(100)))).rejects.toThrow(/provisioning state 99/u);
+        expect(device.requests).toStrictEqual([MESSAGE_TYPE.HELLO]);
+    });
+
+    it("begins nothing Hello shows the device would refuse: a lower revision or another project (D-090)", async () => {
+        const stale = new FakeDevice({ initial_revision: 4 });
+        const stale_session = new ProvisionSession(stale, OPTIONS);
+        await stale_session.connect();
+        await expect(stale_session.provision(plan_for(bundle_of(100)))).rejects.toThrow(/runs revision 4 .* bundle is revision 3/u);
+        expect(stale.requests).toStrictEqual([MESSAGE_TYPE.HELLO]);
+
+        const foreign = new FakeDevice({ initial_revision: 2, project_id: Uint8Array.from({ length: 16 }, () => 0xee) });
+        const foreign_session = new ProvisionSession(foreign, OPTIONS);
+        await foreign_session.connect();
+        await expect(foreign_session.provision(plan_for(bundle_of(100)))).rejects.toThrow(/belongs to project eeee/u);
+        expect(foreign.requests).toStrictEqual([MESSAGE_TYPE.HELLO]);
+    });
+
+    it("sends no chunk larger than the device advertises, in Hello or in Begin's answer (D-090)", async () => {
+        const by_hello = new FakeDevice({ max_provision_chunk: 512 });
+        const hello_session = new ProvisionSession(by_hello, OPTIONS);
+        await hello_session.connect();
+        await hello_session.provision(plan_for(bundle_of(1300)));
+        expect(by_hello.chunk_offsets).toStrictEqual([0, 512, 1024]);
+
+        const by_begin = new FakeDevice({ max_chunk_bytes: 400 });
+        const begin_session = new ProvisionSession(by_begin, OPTIONS);
+        await begin_session.connect();
+        await begin_session.provision(plan_for(bundle_of(1300)));
+        expect(by_begin.chunk_offsets).toStrictEqual([0, 400, 800, 1200]);
+        expect(by_begin.staged).toEqual(bundle_of(1300));
     });
 
     it("fails rather than reports success when the device comes back at another revision", async () => {

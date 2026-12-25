@@ -19,6 +19,12 @@
 //   - A pending transaction that is not this tool's is left by a crash or a lost record, since
 //     only one Console has the project open (D-088). It is aborted by its own ID and this
 //     tool's transaction begun, without asking (docs/17 step 4).
+//   - Nothing is begun that Hello already shows the device would refuse: another device,
+//     another project, a lower revision, a larger bundle, or a provisioning state this Console
+//     has no name for (D-090, D-091). The device's own checks stay authoritative.
+//   - After a refused commit the code does not say whether staging survived. The session reads
+//     GetProvisionStatus next and reports what it found (D-090), and the caller resumes or
+//     begins again from that.
 //
 // Timing comes from the injected clock-free loop below: real timers in production, short ones
 // in tests. The transport-level "never first send Hello into an unidentified port" rule is
@@ -108,6 +114,18 @@ export class DeviceRefusedError extends Error {
     }
 }
 
+/** The device refused a commit. `staging_kept` is what the GetProvisionStatus read right after
+ * it found: true when this transaction is still staged, so a later run resumes it; false when
+ * it is gone, so a later run begins again (D-085); null when that read did not answer. */
+export class CommitRefusedError extends DeviceRefusedError {
+    readonly staging_kept: boolean | null;
+
+    constructor(status: ResponseStatus, staging_kept: boolean | null) {
+        super("CommitProvision", status);
+        this.staging_kept = staging_kept;
+    }
+}
+
 /** The device speaks a product-protocol major this Console does not implement. Reported, not
  * retried: a reconnect cannot change the device's firmware. */
 export class VersionMismatchError extends Error {
@@ -172,6 +190,20 @@ const same = (left: Uint8Array, right: Uint8Array): boolean =>
     left.length === right.length && left.every((byte, index) => byte === right[index]);
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/** The provisioning states this Console has a name for. Any other is unknown: never healthy,
+ * and nothing is begun on it (D-091). */
+const KNOWN_PROVISIONING_STATES: readonly number[] = [
+    PROVISIONING_STATE.FACTORY,
+    PROVISIONING_STATE.PROVISIONED,
+    PROVISIONING_STATE.PENDING_TRANSACTION,
+    PROVISIONING_STATE.FAULTED
+];
+
+/** The largest chunk to send: 1024 bytes, and no more than either limit the device advertised.
+ * A zero is an advertisement left out, not a limit of nothing. */
+const chunk_limit = (...advertised: number[]): number =>
+    advertised.reduce((limit, value) => (value > 0 && value < limit ? value : limit), MAX_PROVISION_CHUNK_BYTES);
 
 export class ProvisionSession {
     readonly #link: DeviceLink;
@@ -402,13 +434,36 @@ export class ProvisionSession {
             throw new LinkLostError("no negotiated device");
         }
 
-        // docs/17 step 1: Hello confirms target identity and capacity. A bundle for another
-        // device, or one larger than the staging slot the device advertises, is not begun. A
-        // device with no stable ID yet is assigned the manifest's, so there is nothing to match.
+        // docs/17 step 1: Hello confirms target identity and capacity. Nothing is begun that
+        // Hello already shows the device would refuse (D-090): another device, another project,
+        // a lower revision, a larger bundle. A device with no stable ID yet is assigned the
+        // manifest's, so there is nothing to match. A state with no name is never healthy
+        // (D-091). The device's own checks remain authoritative.
+        if (!KNOWN_PROVISIONING_STATES.includes(device.provisioning_state)) {
+            throw new Error(
+                `the device reports provisioning state ${String(device.provisioning_state)}, ` +
+                    "which this Console has no name for; it begins nothing on it"
+            );
+        }
         if (device.device_id.length !== 0 && !same(device.device_id, plan.manifest.target_device_id)) {
             throw new Error(
                 `the bundle targets device ${hex(plan.manifest.target_device_id)}, ` +
                     `but this device is ${hex(device.device_id)}`
+            );
+        }
+        if (device.project_id.length !== 0 && !same(device.project_id, plan.manifest.project_id)) {
+            throw new Error(
+                `the device belongs to project ${hex(device.project_id)}, ` +
+                    `not this bundle's ${hex(plan.manifest.project_id)}`
+            );
+        }
+        if (device.project_id.length !== 0 && device.project_revision > plan.manifest.project_revision) {
+            // The project file is older than the device: a stale copy, which nothing else in MVP
+            // detects (D-088). The device would refuse the rollback anyway.
+            throw new Error(
+                `the device runs revision ${String(device.project_revision)} of this project and ` +
+                    `the bundle is revision ${String(plan.manifest.project_revision)}: ` +
+                    "this project file is older than the device"
             );
         }
         if (device.limits !== null && plan.bundle.length > device.limits.max_bundle_bytes) {
@@ -428,7 +483,7 @@ export class ProvisionSession {
             // else is sent, and the chunks go on from the device's own next_offset.
             const offset = await this.#resume_offset(plan);
             this.#options.report(`resuming at offset ${String(offset)} of ${String(plan.bundle.length)}`);
-            await this.#send_chunks(plan, offset);
+            await this.#send_chunks(plan, offset, chunk_limit(device.limits?.max_provision_chunk ?? 0));
             return true;
         }
 
@@ -457,7 +512,9 @@ export class ProvisionSession {
         } else {
             this.#options.report(`begin ok, ${String(plan.bundle.length)} bytes to send`);
         }
-        await this.#send_chunks(plan, offset);
+        // BeginProvisionResponse.max_chunk_bytes equals SizeLimits.max_provision_chunk, and the
+        // Console sends no chunk larger than either (D-090).
+        await this.#send_chunks(plan, offset, chunk_limit(device.limits?.max_provision_chunk ?? 0, began.max_chunk_bytes));
         return began.resumed;
     }
 
@@ -473,10 +530,10 @@ export class ProvisionSession {
         return status.next_offset;
     }
 
-    async #send_chunks(plan: ProvisionPlan, start: number): Promise<void> {
+    async #send_chunks(plan: ProvisionPlan, start: number, chunk_bytes: number): Promise<void> {
         let offset = start;
         while (offset < plan.bundle.length) {
-            const end = Math.min(offset + MAX_PROVISION_CHUNK_BYTES, plan.bundle.length);
+            const end = Math.min(offset + chunk_bytes, plan.bundle.length);
             const arrival = await this.#exchange(
                 MESSAGE_TYPE.WRITE_PROVISION_CHUNK,
                 encode_write_provision_chunk_request({
@@ -510,8 +567,35 @@ export class ProvisionSession {
             }),
             "CommitProvision"
         );
-        const committed = read_commit_answer(arrival.payload);
+        let committed: CommitProvisionResponse;
+        try {
+            committed = read_commit_answer(arrival.payload);
+        } catch (error: unknown) {
+            if (!(error instanceof DeviceRefusedError)) {
+                throw error;
+            }
+            // D-090: whether staging survived is read, never inferred from the code. Several
+            // refusals share a detail, and a retried commit may be answered from a cache.
+            throw new CommitRefusedError(
+                { status: error.status, detail_code: error.detail_code, human_detail: error.human_detail },
+                await this.#still_staged(plan)
+            );
+        }
         this.#options.report(`commit accepted, revision ${String(committed.activated_project_revision)}`);
+    }
+
+    /** Whether the device still stages this transaction, or null when it does not say. */
+    async #still_staged(plan: ProvisionPlan): Promise<boolean | null> {
+        try {
+            const status = await this.#get_status(plan.transaction_id);
+            const kept = status.transaction_active && same(status.transaction_id, plan.transaction_id) &&
+                same(status.manifest_sha256, plan.manifest.sha256);
+            this.#options.report(kept ? "the refused transaction is still staged" : "the refused transaction is no longer staged");
+            return kept;
+        } catch (error: unknown) {
+            this.#options.report(`GetProvisionStatus after the refused commit failed: ${String(error)}`);
+            return null;
+        }
     }
 
     /** docs/17 step 6: reconnect and let Hello say which revision actually became active. */

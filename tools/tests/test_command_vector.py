@@ -168,6 +168,10 @@ class HubModel:
             if args["plan_id"] == self.fixture["active_plan_id"]:
                 return self.ok(request_id)
             return self.refused(request_id, "NOT_FOUND", "NONE", 6)
+        if kind in ("start_log", "stop_log", "add_log_marker", "get_log_status"):
+            # D-093 and D-095: until the Hub has log storage these are a feature the build does
+            # not have. Each ran, so each but the query GetLogStatus is recorded (step 6).
+            return self.refused(request_id, "UNSUPPORTED", "NOT_IMPLEMENTED_IN_THIS_BUILD", 6)
         raise NotFixed("{0} {1}".format(kind, args))
 
     # Radio -------------------------------------------------------------------------------
@@ -239,8 +243,8 @@ class CommandVectorTests(unittest.TestCase):
                 if step["origin"] == "local_usb":
                     self.assertIn(expect["decided_at"], range(1, 7), label)
                     # Steps 1 and 2 are refusals with a detail of their own; 3 to 5 carry NONE
-                    # (D-083); a replay is step 4.
-                    if expect["decided_at"] in (3, 4, 5):
+                    # (D-083); a replay is step 4, and carries the detail it recorded.
+                    if expect["decided_at"] in (3, 4, 5) and "same_response_as" not in expect:
                         self.assertEqual(expect["detail_name"], "NONE", label)
                     if "same_response_as" in expect:
                         self.assertEqual(expect["decided_at"], 4, label)

@@ -4,7 +4,10 @@
 // run a whole provisioning transaction and a telemetry subscription: it adopts the manifest's
 // identity on commit, as a factory device does (D-068), drops staging on a commit whose bytes
 // fail verification (D-085), refuses a different pending transaction unless told to replace it,
-// and refuses a subscription naming another dictionary than its bundle's. It is a test double,
+// and refuses a subscription naming another dictionary than its bundle's, or any subscription
+// while it holds no valid configuration. Its refusals carry the status and detail docs/17's
+// Refusal codes give the firmware's (D-090), because the Console's handling is tested against
+// them. It is a test double,
 // not a specification: the firmware's real behaviour is what `provision_e2e.test.ts` proves
 // against the actual dispatcher. Nothing in the application imports it.
 
@@ -242,7 +245,7 @@ export class SimulatedDevice implements DeviceLink {
                 const resuming = this.pending !== null && same(this.pending.id, begin.transaction_id);
                 if (this.pending !== null && !resuming && !begin.replace_pending) {
                     this.#reply(message_type, request_id, encode_begin_provision_response({
-                        status: { status: STATUS_CODE.WRONG_STATE, detail_code: 0, human_detail: "PENDING_TRANSACTION" },
+                        status: { status: STATUS_CODE.BUSY, detail_code: DETAIL_CODE.TRANSACTION_BUSY, human_detail: "" },
                         transaction_id: begin.transaction_id,
                         next_offset: 0,
                         max_chunk_bytes: 1024,
@@ -284,7 +287,15 @@ export class SimulatedDevice implements DeviceLink {
             }
             case MESSAGE_TYPE.WRITE_PROVISION_CHUNK: {
                 const chunk = decode_write_provision_chunk_request(payload);
-                if (chunk === null || this.pending === null) {
+                if (chunk === null) {
+                    return;
+                }
+                if (this.pending === null) {
+                    this.#reply(message_type, request_id, encode_write_provision_chunk_response({
+                        status: { status: STATUS_CODE.NOT_FOUND, detail_code: DETAIL_CODE.NO_TRANSACTION, human_detail: "" },
+                        next_offset: 0,
+                        duplicate_accepted: false
+                    }));
                     return;
                 }
                 const staged = this.pending.staged;
@@ -313,7 +324,16 @@ export class SimulatedDevice implements DeviceLink {
                 return;
             case MESSAGE_TYPE.COMMIT_PROVISION: {
                 const commit = decode_commit_provision_request(payload);
-                if (commit === null || this.pending === null) {
+                if (commit === null) {
+                    return;
+                }
+                if (this.pending === null) {
+                    this.#reply(message_type, request_id, encode_commit_provision_response({
+                        status: { status: STATUS_CODE.NOT_FOUND, detail_code: DETAIL_CODE.NO_TRANSACTION, human_detail: "" },
+                        activated_project_revision: 0,
+                        reboot_required: false,
+                        already_active: false
+                    }));
                     return;
                 }
                 const refusal = this.options.refuse_next_commit;
@@ -323,7 +343,7 @@ export class SimulatedDevice implements DeviceLink {
                     // D-085: bytes that fail verification drop staging.
                     this.pending = null;
                     this.#reply(message_type, request_id, encode_commit_provision_response({
-                        status: refusal ?? { status: STATUS_CODE.INTEGRITY_FAILED, detail_code: 0, human_detail: "SHA256_MISMATCH" },
+                        status: refusal ?? { status: STATUS_CODE.INTEGRITY_FAILED, detail_code: DETAIL_CODE.DIGEST_MISMATCH, human_detail: "STAGED_BYTES_MISMATCH" },
                         activated_project_revision: 0,
                         reboot_required: false,
                         already_active: false
@@ -354,12 +374,16 @@ export class SimulatedDevice implements DeviceLink {
                     return;
                 }
                 this.subscriptions += 1;
-                const matches = dictionary !== null && same(sha256(dictionary), request.expected_dictionary_sha256);
+                // D-090 rows S3 then S2: no valid configuration, then another dictionary.
+                const configured = dictionary !== null && this.revision > 0 && !this.faulted;
+                const matches = configured && same(sha256(dictionary), request.expected_dictionary_sha256);
                 this.subscribed = matches;
                 this.#reply(message_type, request_id, encode_subscribe_telemetry_response({
                     status: matches
                         ? OK
-                        : { status: STATUS_CODE.WRONG_STATE, detail_code: DETAIL_CODE.DICTIONARY_MISMATCH, human_detail: "" },
+                        : configured
+                          ? { status: STATUS_CODE.INTEGRITY_FAILED, detail_code: DETAIL_CODE.DICTIONARY_MISMATCH, human_detail: "" }
+                          : { status: STATUS_CODE.WRONG_STATE, detail_code: DETAIL_CODE.NONE, human_detail: "" },
                     granted_hz: matches ? Math.min(request.requested_hz, 20) : 0,
                     dictionary_sha256: this.subscribe_answer_sha256 ?? (dictionary === null ? new Uint8Array(0) : sha256(dictionary)),
                     max_signals_per_event: 16

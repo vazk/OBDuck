@@ -524,9 +524,13 @@ export const with_status = (payload: Uint8Array, status: number): Uint8Array => 
     return concat(parts);
 };
 
-/** Every top-level status but OK, the played one first. */
+/** Statuses with no name in this schema. D-091: an unknown status is read as its unsigned
+ * number and is a refusal like any other, never OK. The corpus's placeholders rule plays them. */
+export const UNKNOWN_STATUSES: readonly number[] = [2 ** 31, 2 ** 32 - 1];
+
+/** Every top-level status but OK, the unknown ones included. */
 export const non_ok_statuses = (): number[] =>
-    Object.values(STATUS_CODE).filter((code) => code !== STATUS_CODE.OK);
+    [...Object.values(STATUS_CODE).filter((code) => code !== STATUS_CODE.OK), ...UNKNOWN_STATUSES];
 
 // --- expectations ------------------------------------------------------------
 

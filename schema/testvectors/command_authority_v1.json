@@ -1,6 +1,6 @@
 {
   "spec": "OBDuck wire-format class 9: command authority and boot identity v1",
-  "source": "docs/14-wire-format.md § Test vectors item 9 and § CTL plane; docs/17-mvp-usb-protocol.md § Live telemetry and commands and § Step 7 — commands; D-045, D-064, D-077 rules 11 and 12, D-082, D-083",
+  "source": "docs/14-wire-format.md § Test vectors item 9 and § CTL plane; docs/17-mvp-usb-protocol.md § Live telemetry and commands and § Step 7 — commands; D-045, D-064, D-077 rules 11 and 12, D-082, D-083, D-093, D-095",
   "note": "Every expectation is written from the documents, not from an endpoint. payload_hex and response_hex are produced by `protoc --encode` from the step's protoc_text, except where payload_note says how the bytes were built by hand. Reproduce a payload with: protoc --proto_path=schema --encode=obduck.ctl.CommandRequest schema/control.proto < <protoc_text>, and a response with --encode=obduck.usb.ExecuteCommandResponse schema/usb.proto.",
   "how_to_run": {
     "scenarios": "Each scenario starts from a fresh target and runs its steps in order. `boot` starts the Hub with the named nonce from `fixture.boot_nonces`; null means the boot's random draw failed. Every boot clears the result cache, ends any USB connection, starts RT (a valid project is active) with logging stopped, and starts at `fixture.boot_state_revision`. `hello` completes Hello on the current USB connection. `reconnect` ends the USB connection and opens a new one in the same boot.",
@@ -6034,6 +6034,225 @@
             },
             "response_protoc_text": "status {}\nresult { request_id: 2658314107 state_revision: 4 }",
             "response_hex": "0a00120808fbcecaf3092004"
+          }
+        }
+      ]
+    },
+    {
+      "name": "the_log_commands_are_unsupported_until_the_hub_has_log_storage",
+      "description": "At the current nonce, StartLog, StopLog, AddLogMarker and GetLogStatus run and answer UNSUPPORTED (NOT_IMPLEMENTED_IN_THIS_BUILD): the MVP Hub has no log storage, and in MVP the Console records the log (D-093, D-095). No state makes StopLog wrong (D-064), so none of them answers WRONG_STATE. Each ran, so each but the query GetLogStatus is recorded, and a retry of StopLog is answered from the record.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot": "boot_1",
+          "state": {
+            "streaming": true,
+            "logging": false,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "hello"
+        },
+        {
+          "op": "request",
+          "name": "start_log",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 3833355642,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 3833355642,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "start_log",
+            "args": {
+              "plan_id": 1,
+              "label": "bench"
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 3833355642\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nstart_log { plan_id: 1 label: \"bench\" }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010fabaf1a30e180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e56a090801120562656e6368",
+          "console_builds": true,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 3833355642,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 4 }\nresult { request_id: 3833355642 status: STATUS_CODE_UNSUPPORTED detail_code: 4 }",
+            "response_hex": "0a0408021004120a08fabaf1a30e10021804"
+          }
+        },
+        {
+          "op": "request",
+          "name": "stop_log",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 552830861,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 552830861,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "stop_log",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 552830861\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nstop_log {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108d8fce8702180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e57200",
+          "console_builds": true,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 552830861,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 4 }\nresult { request_id: 552830861 status: STATUS_CODE_UNSUPPORTED detail_code: 4 }",
+            "response_hex": "0a0408021004120a088d8fce870210021804"
+          }
+        },
+        {
+          "op": "request",
+          "name": "add_log_marker",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 698302785,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 698302785,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "add_log_marker",
+            "args": {
+              "kind": 1
+            }
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 698302785\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nadd_log_marker { kind: 1 }",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010c182fdcc02180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e57a020801",
+          "console_builds": true,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 698302785,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 4 }\nresult { request_id: 698302785 status: STATUS_CODE_UNSUPPORTED detail_code: 4 }",
+            "response_hex": "0a0408021004120a08c182fdcc0210021804"
+          }
+        },
+        {
+          "op": "request",
+          "name": "get_log_status",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 4255462101,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 4255462101,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "get_log_status",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 4255462101\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nget_log_status {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f9010d5e594ed0f180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e5820100",
+          "console_builds": true,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 4255462101,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 6,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 4 }\nresult { request_id: 4255462101 status: STATUS_CODE_UNSUPPORTED detail_code: 4 }",
+            "response_hex": "0a0408021004120a08d5e594ed0f10021804"
+          }
+        },
+        {
+          "op": "request",
+          "name": "retry_stop_log",
+          "origin": "local_usb",
+          "peer": "console",
+          "header_request_id": 552830861,
+          "command": {
+            "sender_id": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+            "request_id": 552830861,
+            "project_revision": 2,
+            "boot_nonce": "3c1f8e2a9b4d7065c2e1f0a9b8c7d6e5",
+            "kind": "stop_log",
+            "args": {}
+          },
+          "protoc_text": "sender_id: \"\\241\\262\\303\\324\\345\\366\\007\\030\\051\\072\\113\\134\\155\\176\\217\\220\"\nrequest_id: 552830861\nproject_revision: 2\nboot_nonce: \"\\074\\037\\216\\052\\233\\115\\160\\145\\302\\341\\360\\251\\270\\307\\326\\345\"\nstop_log {}",
+          "payload_hex": "0a10a1b2c3d4e5f60718293a4b5c6d7e8f90108d8fce8702180222103c1f8e2a9b4d7065c2e1f0a9b8c7d6e57200",
+          "console_builds": true,
+          "expect": {
+            "status": 2,
+            "status_name": "UNSUPPORTED",
+            "detail_code": 4,
+            "detail_name": "NOT_IMPLEMENTED_IN_THIS_BUILD",
+            "result": {
+              "request_id": 552830861,
+              "status": 2,
+              "detail_code": 4,
+              "state_revision": 0
+            },
+            "report": null,
+            "decided_at": 4,
+            "state_after": {
+              "streaming": true,
+              "logging": false,
+              "state_revision": 4
+            },
+            "response_protoc_text": "status { status: STATUS_CODE_UNSUPPORTED detail_code: 4 }\nresult { request_id: 552830861 status: STATUS_CODE_UNSUPPORTED detail_code: 4 }",
+            "response_hex": "0a0408021004120a088d8fce870210021804",
+            "same_response_as": "stop_log"
           }
         }
       ]

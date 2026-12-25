@@ -10,11 +10,11 @@
 //   - Which transaction ID to use. A pending one the project wrote down for this exact bundle
 //     is resumed; otherwise a fresh random one. It is written down before Begin, so a crash
 //     right after Begin is resumable.
-//   - What a refused commit means for that ID. D-085: a commit whose staged bytes fail
-//     verification drops staging, so the ID is worth nothing; the record forgets it and the
-//     next run draws a new one. (A commit refused before the bytes are examined keeps staging,
-//     but this flow only commits after the last chunk with the manifest's own size and digest,
-//     so every commit refusal it can see is of the first kind.)
+//   - What a refused commit means for that ID. The session reads GetProvisionStatus after the
+//     refusal (D-090). When the transaction is still staged, the record keeps it and the next
+//     run resumes. When it is gone (D-085: staged bytes that fail verification are dropped),
+//     the ID is worth nothing; the record forgets it and the next run draws a new one. When the
+//     status read did not answer, the record keeps it: the next Hello says what is staged.
 
 import { randomBytes } from "node:crypto";
 
@@ -24,7 +24,7 @@ import { build_bridge_bundle, build_gauge_bundle, build_hub_bundle, build_manife
 import type { GaugeRecord, ProjectMaterial } from "./bundle_builder";
 import { bytes_of_hex, hex_of, RecordConflictError, roster_fingerprint_of } from "./project_store";
 import type { DeviceRecord, DeviceRoleName, ProjectStore } from "./project_store";
-import { DeviceRefusedError } from "./provision_session";
+import { CommitRefusedError } from "./provision_session";
 import type { ProvisionPlan, ProvisionResult, ProvisionSession } from "./provision_session";
 
 export const TRANSACTION_ID_BYTES = 16;
@@ -204,7 +204,7 @@ export const run_provision = async (
     try {
         result = await session.provision(prepared.plan);
     } catch (error: unknown) {
-        if (error instanceof DeviceRefusedError && error.what === "CommitProvision") {
+        if (error instanceof CommitRefusedError && error.staging_kept === false) {
             // D-085: the device dropped the staged bytes; this transaction ID is spent.
             prepared.record.pending_transaction = null;
             await store.save();

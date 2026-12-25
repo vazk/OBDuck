@@ -547,6 +547,34 @@ std::size_t known_keys(const JsonValue& object, std::initializer_list<const char
 
 using Recorded = std::map<std::string, std::vector<uint8_t>>;
 
+// D-090 part 4: a refusal carries the preamble alone. True when every top-level field of the
+// payload is field 1. A payload that does not parse is false.
+bool carries_field_one_only(const std::vector<uint8_t>& payload) {
+    std::size_t position = 0;
+    const auto varint = [&payload, &position](uint64_t& out) {
+        out = 0;
+        for (unsigned shift = 0; shift < 64 && position < payload.size(); shift += 7) {
+            const uint8_t byte = payload[position];
+            position = position + 1;
+            out |= static_cast<uint64_t>(byte & 0x7f) << shift;
+            if ((byte & 0x80) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    while (position < payload.size()) {
+        uint64_t key = 0;
+        uint64_t length = 0;
+        if (!varint(key) || (key >> 3) != 1 || (key & 7) != 2 || !varint(length) ||
+            length > payload.size() - position) {
+            return false;
+        }
+        position = position + static_cast<std::size_t>(length);
+    }
+    return true;
+}
+
 // One answer the documents allow. Empty when `got` meets it.
 std::string compare_answer(const JsonValue& answer, const JsonValue& step, const Answer& got,
                            const Recorded& recorded) {
@@ -617,6 +645,14 @@ std::string compare_answer(const JsonValue& answer, const JsonValue& step, const
     if (answer.has("detail_code") && preamble.detail_code != answer.at("detail_code").as_uint64()) {
         errors += "detail " + number_text(preamble.detail_code) + ", expected " +
                   number_text(answer.at("detail_code").as_uint64()) + "; ";
+    }
+    // `comparison.detail_code`: an ok answer's detail is 0, stated or not (D-090 part 3).
+    if (outcome == "ok" && preamble.detail_code != 0) {
+        errors += "an OK answer with detail " + number_text(preamble.detail_code) + "; ";
+    }
+    // `comparison.fields`: a refusal whose expectation lists no fields carries field 1 only.
+    if (outcome == "refused" && !answer.has("fields") && !carries_field_one_only(got.payload)) {
+        errors += "a refusal carrying a field other than the preamble; ";
     }
     if (answer.has("fields")) {
         compare_fields(got.header.message_type, answer.at("fields"), got.payload, errors);

@@ -56,6 +56,7 @@ import { FLAG_REQUEST, MESSAGE_TYPE, STATUS_CODE } from "../protocol/usb_constan
 import { hex_from_bytes } from "../protocol/vector_corpus";
 import { build_manifest } from "./bundle_builder";
 import {
+    CommitRefusedError,
     DeviceRefusedError,
     LinkLostError,
     ProvisionSession,
@@ -518,6 +519,7 @@ type ProvisionExpectation =
     | { kind: "ends_at_retry"; step: string }
     | { kind: "refused_here"; reason: RegExp }
     | { kind: "device_refused"; step: string }
+    | { kind: "commit_refused"; step: string; staging_kept: boolean }
     | { kind: "fails"; reason: RegExp };
 
 interface ProvisionCase {
@@ -550,14 +552,21 @@ const PROVISION_CASES: ProvisionCase[] = [
         expect: { kind: "fails", reason: /after the commit the device reports revision 7/u }
     },
     {
-        // D-085: a refused commit drops staging. The session must stop there: never resume,
-        // abort or query that transaction. The refusal is bad_sha256's, whose status is a
-        // placeholder, so it is played under every other non-OK status too.
-        title: "provision_begin_chunk_status_commit, the commit refused (D-085)",
-        scenario: "provision_begin_chunk_status_commit", bundle: "B8", transaction: "T1",
-        driven: null, changes: { answer_with: new Map([["commit", "bad_sha256/commit_manifest_digest"]]) },
-        expect: { kind: "device_refused", step: "commit" }
+        // D-090 part 2: after a refused commit the session reads GetProvisionStatus, which
+        // says the transaction is gone (D-085), and stops there: no resume, abort or retry.
+        title: "refused_commit_then_provision_status",
+        scenario: "refused_commit_then_provision_status", bundle: "B8_ADDRESS_TWICE", transaction: "T39",
+        driven: null, changes: {},
+        expect: { kind: "commit_refused", step: "commit", staging_kept: false }
     },
+    {
+        // The same under another refusal's code, bad_sha256's: the status read decides.
+        title: "refused_commit_then_provision_status, under bad_sha256's refusal",
+        scenario: "refused_commit_then_provision_status", bundle: "B8_ADDRESS_TWICE", transaction: "T39",
+        driven: null, changes: { answer_with: new Map([["commit", "bad_sha256/commit_manifest_digest"]]) },
+        expect: { kind: "commit_refused", step: "commit", staging_kept: false }
+    },
+
     {
         title: "duplicate_chunk_and_conflicting_overlap",
         scenario: "duplicate_chunk_and_conflicting_overlap", bundle: "B8", transaction: "T2",
@@ -601,10 +610,36 @@ const PROVISION_CASES: ProvisionCase[] = [
         expect: { kind: "refused_here", reason: /targets device f3f95835d70cce7ad508d316a43a11ea/u }
     },
     {
+        // D-090 part 8: Hello shows revision 7 of this project, above B6's 6.
         title: "refusals_before_any_byte, driven with B6",
         scenario: "refusals_before_any_byte", bundle: "B6", transaction: "T6",
         driven: "begin_rollback", changes: {},
-        expect: { kind: "device_refused", step: "begin_rollback" }
+        expect: { kind: "refused_here", reason: /runs revision 7 of this project and the bundle is revision 6/u }
+    },
+    {
+        title: "console_does_not_begin_a_rollback",
+        scenario: "console_does_not_begin_a_rollback", bundle: "B8", transaction: "T44",
+        driven: null, changes: {},
+        expect: { kind: "refused_here", reason: /runs revision 9 of this project and the bundle is revision 8/u }
+    },
+    {
+        title: "console_does_not_begin_into_another_project",
+        scenario: "console_does_not_begin_into_another_project", bundle: "B8", transaction: "T45",
+        driven: null, changes: {},
+        expect: { kind: "refused_here", reason: /belongs to project 5ce1a2b3c4d5e6f708192a3b4c5d6e7f/u }
+    },
+    {
+        // D-091: a state with no name is never healthy.
+        title: "console_meets_an_unknown_provisioning_state",
+        scenario: "console_meets_an_unknown_provisioning_state", bundle: "B8", transaction: "T43",
+        driven: null, changes: {},
+        expect: { kind: "refused_here", reason: /provisioning state 2147483647/u }
+    },
+    {
+        title: "console_honours_a_smaller_advertised_chunk",
+        scenario: "console_honours_a_smaller_advertised_chunk", bundle: "B8", transaction: "T46",
+        driven: null, changes: {},
+        expect: { kind: "resolves", revision: 8, resumed: false, reconnects: 0 }
     }
 ];
 
@@ -677,6 +712,22 @@ const check_provision = (entry: ProvisionCase, setup: RunSetup, outcome: Provisi
             expect(device.requests, entry.title).toHaveLength(device.played.length);
             return;
         }
+        case "commit_refused": {
+            // D-090 part 2: the refusal is reported, and the only request after it is the
+            // GetProvisionStatus the corpus's sends step names. Whether staging survived is what
+            // that answer said, never inferred from the code.
+            const step = step_named(setup.scenario, expectation.step);
+            expect(error, entry.title).toBeInstanceOf(CommitRefusedError);
+            if (!(error instanceof CommitRefusedError)) {
+                return;
+            }
+            expect(error.status, entry.title).toBe(played_status(step, setup));
+            expect(error.staging_kept, entry.title).toBe(expectation.staging_kept);
+            expect(device.played, entry.title).toStrictEqual(due);
+            expect(device.requests.map((request) => request.message_type).at(-1), entry.title).toBe(MESSAGE_TYPE.GET_PROVISION_STATUS);
+            expect(device.requests, entry.title).toHaveLength(device.played.length);
+            return;
+        }
         case "fails": {
             expect(result, entry.title).toBeNull();
             expect(String(error), entry.title).toMatch(expectation.reason);
@@ -686,11 +737,15 @@ const check_provision = (entry: ProvisionCase, setup: RunSetup, outcome: Provisi
     }
 };
 
-/** The played steps whose answer, as played, is a refusal with a placeholder status. */
-const placeholder_status_steps = (setup: RunSetup, names: readonly string[]): RequestStep[] =>
+/**
+ * The played steps whose answer, as played, is a refusal. The session must handle each the same
+ * under every other non-OK status, the unknown ones included (D-091): a placeholder's status is
+ * not fixed, and a fixed one is still not something the session branches on (D-090 part 1).
+ */
+const refusal_steps = (setup: RunSetup, names: readonly string[]): RequestStep[] =>
     names.map((name) => step_named(setup.scenario, name)).filter((step) => {
         const source = answering_step(step, setup);
-        return played_response(step, setup).placeholder.includes("status") &&
+        return played_status(step, setup) !== STATUS_CODE.OK &&
             answer_rules(scenario_named(source.scenario), source).every((rule) => rule.expectation?.outcome === "refused");
     });
 
@@ -903,6 +958,7 @@ const DRIVER_CASES: DriverCase[] = [
     { scenario: "chunk_refusals_that_leave_staging", ends_at: null },
     { scenario: "a_chunk_past_the_declared_size", ends_at: null },
     { scenario: "a_resume_under_another_digest_is_not_a_resume", ends_at: null },
+    { scenario: "chunks_naming_no_transaction", ends_at: null },
     { scenario: "subscribe_and_unsubscribe", ends_at: null },
     { scenario: "telemetry_events", ends_at: null }
 ];
@@ -952,8 +1008,8 @@ describe("usb_exchanges_v1.json through ProvisionSession", () => {
                 expect(outcome.reports).toContain("commit confirmed by the reconnecting Hello");
             }
 
-            // The placeholders rule: the same handling under every other non-OK status.
-            for (const step of placeholder_status_steps(setup, outcome.device.played)) {
+            // The same handling under every other non-OK status.
+            for (const step of refusal_steps(setup, outcome.device.played)) {
                 for (const status of non_ok_statuses().filter((code) => code !== played_status(step, setup))) {
                     const variant = setup_for(scenario, "session", {
                         driven,
@@ -974,7 +1030,7 @@ describe("usb_exchanges_v1.json through ProvisionSession", () => {
             check_driver(entry, setup, run);
 
             const driven = [...run.outcomes.keys()];
-            for (const step of placeholder_status_steps(setup, driven.filter((name) => request_steps(scenario).some((candidate) => candidate.name === name)))) {
+            for (const step of refusal_steps(setup, driven.filter((name) => request_steps(scenario).some((candidate) => candidate.name === name)))) {
                 for (const status of non_ok_statuses().filter((code) => code !== played_status(step, setup))) {
                     const variant = setup_for(scenario, "driver", { status_override: new Map([[step.name, status]]) });
                     check_driver(entry, variant, await run_driver(variant));

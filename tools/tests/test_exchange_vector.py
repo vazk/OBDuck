@@ -222,11 +222,22 @@ PROVISIONED, PENDING = 2, 3
 # the provisioning transaction's mutations and the telemetry subscription.
 CACHED = ("BeginProvision", "WriteProvisionChunk", "CommitProvision", "AbortProvision",
           "SubscribeTelemetry", "UnsubscribeTelemetry")
+# D-090 part 6: queries answer before Hello; every state-changing type waits for it.
+QUERIES = ("Hello", "GetStatus", "GetProvisionStatus")
 MAX_CHUNK = 1024
+ID_BYTES = 16
+SHA256_BYTES = 32
+
+
+def hex_length(value):
+    return len(value) // 2
 
 
 class Device:
-    """One target Hub. Persistent: active slot and staging. Per boot/connection: the rest."""
+    """One target Hub. Persistent: active slot and staging. Per boot/connection: the rest.
+
+    Every answer is docs/17's: the Refusal codes table (D-090 part 1) gives each refusal its
+    status and detail, checked in the table's row order, and D-090 parts 3 to 8 the rest."""
 
     def __init__(self, fixture, bundles, schema, codes, details, registry):
         self.fixture = fixture
@@ -236,7 +247,8 @@ class Device:
         self.details = details
         self.registry = registry
         start = bundles[fixture["active_at_start"]["bundle"]]
-        self.active = {"revision": start["project_revision"], "transaction": None,
+        self.active = {"revision": start["project_revision"],
+                       "project": fixture["active_at_start"]["project_id_hex"],
                        "sha256": start["sha256_hex"], "length": start["length"],
                        "dictionary": fixture["dictionary"]["sha256_hex"]}
         self.staging = None
@@ -246,16 +258,19 @@ class Device:
 
     def connection_ended(self):
         self.hello_done = False
-        self.subscribed = False          # R2: the Console resubscribes after reconnect
+        self.subscribed = False          # docs/17: a subscription ends with its connection
         self.subscription_dictionary = None
         self.recorded = {}               # request ID -> (type, payload, answer, step name)
-        self.latest = None               # the one result a bounded cache surely still holds
+        self.latest = None               # the one answer every cache surely still holds
 
     def lifecycle(self, op):
         # Staging and the active slot survive a reboot (docs/17: no clock-based expiry; power
         # loss before commit leaves the previous configuration active). Everything else is per
-        # connection, and a reboot also ends the connection.
+        # connection, and a reboot also ends the connection. The window for a duplicate chunk
+        # is the device's memory of the previous chunk, which a reboot does not keep.
         self.connection_ended()
+        if op == "reboot" and self.staging is not None:
+            self.staging["previous"] = None
 
     def state(self):
         staging = None
@@ -268,23 +283,14 @@ class Device:
     # Answers -----------------------------------------------------------------------------
 
     def ok(self, fields):
+        # D-090 part 3: every OK answer carries detail NONE, which comparison.detail_code says.
         return {"outcome": "ok", "status": 0, "status_name": "OK", "fields": fields}
 
-    def refused(self, status=None, detail=None, fields=None):
-        answer = {"outcome": "refused"}
-        open_items = []
-        if status is None:
-            open_items.append("status")
-        else:
-            answer["status"], answer["status_name"] = self.codes[status], status
-        if detail is None:
-            open_items.append("detail_code")
-        else:
-            answer["detail_code"], answer["detail_name"] = self.details[detail], detail
+    def refused(self, status, detail, fields=None):
+        answer = {"outcome": "refused", "status": self.codes[status], "status_name": status,
+                  "detail_code": self.details[detail], "detail_name": detail}
         if fields:
             answer["fields"] = fields
-        if open_items:
-            answer["not_fixed"] = open_items
         return answer
 
     def pending_hex(self):
@@ -302,13 +308,18 @@ class Device:
         supported = self.target["supported"]
         if not supported["min_major"] <= header["major"] <= supported["max_major"]:
             if type_name == "Hello":
-                return self.refused("UNSUPPORTED_MAJOR", None, {"supported": dict(supported)})
+                # D-090 part 4: the range and what the device is, nothing else.
+                return self.refused("UNSUPPORTED_MAJOR", "NONE",
+                                    {"supported": dict(supported),
+                                     "device_kind": self.target["device_kind"]})
             return {"response": "none"}
-        if type_name != "Hello" and not self.hello_done:
-            raise NotFixed("a request before Hello: only ExecuteCommand's answer is specified")
         if step["message_type"] not in self.registry:
-            return self.refused("UNSUPPORTED")
+            # Dispatcher refusals come before the Hello gate (D-090 part 6).
+            return self.refused("UNSUPPORTED", "UNKNOWN_MESSAGE_TYPE")
+        if type_name not in QUERIES and not self.hello_done:
+            return self.refused("WRONG_STATE", "HELLO_REQUIRED")
         if type_name == "Hello":
+            # A second Hello is a query: it changes nothing but opening the gate it opened.
             self.hello_done = True
             return self.ok(self.hello_fields())
         if type_name == "GetStatus":
@@ -318,18 +329,16 @@ class Device:
         if type_name not in CACHED:
             raise NotFixed(type_name)
 
+        # D-090 part 5: found by request ID; another type or payload is a conflict that leaves
+        # the entry in place; every answer a handler gave is recorded, refusals included.
         request_id = step["request_id"]
         prior = self.recorded.get(request_id)
         if prior is not None:
             prior_type, prior_payload, prior_answer, prior_name = prior
-            if prior_type != type_name:
-                raise NotFixed("a request ID reused under another message type")
-            if prior_answer.get("outcome") != "ok":
-                raise NotFixed("whether the cache records a refusal")
             if self.latest != request_id:
-                raise NotFixed("whether a bounded cache of unstated size still holds it")
-            if prior_payload != step["request"]["payload_hex"]:
-                return self.refused("REQUEST_ID_CONFLICT")
+                raise NotFixed("whether a cache that holds at least the last answer holds this")
+            if prior_type != type_name or prior_payload != step["request"]["payload_hex"]:
+                return self.refused("REQUEST_ID_CONFLICT", "NONE")
             # The cache MAY answer; a miss executes again, which changes nothing (D-064).
             shadow = copy.deepcopy(self)
             executed = shadow.execute(type_name, payload)
@@ -362,7 +371,7 @@ class Device:
             "provisioning_state": self.provisioning_state(),
             "factory_wifi_mac_hex": target["factory_wifi_mac_hex"],
             "device_id_hex": target["device_id_hex"],
-            "project_id_hex": self.fixture["active_at_start"]["project_id_hex"],
+            "project_id_hex": self.active["project"],
             "project_revision": self.active["revision"],
             "limits": dict(target["limits"]),
             "pending_transaction_id_hex": self.pending_hex(),
@@ -371,7 +380,7 @@ class Device:
     def status_fields(self):
         return {
             "report": {
-                "project_id_hex": self.fixture["active_at_start"]["project_id_hex"],
+                "project_id_hex": self.active["project"],
                 "project_revision": self.active["revision"],
                 "can_mode": 0,
                 "logging": False,
@@ -383,62 +392,68 @@ class Device:
             "pending_transaction_id_hex": self.pending_hex(),
         }
 
-    # The transaction, docs/17 section Transaction sequence ---------------------------------
+    # The transaction, docs/17 section Transaction sequence and Refusal codes --------------
 
-    def manifest_refusal(self, manifest):
-        failures = []
+    def manifest_refusal(self, payload):
+        """Rows B2 to B10, in order; None when the manifest passes them."""
+        manifest = payload.get("manifest")
+        if (hex_length(payload.get("transaction_id_hex", "")) != ID_BYTES or manifest is None
+                or hex_length(manifest.get("sha256_hex", "")) != SHA256_BYTES):
+            return self.refused("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
+        if (hex_length(manifest.get("target_device_id_hex", "")) != ID_BYTES
+                or hex_length(manifest.get("project_id_hex", "")) != ID_BYTES):
+            return self.refused("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if manifest.get("bundle_format_version", 0) != 1:
-            failures.append(self.refused(None, "UNSUPPORTED_BUNDLE_FORMAT"))
-        if manifest.get("target_device_id_hex", "") != self.target["device_id_hex"]:
-            failures.append(self.refused(None, "WRONG_TARGET"))
+            return self.refused("UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT")
+        if manifest["target_device_id_hex"] != self.target["device_id_hex"]:
+            return self.refused("INVALID_ARGUMENT", "WRONG_TARGET")
         if manifest.get("target_hardware", "") != self.target["hardware"]:
-            raise NotFixed("wrong hardware at BeginProvision")
-        if manifest.get("project_id_hex", "") != self.fixture["active_at_start"]["project_id_hex"]:
-            raise NotFixed("another project at BeginProvision")
+            return self.refused("INVALID_ARGUMENT", "WRONG_TARGET")
+        if manifest["project_id_hex"] != self.active["project"]:
+            # D-086: a provisioned device stays in its project.
+            return self.refused("INVALID_ARGUMENT", "WRONG_TARGET")
         if manifest.get("project_revision", 0) < self.active["revision"]:
-            failures.append(self.refused(None, "ROLLBACK_REVISION"))
-        if manifest.get("encoded_size", 0) > self.target["limits"]["max_bundle_bytes"]:
-            failures.append(self.refused())
-        if len(failures) > 1:
-            raise NotFixed("the order of BeginProvision's checks")
-        return failures[0] if failures else None
+            return self.refused("WRONG_STATE", "ROLLBACK_REVISION")
+        if manifest.get("encoded_size", 0) == 0:
+            return self.refused("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
+        if manifest["encoded_size"] > self.target["limits"]["max_bundle_bytes"]:
+            return self.refused("OUT_OF_SPACE", "BUNDLE_TOO_LARGE")
+        return None
 
     def begin(self, payload):
-        transaction = payload.get("transaction_id_hex", "")
-        manifest = payload.get("manifest", {})
-        replace = payload.get("replace_pending", False)
-        if self.staging is not None and self.staging["transaction"] == transaction:
-            if replace:
-                raise NotFixed("replace_pending naming the pending transaction itself")
-            if self.staging["manifest"] != manifest:
-                # Not identical, so not a resume (usb.proto: resumed only when an identical
-                # transaction resumed), and replacing the pending one is never implicit: the
-                # one answer left is a refusal, and staging stays.
-                return self.refused()
-            return self.ok({"transaction_id_hex": transaction,
-                            "next_offset": len(self.staging["bytes"]), "resumed": True})
-        if self.staging is not None and not replace:
-            # One staging slot, and replacing is explicitly confirmed, never implicit.
-            if self.manifest_refusal(manifest) is not None:
-                raise NotFixed("busy and a bad manifest: which refusal")
-            return self.refused()
-        if self.staging is None and replace:
-            raise NotFixed("replace_pending with nothing pending")
-        refusal = self.manifest_refusal(manifest)
+        refusal = self.manifest_refusal(payload)
         if refusal is not None:
-            if self.staging is not None:
-                raise NotFixed("whether a refused replace keeps the old staging")
             return refusal
+        transaction = payload["transaction_id_hex"]
+        manifest = payload["manifest"]
+        replace = payload.get("replace_pending", False)
+        if self.staging is not None:
+            same_transaction = self.staging["transaction"] == transaction
+            if same_transaction and self.staging["manifest"]["sha256_hex"] == manifest["sha256_hex"]:
+                if self.staging["manifest"] != manifest:
+                    raise NotFixed("the same transaction and digest under another manifest")
+                return self.ok({"transaction_id_hex": transaction,
+                                "next_offset": len(self.staging["bytes"]), "resumed": True})
+            if not replace:
+                # B11 and B12: one staging slot, and replacing it is never implicit.
+                return self.refused("BUSY", "TRANSACTION_BUSY")
         self.staging = {"transaction": transaction, "manifest": manifest, "bytes": b"",
                         "previous": None}
         return self.ok({"transaction_id_hex": transaction, "next_offset": 0, "resumed": False})
 
     def write(self, payload):
         staging = self.staging
-        if staging is None or staging["transaction"] != payload.get("transaction_id_hex", ""):
-            raise NotFixed("a chunk for a transaction that is not staged")
+        transaction = payload.get("transaction_id_hex", "")
+        if staging is None:
+            return self.refused("NOT_FOUND", "NO_TRANSACTION")
+        if hex_length(transaction) != ID_BYTES:
+            return self.refused("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
+        if staging["transaction"] != transaction:
+            return self.refused("NOT_FOUND", "TRANSACTION_MISMATCH")
         offset = payload.get("offset", 0)
         data = bytes.fromhex(payload.get("data_hex", ""))
+        if not data or len(data) > self.target["limits"]["max_provision_chunk"]:
+            return self.refused("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
         staged = staging["bytes"]
         # Two chunks are accepted and nothing else: the contiguous next one, and an identical
         # rewrite of the previous one (docs/17 step 3). Every other chunk fails, and a refused
@@ -446,20 +461,25 @@ class Device:
         if offset == len(staged):
             if len(staged) + len(data) > staging["manifest"]["encoded_size"]:
                 # Staging holds the declared size and no more (docs/17 steps 2 and 5).
-                return self.refused()
+                return self.refused("INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH")
             staging["bytes"] = staged + data
             staging["previous"] = (offset, data)
             return self.ok({"next_offset": len(staging["bytes"]), "duplicate_accepted": False})
         previous = staging["previous"]
-        if previous is not None and offset == previous[0] and data == previous[1]:
-            return self.ok({"next_offset": len(staged), "duplicate_accepted": True})
-        # At the previous offset with other bytes, or another length, or anywhere else.
-        return self.refused()
+        if previous is not None and offset == previous[0]:
+            if data == previous[1]:
+                return self.ok({"next_offset": len(staged), "duplicate_accepted": True})
+            # At the previous offset with other bytes or another length: the bytes staged
+            # disagree with the ones sent.
+            return self.refused("INTEGRITY_FAILED", "OVERLAP_CONFLICT")
+        return self.refused("INVALID_ARGUMENT", "NON_CONTIGUOUS_CHUNK")
 
     def provision_status(self, payload):
+        # D-090 part 7: what is staged, whatever the request names.
         staging = self.staging
-        if staging is None or staging["transaction"] != payload.get("transaction_id_hex", ""):
-            raise NotFixed("GetProvisionStatus for a transaction that is not staged")
+        if staging is None:
+            return self.ok({"transaction_active": False, "transaction_id_hex": "",
+                            "manifest_sha256_hex": "", "next_offset": 0, "declared_size": 0})
         return self.ok({"transaction_active": True,
                         "transaction_id_hex": staging["transaction"],
                         "manifest_sha256_hex": staging["manifest"]["sha256_hex"],
@@ -471,39 +491,36 @@ class Device:
         digest = payload.get("sha256_hex", "")
         size = payload.get("encoded_size", 0)
         staging = self.staging
+        if hex_length(transaction) != ID_BYTES:
+            return self.refused("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if staging is None:
-            if transaction == self.active["transaction"]:
-                if digest == self.active["sha256"] and size == self.active["length"]:
-                    # Commit of the already-active transaction is idempotent.
-                    return self.ok({"activated_project_revision": self.active["revision"],
-                                    "already_active": True})
-                # Its ID with another digest or size is not that commit, and with nothing
-                # staged nothing else can commit (docs/17 step 5: exact length and SHA-256).
-                return self.refused()
-            raise NotFixed("a commit with nothing staged")
+            if digest == self.active["sha256"] and size == self.active["length"]:
+                # D-090 part 8: already active is about bytes, whatever transaction ID.
+                return self.ok({"activated_project_revision": self.active["revision"],
+                                "already_active": True})
+            return self.refused("NOT_FOUND", "NO_TRANSACTION")
         if staging["transaction"] != transaction:
-            if transaction == self.active["transaction"]:
-                raise NotFixed("committing the active transaction while another is staged")
-            # D-085: a wrong request is not a wrong transfer. Refused before the staged bytes
-            # are examined, so staging stays.
-            return self.refused()
+            # D-085: a wrong request is not a wrong transfer; staging stays.
+            return self.refused("NOT_FOUND", "TRANSACTION_MISMATCH")
         manifest = staging["manifest"]
         staged = staging["bytes"]
-        if len(staged) != manifest["encoded_size"] or size != manifest["encoded_size"] \
-                or digest != manifest["sha256_hex"]:
-            # D-085: refused before the staged bytes are examined, so staging stays.
-            return self.refused()
+        # Refused before the staged bytes are examined, so staging stays (D-085).
+        if size != manifest["encoded_size"]:
+            return self.refused("INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH")
+        if len(staged) != manifest["encoded_size"]:
+            return self.refused("WRONG_STATE", "INCOMPLETE_BUNDLE")
+        if digest != manifest["sha256_hex"]:
+            return self.refused("INVALID_ARGUMENT", "DIGEST_MISMATCH")
+        # From here the staged bytes are examined, and a refusal drops staging (D-085).
         if hashlib.sha256(staged).hexdigest() != manifest["sha256_hex"]:
-            # D-085: the staged bytes fail verification, so staging is dropped.
             self.staging = None
-            return self.refused()
-        problem = self.content_problem(staged, manifest)
-        if problem:
-            # docs/17 Bundle contents: a content refusal carries BUNDLE_CONTENT_INVALID; its
-            # status is not fixed. D-085: the bundle breaks a content rule, so staging goes.
+            return self.refused("INTEGRITY_FAILED", "DIGEST_MISMATCH")
+        refusal = self.content_refusal(staged, manifest)
+        if refusal is not None:
             self.staging = None
-            return self.refused(None, "BUNDLE_CONTENT_INVALID")
-        self.active = {"revision": manifest["project_revision"], "transaction": transaction,
+            return refusal
+        self.active = {"revision": manifest["project_revision"],
+                       "project": manifest["project_id_hex"],
                        "sha256": manifest["sha256_hex"], "length": manifest["encoded_size"],
                        "dictionary": hashlib.sha256(
                            bytes.fromhex(self.schema.decode(
@@ -512,6 +529,22 @@ class Device:
         self.staging = None
         return self.ok({"activated_project_revision": manifest["project_revision"],
                         "already_active": False})
+
+    def content_refusal(self, staged, manifest):
+        """Rows K8 to K12 for a Hub's bundle. None when it passes."""
+        problem = self.content_problem(staged, manifest)
+        if not problem:
+            return None
+        if problem.startswith("does not decode"):
+            return self.refused("INVALID_ARGUMENT", "MALFORMED_PAYLOAD")
+        if problem.startswith("format"):
+            return self.refused("UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT")
+        if problem.startswith("target"):
+            return self.refused("INVALID_ARGUMENT", "WRONG_TARGET")
+        if problem.startswith("rollback"):
+            return self.refused("WRONG_STATE", "ROLLBACK_REVISION")
+        # docs/17 Bundle contents: a content refusal carries BUNDLE_CONTENT_INVALID.
+        return self.refused("INVALID_ARGUMENT", "BUNDLE_CONTENT_INVALID")
 
     def content_problem(self, staged, manifest):
         """D-068 and docs/17 section Bundle contents, for a Hub, with D-084's addresses and
@@ -529,14 +562,18 @@ class Device:
             raw = bytes.fromhex(value)
             return len(raw) == 6 and any(raw) and not raw[0] & 0x01
 
+        if bundle.get("format_version") != 1:
+            return "format"
+        if (bundle.get("device_id_hex") != self.target["device_id_hex"]
+                or bundle.get("role") != self.target["device_kind"]
+                or bundle.get("hardware") != self.target["hardware"]
+                or bundle.get("project_id_hex") != self.active["project"]):
+            return "target"
+        if bundle.get("project_revision", 0) < self.active["revision"]:
+            return "rollback"
         checks = [
-            bundle.get("format_version") == 1,
             bundle.get("project_id_hex") == manifest["project_id_hex"],
             bundle.get("project_revision", 0) == manifest["project_revision"],
-            bundle.get("project_revision", 0) >= self.active["revision"],
-            bundle.get("device_id_hex") == self.target["device_id_hex"],
-            bundle.get("role") == self.target["device_kind"],
-            bundle.get("hardware") == self.target["hardware"],
             1 <= bundle.get("espnow_channel", 0) <= 11,
             nonzero(bundle.get("broadcast_key_hex", ""), 32),
             bytes.fromhex(bundle.get("signal_dictionary_hex", "")).startswith(CANONICAL_HEADER),
@@ -574,24 +611,25 @@ class Device:
 
     def abort(self, payload):
         transaction = payload.get("transaction_id_hex", "")
+        if hex_length(transaction) != ID_BYTES:
+            return self.refused("INVALID_ARGUMENT", "INVALID_IDENTIFIER")
         if self.staging is not None and self.staging["transaction"] == transaction:
             self.staging = None
             return self.ok({"staging_cleared": True})
-        # Not the staged transaction: nothing is cleared. OK or a refusal is not fixed.
-        return {"outcome": "not_fixed", "fields": {"staging_cleared": False},
-                "not_fixed": ["status", "detail_code"]}
+        # D-090 part 7: not the staged transaction, so nothing is cleared, and that is OK.
+        return self.ok({"staging_cleared": False})
 
     # Live telemetry ----------------------------------------------------------------------
 
     def subscribe(self, payload):
-        if self.subscribed:
-            raise NotFixed("subscribing while subscribed")
         hz = payload.get("requested_hz", 0)
         if hz == 0:
-            raise NotFixed("a zero rate")
+            return self.refused("INVALID_ARGUMENT", "RATE_REQUIRED")
+        # Row S3 never applies: this target always holds a valid configuration.
         expected = payload.get("expected_dictionary_sha256_hex", "")
         if expected and expected != self.active["dictionary"]:
-            return self.refused()
+            return self.refused("INTEGRITY_FAILED", "DICTIONARY_MISMATCH")
+        # D-090 part 8: while subscribed, the rate and the dictionary check are replaced.
         self.subscribed = True
         self.subscription_dictionary = self.active["dictionary"]
         return self.ok({"granted_hz": {"at_most": hz},
@@ -768,19 +806,43 @@ class ExchangeVectorTests(unittest.TestCase):
                         seen.add("idempotent_unsubscribe")
                 if "any_of" in expect:
                     seen.add("cache_may_replay")
+        refusal = "refused"
         required = [
             ("hello_major", 1, False), ("hello_major", 1, True), ("hello_major", 2, False),
+            ("Hello", refusal, "UNSUPPORTED_MAJOR", "NONE"),
+            ("unregistered", refusal, "UNSUPPORTED", "UNKNOWN_MESSAGE_TYPE"),
             ("GetStatus", "ok", "OK", None),
-            ("SubscribeTelemetry", "refused", "REQUEST_ID_CONFLICT", None), "cache_may_replay",
+            ("SubscribeTelemetry", refusal, "REQUEST_ID_CONFLICT", "NONE"),
+            ("UnsubscribeTelemetry", refusal, "REQUEST_ID_CONFLICT", "NONE"), "cache_may_replay",
+            ("BeginProvision", refusal, "WRONG_STATE", "HELLO_REQUIRED"),
+            ("SubscribeTelemetry", refusal, "WRONG_STATE", "HELLO_REQUIRED"),
             ("BeginProvision", "ok", "OK", None), ("WriteProvisionChunk", "ok", "OK", None),
             ("GetProvisionStatus", "ok", "OK", None), ("CommitProvision", "ok", "OK", None),
             ("AbortProvision", "ok", "OK", None),
-            "duplicate_chunk", ("WriteProvisionChunk", "refused", None, None),
-            ("BeginProvision", "refused", None, "WRONG_TARGET"),
-            ("BeginProvision", "refused", None, "ROLLBACK_REVISION"),
-            ("BeginProvision", "refused", None, None),
-            ("CommitProvision", "refused", None, None), "duplicate_commit", "resumed",
-            ("CommitProvision", "refused", None, "BUNDLE_CONTENT_INVALID"),
+            "duplicate_chunk", "duplicate_commit", "resumed",
+            # D-090: every row of docs/17's Refusal codes this target can reach.
+            ("BeginProvision", refusal, "INVALID_ARGUMENT", "INVALID_IDENTIFIER"),
+            ("BeginProvision", refusal, "UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT"),
+            ("BeginProvision", refusal, "INVALID_ARGUMENT", "WRONG_TARGET"),
+            ("BeginProvision", refusal, "WRONG_STATE", "ROLLBACK_REVISION"),
+            ("BeginProvision", refusal, "INVALID_ARGUMENT", "MALFORMED_PAYLOAD"),
+            ("BeginProvision", refusal, "OUT_OF_SPACE", "BUNDLE_TOO_LARGE"),
+            ("BeginProvision", refusal, "BUSY", "TRANSACTION_BUSY"),
+            ("WriteProvisionChunk", refusal, "NOT_FOUND", "NO_TRANSACTION"),
+            ("WriteProvisionChunk", refusal, "INVALID_ARGUMENT", "INVALID_IDENTIFIER"),
+            ("WriteProvisionChunk", refusal, "NOT_FOUND", "TRANSACTION_MISMATCH"),
+            ("WriteProvisionChunk", refusal, "INVALID_ARGUMENT", "NON_CONTIGUOUS_CHUNK"),
+            ("WriteProvisionChunk", refusal, "INTEGRITY_FAILED", "OVERLAP_CONFLICT"),
+            ("WriteProvisionChunk", refusal, "INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH"),
+            ("CommitProvision", refusal, "NOT_FOUND", "NO_TRANSACTION"),
+            ("CommitProvision", refusal, "NOT_FOUND", "TRANSACTION_MISMATCH"),
+            ("CommitProvision", refusal, "INVALID_ARGUMENT", "DECLARED_SIZE_MISMATCH"),
+            ("CommitProvision", refusal, "WRONG_STATE", "INCOMPLETE_BUNDLE"),
+            ("CommitProvision", refusal, "INVALID_ARGUMENT", "DIGEST_MISMATCH"),
+            ("CommitProvision", refusal, "INTEGRITY_FAILED", "DIGEST_MISMATCH"),
+            ("CommitProvision", refusal, "INVALID_ARGUMENT", "BUNDLE_CONTENT_INVALID"),
+            ("SubscribeTelemetry", refusal, "INVALID_ARGUMENT", "RATE_REQUIRED"),
+            ("SubscribeTelemetry", refusal, "INTEGRITY_FAILED", "DICTIONARY_MISMATCH"),
             "reboot", "reconnect", "reconnect_after_commit",
             ("SubscribeTelemetry", "ok", "OK", None), ("UnsubscribeTelemetry", "ok", "OK", None),
             "idempotent_unsubscribe", "event_with_a_ninth_age",

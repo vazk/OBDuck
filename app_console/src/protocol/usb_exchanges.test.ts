@@ -300,8 +300,8 @@ const has_alternate = (scenario: ExchangeScenario): boolean =>
 describe("usb_exchanges_v1.json through UsbClient", () => {
     it("names only the roles and ops this runner knows", () => {
         // `exchange_corpus.ts` throws on an unknown role, op or unfixed field when it loads.
-        expect(SCENARIOS.length).toBe(23);
-        expect(CONSOLE_SCENARIOS.length).toBe(23);
+        expect(SCENARIOS.length).toBe(31);
+        expect(CONSOLE_SCENARIOS.length).toBe(29);
     });
 
     for (const scenario of CONSOLE_SCENARIOS) {
@@ -327,9 +327,12 @@ describe("usb_exchanges_v1.json through UsbClient", () => {
         // A request under another header version, another party's setup, or a request the
         // Console must not send. Anything new here is a corpus change to look at.
         expect(totals.decoded_only.sort()).toStrictEqual([
+            "console_does_not_begin_a_rollback/begin",
+            "console_does_not_begin_into_another_project/begin",
             "console_finds_another_transaction_pending/other_begin",
             "console_finds_another_transaction_pending/other_chunk_0",
             "console_finds_another_transaction_pending/other_hello",
+            "console_meets_an_unknown_provisioning_state/begin",
             "console_respects_the_advertised_bundle_limit/begin",
             "hello_under_an_unsupported_major/begin_provision_major_2",
             "hello_under_an_unsupported_major/get_status_major_2",
@@ -337,6 +340,7 @@ describe("usb_exchanges_v1.json through UsbClient", () => {
             "hello_with_a_newer_console_minor/get_status_minor_1",
             "hello_with_a_newer_console_minor/hello_minor_1",
             "hello_with_a_newer_console_minor/unregistered_type_minor_1",
+            "refusals_before_any_byte/begin_rollback",
             "refusals_before_any_byte/begin_wrong_target"
         ]);
         // Every other request step is built here: 125 of 138 when written. A floor, not an
@@ -346,7 +350,10 @@ describe("usb_exchanges_v1.json through UsbClient", () => {
         expect(totals.built).toBeGreaterThanOrEqual(100);
         expect(totals.retried).toBe(2);
         expect(totals.events).toBe(7);
-        expect(totals.variants).toBeGreaterThan(150);
+        // D-090 fixed every played refusal's status. The one placeholder left is the answer to a
+        // request the Console must not send, played under every other status, the unknown
+        // ones included (D-091).
+        expect(totals.variants).toBeGreaterThanOrEqual(12);
     });
 
     it("keeps the negotiation gate shut after an UNSUPPORTED_MAJOR Hello answer", () => {
