@@ -339,16 +339,17 @@ none, or dropped (D-085). A payload that does not decode is `INVALID_ARGUMENT`
 | K4 | Commit: `encoded_size` is not the manifest's | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
 | K5 | Commit: transfer incomplete | `WRONG_STATE` / `INCOMPLETE_BUNDLE` | as was |
 | K6 | Commit: request SHA-256 is not the manifest's | `INVALID_ARGUMENT` / `DIGEST_MISMATCH` | as was |
-| K7 | Commit: the staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` / `DIGEST_MISMATCH` | dropped |
-| K8 | Commit: the staged bundle does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` (D-068) | dropped |
-| K9 | Commit: bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
-| K10 | Commit: another device, role or hardware string; another project (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | dropped |
-| K11 | Commit: rollback | `WRONG_STATE` / `ROLLBACK_REVISION` | dropped |
-| K12 | Commit: any other content rule, including a bundle whose project or revision is not the manifest's | `INVALID_ARGUMENT` / `BUNDLE_CONTENT_INVALID`, the rule in `human_detail` | dropped |
-| K13 | Commit: bundle larger than the decode buffer, a build defect | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | dropped |
-| K14 | Commit: the staging read failed | `INTERNAL_ERROR` / `NONE` | dropped |
-| K15 | Commit: the store failed | `INTERNAL_ERROR` / `CONFIGURATION_STORE_FAILED` | dropped |
-| K16 | Commit: the build has no activator, in host test builds only | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` | as was |
+| K7 | Commit: a staging read failed while the staged bytes were hashed, so nothing examined them | `INTERNAL_ERROR` / `NONE`, `STAGING_READ_FAILED` in `human_detail` | as was |
+| K8 | Commit: the staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` / `DIGEST_MISMATCH` | dropped |
+| K9 | Commit: the staged bundle does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` (D-068) | dropped |
+| K10 | Commit: bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
+| K11 | Commit: another device, role or hardware string; another project (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | dropped |
+| K12 | Commit: rollback | `WRONG_STATE` / `ROLLBACK_REVISION` | dropped |
+| K13 | Commit: any other content rule, including a bundle whose project or revision is not the manifest's | `INVALID_ARGUMENT` / `BUNDLE_CONTENT_INVALID`, the rule in `human_detail` | dropped |
+| K14 | Commit: bundle larger than the decode buffer, a build defect | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | dropped |
+| K15 | Commit: the staging read failed after the SHA-256 matched | `INTERNAL_ERROR` / `NONE` | dropped |
+| K16 | Commit: the store failed | `INTERNAL_ERROR` / `CONFIGURATION_STORE_FAILED` | dropped |
+| K17 | Commit: the build has no activator, in host test builds only | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` | as was |
 | A1 | Abort: transaction ID not 16 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
 | A2 | Abort: clearing the slot failed; `storage_fault` is set | `INTERNAL_ERROR` / `NONE` | none |
 | S1 | Subscribe: `requested_hz` is 0 | `INVALID_ARGUMENT` / `RATE_REQUIRED` | — |
@@ -658,6 +659,8 @@ code, decides whether staging is kept.
 | A size other than the manifest's, complete or not | `INVALID_ARGUMENT` | `DECLARED_SIZE_MISMATCH` | kept |
 | Transfer incomplete | `WRONG_STATE` | `INCOMPLETE_BUNDLE` | kept |
 | A SHA-256 other than the manifest's | `INVALID_ARGUMENT` | `DIGEST_MISMATCH` | kept |
+| Nothing can hash the staged bytes: the build has no SHA-256 | `INTERNAL_ERROR` | `NONE`, `DIGEST_UNAVAILABLE` | kept |
+| A staging read fails while the bytes are hashed: nothing examined them | `INTERNAL_ERROR` | `NONE`, `STAGING_READ_FAILED` | kept |
 | The staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` | `DIGEST_MISMATCH`, `STAGED_BYTES_MISMATCH` | dropped |
 | An object type the device does not take: it cannot judge the bytes now | `UNSUPPORTED` | `OBJECT_TYPE_UNSUPPORTED` | kept |
 | Larger than the device's decode buffer, a build defect | `OUT_OF_SPACE` | `BUNDLE_TOO_LARGE` | dropped |

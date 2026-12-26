@@ -10,7 +10,7 @@
 // as the firmware's activator does; that decoding is the test double's, never the application's.
 //
 // Knobs let a test pull the cable after a chunk, stall the chunk answers, refuse the next commit,
-// fail the next slot write, spoil the newest slot so the next boot falls back, or build the Gauge
+// fail the next commit's staging read, fail the next slot write, spoil the newest slot so the next boot falls back, or build the Gauge
 // with firmware that has no object service at all. `SilentAfterCommitLink` puts it behind a link
 // that loses the commit's answer and everything after it.
 //
@@ -155,6 +155,9 @@ export class SimulatedGauge implements DeviceLink {
     holds_other_dictionary: Uint8Array | null = null;
     /** The next slot write fails: `CONFIGURATION_STORE_FAILED`, staging dropped. */
     fail_next_store = false;
+    /** The next commit's read of the staged bytes fails before they are hashed: `INTERNAL_ERROR`
+     * (`NONE`, `STAGING_READ_FAILED`), and staging is kept, since nothing examined them (D-085). */
+    fail_next_staging_read = false;
     /** Answers the next request of this type with this preamble alone, and changes nothing. */
     refuse_next: { message_type: number; status: ResponseStatus } | null = null;
     #chunks_accepted = 0;
@@ -679,6 +682,11 @@ export class SimulatedGauge implements DeviceLink {
         }
         if (!same(request.sha256, staging.sha256)) {
             refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.DIGEST_MISMATCH));
+            return;
+        }
+        if (this.fail_next_staging_read) {
+            this.fail_next_staging_read = false;
+            refuse(refusal(STATUS_CODE.INTERNAL_ERROR, DETAIL_CODE.NONE, "STAGING_READ_FAILED"));
             return;
         }
         const knob = this.refuse_next_commit;

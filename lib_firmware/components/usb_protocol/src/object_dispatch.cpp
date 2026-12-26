@@ -130,9 +130,12 @@ void Dispatcher::drop_object_staging() {
     object_last_chunk_length_ = 0;
 }
 
-bool Dispatcher::staged_object_digest_matches(const Sha256& expected, std::size_t length) {
+Dispatcher::StagedDigest Dispatcher::check_staged_object_digest(const Sha256& expected,
+                                                                std::size_t length) {
+    // The commit answers a missing digest before it asks, and Begin refused a manifest SHA-256
+    // of any other length; neither reaches here in a build that runs.
     if (digest_ == nullptr || expected.length() != SHA256_BYTES) {
-        return false;
+        return StagedDigest::MISMATCH;
     }
     digest_->reset();
     std::size_t offset = 0;
@@ -142,14 +145,15 @@ bool Dispatcher::staged_object_digest_matches(const Sha256& expected, std::size_
                                      ? (length - offset)
                                      : OBJECT_DIGEST_BLOCK_BYTES;
         if (!objects_.staging->read(offset, block, size)) {
-            return false;
+            return StagedDigest::READ_FAILED;
         }
         digest_->update(block, size);
         offset += size;
     }
     uint8_t computed[SHA256_BYTES] = {};
     digest_->finish(computed);
-    return std::memcmp(computed, expected.data(), SHA256_BYTES) == 0;
+    return std::memcmp(computed, expected.data(), SHA256_BYTES) == 0 ? StagedDigest::MATCH
+                                                                      : StagedDigest::MISMATCH;
 }
 
 // --- BeginObjectTransfer ----------------------------------------------------------------------
@@ -470,13 +474,25 @@ Dispatcher::Reply Dispatcher::handle_commit_object(const ValidationResult& valid
         // Nothing can verify the bytes, so nothing judges them; the transfer stays staged.
         return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
                                   "DIGEST_UNAVAILABLE");
-    } else if (!staged_object_digest_matches(object_manifest_.sha256,
-                                             static_cast<std::size_t>(object_next_offset_))) {
-        // The staged bytes are not what the manifest declared. Worth nothing: dropped (D-085).
-        drop_object_staging();
-        return make_refusal_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
-                                  detail(DetailCode::DIGEST_MISMATCH), "STAGED_BYTES_MISMATCH");
     } else {
+        const StagedDigest staged = check_staged_object_digest(
+            object_manifest_.sha256, static_cast<std::size_t>(object_next_offset_));
+        if (staged == StagedDigest::READ_FAILED) {
+            // The staging read failed, so the bytes were not examined: nothing says they are
+            // wrong, and the transfer stays staged for a later commit or a resume (D-085). A
+            // storage fault is INTERNAL_ERROR / NONE (D-090), named as a chunk's failed read is.
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_READ_FAILED");
+        }
+        if (staged == StagedDigest::MISMATCH) {
+            // The staged bytes are not what the manifest declared. Worth nothing: dropped
+            // (D-085).
+            drop_object_staging();
+            return make_refusal_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
+                                      detail(DetailCode::DIGEST_MISMATCH),
+                                      "STAGED_BYTES_MISMATCH");
+        }
+
         // Exactly the manifest's bytes. Whether they are an acceptable object, and keeping them,
         // is the activator's; it leaves the active object alone unless it activates.
         const ObjectActivationResult activation = objects_.activator->activate(

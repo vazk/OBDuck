@@ -832,9 +832,10 @@ Dispatcher::Reply Dispatcher::handle_provision_status(const ValidationResult& va
     return reply;
 }
 
-bool Dispatcher::staged_digest_matches(const Sha256& expected, std::size_t length) {
+Dispatcher::StagedDigest Dispatcher::check_staged_digest(const Sha256& expected,
+                                                         std::size_t length) {
     if (digest_ == nullptr || staging_ == nullptr || expected.length() != 32) {
-        return false;
+        return StagedDigest::MISMATCH;
     }
     digest_->reset();
     std::size_t offset = 0;
@@ -843,7 +844,7 @@ bool Dispatcher::staged_digest_matches(const Sha256& expected, std::size_t lengt
         const std::size_t size =
             (length - offset < DIGEST_BLOCK_BYTES) ? (length - offset) : DIGEST_BLOCK_BYTES;
         if (!staging_->read(offset, block, size)) {
-            return false;
+            return StagedDigest::READ_FAILED;
         }
         digest_->update(block, size);
         offset += size;
@@ -852,10 +853,10 @@ bool Dispatcher::staged_digest_matches(const Sha256& expected, std::size_t lengt
     digest_->finish(computed);
     for (std::size_t index = 0; index < 32; ++index) {
         if (computed[index] != expected.data()[index]) {
-            return false;
+            return StagedDigest::MISMATCH;
         }
     }
-    return true;
+    return StagedDigest::MATCH;
 }
 
 Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& validation) {
@@ -910,16 +911,26 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
     } else if (!bounded_equal(request.sha256, staged_manifest_.sha256)) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH));
-    } else if (!staged_digest_matches(staged_manifest_.sha256,
-                                      static_cast<std::size_t>(staged_next_offset_))) {
-        // The staged bytes are not what the manifest declared. The active configuration is
-        // untouched, and staging is dropped: bytes that fail verification are worth nothing,
-        // so the Console begins again (D-085).
-        drop_staging();
-        return make_refusal_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
-                                  static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH),
-                                  "STAGED_BYTES_MISMATCH");
     } else {
+        const StagedDigest staged = check_staged_digest(
+            staged_manifest_.sha256, static_cast<std::size_t>(staged_next_offset_));
+        if (staged == StagedDigest::READ_FAILED) {
+            // The staging read failed, so the bytes were not examined. Nothing says they are
+            // wrong: staging stays as it was (D-085), and a storage fault is INTERNAL_ERROR /
+            // NONE (D-090), named as a chunk's failed read is.
+            return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                      "STAGING_READ_FAILED");
+        }
+        if (staged == StagedDigest::MISMATCH) {
+            // The staged bytes are not what the manifest declared. The active configuration is
+            // untouched, and staging is dropped: bytes that fail verification are worth
+            // nothing, so the Console begins again (D-085).
+            drop_staging();
+            return make_refusal_reply(type, request_id, StatusCode::INTEGRITY_FAILED,
+                                      static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH),
+                                      "STAGED_BYTES_MISMATCH");
+        }
+
         // The bytes are exactly what the manifest named. Whether they are an acceptable
         // configuration is the activator's decision (D-068), and a build without one refuses
         // rather than reporting an activation that persists nothing.

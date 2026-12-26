@@ -454,7 +454,11 @@ private:
     bool serves_object_family(uint16_t message_type) const;
     // The one type this build's activator keeps, for a commit answered with nothing staged.
     uint32_t accepted_object_type() const;
-    bool staged_object_digest_matches(const Sha256& expected, std::size_t length);
+    // What hashing the staged bytes against the manifest's SHA-256 found. A staging read that
+    // failed examined nothing, so it is not a mismatch: the commit keeps staging (D-085) and
+    // answers INTERNAL_ERROR / NONE, STAGING_READ_FAILED (D-090).
+    enum class StagedDigest { MATCH, MISMATCH, READ_FAILED };
+    StagedDigest check_staged_object_digest(const Sha256& expected, std::size_t length);
     // Ends the staged object transaction, whether it committed, was aborted or was refused.
     void drop_object_staging();
 
@@ -476,7 +480,7 @@ private:
     void cache_store(uint32_t request_id, uint16_t message_type, uint64_t fingerprint,
                      const uint8_t* record, std::size_t record_length);
 
-    bool staged_digest_matches(const Sha256& expected, std::size_t length);
+    StagedDigest check_staged_digest(const Sha256& expected, std::size_t length);
     // Ends the staged transaction, whether it committed, was aborted or was refused.
     void drop_staging();
 

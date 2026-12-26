@@ -467,6 +467,31 @@ describe("installing a layout from Display Studio", () => {
         expect(kept_id).toMatch(/^[0-9a-f]{32}$/u);
     });
 
+    it("takes a staging read fault at commit as the Gauge's own failure, and resumes the kept transfer (D-085, D-090)", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+
+        // The Gauge could not read its staged bytes to hash them: INTERNAL_ERROR / NONE, and the
+        // transfer stays staged because nothing examined it.
+        gauge.fail_next_staging_read = true;
+        const faulted = await failure("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(faulted.code).toBe("DEVICE_REFUSED");
+        expect(faulted.refusal).toBeNull();
+        expect(faulted.message).toContain("STAGING_READ_FAILED");
+        expect(faulted.message).toContain("still stages the transfer, so Install resumes it");
+        expect(faulted.message).not.toMatch(/dropped|corrupt|mismatch/iu);
+        expect(gauge.staging?.staged.length).toBe(gauge.staging?.size);
+        expect(gauge.active).toBeNull();
+
+        // The next install resumes it under the same transaction and sends no chunk again.
+        const chunks_before = gauge.received.filter((type) => type === MESSAGE_TYPE.WRITE_OBJECT_CHUNK).length;
+        const installed = await ok("display_install", { device_id_hex: id, sha256_hex: plan.sha256_hex! });
+        expect(installed.outcome).toBe("installed");
+        expect(installed.resumed).toBe(true);
+        expect(gauge.received.filter((type) => type === MESSAGE_TYPE.WRITE_OBJECT_CHUNK).length).toBe(chunks_before);
+        expect(gauge.active?.sha256).toStrictEqual(Uint8Array.from(Buffer.from(plan.sha256_hex!, "hex")));
+    });
+
     it("reinstalls the previous layout from the bundle the project kept (D-094 Q9)", async () => {
         const { gauge, id } = await provisioned_gauge("gauge-1");
         const first = await ok("display_install_plan", { device_id_hex: id, document: layout("FIRST") });

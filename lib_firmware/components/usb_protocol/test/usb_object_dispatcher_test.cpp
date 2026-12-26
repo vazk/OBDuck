@@ -201,7 +201,7 @@ public:
     }
 
     bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
-        if (offset + length > bytes.size()) {
+        if (fail_read || offset + length > bytes.size()) {
             return false;
         }
         std::copy(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -245,6 +245,7 @@ public:
     bool fail_write = false;
     bool fail_progress = false;
     bool fail_clear = false;
+    bool fail_read = false;
     int opens = 0;
     int writes = 0;
     int clears = 0;
@@ -1132,6 +1133,48 @@ OBDUCK_TEST(staged_bytes_that_fail_their_digest_drop_staging_and_reach_no_activa
     const Answer after = device.commit(id, manifest.sha256, manifest.encoded_size);
     OBDUCK_CHECK_EQ(after.status, code(StatusCode::NOT_FOUND));
     OBDUCK_CHECK_EQ(after.detail, code(DetailCode::NO_TRANSACTION));
+}
+
+// D-085 and D-090: a staging read that fails while the commit hashes the staged bytes examined
+// nothing. It is a storage fault, INTERNAL_ERROR / NONE, not STAGED_BYTES_MISMATCH, and the
+// transfer stays staged, so the same commit succeeds once the read does.
+OBDUCK_TEST(a_staging_read_fault_while_the_commit_hashes_is_an_internal_error_and_keeps_staging) {
+    Gauge device;
+    device.hello();
+    const std::vector<uint8_t> bytes = object_bytes(2567, 29);
+    const ObjectManifest manifest = manifest_for(bytes);
+    const TransactionId id = transaction(0x30);
+    device.begin(id, manifest);
+    device.stage(id, bytes, MAX_OBJECT_CHUNK_BYTES);
+
+    device.staging.fail_read = true;
+    const Answer faulted = device.commit(id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(faulted.status, code(StatusCode::INTERNAL_ERROR));
+    OBDUCK_CHECK_EQ(faulted.detail, code(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(faulted.human_detail, std::string("STAGING_READ_FAILED"));
+    OBDUCK_CHECK(!faulted.configuration_activated);
+    OBDUCK_CHECK_EQ(device.activator.calls, 0);
+    OBDUCK_CHECK(device.dispatcher->object_staging_active());
+    OBDUCK_CHECK_EQ(device.dispatcher->object_staged_next_offset(), 2567u);
+    OBDUCK_CHECK(device.staging.has_record);
+    OBDUCK_CHECK_EQ(device.staging.clears, 1);
+
+    // GetObjectTransferStatus, which the Console reads after a refused commit (D-090), still
+    // reports the transfer complete under its own ID.
+    const Answer status = device.transfer_status();
+    GetObjectTransferStatusResponse reported;
+    OBDUCK_CHECK(decode_get_object_transfer_status_response(status.payload.data(),
+                                                            status.payload.size(), reported));
+    OBDUCK_CHECK(reported.transaction_active);
+    OBDUCK_CHECK(reported.transaction_id.equals(id));
+    OBDUCK_CHECK_EQ(reported.next_offset, 2567u);
+
+    device.staging.fail_read = false;
+    const Answer committed = device.commit(id, manifest.sha256, manifest.encoded_size);
+    OBDUCK_CHECK_EQ(committed.status, code(StatusCode::OK));
+    OBDUCK_CHECK(committed.configuration_activated);
+    OBDUCK_CHECK_EQ(device.activator.calls, 1);
+    OBDUCK_CHECK(!device.dispatcher->object_staging_active());
 }
 
 OBDUCK_TEST(an_activator_refusal_reaches_the_console_drops_staging_and_restarts_nothing) {

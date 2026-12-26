@@ -427,7 +427,7 @@ public:
     }
 
     bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
-        if (offset + length > bytes.size()) {
+        if (fail_read || offset + length > bytes.size()) {
             return false;
         }
         std::copy(bytes.begin() + static_cast<std::ptrdiff_t>(offset),
@@ -470,6 +470,7 @@ public:
     bool fail_write = false;
     bool fail_progress = false;
     bool fail_clear = false;
+    bool fail_read = false;
 };
 
 struct StagingDevice {
@@ -654,6 +655,59 @@ OBDUCK_TEST(a_digest_mismatch_at_commit_names_the_failure_and_drops_the_staged_b
     OBDUCK_CHECK_EQ(human_detail_of(commit), std::string("STAGED_BYTES_MISMATCH"));
     OBDUCK_CHECK(!fixture.dispatcher().staging_active());
     OBDUCK_CHECK(fixture.activator().staged.empty());
+}
+
+// D-085 and D-090: a staging read that fails while the commit hashes the staged bytes examined
+// nothing. It is a storage fault, INTERNAL_ERROR / NONE, and the transaction stays staged, so
+// the same commit succeeds once the read does.
+OBDUCK_TEST(a_staging_read_fault_while_the_commit_hashes_is_an_internal_error_and_keeps_staging) {
+    const std::vector<uint8_t> bundle(1500, 0x6c);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x74);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+    StagingDevice device(state);
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+             encode_payload_hello(), console_peer());
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+             encode_chunk(transaction, 0, bundle.data(), 1024), console_peer());
+    exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 4,
+             encode_chunk(transaction, 1024, bundle.data() + 1024, 476), console_peer());
+    OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), 1500u);
+
+    device.staging.fail_read = true;
+    const Answer faulted =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 5,
+                 encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(faulted.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+    OBDUCK_CHECK_EQ(faulted.detail, static_cast<uint32_t>(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(human_detail_of(faulted), std::string("STAGING_READ_FAILED"));
+    OBDUCK_CHECK(device.dispatcher->staging_active());
+    OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), 1500u);
+    OBDUCK_CHECK(device.staging.has_record);
+    OBDUCK_CHECK_EQ(device.activator.calls, 0);
+    OBDUCK_CHECK_EQ(device.dispatcher->device().project_revision, state.project_revision);
+
+    // GetProvisionStatus, which the Console reads after a refused commit (D-090), still
+    // reports the transaction complete.
+    const Answer status =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::GET_PROVISION_STATUS), 6,
+                 {}, console_peer());
+    GetProvisionStatusResponse reported;
+    OBDUCK_CHECK(decode_get_provision_status_response(status.payload.data(),
+                                                      status.payload.size(), reported));
+    OBDUCK_CHECK(reported.transaction_active);
+    OBDUCK_CHECK_EQ(reported.next_offset, 1500u);
+
+    device.staging.fail_read = false;
+    const Answer committed =
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 7,
+                 encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(committed.status, static_cast<uint32_t>(StatusCode::OK));
+    OBDUCK_CHECK_EQ(device.activator.calls, 1);
+    OBDUCK_CHECK(device.activator.staged == bundle);
+    OBDUCK_CHECK(!device.dispatcher->staging_active());
 }
 
 OBDUCK_TEST(only_a_commit_that_activates_is_marked_for_the_transports_restart) {

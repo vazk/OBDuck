@@ -531,7 +531,7 @@ class Device:
                         "already_active": False})
 
     def content_refusal(self, staged, manifest):
-        """Rows K8 to K12 for a Hub's bundle. None when it passes."""
+        """Rows K9 to K13 for a Hub's bundle. None when it passes."""
         problem = self.content_problem(staged, manifest)
         if not problem:
             return None
