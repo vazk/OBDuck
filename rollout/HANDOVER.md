@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-25. `main` is at `260e3f6` or later, and nothing is in flight.
+Date of this record: 2026-12-25. `main` is at `ec64e6d` or later, and nothing is in flight.
 
 ## Start here
 
@@ -140,7 +140,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 |---|---|
 | Host C++ tests | 66 programs, and the same 66 under ASan and UBSan (`make host-sanitize`) |
 | Schema and tool tests | 394, all committed (2026-12-25). `gen_schema` prints D-084's warning for `polled_obd`'s mixed ages, by design |
-| Console tests | 1805 |
+| Console tests | 1820 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
@@ -278,6 +278,8 @@ decision, and the two V1 envelope answers.
 | The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified |
 | Not yet proven on a hosted runner: the workflow's schema job now installs Node, the Console's packages and protoc 29.0, so its ts-proto check and strict-mode tsc tests should run there instead of skipping | Nothing | Check the next hosted run's log for SKIPPED |
 | A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, and the renderer's "Another Console has this project open" misdescribes that case. Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | Reword the renderer's message when the reclaim guard is the cause |
+| A staging read that fails after the SHA-256 matched (docs/17 K15, in `usb_activator.cpp` and `display_store.cpp`) drops staging, while one that fails during the hash (K7) keeps it; D-085's "not examined" arguably covers both. Provisioning's commit without a digest object drops staging, unlike the object commit's `DIGEST_UNAVAILABLE`; production builds always have one | Nothing in MVP | One decision for both |
+| `SerialLink.close()` and `InstallLink.cancel()` wait for the port's close callback without a bound; a USB device that hangs close too would hang them | Nothing | Bound the close, and treat a port that never closes as lost |
 | D-098's management resend assumes the Gauge keeps its last applied `transaction_id` across a restart; docs/14 and docs/16 never say so, and without it a resend after a restart gets a sealed conflict, not `already_applied` | V1-B6 | Raised by the fix-round review |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 

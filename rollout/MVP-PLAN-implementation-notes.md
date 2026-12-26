@@ -2845,6 +2845,33 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The external review's three findings — 2026-12-25
+
+An external review of `a681c74..7732fa8` found three medium issues, all confirmed against the
+code. One agent fixed them; each new test failed on the old code.
+
+- **A hung port could outlive the silence limit** (`ec64e6d`). `#step` raced only the cancel, and
+  `SerialLink.write` waits on `drain()`, which blocks while a hung USB device stops reading.
+  Every open and write now races the remaining silence budget too. `SerialLink` counts
+  generations, so an open that completes after a `close()` or cancel closes its own port
+  instead of publishing it.
+- **Uncertainty after the commit was reported as a refusal** (`ec64e6d`). Once the commit is
+  sent, any failure before the same Gauge's GetObjectStatus (another device answering, a version
+  refusal) is `committed_unconfirmed` with that reason; a same-device status without the layout
+  stays `NOT_CONFIRMED`. The pane says the Gauge "has not confirmed" the commit.
+- **A staging read fault at commit was reported as corrupt bytes and dropped staging**
+  (`6010318`), in both the object and the provisioning commit. The digest check returns match,
+  mismatch or read failed; a read failure answers `INTERNAL_ERROR / NONE / STAGING_READ_FAILED`
+  and keeps staging (D-085: nothing examined the bytes). docs/17 gains that row (K7, the later K
+  rows renumbered; nothing cited them by number) and the object table's `DIGEST_UNAVAILABLE` row.
+  The shared corpora cannot inject a staging read fault, so host tests pin it.
+- Gates at `ec64e6d`: `make ci`, 66 host programs plain and sanitized, 394 schema tests, 1820
+  Console tests, six firmware builds, the key search; nothing skipped.
+
+Left open, in the handover: a read failure after the hash matched (K15) still drops staging, and
+provisioning without a digest object drops it, both for one decision; closing a hung port is not
+bounded.
+
 ## The batch review's fix round, D-098, and its review — 2026-12-25
 
 The owner chose to align the object family with D-090, to settle the V1 envelope answers as
