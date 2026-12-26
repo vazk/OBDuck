@@ -363,7 +363,7 @@ export const install_display = (state: DisplayPanelState, context: InstallContex
                 (run.resumed ? ", resumed from an earlier transfer" : "") +
                 (run.reconnects > 0 ? `, after ${String(run.reconnects)} reconnect(s)` : ""), "good"],
             already_installed: [`${run.title} was already active on this Gauge: nothing was sent`, "good"],
-            unconfirmed: [`The commit was sent, and the Gauge did not come back to confirm it: it may have activated ${run.title}. Read its status.`, "warn"],
+            unconfirmed: [`The commit was sent, and the Gauge has not confirmed it: it may have activated ${run.title}. Read its status.`, "warn"],
             failed: [`${run.title} was not installed: ${run.error?.title ?? "failed"}` + (resumable ? ". Resume continues the transfer." : ""), "bad"],
             cancelled: run.commit_sent || COMMIT_SENT_PHASES.includes(run.phase)
                 ? [`Cancelled after the commit was sent: the Gauge may have activated ${run.title}. Read its status.`, "warn"]

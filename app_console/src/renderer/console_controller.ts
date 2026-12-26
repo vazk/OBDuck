@@ -753,7 +753,7 @@ export class ConsoleController {
                 status: value.status ?? this.#state.display.status
             });
             if (value.outcome === "committed_unconfirmed") {
-                this.#notice("warn", `${title} is not confirmed`, value.message ?? "The Gauge did not come back after the commit. Read its status.");
+                this.#notice("warn", `${title} is not confirmed`, value.message ?? "The Gauge has not confirmed the commit. Read its status.");
                 // The Gauge's own report decides; it may simply still be restarting.
                 await this.#read_display_status(device_id_hex);
                 return false;

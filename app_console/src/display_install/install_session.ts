@@ -30,9 +30,16 @@
 // However many retries each loop allows, the session gives up once the Gauge has answered nothing
 // for `give_up_after_ms` (a minute by default, counted on the monotonic clock, so a wall-clock
 // step does not end or prolong it), so a Gauge that never comes back holds the port for about
-// that long, not for the product of the nested retry counts. Once the commit has been sent, giving
-// up is `committed_unconfirmed`, never a failure: whether its answer came back or was lost, the
-// Gauge may have activated the bundle, and only its own status can say.
+// that long, not for the product of the nested retry counts. That holds inside a single port call
+// too: an open or a write is given only what is left of the limit, so a hung Gauge whose port
+// never opens or never drains ends the session as a lost link. Once the commit has been sent,
+// giving up is `committed_unconfirmed`, never a failure: whether its answer came back or was lost,
+// the Gauge may have activated the bundle, and only its own status can say.
+//
+// The same holds for every other failure after the commit until this plan's Gauge, known by its
+// Hello, has answered GetObjectStatus: another device on the port, a version it does not share, a
+// refusal or an unreadable answer is `committed_unconfirmed`, with the reason, never a refusal.
+// Only that Gauge's status showing another object active is `NOT_CONFIRMED`.
 //
 // Cancel is the `signal` option. Once it aborts, the session stops at its next await, whatever it
 // was waiting for, and throws `InstallCancelledError`: it never sends another request, opens the
@@ -312,12 +319,15 @@ export class DisplayInstallSession {
         let last: unknown = null;
         for (let attempt = 0; attempt < Math.max(1, this.#options.reconnect_attempts); attempt += 1) {
             try {
-                await this.#step(() => this.#link.open());
+                await this.#step(() => this.#link.open(), true);
                 return;
             } catch (error: unknown) {
                 if (error instanceof InstallCancelledError) {
                     throw error;
                 }
+                // An open the silence limit stopped waiting for may still complete: closing the
+                // link now makes it close that port rather than keep it (`SerialLink`).
+                await this.#link.close().catch(() => undefined);
                 last = error;
                 this.#give_up_if_silent();
                 await this.#sleep(this.#options.reconnect_delay_ms);
@@ -328,7 +338,7 @@ export class DisplayInstallSession {
 
     async #write_or_lost(bytes: Uint8Array): Promise<void> {
         try {
-            await this.#step(() => this.#link.write(bytes));
+            await this.#step(() => this.#link.write(bytes), true);
         } catch (error: unknown) {
             if (error instanceof InstallCancelledError) {
                 throw error;
@@ -347,7 +357,7 @@ export class DisplayInstallSession {
         }
         const response = this.#await_response(outbound.request_id, what);
         try {
-            await this.#step(() => this.#link.write(outbound.record));
+            await this.#step(() => this.#link.write(outbound.record), true);
         } catch (error: unknown) {
             void response.catch(() => undefined);
             if (error instanceof InstallCancelledError) {
@@ -433,31 +443,56 @@ export class DisplayInstallSession {
     }
 
     /** Starts `work` only when not cancelled, and stops waiting for it the moment a cancel comes,
-     * so a cancelled session goes no further than the await it was at. */
-    async #step<T>(work: () => Promise<T>): Promise<T> {
+     * so a cancelled session goes no further than the await it was at.
+     *
+     * A link operation (`bounded`) is also given only what is left of the silence limit: an open
+     * that never completes, or a write whose drain blocks because a hung Gauge stopped reading,
+     * rejects with the silence error, a `LinkLostError`, once the Gauge has answered nothing for
+     * `give_up_after_ms`, and the session ends as for any lost link. A sleep is not bounded: it
+     * is short, and the step after it finds the limit passed. */
+    async #step<T>(work: () => Promise<T>, bounded: boolean): Promise<T> {
         this.#stop_if_cancelled();
+        if (bounded) {
+            this.#give_up_if_silent();
+        }
         const signal = this.#options.signal;
-        if (signal === null) {
+        if (signal === null && !bounded) {
             return await work();
         }
         let on_abort = (): void => undefined;
-        const cancelled = new Promise<never>((_resolve, reject) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const stopped = new Promise<never>((_resolve, reject) => {
             on_abort = () => {
                 reject(cancelled_error());
             };
-            signal.addEventListener("abort", on_abort, { once: true });
+            signal?.addEventListener("abort", on_abort, { once: true });
+            if (bounded) {
+                // An answer that arrives meanwhile moves the limit, so it is looked at again then.
+                const arm = (): void => {
+                    const left = this.#options.give_up_after_ms - (performance.now() - this.#last_heard_ms);
+                    timer = setTimeout(() => {
+                        if (this.#silent_too_long()) {
+                            reject(this.#silence_error());
+                        } else {
+                            arm();
+                        }
+                    }, Math.max(0, left) + 1);
+                };
+                arm();
+            }
         });
         try {
-            const result = await Promise.race([work(), cancelled]);
+            const result = await Promise.race([work(), stopped]);
             this.#stop_if_cancelled();
             return result;
         } finally {
-            signal.removeEventListener("abort", on_abort);
+            clearTimeout(timer);
+            signal?.removeEventListener("abort", on_abort);
         }
     }
 
     async #sleep(ms: number): Promise<void> {
-        await this.#step(() => sleep(ms));
+        await this.#step(() => sleep(ms), false);
     }
 
     // --- one request each ----------------------------------------------------------
@@ -653,23 +688,32 @@ export class DisplayInstallSession {
         return status.active !== null && same(status.active.sha256, plan.manifest.sha256);
     }
 
+    /** After the commit went out: connects, checks Hello, and reads GetObjectStatus. A lost link
+     * and a cancel are thrown, for the caller's loop. Any other failure before the status arrives
+     * is returned as words, since nothing authoritative has been heard: a device that is not this
+     * plan's Gauge, a version it does not share, a refusal, an answer that does not decode. The
+     * first Gauge may have activated the bundle either way, so the caller reports the commit
+     * unconfirmed, never refused. */
+    async #status_after_commit(plan: InstallPlan): Promise<{ status: GetObjectStatusResponse } | { unconfirmed: string }> {
+        try {
+            this.#check_identity(await this.connect(), plan);
+            return { status: await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE) };
+        } catch (error: unknown) {
+            if (error instanceof LinkLostError || error instanceof InstallCancelledError) {
+                throw error;
+            }
+            return { unconfirmed: after_commit_reason(error) };
+        }
+    }
+
     /** docs/17 step 7: reconnect, and let Hello and GetObjectStatus say what is active. */
     async #confirm(plan: InstallPlan, commit: CommitObjectTransferResponse, resumed: boolean, reconnects: number): Promise<InstallOutcome> {
         await this.close();
         for (let attempt = 0; ; attempt += 1) {
+            let found: { status: GetObjectStatusResponse } | { unconfirmed: string };
             try {
                 await this.#sleep(this.#options.reconnect_delay_ms);
-                this.#check_identity(await this.connect(), plan);
-                const status = await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
-                if (!this.#holds(status, plan)) {
-                    throw new InstallRefusedError(
-                        "NOT_CONFIRMED",
-                        `after the restart the Gauge runs ${status.active === null ? "no installed layout" : hex(status.active.sha256)}` +
-                            (status.boot_detail === "" ? "" : `, because ${status.boot_detail}`)
-                    );
-                }
-                this.#options.report("confirmed by the reconnecting Gauge");
-                return { kind: "installed", status, resumed, reconnects };
+                found = await this.#status_after_commit(plan);
             } catch (error: unknown) {
                 if (!(error instanceof LinkLostError)) {
                     throw error;
@@ -681,7 +725,23 @@ export class DisplayInstallSession {
                 if (attempt + 1 >= this.#options.reconnect_attempts) {
                     return { kind: "committed_unconfirmed", commit, reason: error.message };
                 }
+                continue;
             }
+            if ("unconfirmed" in found) {
+                this.#options.report(`not confirmed: ${found.unconfirmed}`);
+                return { kind: "committed_unconfirmed", commit, reason: found.unconfirmed };
+            }
+            // This plan's Gauge, by its Hello, answered GetObjectStatus: what it says is final.
+            const status = found.status;
+            if (!this.#holds(status, plan)) {
+                throw new InstallRefusedError(
+                    "NOT_CONFIRMED",
+                    `after the restart the Gauge runs ${status.active === null ? "no installed layout" : hex(status.active.sha256)}` +
+                        (status.boot_detail === "" ? "" : `, because ${status.boot_detail}`)
+                );
+            }
+            this.#options.report("confirmed by the reconnecting Gauge");
+            return { kind: "installed", status, resumed, reconnects };
         }
     }
 
@@ -697,16 +757,23 @@ export class DisplayInstallSession {
                 this.#stop_if_cancelled();
                 let pending: Uint8Array = new Uint8Array(0);
                 if (!this.#connected) {
-                    this.#check_identity(await this.connect(), plan);
-                    if (preflight_done) {
-                        if (commit_sent) {
-                            // The commit's answer was lost. The device's own report decides.
-                            const status = await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE);
-                            if (this.#holds(status, plan)) {
-                                return { kind: "installed", status, resumed, reconnects };
-                            }
-                            commit_sent = false;
+                    if (commit_sent) {
+                        // The commit's answer was lost. This plan's Gauge's own report decides;
+                        // until it has answered, nothing does.
+                        const found = await this.#status_after_commit(plan);
+                        if ("unconfirmed" in found) {
+                            this.#options.report(`not confirmed: ${found.unconfirmed}`);
+                            return { kind: "committed_unconfirmed", commit: null, reason: found.unconfirmed };
                         }
+                        if (this.#holds(found.status, plan)) {
+                            return { kind: "installed", status: found.status, resumed, reconnects };
+                        }
+                        // Not active: the commit never took effect, and the transfer resumes.
+                        commit_sent = false;
+                    } else {
+                        this.#check_identity(await this.connect(), plan);
+                    }
+                    if (preflight_done) {
                         // Mid-transfer: resume from the device's staging, if it is this plan's.
                         pending = plan.transaction_id;
                     }
@@ -724,7 +791,21 @@ export class DisplayInstallSession {
                 }
                 resumed = (await this.#transfer(plan, pending)) || resumed;
                 commit_sent = true;
-                const committed = await this.#commit(plan);
+                let committed: CommitObjectTransferResponse;
+                try {
+                    committed = await this.#commit(plan);
+                } catch (error: unknown) {
+                    // A refusal is the Gauge's own answer, and a lost link is retried below. An
+                    // answer that cannot be read - another version, one that does not decode -
+                    // says nothing about what the Gauge did with the commit.
+                    if (error instanceof LinkLostError || error instanceof InstallCancelledError ||
+                        error instanceof DeviceRefusedError || error instanceof InstallRefusedError) {
+                        throw error;
+                    }
+                    const reason = `the commit's answer could not be read: ${error instanceof Error ? error.message : String(error)}`;
+                    this.#options.report(`not confirmed: ${reason}`);
+                    return { kind: "committed_unconfirmed", commit: null, reason };
+                }
                 if (committed.reboot_required) {
                     return await this.#confirm(plan, committed, resumed, reconnects);
                 }
@@ -805,6 +886,25 @@ export class DisplayInstallSession {
         return { device, status: await this.get_object_status(OBJECT_TYPE.DISPLAY_BUNDLE) };
     }
 }
+
+/** Why a commit stays unconfirmed when the reconnect after it failed without a lost link. */
+const after_commit_reason = (error: unknown): string => {
+    if (error instanceof InstallRefusedError) {
+        return error.refusal === "WRONG_DEVICE" || error.refusal === "WRONG_HARDWARE" || error.refusal === "NOT_A_GAUGE"
+            ? `another device answered: ${error.message}`
+            : `the device that answered cannot confirm it: ${error.message}`;
+    }
+    if (error instanceof NotProductPortError) {
+        return `another device answered: ${error.message}`;
+    }
+    if (error instanceof VersionMismatchError) {
+        return `the device that answered refused the protocol version: ${error.message}`;
+    }
+    if (error instanceof DeviceRefusedError) {
+        return `the device that answered refused: ${error.message}`;
+    }
+    return `the reconnect failed: ${error instanceof Error ? error.message : String(error)}`;
+};
 
 /** The decoded preamble decides (D-083): any status but OK is a refusal, and an answer that does
  * not decode is a failure, never a success. */

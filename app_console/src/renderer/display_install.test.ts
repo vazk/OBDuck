@@ -579,7 +579,7 @@ describe("against the real main process", () => {
             expect(controller.state.display.install?.state).toBe("unconfirmed");
             const shown = install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices, operation: null });
             expect(shown.progress).toMatchObject({
-                text: "The commit was sent, and the Gauge did not come back to confirm it: it may have activated Road. Read its status.",
+                text: "The commit was sent, and the Gauge has not confirmed it: it may have activated Road. Read its status.",
                 tone: "warn"
             });
             expect(shown.progress.text).not.toMatch(/not installed|Resume/u);

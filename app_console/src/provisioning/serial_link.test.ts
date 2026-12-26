@@ -1,0 +1,133 @@
+// SerialLink over a stand-in port: an open still in flight when the link is closed never leaves
+// a port open with no owner.
+
+import { describe, expect, it } from "vitest";
+
+import { SerialLink } from "./serial_link";
+import type { SerialPortHandle } from "./serial_link";
+
+/** A port whose open completes only when the test says so. */
+class FakePort implements SerialPortHandle {
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- serialport's own property name
+    isOpen = false;
+    closes = 0;
+    written: Buffer[] = [];
+    #complete_open: ((error: Error | null) => void) | null = null;
+    #listeners = new Map<string, ((chunk?: Buffer) => void)[]>();
+
+    on(event: string, listener: (chunk: Buffer) => void): this {
+        const listeners = this.#listeners.get(event) ?? [];
+        listeners.push(listener as (chunk?: Buffer) => void);
+        this.#listeners.set(event, listeners);
+        return this;
+    }
+
+    open(callback: (error: Error | null) => void): void {
+        this.#complete_open = callback;
+    }
+
+    /** The operating system answers the open, now. */
+    finish_open(error: Error | null = null): void {
+        const callback = this.#complete_open;
+        this.#complete_open = null;
+        if (error === null) {
+            this.isOpen = true;
+        }
+        callback?.(error);
+    }
+
+    write(data: Buffer, callback: (error: Error | null | undefined) => void): boolean {
+        this.written.push(data);
+        callback(null);
+        return true;
+    }
+
+    drain(callback: (error: Error | null) => void): void {
+        callback(null);
+    }
+
+    close(callback: (error?: Error | null) => void): void {
+        this.closes += 1;
+        this.isOpen = false;
+        callback(null);
+    }
+
+    emit(event: string, chunk?: Buffer): void {
+        for (const listener of this.#listeners.get(event) ?? []) {
+            listener(chunk);
+        }
+    }
+}
+
+const link_over = (): { link: SerialLink; ports: FakePort[] } => {
+    const ports: FakePort[] = [];
+    const link = new SerialLink("/dev/fake", () => {
+        const port = new FakePort();
+        ports.push(port);
+        return port;
+    });
+    return { link, ports };
+};
+
+describe("a SerialLink closed while its open is in flight", () => {
+    it("closes the port the late open completes, rejects the open, and publishes nothing", async () => {
+        const { link, ports } = link_over();
+        let lost = 0;
+        link.set_handlers({ data: () => undefined, lost: () => (lost += 1) });
+        const opening = link.open().catch((error: unknown) => error);
+        await link.close();
+
+        const [port] = ports;
+        port!.finish_open();
+        const outcome = await opening;
+        expect(outcome).toBeInstanceOf(Error);
+        expect((outcome as Error).message).toMatch(/closed while it was being opened/u);
+        expect(port!.isOpen).toBe(false);
+        expect(port!.closes).toBe(1);
+        // The link holds no port: a write is refused, and nothing reaches the late port.
+        await expect(link.write(Uint8Array.of(1))).rejects.toThrow(/not open/u);
+        expect(port!.written).toHaveLength(0);
+        // Its close is not a loss the session has to hear about.
+        port!.emit("close");
+        expect(lost).toBe(0);
+    });
+
+    it("closes nothing when the late open failed anyway", async () => {
+        const { link, ports } = link_over();
+        const opening = link.open().catch((error: unknown) => error);
+        await link.close();
+        ports[0]!.finish_open(new Error("busy"));
+        expect(await opening).toBeInstanceOf(Error);
+        expect(ports[0]!.closes).toBe(0);
+    });
+
+    it("keeps only the newest of two opens, and the older one's port is closed", async () => {
+        const { link, ports } = link_over();
+        const first = link.open().catch((error: unknown) => error);
+        const second = link.open();
+        ports[1]!.finish_open();
+        await second;
+        ports[0]!.finish_open();
+        expect(await first).toBeInstanceOf(Error);
+        expect(ports[0]!.isOpen).toBe(false);
+        await link.write(Uint8Array.of(7));
+        expect(ports[1]!.written).toHaveLength(1);
+        expect(ports[0]!.written).toHaveLength(0);
+    });
+
+    it("opens, writes and hears data as before when nothing closes it", async () => {
+        const { link, ports } = link_over();
+        const heard: number[] = [];
+        let lost = 0;
+        link.set_handlers({ data: (chunk) => heard.push(...chunk), lost: () => (lost += 1) });
+        const opening = link.open();
+        ports[0]!.finish_open();
+        await opening;
+        await link.write(Uint8Array.of(1, 2));
+        ports[0]!.emit("data", Buffer.from([9, 8]));
+        expect(heard).toStrictEqual([9, 8]);
+        ports[0]!.emit("close");
+        expect(lost).toBe(1);
+        await link.close();
+    });
+});

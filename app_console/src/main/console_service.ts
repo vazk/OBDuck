@@ -1084,8 +1084,8 @@ export class ConsoleService {
                 resumed: false,
                 reconnects: 0,
                 message: (outcome.commit === null
-                    ? "the commit was sent and its answer was lost, and the Gauge did not come back to confirm it"
-                    : "the Gauge accepted the commit and did not come back to confirm it") +
+                    ? "the commit was sent and its answer was lost, and the Gauge has not confirmed it"
+                    : "the Gauge accepted the commit and has not confirmed it") +
                     `: ${outcome.reason}. It may have activated the layout: read its status.`,
                 status: null
             };

@@ -177,18 +177,27 @@ not find is `DEVICE_NOT_ATTACHED`.
   The session reconnects by itself across cable bumps and the Gauge's restart, and declares success
   only from the reconnecting Gauge's `GetObjectStatus`. It gives up once the Gauge has answered
   nothing for a minute on the monotonic clock, whatever retries each of its loops would still
-  allow, so a Gauge that never comes back holds the port for about that long. Before the commit
-  goes out, giving up is `LINK_LOST`, and Install again resumes from the Gauge's own staging under
-  the same transaction ID. Once the commit has gone out, giving up is `committed_unconfirmed`,
-  whether the commit's answer came back or was lost: the window says the Gauge may have activated
-  the layout and reads its status, never that it was not installed. After a refused commit the session reads `GetObjectTransferStatus`
+  allow, so a Gauge that never comes back holds the port for about that long. The limit bounds a
+  single port call too: an open that never completes, or a write whose drain blocks on a hung
+  Gauge, ends the session when the minute is up. Before the commit goes out, giving up is
+  `LINK_LOST`, and Install again resumes from the Gauge's own staging under the same transaction
+  ID. Once the commit has gone out, giving up is `committed_unconfirmed`, whether the commit's
+  answer came back or was lost: the window says the Gauge may have activated the layout and reads
+  its status, never that it was not installed. So is every other failure after the commit until
+  the Gauge, known by its `Hello`, has answered `GetObjectStatus`: another device on the port, a
+  version it does not share or an answer that does not read is `committed_unconfirmed` with the
+  reason, never a refusal. Only that Gauge reporting another layout active is `NOT_CONFIRMED`. After a refused commit the session reads `GetObjectTransferStatus`
   (D-090): a transfer still staged is resumed by the next install, one the Gauge dropped is begun
-  again. A refusal's detail code is read only with its status (D-090 part 1): a store failure is
-  `INTERNAL_ERROR` with `CONFIGURATION_STORE_FAILED`, and the same detail under another status is
-  that status's general refusal. A bundle already active is not sent again.
+  again; a Gauge that could not read its staging to hash it (`INTERNAL_ERROR`,
+  `STAGING_READ_FAILED`) keeps the transfer, and Install resumes it. A refusal's detail code is read
+  only with its status (D-090 part 1): a store failure is `INTERNAL_ERROR` with
+  `CONFIGURATION_STORE_FAILED`, and the same detail under another status is that status's general
+  refusal. A bundle already active is not sent again.
 - **Cancel** (`display_install_cancel`) is taken from the moment the install is asked for: one
   that arrives before the install holds the port stops it there, and nothing is sent. Later it
-  stops the session at its next step, so no request leaves after it. A cancel that comes before
+  stops the session at its next step, so no request leaves after it, and closes the port; a port
+  whose open was still in flight is closed when the open completes, never left open with no
+  owner. A cancel that comes before
   `BeginObjectTransfer` went out takes back the transfer the project wrote down for this install,
   since nothing was staged for it, and says "nothing was sent" when no byte reached the port. It answers once the session
   has stopped and released the port. What the Gauge staged stays staged, and the window offers
