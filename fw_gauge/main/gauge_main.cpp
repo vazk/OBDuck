@@ -418,7 +418,9 @@ void tick(uint32_t now) {
     obduck_gauge::radio::notice(notice, sizeof(notice));
     if (g_built_in_notice) {
         const std::size_t used = std::strlen(notice);
-        std::snprintf(notice + used, sizeof(notice) - used, " BUILT-IN LAYOUT");
+        // Its own line: wrapped at the label's width it would break at the hyphen, and the
+        // round panel's edge hides the end of the first line.
+        std::snprintf(notice + used, sizeof(notice) - used, "\nBUILT-IN LAYOUT");
     }
     if (g_display_ready) {
         obduck_gauge::display::lvgl_set_notice(notice);
