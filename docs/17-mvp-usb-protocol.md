@@ -339,17 +339,18 @@ none, or dropped (D-085). A payload that does not decode is `INVALID_ARGUMENT`
 | K4 | Commit: `encoded_size` is not the manifest's | `INVALID_ARGUMENT` / `DECLARED_SIZE_MISMATCH` | as was |
 | K5 | Commit: transfer incomplete | `WRONG_STATE` / `INCOMPLETE_BUNDLE` | as was |
 | K6 | Commit: request SHA-256 is not the manifest's | `INVALID_ARGUMENT` / `DIGEST_MISMATCH` | as was |
-| K7 | Commit: a staging read failed while the staged bytes were hashed, so nothing examined them | `INTERNAL_ERROR` / `NONE`, `STAGING_READ_FAILED` in `human_detail` | as was |
-| K8 | Commit: the staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` / `DIGEST_MISMATCH` | dropped |
-| K9 | Commit: the staged bundle does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` (D-068) | dropped |
-| K10 | Commit: bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
-| K11 | Commit: another device, role or hardware string; another project (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | dropped |
-| K12 | Commit: rollback | `WRONG_STATE` / `ROLLBACK_REVISION` | dropped |
-| K13 | Commit: any other content rule, including a bundle whose project or revision is not the manifest's | `INVALID_ARGUMENT` / `BUNDLE_CONTENT_INVALID`, the rule in `human_detail` | dropped |
-| K14 | Commit: bundle larger than the decode buffer, a build defect | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | dropped |
-| K15 | Commit: the staging read failed after the SHA-256 matched | `INTERNAL_ERROR` / `NONE` | dropped |
-| K16 | Commit: the store failed | `INTERNAL_ERROR` / `CONFIGURATION_STORE_FAILED` | dropped |
-| K17 | Commit: the build has no activator, in host test builds only | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` | as was |
+| K7 | Commit: nothing can hash the staged bytes, because the build has no digest or no staging store | `INTERNAL_ERROR` / `NONE`, `DIGEST_UNAVAILABLE` in `human_detail` | as was |
+| K8 | Commit: a staging read failed while the staged bytes were hashed, so nothing examined them | `INTERNAL_ERROR` / `NONE`, `STAGING_READ_FAILED` in `human_detail` | as was |
+| K9 | Commit: the staged bytes' SHA-256 is not the manifest's | `INTEGRITY_FAILED` / `DIGEST_MISMATCH` | dropped |
+| K10 | Commit: the build has no activator, in host test builds only | `UNSUPPORTED` / `NOT_IMPLEMENTED_IN_THIS_BUILD` | as was |
+| K11 | Commit: bundle larger than the decode buffer, a build defect | `OUT_OF_SPACE` / `BUNDLE_TOO_LARGE` | dropped |
+| K12 | Commit: the staging read failed after the SHA-256 matched, so nothing examined the bytes | `INTERNAL_ERROR` / `NONE`, `STAGING_READ_FAILED` in `human_detail` | as was |
+| K13 | Commit: the staged bundle does not decode | `INVALID_ARGUMENT` / `MALFORMED_PAYLOAD` (D-068) | dropped |
+| K14 | Commit: bundle format | `UNSUPPORTED` / `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
+| K15 | Commit: another device, role or hardware string; another project (D-086) | `INVALID_ARGUMENT` / `WRONG_TARGET` | dropped |
+| K16 | Commit: rollback | `WRONG_STATE` / `ROLLBACK_REVISION` | dropped |
+| K17 | Commit: any other content rule, including a bundle whose project or revision is not the manifest's | `INVALID_ARGUMENT` / `BUNDLE_CONTENT_INVALID`, the rule in `human_detail` | dropped |
+| K18 | Commit: the store failed | `INTERNAL_ERROR` / `CONFIGURATION_STORE_FAILED` | dropped |
 | A1 | Abort: transaction ID not 16 bytes | `INVALID_ARGUMENT` / `INVALID_IDENTIFIER` | as was |
 | A2 | Abort: clearing the slot failed; `storage_fault` is set | `INTERNAL_ERROR` / `NONE` | none |
 | S1 | Subscribe: `requested_hz` is 0 | `INVALID_ARGUMENT` / `RATE_REQUIRED` | — |
@@ -517,8 +518,9 @@ device has none until this commit, and adopts that one from the moment the commi
 5. `CommitProvision` is accepted only when the exact length and SHA-256 match and all nested
    fields, permissions, schema references, keys, and device limits validate. The device then
    atomically switches the active configuration slot and returns the activated revision. A
-   commit refused before the staged bytes are examined (the transfer is incomplete, or the
-   request names a size or digest the manifest does not declare) leaves staging as it was. A
+   commit refused before the staged bytes are examined (the transfer is incomplete, the
+   request names a size or digest the manifest does not declare, nothing can hash them, or a
+   staging read fails) leaves staging as it was (D-099). A
    commit whose staged bytes fail verification (their SHA-256 is not the manifest's, the bundle
    breaks a rule above, or it cannot be stored) drops staging, and the Console starts again with
    a new `BeginProvision` (D-085). A refused chunk leaves staging as it was. After a refused
@@ -643,11 +645,11 @@ staging as it was.
 
 ### `CommitObjectTransfer` outcomes
 
-D-085's rule, unchanged: a commit refused before the staged bytes are examined leaves staging as
-it was, staged bytes that fail verification drop it, and every refusal leaves the active object
-as it was. After the staged SHA-256 the device's activator judges the bytes, and says with each
-refusal whether it made it on the device's state, before reading them; that, never the detail
-code, decides whether staging is kept.
+D-085's rule: a commit refused before the staged bytes are examined leaves staging as it was,
+staged bytes that fail verification drop it, and every refusal leaves the active object as it
+was. After the staged SHA-256 the device's activator judges the bytes, and says with each
+refusal whether it made it before examining them, on the device's state or because its staging
+read failed (D-099); that, never the detail code, decides whether staging is kept.
 
 | Condition, in order | Status | Detail, and `human_detail` | Staging after |
 |---|---|---|---|
@@ -667,6 +669,7 @@ code, decides whether staging is kept.
 | No active configuration: it cannot judge the bytes now | `WRONG_STATE` | `NOT_PROVISIONED` | kept |
 | The staged bytes are the active object, which needs no panel | `OK`, `already_active`, no slot written, no restart | — | dropped |
 | A panel that did not identify: it cannot judge the bytes now | `WRONG_STATE` | `DISPLAY_UNAVAILABLE` | kept |
+| A staging read fails after the SHA-256 matched: nothing examined the bytes | `INTERNAL_ERROR` | `NONE`, `STAGING_READ_FAILED` | kept |
 | The bundle does not decode | `INVALID_ARGUMENT` | `MALFORMED_PAYLOAD`, `DECODE_FAILED` | dropped |
 | Its format is unsupported or not the manifest's | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
 | Another device, hardware or panel | `INVALID_ARGUMENT` | `WRONG_TARGET`, `DEVICE_MISMATCH`, `HARDWARE_MISMATCH` or `DISPLAY_PROFILE_MISMATCH` | dropped |

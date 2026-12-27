@@ -287,6 +287,8 @@ public:
         if (length == 0 || !staging.read(0, bytes.data(), length)) {
             result.status = StatusCode::INTERNAL_ERROR;
             result.reason = "STAGING_READ_FAILED";
+            // As display_bundle's: nothing examined the bytes, so staging is kept (D-099).
+            result.bytes_examined = false;
             return result;
         }
         if (in_use_ >= 0 && display_.slots[in_use_].bytes == bytes) {

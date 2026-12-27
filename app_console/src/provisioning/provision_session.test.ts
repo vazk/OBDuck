@@ -73,6 +73,8 @@ interface FakeDeviceOptions {
     /** A refused commit drops staging, as one whose staged bytes fail verification does
      * (D-085). Otherwise the refusal leaves staging as it was. */
     refuse_commit_drops_staging?: boolean;
+    /** How many commits `refuse_commit` refuses before one is accepted; every one when unset. */
+    refuse_commit_times?: number;
     /** Hello's provisioning_state, in place of the one the fake's state gives. */
     provisioning_state?: number;
     /** Hello's project ID, in place of this project's. */
@@ -110,6 +112,7 @@ class FakeDevice implements DeviceLink {
     #dead = false;
     #commit_processed = false;
     #vanish_on_next_write = false;
+    #commits_refused = 0;
 
     constructor(options: FakeDeviceOptions = {}) {
         this.#options = options;
@@ -318,7 +321,10 @@ class FakeDevice implements DeviceLink {
                 if (commit === null) {
                     return;
                 }
-                if (this.#options.refuse_commit !== undefined) {
+                const refusing = this.#options.refuse_commit !== undefined &&
+                    (this.#options.refuse_commit_times === undefined || this.#commits_refused < this.#options.refuse_commit_times);
+                if (this.#options.refuse_commit !== undefined && refusing) {
+                    this.#commits_refused += 1;
                     if (this.#options.refuse_commit_drops_staging === true) {
                         this.#pending = null;
                         this.staged = new Uint8Array(0);
@@ -560,6 +566,34 @@ describe("ProvisionSession", () => {
             expect(refused.staging_kept).toBe(!drops);
             const commit_at = device.requests.lastIndexOf(MESSAGE_TYPE.COMMIT_PROVISION);
             expect(device.requests.slice(commit_at + 1)).toStrictEqual([MESSAGE_TYPE.GET_PROVISION_STATUS]);
+        }
+    });
+
+    it("resumes a transfer the device kept after a commit refused before it judged the bytes (D-099)", async () => {
+        // docs/17 K7, K8 and K12: no digest, or a staging read that failed during the hash or
+        // after it matched. Each is INTERNAL_ERROR / NONE and keeps staging, and the Console
+        // learns that from GetProvisionStatus, not from the code.
+        for (const reason of ["DIGEST_UNAVAILABLE", "STAGING_READ_FAILED"]) {
+            const device = new FakeDevice({
+                refuse_commit: { status: STATUS_CODE.INTERNAL_ERROR, detail_code: DETAIL_CODE.NONE, human_detail: reason },
+                refuse_commit_times: 1
+            });
+            const session = new ProvisionSession(device, OPTIONS);
+            const plan = plan_for(bundle_of(2500));
+            await session.connect();
+            const error = await session.provision(plan).catch((failure: unknown) => failure);
+            expect(error).toBeInstanceOf(CommitRefusedError);
+            const refused = error as CommitRefusedError;
+            expect(refused.status).toBe(STATUS_CODE.INTERNAL_ERROR);
+            expect(refused.human_detail).toBe(reason);
+            expect(refused.staging_kept).toBe(true);
+
+            const chunks_before = device.chunk_offsets.length;
+            const result = await session.provision(plan);
+            expect(result.resumed).toBe(true);
+            expect(device.chunk_offsets.length).toBe(chunks_before);
+            expect(device.commits).toBe(1);
+            expect(device.staged).toEqual(plan.bundle);
         }
     });
 

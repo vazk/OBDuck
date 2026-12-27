@@ -245,6 +245,11 @@ struct DeviceState {
 // component never needs to know what a configuration is (D-068).
 struct ActivationResult {
     bool activated = false;
+    // A refusal made before the activator examined the staged bytes - a staging read that
+    // failed - keeps staging; every other refusal drops it (D-085, D-099). True unless the
+    // activator says so, so a refusal that forgets to say drops staging rather than keeping
+    // bytes no retry can make acceptable. The detail code never decides it.
+    bool bytes_examined = true;
     StatusCode status = StatusCode::OK;
     uint32_t detail_code = 0;
     // Shown to the operator: a rule name, never a secret or a value from the bundle.

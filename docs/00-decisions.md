@@ -3030,3 +3030,36 @@ The D-097 and D-096 current-state rewrites that had not landed are made with thi
 `CtlMessageType` 9 and 10 in `control.proto` and § *Message registry*, the `sender_id`
 comment, § *`epoch` and `boot_nonce` are independent*, and the protocomm sentences in
 `12-system-overview.md`, `05-security.md` and `07-libraries.md`.
+
+## D-099 — Staging is dropped only when its bytes were judged
+
+D-085 drops staging when the staged bytes fail verification and keeps it when a commit is
+refused before they are examined. The code broke that rule in two cases. A staging read that
+failed after the staged SHA-256 matched dropped staging, in provisioning's activator and in the
+display-bundle activator, although a read that failed during the hash kept it. A provisioning
+commit on a build with no digest object or no staging store was taken for a digest mismatch and
+dropped staging, although the object commit refuses the same case `DIGEST_UNAVAILABLE` and keeps
+it. The owner chose on 2026-12-26 to apply D-085 to both.
+
+**A commit drops staging only when something examined the staged bytes and found them wanting,
+or examined them and could not keep them. A staging read that fails, before or after the SHA-256
+matched, examined nothing. A build that cannot hash the bytes examined nothing.**
+
+- **A staging read that fails after the SHA-256 matched keeps staging,** as one during the hash
+  already did. The answer is unchanged: `INTERNAL_ERROR` / `NONE`, `STAGING_READ_FAILED` in
+  `human_detail`. The activator says it did not examine the bytes. For provisioning,
+  `ActivationResult` gains `bytes_examined`, as `ObjectActivationResult` already has, and the
+  dispatcher drops staging only when the activator activated or examined the bytes.
+- **A provisioning commit with no digest object or no staging store keeps staging,** and answers
+  as the object commit does: `INTERNAL_ERROR` / `NONE`, `DIGEST_UNAVAILABLE` in `human_detail`.
+  It is checked after the request's SHA-256 and before the hash. Production builds always have
+  both, so this changes no board's behaviour.
+- **Why.** A read fault says nothing about the bytes. The same commit can succeed once the read
+  works, and dropping the transfer makes the Console send every chunk again for no reason. The
+  Console needs no change: after a refused commit it reads the status and resumes a transaction
+  that is still staged (D-090).
+
+`17-mvp-usb-protocol.md` § *Refusal codes* lists the commit rows in the order the code checks
+them, so they are renumbered K1 to K18: the new row is K7, and the read after the SHA-256 matched
+is K12, kept. § *Transaction sequence* step 5 and § *`CommitObjectTransfer` outcomes*, which
+gains the read-after-match row, are rewritten to match.

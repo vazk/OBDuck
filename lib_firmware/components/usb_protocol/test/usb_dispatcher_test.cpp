@@ -710,6 +710,75 @@ OBDUCK_TEST(a_staging_read_fault_while_the_commit_hashes_is_an_internal_error_an
     OBDUCK_CHECK(!device.dispatcher->staging_active());
 }
 
+// D-099: a build with nothing to hash the staged bytes examined none of them. It refuses as the
+// object commit does, INTERNAL_ERROR / NONE with DIGEST_UNAVAILABLE, and keeps the transaction
+// staged instead of treating it as bytes that failed their SHA-256.
+OBDUCK_TEST(a_commit_with_no_digest_refuses_digest_unavailable_and_keeps_staging) {
+    const std::vector<uint8_t> bundle(600, 0x6d);
+    const DeviceState state = make_hub_state();
+    const TransactionId transaction = make_transaction_id(0x75);
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+    ScriptedStaging staging;
+    TestActivator activator;
+    DispatcherConfig config;
+    config.origin = TransportOrigin::LOCAL_USB;
+    config.device = state;
+    config.staging = &staging;
+    config.activator = &activator;
+    Dispatcher dispatcher(config);
+    exchange(dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1, encode_payload_hello(),
+             console_peer());
+    exchange(dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+             encode_begin(transaction, manifest, false), console_peer());
+    exchange(dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+             encode_chunk(transaction, 0, bundle.data(), bundle.size()), console_peer());
+    OBDUCK_CHECK_EQ(dispatcher.staged_next_offset(), 600u);
+
+    const Answer commit =
+        exchange(dispatcher, static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 4,
+                 encode_commit(transaction, manifest, false), console_peer());
+    OBDUCK_CHECK_EQ(commit.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+    OBDUCK_CHECK_EQ(commit.detail, static_cast<uint32_t>(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(human_detail_of(commit), std::string("DIGEST_UNAVAILABLE"));
+    OBDUCK_CHECK(dispatcher.staging_active());
+    OBDUCK_CHECK_EQ(dispatcher.staged_next_offset(), 600u);
+    OBDUCK_CHECK(staging.has_record);
+    OBDUCK_CHECK_EQ(activator.calls, 0);
+}
+
+// D-099: the activator, not the detail code, says whether it judged the bytes. A refusal made
+// before it examined them keeps staging; every other refusal drops it (D-085).
+OBDUCK_TEST(staging_after_an_activator_refusal_follows_its_bytes_examined_flag) {
+    const std::vector<uint8_t> bundle(600, 0x6e);
+    const DeviceState state = make_hub_state();
+    const BundleManifest manifest = make_manifest(state, bundle, 2);
+    for (const bool examined : {false, true}) {
+        const TransactionId transaction = make_transaction_id(examined ? 0x77 : 0x76);
+        StagingDevice device(state);
+        ActivationResult refusal;
+        refusal.activated = false;
+        refusal.bytes_examined = examined;
+        refusal.status = StatusCode::INTERNAL_ERROR;
+        refusal.detail_code = static_cast<uint32_t>(DetailCode::NONE);
+        refusal.reason = "STAGING_READ_FAILED";
+        device.activator.result = refusal;
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::HELLO), 1,
+                 encode_payload_hello(), console_peer());
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::BEGIN_PROVISION), 2,
+                 encode_begin(transaction, manifest, false), console_peer());
+        exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::WRITE_PROVISION_CHUNK), 3,
+                 encode_chunk(transaction, 0, bundle.data(), bundle.size()), console_peer());
+        const Answer commit =
+            exchange(*device.dispatcher, static_cast<uint16_t>(MessageType::COMMIT_PROVISION), 4,
+                     encode_commit(transaction, manifest, false), console_peer());
+        OBDUCK_CHECK_EQ(commit.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+        OBDUCK_CHECK_EQ(human_detail_of(commit), std::string("STAGING_READ_FAILED"));
+        OBDUCK_CHECK_EQ(device.activator.calls, 1);
+        OBDUCK_CHECK_EQ(device.dispatcher->staging_active(), !examined);
+        OBDUCK_CHECK_EQ(device.staging.has_record, !examined);
+    }
+}
+
 OBDUCK_TEST(only_a_commit_that_activates_is_marked_for_the_transports_restart) {
     const std::vector<uint8_t> bundle(600, 0x6b);
     const DeviceState state = make_hub_state();

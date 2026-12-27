@@ -144,7 +144,7 @@ public:
         return false;
     }
     bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
-        if (offset > bytes_.size() || length > bytes_.size() - offset) {
+        if (fail_read || offset > bytes_.size() || length > bytes_.size() - offset) {
             return false;
         }
         if (length != 0) {
@@ -162,6 +162,8 @@ public:
     bool recover_transaction(usb_protocol::StagedObjectTransaction&) const override {
         return false;
     }
+
+    bool fail_read = false;
 
 private:
     std::vector<uint8_t> bytes_;

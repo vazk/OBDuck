@@ -834,6 +834,8 @@ Dispatcher::Reply Dispatcher::handle_provision_status(const ValidationResult& va
 
 Dispatcher::StagedDigest Dispatcher::check_staged_digest(const Sha256& expected,
                                                          std::size_t length) {
+    // The commit answers a missing digest or staging store before it asks (D-099), and Begin
+    // refused a manifest SHA-256 of any other length; neither reaches here in a build that runs.
     if (digest_ == nullptr || staging_ == nullptr || expected.length() != 32) {
         return StagedDigest::MISMATCH;
     }
@@ -911,6 +913,11 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
     } else if (!bounded_equal(request.sha256, staged_manifest_.sha256)) {
         return make_status_reply(type, request_id, StatusCode::INVALID_ARGUMENT,
                                  static_cast<uint32_t>(DetailCode::DIGEST_MISMATCH));
+    } else if (digest_ == nullptr || staging_ == nullptr) {
+        // Nothing can hash the staged bytes, so nothing judges them: the transaction stays
+        // staged, as the object commit's does (D-099).
+        return make_refusal_reply(type, request_id, StatusCode::INTERNAL_ERROR, 0,
+                                  "DIGEST_UNAVAILABLE");
     } else {
         const StagedDigest staged = check_staged_digest(
             staged_manifest_.sha256, static_cast<std::size_t>(staged_next_offset_));
@@ -942,9 +949,14 @@ Dispatcher::Reply Dispatcher::handle_commit_provision(const ValidationResult& va
         const ActivationResult activation = activator_->activate(
             *staging_, static_cast<std::size_t>(staged_next_offset_), staged_manifest_);
 
-        // The transaction is over either way. A refused bundle does not become acceptable on
-        // a retry, and after a storage failure only a reconnecting Hello can say what runs.
-        drop_staging();
+        // D-085. The transaction is over when the bytes were judged: a refused bundle does not
+        // become acceptable on a retry, and after a storage failure only a reconnecting Hello
+        // can say what runs. A refusal made before the activator examined them - its staging
+        // read failed - keeps them for the same commit to try again (D-099). The activator says
+        // which; the detail code does not decide it.
+        if (activation.activated || activation.bytes_examined) {
+            drop_staging();
+        }
         if (!activation.activated) {
             return make_refusal_reply(type, request_id, activation.status,
                                       activation.detail_code, activation.reason);

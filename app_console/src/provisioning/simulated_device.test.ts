@@ -88,7 +88,7 @@ describe("SimulatedDevice refusals", () => {
         expect(codes(await ask(device, MESSAGE_TYPE.BEGIN_PROVISION, begin(TRANSACTION_A, new Uint8Array(32))))).toStrictEqual([STATUS_CODE.OK, DETAIL_CODE.NONE]);
         expect(codes(await ask(device, MESSAGE_TYPE.BEGIN_PROVISION, begin(TRANSACTION_B, new Uint8Array(32))))).toStrictEqual([STATUS_CODE.BUSY, DETAIL_CODE.TRANSACTION_BUSY]);
 
-        // K8: staged bytes whose SHA-256 is not the manifest's, which drops staging (D-085).
+        // K9: staged bytes whose SHA-256 is not the manifest's, which drops staging (D-085).
         expect(codes(await ask(device, MESSAGE_TYPE.WRITE_PROVISION_CHUNK, chunk))).toStrictEqual([STATUS_CODE.OK, DETAIL_CODE.NONE]);
         expect(codes(await ask(device, MESSAGE_TYPE.COMMIT_PROVISION, commit))).toStrictEqual([STATUS_CODE.INTEGRITY_FAILED, DETAIL_CODE.DIGEST_MISMATCH]);
         expect(device.pending).toBeNull();

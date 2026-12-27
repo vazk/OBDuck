@@ -170,6 +170,20 @@ BundleManifest manifest_for(const std::vector<uint8_t>& bundle, uint32_t revisio
     return manifest;
 }
 
+// A RAM staging slot whose long reads fail on demand. The dispatcher hashes the staged bytes in
+// 64-byte blocks and the activator then reads them whole, so a limit above one block fails the
+// activator's read alone: the read after the SHA-256 matched (docs/17 K12).
+class FaultableStaging : public MemoryStagingStore<STAGING_BYTES> {
+public:
+    bool read(std::size_t offset, uint8_t* out, std::size_t length) const override {
+        if (fail_reads_longer_than != 0 && length > fail_reads_longer_than) {
+            return false;
+        }
+        return MemoryStagingStore<STAGING_BYTES>::read(offset, out, length);
+    }
+    std::size_t fail_reads_longer_than = 0;
+};
+
 // --- one device: everything a Gauge wires together at boot ---------------------------------
 
 struct Device {
@@ -181,7 +195,7 @@ struct Device {
     ConfigStore store{slots, store_work.data(), store_work.size()};
     UsbBundleActivator activator{store, dictionary, identity(), bundle_buffer.data(),
                                  bundle_buffer.size(), decoded};
-    MemoryStagingStore<STAGING_BYTES> staging;
+    FaultableStaging staging;
     Sha256Digest digest;
     Dispatcher* dispatcher = nullptr;
 
@@ -266,6 +280,24 @@ Answer exchange(Dispatcher& dispatcher, MessageType type, uint32_t request_id,
     return answer;
 }
 
+// Commits the transaction `provision` staged under `transaction_seed`, again if need be. A retry
+// takes a new request ID: the same one is answered from the connection's cache (D-090).
+Answer commit_staged(Device& device, const std::vector<uint8_t>& bundle, uint32_t revision,
+                     uint8_t transaction_seed, uint32_t request_id,
+                     const uint8_t* project = IDS.project) {
+    const BundleManifest manifest = manifest_for(bundle, revision, project);
+    uint8_t transaction[16];
+    fill(transaction, 16, transaction_seed);
+    CommitProvisionRequest commit;
+    commit.transaction_id.assign(transaction, 16);
+    commit.sha256 = manifest.sha256;
+    commit.encoded_size = manifest.encoded_size;
+    uint8_t buffer[MAX_PROVISION_REQUEST_ENCODED] = {};
+    std::size_t length = 0;
+    encode_commit_provision_request(commit, buffer, sizeof(buffer), length);
+    return exchange(*device.dispatcher, MessageType::COMMIT_PROVISION, request_id, buffer, length);
+}
+
 // Each call is its own transaction with its own request IDs. Reusing a transaction ID is
 // answered from the dispatcher's "already active" path and never reaches the activator, which
 // is how an earlier version of these tests passed without testing what their names said.
@@ -312,12 +344,7 @@ Answer provision(Device& device, const std::vector<uint8_t>& bundle, uint32_t re
         request_id = request_id + 1;
     }
 
-    CommitProvisionRequest commit;
-    commit.transaction_id.assign(transaction, 16);
-    commit.sha256 = manifest.sha256;
-    commit.encoded_size = manifest.encoded_size;
-    encode_commit_provision_request(commit, buffer, sizeof(buffer), length);
-    return exchange(*device.dispatcher, MessageType::COMMIT_PROVISION, request_id, buffer, length);
+    return commit_staged(device, bundle, revision, transaction_seed, request_id, project);
 }
 
 }  // namespace
@@ -467,6 +494,55 @@ OBDUCK_TEST(a_storage_failure_is_reported_as_one_and_the_previous_configuration_
     OBDUCK_CHECK_EQ(committed.detail, static_cast<uint32_t>(DetailCode::CONFIGURATION_STORE_FAILED));
     OBDUCK_CHECK_EQ(committed.human_detail, std::string("STORAGE_FAILED"));
     OBDUCK_CHECK_EQ(device.store.active_revision(), before);
+}
+
+// D-099: a staging read that fails after the SHA-256 matched examined nothing, as one during the
+// hash did not. The answer is a storage fault and the transaction stays staged, so the same
+// commit activates once the read works.
+OBDUCK_TEST(a_staging_read_fault_after_the_digest_matched_keeps_the_transaction_staged) {
+    Device device;
+    const std::vector<uint8_t> bundle = gauge_bundle();
+    OBDUCK_CHECK(bundle.size() > 64);
+    device.staging.fail_reads_longer_than = 64;
+
+    const Answer faulted = provision(device, bundle, 2, 0xc0);
+    OBDUCK_CHECK_EQ(faulted.status, static_cast<uint32_t>(StatusCode::INTERNAL_ERROR));
+    OBDUCK_CHECK_EQ(faulted.detail, static_cast<uint32_t>(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(faulted.human_detail, std::string("STAGING_READ_FAILED"));
+    OBDUCK_CHECK(device.dispatcher->staging_active());
+    OBDUCK_CHECK_EQ(device.dispatcher->staged_next_offset(), static_cast<uint32_t>(bundle.size()));
+    OBDUCK_CHECK(!device.store.has_active());
+
+    device.staging.fail_reads_longer_than = 0;
+    const Answer committed = commit_staged(device, bundle, 2, 0xc0, 0xc0u * 1000u + 900u);
+    OBDUCK_CHECK_EQ(committed.status, 0u);
+    OBDUCK_CHECK(!device.dispatcher->staging_active());
+    OBDUCK_CHECK(device.store.has_active());
+    OBDUCK_CHECK_EQ(device.store.active_revision(), 2u);
+}
+
+OBDUCK_TEST(a_staging_read_fault_in_the_activator_says_it_examined_nothing) {
+    Device device;
+    const std::vector<uint8_t> bundle = gauge_bundle();
+    device.staging.write(0, bundle.data(), bundle.size());
+    device.staging.fail_reads_longer_than = 64;
+    const ActivationResult result =
+        device.activator.activate(device.staging, bundle.size(), manifest_for(bundle));
+    OBDUCK_CHECK(!result.activated);
+    OBDUCK_CHECK(result.status == StatusCode::INTERNAL_ERROR);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(std::string(result.reason), std::string("STAGING_READ_FAILED"));
+    OBDUCK_CHECK(!result.bytes_examined);
+
+    // Every refusal made after the read judged the bytes.
+    device.staging.fail_reads_longer_than = 0;
+    const std::vector<uint8_t> garbage(64, 0xff);
+    device.staging.clear();
+    device.staging.write(0, garbage.data(), garbage.size());
+    const ActivationResult refused =
+        device.activator.activate(device.staging, garbage.size(), manifest_for(bundle));
+    OBDUCK_CHECK(!refused.activated);
+    OBDUCK_CHECK(refused.bytes_examined);
 }
 
 OBDUCK_TEST(each_refusal_maps_onto_the_registry_code_that_already_says_it) {

@@ -395,6 +395,31 @@ OBDUCK_TEST(a_content_refusal_says_the_bytes_were_examined) {
     OBDUCK_CHECK(result.bytes_examined);
 }
 
+// D-099: a staging read that fails after the dispatcher's SHA-256 matched examined nothing, so
+// the dispatcher keeps the transfer staged for the same commit to try again.
+OBDUCK_TEST(a_staging_read_fault_says_the_bytes_were_not_examined) {
+    GaugeRig rig;
+    MemoryStaging staging;
+    staging.load(bundle_x());
+    staging.fail_read = true;
+    const ObjectActivationResult result = rig.activator().activate(
+        staging, bundle_x().size(),
+        manifest_for(bundle_x(), rig.device_id().data(), rig.hardware().c_str()));
+    OBDUCK_CHECK(!result.activated);
+    OBDUCK_CHECK(result.status == StatusCode::INTERNAL_ERROR);
+    OBDUCK_CHECK_EQ(result.detail_code, static_cast<uint32_t>(DetailCode::NONE));
+    OBDUCK_CHECK_EQ(std::string(result.reason), std::string("STAGING_READ_FAILED"));
+    OBDUCK_CHECK(!result.bytes_examined);
+    OBDUCK_CHECK(!rig.status().active.present);
+
+    staging.fail_read = false;
+    OBDUCK_CHECK(rig.activator()
+                     .activate(staging, bundle_x().size(),
+                               manifest_for(bundle_x(), rig.device_id().data(),
+                                            rig.hardware().c_str()))
+                     .activated);
+}
+
 OBDUCK_TEST(another_object_type_is_refused_unsupported) {
     GaugeRig rig;
     MemoryStaging staging;

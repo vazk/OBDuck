@@ -98,7 +98,12 @@ usb_protocol::ActivationResult UsbBundleActivator::activate(
     uint8_t active_project[STABLE_ID_BYTES] = {};
     const bool has_active_project = read_active_project(active_project);
     if (length != 0 && !staging.read(0, buffer_, length)) {
-        return refuse(StatusCode::INTERNAL_ERROR, DetailCode::NONE, "STAGING_READ_FAILED");
+        // Nothing examined the bytes, as when the dispatcher's read failed during the hash:
+        // the dispatcher keeps staging (D-099).
+        usb_protocol::ActivationResult result =
+            refuse(StatusCode::INTERNAL_ERROR, DetailCode::NONE, "STAGING_READ_FAILED");
+        result.bytes_examined = false;
+        return result;
     }
     if (manifest.target_device_id.length() != STABLE_ID_BYTES ||
         manifest.project_id.length() != STABLE_ID_BYTES) {

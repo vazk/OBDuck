@@ -373,9 +373,10 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::activate(
                       "DISPLAY_UNAVAILABLE", false);
     }
     if (length != 0 && !staging.read(0, workspace.encoded, length)) {
-        // As provisioning's commit after a failed staging read: dropped.
+        // Nothing examined the bytes, as when the dispatcher's read failed during the hash:
+        // staging is kept (D-099).
         return refuse(StatusCode::INTERNAL_ERROR, static_cast<uint32_t>(DetailCode::NONE),
-                      "STAGING_READ_FAILED", true);
+                      "STAGING_READ_FAILED", false);
     }
 
     BundleExpectation expected;

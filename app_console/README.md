@@ -220,8 +220,8 @@ not find is `DEVICE_NOT_ATTACHED`.
   version it does not share or an answer that does not read is `committed_unconfirmed` with the
   reason, never a refusal. Only that Gauge reporting another layout active is `NOT_CONFIRMED`. After a refused commit the session reads `GetObjectTransferStatus`
   (D-090): a transfer still staged is resumed by the next install, one the Gauge dropped is begun
-  again; a Gauge that could not read its staging to hash it (`INTERNAL_ERROR`,
-  `STAGING_READ_FAILED`) keeps the transfer, and Install resumes it. A refusal's detail code is read
+  again; a Gauge that could not read its staging, to hash it or after the hash matched
+  (`INTERNAL_ERROR`, `STAGING_READ_FAILED`), keeps the transfer, and Install resumes it (D-099). A refusal's detail code is read
   only with its status (D-090 part 1): a store failure is `INTERNAL_ERROR` with
   `CONFIGURATION_STORE_FAILED`, and the same detail under another status is that status's general
   refusal. A bundle already active is not sent again.
