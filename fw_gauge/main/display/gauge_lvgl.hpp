@@ -72,8 +72,11 @@ void lvgl_set_notice(const char* text);
 void lvgl_show_identify(const char* code);
 void lvgl_hide_identify();
 
-// Applies a plan. Only widgets whose `dirty` flag is set are touched.
-void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan);
+// Applies a plan. Only widgets whose `dirty` flag is set are touched. While the whole screen has
+// one status (nothing renderable, waiting for the vehicle, no data), the widgets are hidden and
+// that status is the one large label in the centre. `reason`, when not null, replaces the
+// generic word for a screen with nothing renderable: why it is not (RADIO OFF, OUT OF SYNC).
+void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = nullptr);
 
 // Touch callbacks only queue an action. The application consumes it after lv_timer_handler()
 // returns, so rebuilding a view can never delete the object currently dispatching its event.

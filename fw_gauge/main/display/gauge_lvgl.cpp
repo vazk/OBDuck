@@ -58,6 +58,13 @@ SemaphoreHandle_t g_flush_done = nullptr;
 lv_obj_t* g_root = nullptr;
 lv_obj_t* g_status_label = nullptr;
 const char* g_shown_status = nullptr;
+// Whether the widgets are hidden behind a screen-wide status.
+bool g_widgets_hidden = false;
+// The 466 px round panel: a label this wide fits its centre band, and the notice's width fits
+// the chord NOTICE_LABEL_INSET above the bottom edge.
+constexpr int32_t STATUS_LABEL_WIDTH = 360;
+constexpr int32_t NOTICE_LABEL_WIDTH = 240;
+constexpr int32_t NOTICE_LABEL_INSET = 36;
 // One line at the foot of the screen: the provisioned dictionary's hash, or why there is none.
 lv_obj_t* g_notice_label = nullptr;
 char g_notice_text[64] = {};
@@ -407,6 +414,7 @@ esp_err_t lvgl_build_view(const View& view) {
     g_widget_count = 0;
     g_status_label = nullptr;
     g_shown_status = nullptr;
+    g_widgets_hidden = false;
     g_notice_label = nullptr;
 
     // True black background. Free on OLED, and it costs no power (docs/10-display-ui.md's
@@ -494,17 +502,26 @@ esp_err_t lvgl_build_view(const View& view) {
         g_widget_count++;
     }
 
+    // The one screen-wide status: large, centred, wrapped inside the round panel.
     g_status_label = lv_label_create(g_root);
+    lv_obj_set_width(g_status_label, STATUS_LABEL_WIDTH);
+    lv_label_set_long_mode(g_status_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(g_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
     lv_obj_center(g_status_label);
-    lv_obj_set_style_text_font(g_status_label, &lv_font_montserrat_24, LV_PART_MAIN);
+    lv_obj_set_style_text_font(g_status_label, &lv_font_montserrat_40, LV_PART_MAIN);
     lv_obj_set_style_text_color(g_status_label, lv_color_white(), LV_PART_MAIN);
     lv_obj_set_clickable(g_status_label, false);
     lv_obj_set_hidden(g_status_label, true);
 
     // The default 14 px font, in the muted bottom band, so it reads as information and not as a
     // value. The text survives a rebuild.
+    // Wrapped to a width the circle still has at that height, so a long notice grows upward
+    // instead of running off the panel's edge.
     g_notice_label = lv_label_create(g_root);
-    lv_obj_align(g_notice_label, LV_ALIGN_BOTTOM_MID, 0, -24);
+    lv_obj_set_width(g_notice_label, NOTICE_LABEL_WIDTH);
+    lv_label_set_long_mode(g_notice_label, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(g_notice_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
+    lv_obj_align(g_notice_label, LV_ALIGN_BOTTOM_MID, 0, -NOTICE_LABEL_INSET);
     lv_obj_set_style_text_color(g_notice_label, lv_color_make(0xA0, 0xA0, 0xA0), LV_PART_MAIN);
     lv_obj_set_clickable(g_notice_label, false);
     lv_label_set_text(g_notice_label, g_notice_text);
@@ -579,7 +596,7 @@ void lvgl_hide_identify() {
     }
 }
 
-void lvgl_apply(const RenderPlan& plan) {
+void lvgl_apply(const RenderPlan& plan, const char* reason) {
     if (g_root == nullptr) {
         return;
     }
@@ -598,7 +615,7 @@ void lvgl_apply(const RenderPlan& plan) {
         case ScreenState::DEGRADED:
             break;
         case ScreenState::DICTIONARY_UPDATING:
-            status_text = "UPDATING";
+            status_text = reason != nullptr ? reason : "UPDATING";
             break;
         case ScreenState::INCOMPATIBLE:
             status_text = "INCOMPATIBLE";
@@ -610,7 +627,10 @@ void lvgl_apply(const RenderPlan& plan) {
             status_text = "NO DATA";
             break;
     }
-    if (status_text != g_shown_status) {
+    const bool status_changed =
+        (status_text == nullptr) != (g_shown_status == nullptr) ||
+        (status_text != nullptr && std::strcmp(status_text, g_shown_status) != 0);
+    if (status_changed) {
         g_shown_status = status_text;
         if (status_text == nullptr) {
             lv_obj_set_hidden(g_status_label, true);
@@ -621,10 +641,23 @@ void lvgl_apply(const RenderPlan& plan) {
         }
     }
 
+    // One status for the whole screen is said once, in the centre, not again by every widget.
+    // The widgets still take every plan while hidden, so nothing stale is on them when they
+    // return; returning repaints them all, since the dirty flags were spent while hidden.
     const uint8_t count = plan.widget_count < g_widget_count ? plan.widget_count : g_widget_count;
+    const bool hide_widgets = status_text != nullptr;
+    const bool reshow = g_widgets_hidden && !hide_widgets;
+    if (hide_widgets != g_widgets_hidden) {
+        g_widgets_hidden = hide_widgets;
+        for (uint8_t index = 0; index < g_widget_count; index++) {
+            if (g_widgets[index].container != nullptr) {
+                lv_obj_set_hidden(g_widgets[index].container, hide_widgets);
+            }
+        }
+    }
     for (uint8_t index = 0; index < count; index++) {
         const obduck::gauge_ui::WidgetRender& render = plan.widgets[index];
-        if (!render.dirty) {
+        if (!render.dirty && !reshow) {
             // The dirty-region discipline, in one branch. Everything else on screen is
             // already correct and is not touched.
             continue;

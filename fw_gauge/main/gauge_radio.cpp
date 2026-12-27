@@ -33,6 +33,11 @@
 #if !defined(CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP) || !CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP
 #error "CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP must be set; delete a stale sdkconfig so sdkconfig.defaults applies"
 #endif
+// Wi-Fi's static RX buffers are internal RAM, which the product build cannot spare at ESP-IDF's
+// default of 16: the radio then fails to start (sdkconfig.defaults).
+#if CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM > 6
+#error "CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM must be at most 6; delete a stale sdkconfig so sdkconfig.defaults applies"
+#endif
 
 namespace obduck_gauge {
 namespace radio {
@@ -341,6 +346,23 @@ void notice(char* out, std::size_t capacity) {
     } else {
         std::snprintf(out, capacity, "DICT %s", hash);
     }
+}
+
+const char* screen_reason() {
+    const State state = g_state.load();
+    if (state == State::NOT_PROVISIONED) {
+        return "NOT PROVISIONED";
+    }
+    if (!g_dictionary_given) {
+        return "DICTIONARY REFUSED";
+    }
+    if (g_lock != nullptr && g_receiver.binding() == rt_receiver::Binding::DICTIONARY_MISMATCH) {
+        return "OUT OF SYNC";
+    }
+    if (state != State::RUNNING) {
+        return "RADIO OFF";
+    }
+    return nullptr;
 }
 
 void log_status() {

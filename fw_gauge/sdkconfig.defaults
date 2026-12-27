@@ -44,11 +44,21 @@ CONFIG_LV_DEF_REFR_PERIOD=20
 
 # The demo's value labels. See display/gauge_lvgl.cpp for why the default size is not enough.
 CONFIG_LV_FONT_MONTSERRAT_24=y
+# The one screen-wide status label (display/gauge_lvgl.cpp).
+CONFIG_LV_FONT_MONTSERRAT_40=y
 
 # The radio (step 5). With the radio linked, about 86 KB of internal RAM is left after the static
 # image, and the display's two partial buffers take 74.5 KB of it at boot (display/gauge_lvgl.hpp),
 # which leaves Wi-Fi's own buffers nowhere to go. Wi-Fi and lwIP therefore allocate from PSRAM
 # first and fall back to internal RAM. RT is at most 60 frames a second of 250 bytes, which PSRAM's
-# bandwidth carries easily; the display's buffers, which it would not, stay internal. The boot
-# record's heap figures on a board are what confirm this is enough.
+# bandwidth carries easily; the display's buffers, which it would not, stay internal.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
+# That does not reach Wi-Fi's static RX buffers, which are DMA buffers in internal RAM. At
+# ESP-IDF's 16 of 1.6 KB, 875 B of internal RAM was left once the radio started in the
+# diagnostics build, and the product build, whose USB driver takes about 8 KB more, could not
+# start the radio at all (2026-12-26). ESP-NOW at 60 frames a second needs few: 6 remain. AMPDU
+# aggregation, which ESP-NOW never uses and the Gauge, never joining an access point, cannot,
+# is off; that also lifts ESP-IDF's rule that its RX window be at most twice the RX buffers.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n

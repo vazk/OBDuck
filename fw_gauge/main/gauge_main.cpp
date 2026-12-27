@@ -410,7 +410,7 @@ void tick(uint32_t now) {
     }
     if (g_display_ready) {
         obduck_gauge::display::lvgl_set_notice(notice);
-        obduck_gauge::display::lvgl_apply(plan);
+        obduck_gauge::display::lvgl_apply(plan, obduck_gauge::radio::screen_reason());
         update_identify();
         obduck_gauge::display::lvgl_tick();
         handle_display_action();
