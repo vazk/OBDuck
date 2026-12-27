@@ -2845,6 +2845,24 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The Hub and the Gauge flashed with `ec64e6d` — 2026-12-26
+
+`tools/flash_board.py` flashed `build/fw_hub` and `build/fw_gauge` by MAC, with no buttons, and
+every image verified. It is the tool's first live run since its fix. Use ESP-IDF's own Python
+(`~/.espressif/python_env/idf5.5_py3.12_env/bin/python` with `IDF_PATH` set) when `export.sh`
+does not take: a bare `python` has no esptool, and fails after the Hub has already rebooted into
+its bootloader.
+
+Both boards then booted **faulted**. Their revision-2 bundles were written on 2026-12-22, before
+D-084's logical addresses; `443ab6b`'s boot check refuses a Gauge bundle without its own address
+and a roster entry without one. Hello and GetStatus carry only the flag, not the reason. The
+current `provision_cli` upgraded `~/.obduck/bench` to format 2 (gauge-1 at 0x20, revision 3;
+the old file is in `~/.obduck/bench.backup-2026-12-26-pre-d084`), and provisioning the Gauge and
+then the Hub confirmed revision 3 on both. The Hub then streamed simulated RT over USB with its
+ages, under dictionary `cd494d90…`. bridge-1 is still at revision 2 and needs the same.
+
+Not yet observed: the Gauge rendering the Hub's RT, a layout install, Console recording, ctl.
+
 ## The external review's three findings — 2026-12-25
 
 An external review of `a681c74..7732fa8` found three medium issues, all confirmed against the

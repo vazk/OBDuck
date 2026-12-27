@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-25. `main` is at `ec64e6d` or later, and nothing is in flight.
+Date of this record: 2026-12-26. `main` is at `d2ff275` or later, and nothing is in flight.
 
 ## Start here
 
@@ -151,17 +151,23 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 
 | Board | MAC | Runs | State |
 |---|---|---|---|
-| Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` | Provisioned at revision 2. Broadcasting simulated RT on channel 6. No TX gate; CTX is held high by firmware only |
-| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | The protocol bench's role B | **Unplugged:** the Bridge took its USB socket. Its Gauge configuration (revision 2) is intact, because the bench never writes the `prov_*` partitions. Reflash `build/fw_gauge` to go back |
-| Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge` | Provisioned as `bridge-1` at revision 2 |
+| Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` from `ec64e6d` | Provisioned at revision 3. Streams simulated RT on channel 6 and over USB. No TX gate; CTX is held high by firmware only |
+| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `ec64e6d` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
+| Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge`, an old image | Unplugged. Provisioned as `bridge-1` at revision 2, before D-084; with current firmware it boots faulted until provisioned again |
 
-**Every image on the boards predates this session's work.** No board has run the ctl transport,
-the dispatcher, the runner, D-080's lanes or the fixed flash tool. The next flash is
-`flash_board.py`'s first live run since its fix.
+**Flashed on 2026-12-26** with `tools/flash_board.py`, its first live run since its fix: both
+boards flashed by MAC with no buttons. Both then booted **faulted**. Their revision-2 bundles
+predate D-084's logical addresses, which the boot check has required since `443ab6b`. The
+current tool upgraded the bench project to format 2 (gauge-1 gets 0x20, and the revision moves to
+3), and `provision` brought both back. Any unit provisioned before 2026-12-24 needs the same.
+The pre-upgrade project is kept in `~/.obduck/bench.backup-2026-12-26-pre-d084`.
+
+Not yet observed on these images: the Gauge rendering the Hub's RT, a layout install, Console
+recording, and the ctl transport between the boards.
 
 The bench project is in `~/.obduck/bench`, outside the repository; its keys are in a 0600 file
-there. The repository has no git remote, so this laptop holds the only copy. Two Waveshare Gauges
-are on hand; only one has run.
+there. The repository's remote is `github.com/vazk/OBDuck`; the bench project and its keys
+exist only on this laptop. Two Waveshare Gauges are on hand; only one has run.
 
 ## What is left, in order
 
