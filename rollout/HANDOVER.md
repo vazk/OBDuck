@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-26. `main` is at `070e75c` or later, and nothing is in flight.
+Date of this record: 2026-12-26. `main` is at `3084976` or later, and nothing is in flight.
 
 ## Start here
 
@@ -152,8 +152,8 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 | Board | MAC | Runs | State |
 |---|---|---|---|
 | Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` from `ec64e6d` | Provisioned at revision 3. Streams simulated RT on channel 6 and over USB. No TX gate; CTX is held high by firmware only |
-| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `070e75c` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
-| Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge`, an old image | Unplugged. Provisioned as `bridge-1` at revision 2, before D-084; with current firmware it boots faulted until provisioned again |
+| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `3084976` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
+| Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge` from `ec64e6d` | Provisioned as `bridge-1` at revision 2, before D-084. A Bridge's bundle carries address 0, which an old bundle reads as, so it boots provisioned and relays the revision-3 Hub |
 
 **Flashed on 2026-12-26** with `tools/flash_board.py`, its first live run since its fix: both
 boards flashed by MAC with no buttons. Both then booted **faulted**. Their revision-2 bundles
@@ -172,8 +172,13 @@ the product build. The status line reports the main stack's headroom (about 5 KB
 that pool once an 8-widget layout has been measured on the board (about 24 KB), and Wi-Fi's
 optional IRAM code (10 to 20 KB). Measure any feature that takes internal RAM on the board.
 
-Not yet observed: the single NO DATA label with the Hub switched off (step 4b's 500 ms check on a
-Gauge), a layout install, Console recording. The touch controller misses an I2C read about every
+**Step 4b's board check passed** (2026-12-26): with `provision_cli watch` on the Bridge at 20 Hz,
+the owner unplugged the Hub twice. Each time the two passive groups went STALE after about 200 ms
+and every group by about 500 ms (to the 50 ms sampling), no stale value was shown, and fresh
+values resumed with the Hub's restarted clock. The Gauge showed its single NO DATA label and
+recovered. The Hub simulator's 10 s hold of one group every 30 s also showed STALE as it should.
+
+Not yet observed: a layout install, Console recording. The touch controller misses an I2C read about every
 4 s (`FT5x06: I2C read error`) while still responding.
 
 The bench project is in `~/.obduck/bench`, outside the repository; its keys are in a 0600 file
@@ -220,8 +225,8 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
    - D-092 worded the zero-allocation gate; the existing bench data meets its heap-trace half,
      and the one-hour run is what its no-fall half needs;
    - a `D-nnn` recording step 4's measurements, which is R4's remaining half.
-4. **WP3, close step 4b:** the owner switches the Hub off while `provision_cli watch` runs on the
-   Bridge. Pass: every value shows no data within 500 ms.
+4. **WP3, close step 4b: done on the boards** (2026-12-26; see *The bench*). Every group was
+   STALE by about 500 ms, to the 50 ms sampling.
 5. **WP4, step 5, the Hub's RT on the Gauges.** The host half is built (D-084; `48b7668` to
    `e256cfa`): the Gauge joins and renders RT, the receive path is shared with the Bridge, the
    Hub loads its roster, both radios run on the runner, nine encrypted peers. What is left needs

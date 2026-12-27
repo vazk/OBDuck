@@ -2883,7 +2883,14 @@ headroom and LVGL's pool use (15.6 KB peak with the built-in layout) to the stat
 LVGL's pool to PSRAM was set aside: it would slow every frame's object and style reads, and
 shrinking the pool after measuring an 8-widget layout gains the same without that cost.
 
-Not yet observed: the NO DATA label with the Hub off, a layout install, Console recording.
+**The Bridge, and step 4b on the boards.** `fw_bridge` flashed by MAC; `bridge-1`'s revision-2
+bundle passes the current boot check, since a Bridge's address is 0 and an old bundle reads as 0,
+so it needed no provisioning and relays the revision-3 Hub. With `provision_cli watch` at 20 Hz
+the owner unplugged the Hub twice: the passive groups went STALE after about 200 ms and every
+group by about 500 ms, values never shown while stale, and the Gauge showed one NO DATA label.
+The BUILT-IN LAYOUT notice now has its own line; wrapped, it broke at the hyphen.
+
+Not yet observed: a layout install, Console recording.
 
 ## The external review's three findings — 2026-12-25
 

@@ -419,8 +419,12 @@ board, running product firmware instead of test-peer firmware.
 **Status (2026-12-22).** Built and run on hardware with a second Nano as the Bridge. Met: `watch`
 shows the Hub's values, dictionary identity and per-group ages; a held group shows no data while
 others update; no radio send path, enforced by a symbol check in `make firmware-build`; the
-build. ExecuteCommand's refusal is proven on the host. Not yet shown: the Hub on its own power
-rather than the laptop's, and the Hub switched off.
+build. ExecuteCommand's refusal is proven on the host.
+
+**Status (2026-12-26).** The Hub switched off: met. With `watch` on the Bridge at 20 Hz and the
+Hub unplugged twice, every group was STALE by about 500 ms (to the 50 ms sampling) and no stale
+value was shown. The Hub was still powered from the laptop's USB, with the Bridge's values coming
+over the radio; the Hub on its own power, away from the laptop, is the one item not yet shown.
 
 ---
 

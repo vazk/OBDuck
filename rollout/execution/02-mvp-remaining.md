@@ -44,10 +44,12 @@ the same files.
 
 ## WP3: close step 4b
 
-- [ ] Physical: the owner switches the Hub off while `provision_cli watch` runs on the Bridge.
-- [ ] Pass: every value shows no data within 500 ms, never its last value. Record the
-  measured time.
-- [ ] `MVP-PLAN.md` step 4b status: met.
+- [x] Physical: the owner switches the Hub off while `provision_cli watch` runs on the Bridge
+  (2026-12-26, twice).
+- [x] Pass: every value shows no data within 500 ms, never its last value. Measured: the
+  passive groups STALE after about 200 ms, every group by about 500 ms, at 20 Hz sampling.
+- [ ] `MVP-PLAN.md` step 4b status: met. Not yet: the Hub on its own power rather than the
+  laptop's USB.
 
 ## WP4: step 5, the Hub's RT on the Gauges
 
