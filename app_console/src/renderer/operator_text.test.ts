@@ -74,6 +74,30 @@ describe("IPC errors in words", () => {
         }).detail).toBe("Request 0000002a answered REQUEST_ID_CONFLICT (9), detail NONE (0)");
     });
 
+    it("words a takeover of a stale lock cut short apart from a live holder, naming both files to remove (D-088)", () => {
+        const lock_path = "/bench/sti/console.lock";
+        const reclaim_path = "/bench/sti/console.lock.reclaim";
+        const blocked = describe_ipc_error({
+            code: "PROJECT_LOCKED",
+            message: "the project's lock was left by a process that is gone",
+            detail: { kind: "project_lock_reclaim_blocked", lock_path, reclaim_path }
+        });
+        expect(blocked.title).toBe("A previous Console stopped while taking over this project's stale lock");
+        expect(blocked.title).not.toMatch(/has this project open/u);
+        expect(blocked.advice).toContain(reclaim_path);
+        expect(blocked.advice).toContain(lock_path);
+        expect(blocked.advice).toMatch(/by hand/u);
+        expect(blocked.advice).toMatch(/only when no other Console or provision_cli is running/u);
+        expect(blocked.detail).toBe(`Files to remove by hand: ${reclaim_path} and ${lock_path}`);
+        expect(blocked.message).toBe("the project's lock was left by a process that is gone");
+
+        // A live holder keeps the plain words.
+        const held = describe_ipc_error({ code: "PROJECT_LOCKED", message: "open in console (process 7)", detail: null });
+        expect(held.title).toBe("Another Console or provision_cli has this project open");
+        expect(held.advice).toBe(IPC_ERROR_WORDING.PROJECT_LOCKED.advice);
+        expect(held.detail).toBeNull();
+    });
+
     it("still says something for a code this Console does not know, and for a call that rejected", () => {
         const unknown = describe_ipc_error({ code: "SOMETHING_NEW" as IpcErrorCode, message: "m", detail: null });
         expect(unknown.title).toContain("SOMETHING_NEW");

@@ -113,6 +113,22 @@ export class ProjectLockedError extends Error {
     }
 }
 
+/** The lock was left by a process that is gone, and it cannot be reclaimed because the reclaim
+ * file is there: a reclaim is under way, or more likely a Console or `provision_cli` stopped while
+ * it held that file. Only the operator removes it, and both files, and only when nothing else is
+ * opening the project. Not a live holder: the window words it apart from one. */
+export class ProjectLockReclaimBlockedError extends ProjectLockedError {
+    /** `console.lock.reclaim`, the file the interrupted reclaim left. */
+    readonly reclaim_path: string;
+    constructor(path: string, reclaim_path: string, holder: LockHolder | null, here: Machine) {
+        super(path, holder, here,
+            `the project's lock ${path} was left by a process that is gone, and it cannot be reclaimed while ` +
+            `${reclaim_path} exists: another reclaim is under way, or one was interrupted by a crash. If no Console or ` +
+            `provision_cli is opening this project, remove ${reclaim_path} and ${path}.`);
+        this.reclaim_path = reclaim_path;
+    }
+}
+
 /** Which machine a lock was taken on: its host name, and its stable ID where it has one. */
 interface Machine {
     host: string;
@@ -379,11 +395,7 @@ export class ProjectLock {
                 }
             }
             if (reclaim_busy === MAX_ATTEMPTS) {
-                const guard = `${path}${RECLAIM_SUFFIX}`;
-                throw new ProjectLockedError(path, last, record,
-                    `the project's lock ${path} was left by a process that is gone, and it cannot be reclaimed while ` +
-                    `${guard} exists: another reclaim is under way, or one was interrupted by a crash. If no Console or ` +
-                    `provision_cli is opening this project, remove ${guard} and ${path}.`);
+                throw new ProjectLockReclaimBlockedError(path, `${path}${RECLAIM_SUFFIX}`, last, record);
             }
             throw new ProjectLockedError(path, last, record);
         } finally {

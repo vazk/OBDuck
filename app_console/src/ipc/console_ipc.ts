@@ -132,6 +132,10 @@ export type IpcErrorDetail =
     /** A cancelled layout install: whether CommitObjectTransfer had gone out, so the Gauge may
      * have activated the layout. */
     | { kind: "install_cancelled"; commit_sent: boolean }
+    /** PROJECT_LOCKED with no live holder: a stale lock that cannot be reclaimed because a previous
+     * Console or `provision_cli` stopped while taking it over, leaving `reclaim_path` behind. The
+     * operator removes both files by hand, and only when no other Console is running (D-088). */
+    | { kind: "project_lock_reclaim_blocked"; lock_path: string; reclaim_path: string }
     | {
           kind: "hub_command";
           command: HubCommandKind;

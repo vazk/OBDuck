@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ProjectNotFoundError } from "./project_store";
-import { PROJECT_LOCK_FILE, ProjectLock, ProjectLockedError } from "./project_lock";
+import { PROJECT_LOCK_FILE, ProjectLock, ProjectLockedError, ProjectLockReclaimBlockedError } from "./project_lock";
 
 const scratch: string[] = [];
 
@@ -175,6 +175,21 @@ describe("ProjectLock", () => {
         expect(refused).toBeInstanceOf(ProjectLockedError);
         expect((refused as ProjectLockedError).message).toContain(join(directory, `${PROJECT_LOCK_FILE}.reclaim`));
         expect(JSON.parse(await readFile(join(directory, PROJECT_LOCK_FILE), "utf8"))).toMatchObject({ pid: 999_999 });
+        // Its own kind, naming both files, so the window does not call it a live holder.
+        expect(refused).toBeInstanceOf(ProjectLockReclaimBlockedError);
+        expect((refused as ProjectLockReclaimBlockedError).reclaim_path).toBe(join(directory, `${PROJECT_LOCK_FILE}.reclaim`));
+        expect((refused as ProjectLockReclaimBlockedError).path).toBe(join(directory, PROJECT_LOCK_FILE));
+    });
+
+    it("refuses a live holder as a plain lock, never as a blocked reclaim, even with a reclaim file left", async () => {
+        const directory = await project_directory();
+        await writeFile(join(directory, PROJECT_LOCK_FILE), stale_holder(4242, hostname()));
+        await writeFile(join(directory, `${PROJECT_LOCK_FILE}.reclaim`), stale_holder(999_998, hostname()));
+        const refused = await ProjectLock.acquire(directory, { tool: "console", is_alive: () => true, reclaim_wait_ms: 1 })
+            .catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(ProjectLockedError);
+        expect(refused).not.toBeInstanceOf(ProjectLockReclaimBlockedError);
+        expect((refused as ProjectLockedError).holder).toMatchObject({ pid: 4242 });
     });
 
     it("falls back to an exclusive create where the volume has no hard links", async () => {

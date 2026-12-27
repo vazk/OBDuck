@@ -179,6 +179,14 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
     }
 };
 
+/** PROJECT_LOCKED when no Console holds the project: a takeover of its stale lock was cut short. */
+const reclaim_blocked_wording = (lock_path: string, reclaim_path: string): Wording => ({
+    title: "A previous Console stopped while taking over this project's stale lock",
+    advice: `No Console holds the project, but one stopped while it was taking over the lock a crashed Console had left, ` +
+        `so the project cannot be opened until two files are removed by hand: ${reclaim_path} and ${lock_path}. ` +
+        "Remove them only when no other Console or provision_cli is running on this project; while one is, removing them could let two open it at once."
+});
+
 /** Every reason the Console refuses a layout install, in words. */
 export const LAYOUT_REFUSAL_WORDING: Readonly<Record<InstallRefusal, string>> = {
     NOT_A_GAUGE: "The unit that answered is not a Gauge. Only a Gauge takes a layout.",
@@ -218,6 +226,9 @@ export const describe_error_detail = (detail: IpcErrorDetail | null): string | n
             ? "The commit had been sent: the Gauge may have activated the layout. Read its status."
             : "Stopped before the commit: the Gauge's active layout is unchanged.";
     }
+    if (detail.kind === "project_lock_reclaim_blocked") {
+        return `Files to remove by hand: ${detail.reclaim_path} and ${detail.lock_path}`;
+    }
     return `The device speaks protocol ${String(detail.device_major)}.${String(detail.device_minor)}`;
 };
 
@@ -229,7 +240,9 @@ const wording_of = (code: string): Wording =>
     };
 
 export const describe_ipc_error = (error: IpcError): OperatorMessage => {
-    const wording = wording_of(error.code);
+    const wording = error.detail?.kind === "project_lock_reclaim_blocked"
+        ? reclaim_blocked_wording(error.detail.lock_path, error.detail.reclaim_path)
+        : wording_of(error.code);
     return {
         code: error.code,
         title: wording.title,

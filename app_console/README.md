@@ -122,7 +122,10 @@ names, so one clone can reclaim a lock a live Console holds on the other: give e
 ID before it opens a shared project.
 Reclaims are serialised by `console.lock.reclaim`, so several takers meeting one stale lock leave
 exactly one holder. A crash during a reclaim leaves that file, and a taker that then meets a stale
-lock is refused, naming it, until it is removed by hand.
+lock is refused, naming it, until it is removed by hand. The window words that refusal apart from a
+live holder (`PROJECT_LOCKED` with detail `project_lock_reclaim_blocked`): a previous Console
+stopped while taking over a stale lock, the two files to remove by hand, and that removing them is
+safe only when no other Console or `provision_cli` is running.
 
 | Path | What it is |
 |---|---|

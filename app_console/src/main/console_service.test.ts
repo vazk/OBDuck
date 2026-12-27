@@ -5,8 +5,8 @@
 // whole path below the IPC boundary is the shipped code: request validation, the project model,
 // the bundle builder, the session and the framing.
 
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir, hostname, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -252,6 +252,38 @@ describe("projects", () => {
         await ok("project_close", {});
         const after = await ProjectLock.acquire(directory, { tool: "provision_cli" });
         await after.release();
+    });
+
+    it("says when a stale lock cannot be reclaimed because a takeover was cut short, naming both files (D-088)", async () => {
+        const directory = await create_project();
+        await ok("project_close", {});
+        // A Console that crashed holding the project, then one that stopped while taking it over.
+        const lock_path = join(directory, "console.lock");
+        const reclaim_path = `${lock_path}.reclaim`;
+        const gone = JSON.stringify({
+            format: "obduck-project-lock", pid: 999_999, host: hostname(), tool: "console", token: "ab".repeat(16),
+            taken_at: "2026-12-24T00:00:00.000Z"
+        });
+        await writeFile(lock_path, gone);
+        await writeFile(reclaim_path, gone);
+
+        const refused = await call("project_open", { directory });
+        expect(refused.ok).toBe(false);
+        if (!refused.ok) {
+            expect(refused.error.code).toBe("PROJECT_LOCKED");
+            expect(refused.error.detail).toStrictEqual({ kind: "project_lock_reclaim_blocked", lock_path, reclaim_path });
+            expect(refused.error.message).toContain(reclaim_path);
+        }
+        expect(await ok("project_get", {})).toBeNull();
+
+        // A live holder stays a plain PROJECT_LOCKED, with no such detail.
+        await rm(reclaim_path);
+        await rm(lock_path);
+        const cli = await ProjectLock.acquire(directory, { tool: "provision_cli" });
+        const held = await call("project_open", { directory });
+        expect(held.ok ? null : held.error.detail).toBeNull();
+        expect(held.ok ? "ok" : held.error.code).toBe("PROJECT_LOCKED");
+        await cli.release();
     });
 
     it("releases the lock of a project it could not open", async () => {

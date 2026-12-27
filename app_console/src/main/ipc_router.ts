@@ -33,7 +33,7 @@ import {
     RecordConflictError,
     SecretBackendUnavailableError
 } from "../provisioning/project_store";
-import { ProjectLockedError } from "../provisioning/project_lock";
+import { ProjectLockedError, ProjectLockReclaimBlockedError } from "../provisioning/project_lock";
 import { DeviceIdentityError, WrongDeviceKindError } from "../provisioning/provision_flow";
 import {
     DeviceRefusedError,
@@ -381,6 +381,13 @@ export const to_ipc_error = (error: unknown): IpcError => {
     }
     if (error instanceof InstallRefusedError) {
         return { code: "LAYOUT_REFUSED", message: error.message, detail: { kind: "layout_refused", refusal: error.refusal } };
+    }
+    if (error instanceof ProjectLockReclaimBlockedError) {
+        return {
+            code: "PROJECT_LOCKED",
+            message: error.message,
+            detail: { kind: "project_lock_reclaim_blocked", lock_path: error.path, reclaim_path: error.reclaim_path }
+        };
     }
     if (error instanceof VersionMismatchError) {
         return {
