@@ -12,7 +12,8 @@ import type {
     LogMarkerKindName,
     ProjectSummary
 } from "../ipc/console_ipc";
-import type { ConsoleController, ConsoleState, Notice } from "./console_controller";
+import type { ConsoleController, ConsoleState, Notice, NoticeHold } from "./console_controller";
+import { MAX_VISIBLE_NOTICES } from "./notice_model";
 import { describe_device, split_discovered } from "./device_view";
 import { install_display } from "./display_install_model";
 import type { Tone } from "./device_view";
@@ -80,6 +81,17 @@ const facts_list = (class_name: string, facts: [string, string][]): HTMLDListEle
 
 const short_hex = (hex: string): string => (hex.length > 12 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex);
 
+/** A notice's words: its title, text, and the main process's code, message and detail. */
+const notice_body = (notice: Notice): HTMLElement[] => {
+    const error = notice.error;
+    return [
+        element("div", "notice-head", element("strong", null, notice.title)),
+        element("p", null, notice.text),
+        ...(error === null ? [] : [element("p", "notice-message", `${error.code}: ${error.message}`)]),
+        ...(error !== null && error.detail !== null ? [element("p", "notice-message", error.detail)] : [])
+    ];
+};
+
 // --- project -----------------------------------------------------------------------------------
 
 const record_status = (record: DeviceSummary, project: ProjectSummary): [string, Tone] => {
@@ -113,6 +125,8 @@ export class ConsoleView {
     #current_document: () => DisplayDocument;
     /** Whether the operator expanded "Other serial ports", kept across redraws. */
     #other_ports_open = false;
+    /** The card drawn for each notice showing, by notice ID. */
+    #notice_cards = new Map<number, HTMLElement>();
 
     constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void, current_document: () => DisplayDocument) {
         this.#controller = controller;
@@ -343,6 +357,9 @@ export class ConsoleView {
         }
         if (drawn.notices !== state.notices) {
             this.#draw_notices(state.notices);
+        }
+        if (drawn.recent_notices !== state.recent_notices) {
+            this.#draw_recent_notices(state.recent_notices);
         }
         this.#drawn = state;
         this.#drawn_mode = this.#mode;
@@ -841,20 +858,54 @@ export class ConsoleView {
         log.textContent = display.log;
     }
 
+    /**
+     * Draws the notices the window shows. A card stays the same element while its notice shows,
+     * and only cards that come or go are inserted or removed, so the pointer over a card or focus
+     * in it is not lost when another notice arrives, and the hold it reports stays true.
+     */
     #draw_notices(notices: readonly Notice[]): void {
-        by_id("notice_stack").replaceChildren(...notices.slice(0, 4).map((notice) => {
-            const error = notice.error;
-            const card = element("div", `notice notice-${notice.tone}`,
-                element("div", "notice-head",
-                    element("strong", null, notice.title),
-                    button("Dismiss", "notice-dismiss", () => {
-                        this.#controller.dismiss_notice(notice.id);
-                    })),
-                element("p", null, notice.text),
-                error === null ? null : element("p", "notice-message", `${error.code}: ${error.message}`),
-                error !== null && error.detail !== null ? element("p", "notice-message", error.detail) : null);
-            card.setAttribute("role", notice.tone === "error" ? "alert" : "status");
-            return card;
+        const stack = by_id("notice_stack");
+        const shown = notices.slice(0, MAX_VISIBLE_NOTICES);
+        const ids = new Set(shown.map((notice) => notice.id));
+        for (const [id, card] of this.#notice_cards) {
+            if (!ids.has(id)) {
+                card.remove();
+                this.#notice_cards.delete(id);
+            }
+        }
+        shown.forEach((notice, index) => {
+            const card = this.#notice_cards.get(notice.id) ?? this.#notice_card(notice);
+            this.#notice_cards.set(notice.id, card);
+            const at = stack.children.item(index);
+            if (at !== card) {
+                stack.insertBefore(card, at);
+            }
+        });
+    }
+
+    #notice_card(notice: Notice): HTMLElement {
+        const card = element("div", `notice notice-${notice.tone}`, ...notice_body(notice));
+        card.querySelector(".notice-head")?.append(button("Dismiss", "notice-dismiss", () => {
+            this.#controller.dismiss_notice(notice.id);
         }));
+        card.setAttribute("role", notice.tone === "error" ? "alert" : "status");
+        const hold = (kind: NoticeHold, held: boolean) => (): void => {
+            this.#controller.hold_notice(notice.id, kind, held);
+        };
+        card.addEventListener("mouseenter", hold("hover", true));
+        card.addEventListener("mouseleave", hold("hover", false));
+        card.addEventListener("focusin", hold("focus", true));
+        card.addEventListener("focusout", (event) => {
+            if (!(event.relatedTarget instanceof Node && card.contains(event.relatedTarget))) {
+                this.#controller.hold_notice(notice.id, "focus", false);
+            }
+        });
+        return card;
+    }
+
+    #draw_recent_notices(recent: readonly Notice[]): void {
+        const list = by_id("recent_notices");
+        by_id("recent_notices_empty").hidden = recent.length > 0;
+        list.replaceChildren(...recent.map((notice) => element("li", `recent-notice notice-${notice.tone}`, ...notice_body(notice))));
     }
 }

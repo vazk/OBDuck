@@ -47,7 +47,8 @@ import type {
 } from "../ipc/console_ipc";
 import { describe_device } from "./device_view";
 import { describe_ipc_error, rejected_call_error } from "./error_wording";
-import type { OperatorMessage } from "./error_wording";
+import { auto_dismiss_ms, MAX_VISIBLE_NOTICES, with_recent } from "./notice_model";
+import type { Notice, NoticeTone } from "./notice_model";
 import {
     document_noted,
     IDENTIFY_DURATION_MS,
@@ -67,16 +68,10 @@ import type { ProjectChange, ProjectChangeKind } from "./provision_wizard";
 
 export type ConsoleClient = Pick<ConsoleBridge, "api" | "on_event">;
 
-export type NoticeTone = "error" | "warn" | "info" | "success";
+export type { Notice, NoticeTone } from "./notice_model";
 
-export interface Notice {
-    id: number;
-    tone: NoticeTone;
-    title: string;
-    text: string;
-    /** Set for an IPC error: its code, words, message and detail. */
-    error: OperatorMessage | null;
-}
+/** What holds a notice still: the pointer over it, or keyboard focus in it. */
+export type NoticeHold = "hover" | "focus";
 
 export interface ProvisionRun {
     device_handle: string;
@@ -105,7 +100,10 @@ export interface ConsoleState {
     recording: RecordingPanelState;
     /** Display Studio's install pane. */
     display: DisplayPanelState;
+    /** The notices showing, newest first. */
     notices: Notice[];
+    /** Notices that went, by themselves or by Dismiss, newest first (`MAX_RECENT_NOTICES`). */
+    recent_notices: Notice[];
 }
 
 export interface ConsoleControllerOptions {
@@ -136,7 +134,8 @@ export const initial_console_state = (): ConsoleState => ({
     hub: initial_hub_state(),
     recording: initial_recording_state(),
     display: initial_display_state(),
-    notices: []
+    notices: [],
+    recent_notices: []
 });
 
 export class ConsoleController {
@@ -149,6 +148,8 @@ export class ConsoleController {
     #early_live_events: { event: ConsoleEvent; at_ms: number }[] = [];
     readonly #now_ms: () => number;
     #unsubscribe: (() => void) | null = null;
+    /** Each showing notice's countdown and what holds it still. */
+    #notice_clocks = new Map<number, { timer: ReturnType<typeof setTimeout> | null; hover: boolean; focus: boolean }>();
 
     constructor(options: ConsoleControllerOptions) {
         this.#client = options.client;
@@ -194,10 +195,40 @@ export class ConsoleController {
     dispose(): void {
         this.#unsubscribe?.();
         this.#unsubscribe = null;
+        for (const clock of this.#notice_clocks.values()) {
+            if (clock.timer !== null) {
+                clearTimeout(clock.timer);
+            }
+        }
+        this.#notice_clocks.clear();
     }
 
+    /** The operator dismissed a notice; it is kept in the recent messages. */
     dismiss_notice(id: number): void {
-        this.#set({ notices: this.#state.notices.filter((notice) => notice.id !== id) });
+        const gone = this.#state.notices.filter((notice) => notice.id === id);
+        if (gone.length === 0) {
+            return;
+        }
+        this.#set({
+            notices: this.#state.notices.filter((notice) => notice.id !== id),
+            recent_notices: with_recent(this.#state.recent_notices, gone)
+        });
+        this.#sync_notice_clocks();
+    }
+
+    /** The pointer entered or left a notice, or focus moved into or out of it. A held notice
+     * does not count down; once nothing holds it, its count starts again from the full time. */
+    hold_notice(id: number, hold: NoticeHold, held: boolean): void {
+        const clock = this.#notice_clocks.get(id);
+        if (clock === undefined) {
+            return;
+        }
+        clock[hold] = held;
+        if (clock.timer !== null) {
+            clearTimeout(clock.timer);
+            clock.timer = null;
+        }
+        this.#sync_notice_clocks();
     }
 
     // --- projects ------------------------------------------------------------------------------
@@ -1023,10 +1054,47 @@ export class ConsoleController {
         this.#push_notice({ tone, title, text, error: null });
     }
 
-    #push_notice(notice: Omit<Notice, "id">): void {
-        const entry: Notice = { ...notice, id: this.#next_notice };
+    #push_notice(notice: Omit<Notice, "id" | "awaits_choice"> & { awaits_choice?: boolean }): void {
+        const entry: Notice = { awaits_choice: false, ...notice, id: this.#next_notice };
         this.#next_notice += 1;
-        this.#set({ notices: [entry, ...this.#state.notices].slice(0, MAX_NOTICES) });
+        const all = [entry, ...this.#state.notices];
+        this.#set({
+            notices: all.slice(0, MAX_NOTICES),
+            recent_notices: with_recent(this.#state.recent_notices, all.slice(MAX_NOTICES))
+        });
+        this.#sync_notice_clocks();
+    }
+
+    /** Counts down each notice the window shows that nothing holds and that does not wait for
+     * the operator; stops the count of every other one. */
+    #sync_notice_clocks(): void {
+        const showing = new Set(this.#state.notices.map((notice) => notice.id));
+        for (const [id, clock] of this.#notice_clocks) {
+            if (!showing.has(id)) {
+                if (clock.timer !== null) {
+                    clearTimeout(clock.timer);
+                }
+                this.#notice_clocks.delete(id);
+            }
+        }
+        this.#state.notices.forEach((notice, index) => {
+            let clock = this.#notice_clocks.get(notice.id);
+            if (clock === undefined) {
+                clock = { timer: null, hover: false, focus: false };
+                this.#notice_clocks.set(notice.id, clock);
+            }
+            const after_ms = auto_dismiss_ms(notice);
+            const counting = index < MAX_VISIBLE_NOTICES && !clock.hover && !clock.focus && after_ms !== null;
+            if (!counting && clock.timer !== null) {
+                clearTimeout(clock.timer);
+                clock.timer = null;
+            } else if (counting && clock.timer === null) {
+                clock.timer = setTimeout(() => {
+                    this.#notice_clocks.delete(notice.id);
+                    this.dismiss_notice(notice.id);
+                }, after_ms);
+            }
+        });
     }
 
     #set(change: Partial<ConsoleState>): void {

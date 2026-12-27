@@ -1184,7 +1184,7 @@ button:disabled {
 
 .system-drawer {
     display: grid;
-    grid-template-columns: 0.8fr 1.2fr 2fr;
+    grid-template-columns: 0.8fr 1.2fr 2fr 2fr;
     gap: var(--space-6);
     max-height: 220px;
     padding: var(--space-4) var(--space-6);
@@ -1813,6 +1813,52 @@ button:disabled {
 
 .notice p {
     margin: 4px 0 0;
+}
+
+/* A notice fades in; the reduced-motion rule below makes this instant. */
+.notice {
+    animation: notice-in 180ms ease-out;
+}
+
+@keyframes notice-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+}
+
+.recent-notices {
+    display: grid;
+    gap: 6px;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.recent-notice {
+    padding: 4px 0 4px 8px;
+    border-left: 3px solid var(--line-strong);
+    font-size: 0.67rem;
+}
+
+.recent-notice strong {
+    color: var(--ink-strong);
+}
+
+.recent-notice.notice-error {
+    border-left-color: var(--danger);
+}
+
+.recent-notice.notice-warn {
+    border-left-color: oklch(70% 0.13 80);
+}
+
+.recent-notice.notice-success {
+    border-left-color: oklch(60% 0.12 150);
+}
+
+.recent-notice.notice-info {
+    border-left-color: var(--accent);
 }
 
 .notice-error {

@@ -89,7 +89,15 @@ nothing of its own. The icons are Lucide's `router`, `radio-receiver` and `gauge
 inline in the theme's ink; nothing is fetched at run time.
 
 Every IPC error code has words in the window, with the main process's own message and detail
-beside them. The renderer reaches devices and projects only through the typed IPC contract the
+beside them. Those words arrive as floating notices, four shown at once, that dismiss themselves
+(`notice_model.ts`): info and success after 5 s, warnings after 10 s, errors after 15 s, counted
+only while the notice is shown and neither hovered nor focused; leaving it starts the full time
+again, and Dismiss stays. A notice that waits for the operator's choice never goes by itself (the
+migration question is the OS's own dialog, not a notice). Every notice that goes, by itself or by
+Dismiss, is kept under "Recent messages" in the status drawer, the last 20, newest first. What
+must not be lost with a notice is never only in one: an install whose commit may have taken
+effect ("may have activated … Read its status", after an unconfirmed commit or a cancel after
+the commit) stays in Display Studio's install pane. The renderer reaches devices and projects only through the typed IPC contract the
 main process serves. The same project and provisioning code runs headless in the bench tool,
 `provision_cli`.
 
