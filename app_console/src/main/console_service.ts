@@ -489,7 +489,9 @@ export class ConsoleService {
             this.#next_handle += 1;
             const is_espressif = group.vendor_id?.toLowerCase() === ESPRESSIF_VENDOR_ID;
             let device: DiscoveredDevice;
-            if (!is_espressif && !request.include_unknown_vendors) {
+            // A port with no USB vendor ID is not a USB device (a Bluetooth serial port, a
+            // motherboard UART): "Probe other vendors" is for USB devices, so it is never probed.
+            if (group.vendor_id === null || (!is_espressif && !request.include_unknown_vendors)) {
                 device = this.#unprobed(handle, group, false);
             } else {
                 device = await this.#probe(handle, group);
@@ -1606,7 +1608,8 @@ export class ConsoleService {
             product_id: group.product_id,
             serial_number: group.serial_number,
             has_stable_key: group.has_stable_key,
-            port_path: port?.path ?? null
+            port_path: port?.path ?? null,
+            port_paths: group.ports.map((candidate) => candidate.path)
         };
     }
 

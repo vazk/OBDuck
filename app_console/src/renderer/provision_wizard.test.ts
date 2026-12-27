@@ -47,7 +47,7 @@ const attached = (
     hello: Partial<NonNullable<DiscoveredDevice["hello"]>> = {}
 ): DiscoveredDevice => ({
     device_handle: handle,
-    usb: { device_key: handle, vendor_id: "303a", product_id: "4001", serial_number: handle, has_stable_key: true, port_path: `/dev/${handle}` },
+    usb: { device_key: handle, vendor_id: "303a", product_id: "4001", serial_number: handle, has_stable_key: true, port_path: `/dev/${handle}`, port_paths: [] },
     identification: "product",
     busy: false,
     hello: {

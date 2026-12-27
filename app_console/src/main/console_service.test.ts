@@ -6,7 +6,7 @@
 // the bundle builder, the session and the framing.
 
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -212,6 +212,24 @@ describe("projects", () => {
         expect(await error_code("project_create", { directory, name: "again", espnow_channel: 6 })).toBe("PROJECT_EXISTS");
     });
 
+    it("reads a typed ~ as the home directory, and refuses a relative folder instead of using the working directory", async () => {
+        const missing = `.obduck-console-test-${String(process.pid)}-missing`;
+        const opened = await call("project_open", { directory: `~/${missing}` });
+        expect(opened.ok).toBe(false);
+        if (!opened.ok) {
+            expect(opened.error.code).toBe("PROJECT_NOT_FOUND");
+            expect(opened.error.message).toContain(join(homedir(), missing));
+            expect(opened.error.message).not.toContain(process.cwd());
+        }
+        for (const method of ["project_open", "project_migrate"] as const) {
+            const refused = await call(method, { directory: ".obduck/bench" });
+            expect(refused.ok ? "ok" : refused.error.code).toBe("RELATIVE_PATH");
+            expect(refused.ok ? "" : refused.error.message).toContain("give a full path");
+        }
+        expect(await error_code("project_create", { directory: "bench", name: "STI", espnow_channel: 6 })).toBe("RELATIVE_PATH");
+        expect(await ok("project_get", {})).toBeNull();
+    });
+
     it("holds the project's lock while it is open, refuses one held elsewhere, and releases on close (D-088)", async () => {
         const directory = await create_project();
         // Created is opened: provision_cli cannot take it now.
@@ -322,6 +340,43 @@ describe("discovery", () => {
         expect(by_key.get("old")).toMatchObject({ identification: "incompatible", compatibility: { device_major: 2 } });
         expect(by_key.get("ftdi")?.identification).toBe("not_probed");
         expect(devices.get("/dev/ftdi")).toBeUndefined();
+    });
+
+    it("lists every port of a device, and never probes a port with no USB vendor ID, even when other vendors are probed", async () => {
+        const opened: string[] = [];
+        const no_usb = (path: string): UsbDeviceGroup => ({
+            device_key: `path:${path}`,
+            vendor_id: null,
+            product_id: null,
+            serial_number: null,
+            location_id: null,
+            manufacturer: null,
+            has_stable_key: false,
+            ports: [{ path, open_path: path, vendor_id: null, product_id: null, serial_number: null, manufacturer: null, location_id: null, pnp_id: null, usb_interface_number: null }]
+        });
+        groups.push(no_usb("/dev/tty.Bluetooth-Incoming-Port"), no_usb("/dev/tty.BoseQC45"));
+        attach("hub", [
+            { path: "/dev/hub-a", device: { role: "hub", answer_as_slcan: true } },
+            { path: "/dev/hub-b", device: { role: "hub" } }
+        ]);
+        const original = devices.get.bind(devices);
+        devices.get = (path: string) => {
+            opened.push(path);
+            return original(path);
+        };
+
+        const found = await ok("devices_discover", { include_unknown_vendors: true });
+        const by_key = new Map(found.map((device) => [device.usb.device_key, device]));
+        expect(by_key.get("hub")?.usb.port_paths).toEqual(["/dev/hub-a", "/dev/hub-b"]);
+        for (const path of ["/dev/tty.Bluetooth-Incoming-Port", "/dev/tty.BoseQC45"]) {
+            expect(by_key.get(`path:${path}`)).toMatchObject({
+                identification: "not_probed",
+                hello: null,
+                usb: { vendor_id: null, port_path: null, port_paths: [path] }
+            });
+        }
+        expect(opened.some((path) => path.includes("Bluetooth") || path.includes("Bose"))).toBe(false);
+        expect(opened.length).toBeGreaterThan(0);
     });
 });
 

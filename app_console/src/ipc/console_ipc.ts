@@ -50,6 +50,9 @@ export type IpcErrorCode =
     | "NO_PROJECT_OPEN"
     | "PROJECT_EXISTS"
     | "PROJECT_NOT_FOUND"
+    /** A typed project folder is relative once a leading `~` is expanded: the operator must give a
+     * full path, since the main process's working directory is not one they chose. */
+    | "RELATIVE_PATH"
     /** Another Console or `provision_cli` holds this project open (D-088). */
     | "PROJECT_LOCKED"
     /** The project file is not one this Console reads. */
@@ -254,6 +257,10 @@ export interface DiscoveredDevice {
         has_stable_key: boolean;
         /** The interface that answered Hello, for display only. */
         port_path: string | null;
+        /** Every serial port the OS listed for this device, for display only. A device with no
+         * `vendor_id` is not a USB device (a Bluetooth serial port, say): it is never probed, and
+         * its paths are all the window shows of it. */
+        port_paths: string[];
     };
     /**
      * product        an interface answered Hello: `hello` is set.
@@ -662,6 +669,7 @@ export interface IpcMethods {
         response: ProjectSummary;
         errors:
             | "INVALID_REQUEST"
+            | "RELATIVE_PATH"
             | "PROJECT_EXISTS"
             | "PROJECT_LOCKED"
             | "INSIDE_REPOSITORY"
@@ -673,6 +681,7 @@ export interface IpcMethods {
         response: ProjectSummary;
         errors:
             | "INVALID_REQUEST"
+            | "RELATIVE_PATH"
             | "PROJECT_NOT_FOUND"
             | "PROJECT_LOCKED"
             | "PROJECT_INVALID"
@@ -687,6 +696,7 @@ export interface IpcMethods {
         response: ProjectMigrateResponse;
         errors:
             | "INVALID_REQUEST"
+            | "RELATIVE_PATH"
             | "PROJECT_NOT_FOUND"
             | "PROJECT_LOCKED"
             | "PROJECT_INVALID"

@@ -13,16 +13,22 @@ import type {
     ProjectSummary
 } from "../ipc/console_ipc";
 import type { ConsoleController, ConsoleState, Notice } from "./console_controller";
-import { describe_device } from "./device_view";
+import { describe_device, split_discovered } from "./device_view";
 import { install_display } from "./display_install_model";
 import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
 import { is_live_active, live_display, values_expire_at_ms } from "./live_model";
-import { build_wizard, display_name, step_address_text } from "./provision_wizard";
+import { device_strip } from "./device_strip_model";
+import type { StripItem } from "./device_strip_model";
+import { draw_device_strip } from "./device_strip_view";
+import { build_wizard, display_name, HUB_RECORD_NAME, record_key, step_address_text } from "./provision_wizard";
 import { recording_display } from "./recording_model";
 import type { WizardStep } from "./provision_wizard";
 
 export type ConsoleMode = "fleet" | "live" | "studio";
+
+/** How long a row or card the device strip located stays marked. */
+const LOCATED_MARK_MS = 1600;
 
 type Child = Node | string | null;
 
@@ -105,6 +111,8 @@ export class ConsoleView {
     #live_expiry: ReturnType<typeof setTimeout> | null = null;
     /** Display Studio's document as the editor holds it now. */
     #current_document: () => DisplayDocument;
+    /** Whether the operator expanded "Other serial ports", kept across redraws. */
+    #other_ports_open = false;
 
     constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void, current_document: () => DisplayDocument) {
         this.#controller = controller;
@@ -310,6 +318,11 @@ export class ConsoleView {
         if (project_changed || mode_changed) {
             this.#draw_project(state);
         }
+        if (drawn.project !== state.project || devices_changed || drawn.hub !== state.hub || this.#drawn_mode === null) {
+            draw_device_strip(by_id("device_strip"), device_strip(state), (item) => {
+                this.#locate(item);
+            });
+        }
         if (project_changed || devices_changed || mode_changed) {
             this.#draw_devices(state);
         }
@@ -333,6 +346,29 @@ export class ConsoleView {
         }
         this.#drawn = state;
         this.#drawn_mode = this.#mode;
+    }
+
+    /** A strip item was clicked: show its record's row, or its unit's card, on the Project &
+     * provisioning tab, and mark it for a moment. */
+    #locate(item: StripItem): void {
+        this.set_mode("fleet");
+        const target = item.target;
+        const candidates = target.kind === "record"
+            ? Array.from(document.querySelectorAll<HTMLElement>("#record_list [data-record-key]"))
+            : Array.from(document.querySelectorAll<HTMLElement>("#discovered_list [data-handle]"));
+        const found = candidates.find((node) =>
+            target.kind === "record" ? node.dataset.recordKey === target.key : node.dataset.handle === target.device_handle);
+        if (found === undefined) {
+            return;
+        }
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        found.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+        found.tabIndex = -1;
+        found.focus({ preventScroll: true });
+        found.classList.add("is-located");
+        setTimeout(() => {
+            found.classList.remove("is-located");
+        }, LOCATED_MARK_MS);
     }
 
     #draw_project(state: ConsoleState): void {
@@ -390,15 +426,19 @@ export class ConsoleView {
                         : record.in_hub_roster ? "in the Hub's next roster: the Hub needs provisioning" : "not yet in the Hub's roster")
                     : null
             ].filter((part): part is string => part !== null).join(" · ");
-            return element("div", "record-row",
+            const row = element("div", "record-row",
                 element("div", "record-main", element("strong", null, display_name(record)), badge(status, tone)),
                 element("div", "record-detail", details),
                 actions);
+            row.dataset.recordKey = record_key(record.role, record.name);
+            return row;
         });
         if (!project.devices.some((record) => record.role === "hub")) {
-            rows.push(element("div", "record-row",
+            const row = element("div", "record-row",
                 element("div", "record-main", element("strong", null, "Hub"), badge("Not provisioned yet: its ID is reserved", "warn")),
-                element("div", "record-detail", `ID ${short_hex(project.hub_device_id_hex)} · provisioned last`)));
+                element("div", "record-detail", `ID ${short_hex(project.hub_device_id_hex)} · provisioned last`));
+            row.dataset.recordKey = record_key("hub", HUB_RECORD_NAME);
+            rows.push(row);
         }
         by_id("record_list").replaceChildren(...(rows.length === 0 ? [element("p", "empty-note", "No devices yet.")] : rows));
 
@@ -420,17 +460,30 @@ export class ConsoleView {
         by_id<HTMLButtonElement>("discover_button").disabled = state.operation !== null;
         by_id<HTMLButtonElement>("live_discover_button").disabled = state.operation !== null;
         by_id<HTMLInputElement>("include_unknown_vendors").checked = discovery.include_unknown_vendors;
+        const { cards, other_ports } = split_discovered(discovery.devices);
         let summary: string;
         if (discovery.generation === 0) {
             summary = "Not scanned yet. Devices are identified by asking each interface for Hello, never by port order.";
-        } else if (discovery.devices.length === 0) {
+        } else if (cards.length === 0) {
             summary = `Scan ${String(discovery.generation)}: no USB serial devices found.`;
         } else {
-            summary = `Scan ${String(discovery.generation)}: ${String(discovery.devices.length)} device(s). ` +
+            summary = `Scan ${String(discovery.generation)}: ${String(cards.length)} device(s). ` +
                 "Each is named by this scan only; scanning again renames them all.";
         }
         by_id("discovery_summary").textContent = summary;
-        by_id("discovered_list").replaceChildren(...discovery.devices.map((device) => this.#device_card(device)));
+        const list: HTMLElement[] = cards.map((device) => this.#device_card(device));
+        if (other_ports.length > 0) {
+            const other = element("details", "other-ports",
+                element("summary", null, `Other serial ports (${String(other_ports.length)})`),
+                element("p", "pane-note", "No USB vendor ID, so not USB devices (Bluetooth serial ports, for example). Never probed."),
+                element("ul", "other-ports-list", ...other_ports.map((path) => element("li", null, path))));
+            other.open = this.#other_ports_open;
+            other.addEventListener("toggle", () => {
+                this.#other_ports_open = other.open;
+            });
+            list.push(other);
+        }
+        by_id("discovered_list").replaceChildren(...list);
     }
 
     #device_card(device: DiscoveredDevice): HTMLElement {

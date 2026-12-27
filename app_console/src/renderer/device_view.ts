@@ -63,8 +63,15 @@ const identification_of = (device: DiscoveredDevice): DeviceViewModel["identific
                 tone: "warn"
             };
         case "not_probed":
-            return device.busy
-                ? { label: "In use", explanation: "Another operation holds this device, so it was not probed again.", tone: "neutral" }
+            if (device.busy) {
+                return { label: "In use", explanation: "Another operation holds this device, so it was not probed again.", tone: "neutral" };
+            }
+            return device.usb.vendor_id === null
+                ? {
+                    label: "Not USB",
+                    explanation: "No USB vendor ID: a serial port that is not a USB device, such as a Bluetooth one. It is never probed.",
+                    tone: "neutral"
+                }
                 : {
                     label: "Not probed",
                     explanation: "Not an Espressif USB vendor ID, so no bytes were sent to it. Tick \"Probe other vendors\" to probe it.",
@@ -132,14 +139,43 @@ const relation_of = (device: DiscoveredDevice): DeviceViewModel["relation"] => {
 const title_of = (device: DiscoveredDevice): string => {
     const hello = device.hello;
     if (hello === null) {
-        return device.identification === "slcan_only" ? "Hub (SLCAN interface)" : "Unidentified USB device";
+        if (device.identification === "slcan_only") {
+            return "Hub (SLCAN interface)";
+        }
+        return device.usb.vendor_id === null ? "Serial port, not USB" : "Unidentified USB device";
     }
     return hello.role === null ? `Unknown device kind ${String(hello.device_kind)}` : ROLE_TITLES[hello.role];
 };
 
+/** A serial port with no USB vendor ID that nothing identified: not a USB device (a Bluetooth
+ * serial port, a UART). The window folds these into one line of paths instead of a card each. */
+export const is_other_serial_port = (device: DiscoveredDevice): boolean =>
+    device.usb.vendor_id === null && device.hello === null && device.identification === "not_probed" && !device.busy;
+
+export interface DiscoveredList {
+    /** USB devices, and anything that answered: a card each. */
+    cards: DiscoveredDevice[];
+    /** Every path of the other serial ports, sorted, for the collapsed "Other serial ports" line. */
+    other_ports: string[];
+}
+
+export const split_discovered = (devices: readonly DiscoveredDevice[]): DiscoveredList => {
+    const cards: DiscoveredDevice[] = [];
+    const other_ports: string[] = [];
+    for (const device of devices) {
+        if (is_other_serial_port(device)) {
+            other_ports.push(...(device.usb.port_paths.length === 0 ? [device.usb.device_key] : device.usb.port_paths));
+        } else {
+            cards.push(device);
+        }
+    }
+    return { cards, other_ports: other_ports.sort((left, right) => left.localeCompare(right)) };
+};
+
 export const describe_device = (device: DiscoveredDevice): DeviceViewModel => {
     const warnings: string[] = [];
-    if (!device.usb.has_stable_key) {
+    // A port that is not USB has no USB serial number to miss.
+    if (!device.usb.has_stable_key && device.usb.vendor_id !== null) {
         warnings.push(NO_STABLE_KEY_WARNING);
     }
     if (device.busy) {
@@ -151,10 +187,9 @@ export const describe_device = (device: DiscoveredDevice): DeviceViewModel => {
     }
 
     const usb = device.usb;
-    const facts: [string, string][] = [
-        ["USB", `${usb.vendor_id ?? "----"}:${usb.product_id ?? "----"}`],
-        ["Serial", usb.serial_number ?? "none"]
-    ];
+    const facts: [string, string][] = usb.vendor_id === null
+        ? [["Ports", usb.port_paths.join(", ") || "none listed"]]
+        : [["USB", `${usb.vendor_id}:${usb.product_id ?? "----"}`], ["Serial", usb.serial_number ?? "none"]];
     if (usb.port_path !== null) {
         facts.push(["Port", usb.port_path]);
     }

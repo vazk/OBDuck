@@ -86,7 +86,7 @@ const project = (devices: DeviceSummary[] = [record("left", GAUGE_ID), record("r
 
 const unit = (device_id_hex: string, change: Partial<DiscoveredDevice> = {}): DiscoveredDevice => ({
     device_handle: "usb-1",
-    usb: { device_key: "k", vendor_id: "303a", product_id: "1001", serial_number: "S", has_stable_key: true, port_path: "/dev/cu.gauge" },
+    usb: { device_key: "k", vendor_id: "303a", product_id: "1001", serial_number: "S", has_stable_key: true, port_path: "/dev/cu.gauge", port_paths: [] },
     identification: "product",
     busy: false,
     hello: {

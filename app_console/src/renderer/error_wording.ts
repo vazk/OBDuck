@@ -45,6 +45,10 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         title: "No project was found in that folder",
         advice: "Choose the folder that holds project.json, or create a new project."
     },
+    RELATIVE_PATH: {
+        title: "Give the project folder as a full path",
+        advice: "Start it with / or ~/. A relative path would be read from the Console's own folder, which is never the one meant."
+    },
     PROJECT_LOCKED: {
         title: "Another Console or provision_cli has this project open",
         advice: "One Console at a time. Close the project there first. The message below names the process and host holding it, and the lock file to remove if that process is gone."

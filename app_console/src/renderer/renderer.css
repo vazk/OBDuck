@@ -142,6 +142,7 @@ button:disabled {
 .topbar {
     display: grid;
     grid-template-columns: auto auto minmax(160px, 1fr) auto;
+    grid-template-areas: "brand nav center actions";
     align-items: center;
     gap: var(--space-6);
     padding: 0 var(--space-4) 0 var(--space-6);
@@ -152,6 +153,7 @@ button:disabled {
 }
 
 .brand-lockup {
+    grid-area: brand;
     display: flex;
     align-items: center;
     gap: 11px;
@@ -202,10 +204,145 @@ button:disabled {
     text-transform: uppercase;
 }
 
+.topbar-center {
+    grid-area: center;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
 .project-heading {
-    justify-self: center;
-    width: min(100%, 380px);
+    flex: 0 1 300px;
+    min-width: 120px;
+    margin-inline: auto;
     text-align: center;
+}
+
+/* --- device strip: the open project's devices, on every tab ---------------------------------- */
+
+.device-strip {
+    display: flex;
+    flex: 0 1 auto;
+    gap: var(--space-1);
+    min-width: 0;
+    margin: 0 0 0 auto;
+    padding: 2px;
+    overflow-x: auto;
+    list-style: none;
+    scrollbar-width: thin;
+}
+
+.strip-item {
+    flex: none;
+}
+
+.strip-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 3px 9px 3px 7px;
+    color: var(--ink-strong);
+    background: var(--surface-base);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 650;
+    transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.strip-button:hover {
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+}
+
+.strip-neutral .strip-button {
+    color: var(--ink-muted);
+}
+
+.device-icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.strip-name {
+    max-width: 14ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.strip-dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.strip-dot-good {
+    background: oklch(58% 0.15 150);
+}
+
+.strip-dot-warn {
+    background: oklch(74% 0.15 75);
+}
+
+.strip-dot-bad {
+    background: var(--danger);
+}
+
+/* Hollow: nothing is attached, which colour alone should not have to say. */
+.strip-dot-neutral {
+    background: transparent;
+    border: 1.5px solid var(--line-strong);
+}
+
+:root[data-theme="dark"] .strip-dot-good {
+    background: oklch(72% 0.15 150);
+}
+
+:root[data-theme="dark"] .strip-dot-warn {
+    background: oklch(80% 0.14 80);
+}
+
+.strip-empty {
+    padding: 0 var(--space-2);
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+    white-space: nowrap;
+}
+
+.record-row.is-located,
+.device-card.is-located {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+    transition: box-shadow 200ms ease-out, border-color 200ms ease-out;
+}
+
+.other-ports {
+    padding: 8px 12px;
+    color: var(--ink-muted);
+    background: var(--surface-base);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    font-size: 0.74rem;
+}
+
+.other-ports summary {
+    color: var(--ink);
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.other-ports-list {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    overflow-wrap: anywhere;
 }
 
 .project-heading input {
@@ -235,7 +372,7 @@ button:disabled {
 }
 
 .top-actions {
-    grid-column: -2;
+    grid-area: actions;
     justify-self: end;
 }
 
@@ -1168,6 +1305,7 @@ button:disabled {
 /* --- Console screens: project, discovery, provisioning, live view --------------------------- */
 
 .mode-nav {
+    grid-area: nav;
     display: flex;
     gap: var(--space-1);
     padding: 3px;
@@ -1761,12 +1899,24 @@ button:disabled {
     }
 
     .app-shell {
+        grid-template-rows: auto minmax(0, 1fr) auto auto;
         height: auto;
         min-height: 100vh;
     }
 
+    /* The strip takes its own row under the brand, the tabs and the actions, and scrolls inside it. */
     .topbar {
         grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+            "brand nav actions"
+            "center center center";
+        row-gap: var(--space-2);
+        min-height: var(--topbar-height);
+        padding-block: var(--space-2);
+    }
+
+    .device-strip {
+        margin-left: 0;
     }
 
     .project-heading {

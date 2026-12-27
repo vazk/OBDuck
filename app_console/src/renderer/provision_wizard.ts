@@ -59,6 +59,10 @@ export interface WizardModel {
 
 export const HUB_RECORD_NAME = "hub";
 
+/** A device record's stable key in the window: its wizard step, its row, its strip item. The Hub
+ * has one record, bound to the reserved ID, so its key is its role alone. */
+export const record_key = (role: DeviceRoleName, name: string): string => (role === "hub" ? "hub" : `${role}:${name}`);
+
 const short_hex = (hex: string): string => (hex.length > 12 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex);
 
 export const display_name = (device: Pick<DeviceSummary, "name" | "role">): string =>
@@ -191,7 +195,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
     for (const gauge of project.devices.filter((device) => device.role === "gauge")) {
         const [status, status_label] = gauge_status(gauge, faulted);
         steps.push({
-            key: `gauge:${gauge.name}`,
+            key: record_key("gauge", gauge.name),
             role: "gauge",
             record_name: gauge.name,
             title: display_name(gauge),
@@ -205,7 +209,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
     for (const bridge of project.devices.filter((device) => device.role === "bridge")) {
         const [status, status_label] = other_status(bridge, "bridge", faulted);
         steps.push({
-            key: `bridge:${bridge.name}`,
+            key: record_key("bridge", bridge.name),
             role: "bridge",
             record_name: bridge.name,
             title: display_name(bridge),
@@ -219,7 +223,7 @@ export const build_wizard = (project: ProjectSummary, devices: readonly Discover
     const blocked = hub_blocked_reason(project);
     const [hub_status, hub_label] = other_status(hub, "hub", faulted);
     steps.push({
-        key: "hub",
+        key: record_key("hub", HUB_RECORD_NAME),
         role: "hub",
         record_name: HUB_RECORD_NAME,
         title: "Hub",

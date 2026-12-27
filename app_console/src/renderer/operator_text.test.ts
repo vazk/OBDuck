@@ -3,12 +3,12 @@
 import { describe, expect, it } from "vitest";
 
 import type { DiscoveredDevice, IpcErrorCode } from "../ipc/console_ipc";
-import { describe_device, NO_STABLE_KEY_WARNING } from "./device_view";
+import { describe_device, is_other_serial_port, NO_STABLE_KEY_WARNING, split_discovered } from "./device_view";
 import { describe_ipc_error, IPC_ERROR_WORDING, rejected_call_error } from "./error_wording";
 
 /** Every code `console_ipc.ts` declares, written out so a code dropped from the wording is caught. */
 const CONTRACT_CODES: IpcErrorCode[] = [
-    "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "PROJECT_LOCKED", "PROJECT_INVALID", "INSIDE_REPOSITORY",
+    "INVALID_REQUEST", "NO_PROJECT_OPEN", "PROJECT_EXISTS", "PROJECT_NOT_FOUND", "RELATIVE_PATH", "PROJECT_LOCKED", "PROJECT_INVALID", "INSIDE_REPOSITORY",
     "NEEDS_MIGRATION", "SECRET_STORE_UNAVAILABLE", "RECORD_CONFLICT", "UNKNOWN_DEVICE_HANDLE", "DEVICE_BUSY",
     "NOT_PRODUCT_PORT", "LINK_LOST", "VERSION_MISMATCH", "WRONG_DEVICE_KIND", "DEVICE_IDENTITY",
     "DEVICE_REFUSED", "BUNDLE_INVALID", "NOT_IN_PROJECT", "HUB_STATE_CHANGED", "NEEDS_STORAGE", "REQUEST_ID_CONFLICT",
@@ -19,7 +19,7 @@ const CONTRACT_CODES: IpcErrorCode[] = [
 
 const device = (change: Partial<DiscoveredDevice>): DiscoveredDevice => ({
     device_handle: "usb-3",
-    usb: { device_key: "k", vendor_id: "303a", product_id: "4001", serial_number: "S1", has_stable_key: true, port_path: "/dev/tty.usbmodem1" },
+    usb: { device_key: "k", vendor_id: "303a", product_id: "4001", serial_number: "S1", has_stable_key: true, port_path: "/dev/tty.usbmodem1", port_paths: [] },
     identification: "product",
     busy: false,
     hello: {
@@ -120,7 +120,7 @@ describe("a discovered device, described", () => {
 
     it("warns visibly about a device with no stable USB key, a busy one, and one holding a transaction", () => {
         const model = describe_device(device({
-            usb: { device_key: "loc-1", vendor_id: "303a", product_id: "1001", serial_number: null, has_stable_key: false, port_path: null },
+            usb: { device_key: "loc-1", vendor_id: "303a", product_id: "1001", serial_number: null, has_stable_key: false, port_path: null, port_paths: [] },
             busy: true,
             relation: "other_project",
             hello: { ...device({}).hello!, pending_transaction_id_hex: "ab".repeat(16), project_id_hex: "99".repeat(16) }
@@ -145,5 +145,44 @@ describe("a discovered device, described", () => {
         }));
         expect(model.relation).toEqual({ label: "Configuration fault: provision again (left)", tone: "warn" });
         expect(model.facts).toContainEqual(["State", "faulted"]);
+    });
+});
+
+describe("serial ports that are not USB devices", () => {
+    const bluetooth = (path: string, handle: string): DiscoveredDevice => device({
+        device_handle: handle,
+        usb: { device_key: `path:${path}`, vendor_id: null, product_id: null, serial_number: null, has_stable_key: false, port_path: null, port_paths: [path] },
+        identification: "not_probed",
+        hello: null,
+        compatibility: null,
+        relation: "no_project"
+    });
+
+    it("folds every port with no USB vendor ID into one sorted list of paths, and keeps a card for each USB device", () => {
+        const ftdi = device({ device_handle: "usb-2", usb: { ...device({}).usb, vendor_id: "0403", port_path: null }, identification: "not_probed", hello: null, compatibility: null });
+        const hub = device({});
+        const { cards, other_ports } = split_discovered([
+            bluetooth("/dev/tty.BoseQC45", "usb-4"),
+            hub,
+            bluetooth("/dev/tty.Bluetooth-Incoming-Port", "usb-1"),
+            ftdi
+        ]);
+        expect(cards).toEqual([hub, ftdi]);
+        expect(other_ports).toEqual(["/dev/tty.Bluetooth-Incoming-Port", "/dev/tty.BoseQC45"]);
+        expect(split_discovered([hub]).other_ports).toEqual([]);
+        // Another vendor's USB device keeps its card and its "Probe other vendors" words.
+        expect(describe_device(ftdi)).toMatchObject({ title: "Unidentified USB device", identification: { label: "Not probed" } });
+        expect(describe_device(ftdi).identification.explanation).toContain("Probe other vendors");
+    });
+
+    it("never calls a port with no USB vendor ID a USB device, nor warns that it lacks a USB serial number", () => {
+        const model = describe_device(bluetooth("/dev/tty.BoseQC45", "usb-4"));
+        expect(model.title).toBe("Serial port, not USB");
+        expect(model.identification).toMatchObject({ label: "Not USB", tone: "neutral" });
+        expect(model.facts).toEqual([["Ports", "/dev/tty.BoseQC45"]]);
+        expect(model.warnings).toEqual([]);
+        expect(is_other_serial_port(bluetooth("/dev/tty.BoseQC45", "usb-4"))).toBe(true);
+        // One that answered Hello is a card whatever its vendor ID.
+        expect(is_other_serial_port(device({ usb: { ...device({}).usb, vendor_id: null } }))).toBe(false);
     });
 });

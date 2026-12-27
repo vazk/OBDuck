@@ -8,6 +8,8 @@
 // `register_console_ipc` takes anything with `handle(channel, listener)`, so a test registers
 // against a plain object and invokes the handlers exactly as `ipcMain` would.
 
+import { homedir } from "node:os";
+
 import {
     ipc_channel_of,
     IPC_METHODS
@@ -51,6 +53,7 @@ import { InstallCancelledError } from "./install_link";
 import { LayoutStorageError } from "./layout_store";
 import { DictionaryMismatchError } from "./live_view";
 import { MAX_MARKER_LABEL } from "./recorder";
+import { RelativePathError, resolve_typed_directory } from "./typed_path";
 
 class InvalidRequest extends Error {}
 
@@ -70,6 +73,10 @@ const string_of = (fields: Fields, key: string, max_length = 4096): string => {
     }
     return value;
 };
+
+/** A project folder the operator typed: `~` is the home directory, and a relative path is
+ * refused (`RELATIVE_PATH`) rather than resolved against the main process's working directory. */
+const directory_of = (fields: Fields, key: string): string => resolve_typed_directory(string_of(fields, key), homedir());
 
 const integer_of = (fields: Fields, key: string, min: number, max: number): number => {
     const value = fields[key];
@@ -267,13 +274,13 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
     project_create: (service, raw) => {
         const fields = object_of(raw);
         return service.create_project(
-            string_of(fields, "directory"),
+            directory_of(fields, "directory"),
             string_of(fields, "name", 64),
             integer_of(fields, "espnow_channel", 1, 11)
         );
     },
-    project_open: (service, raw) => service.open_project(string_of(object_of(raw), "directory")),
-    project_migrate: (service, raw) => service.migrate_project(string_of(object_of(raw), "directory")),
+    project_open: (service, raw) => service.open_project(directory_of(object_of(raw), "directory")),
+    project_migrate: (service, raw) => service.migrate_project(directory_of(object_of(raw), "directory")),
     project_close: (service, raw) => {
         object_of(raw);
         return service.close_project();
@@ -389,6 +396,7 @@ export const to_ipc_error = (error: unknown): IpcError => {
         [DeviceIdentityError, "DEVICE_IDENTITY"],
         [ProjectExistsError, "PROJECT_EXISTS"],
         [ProjectNotFoundError, "PROJECT_NOT_FOUND"],
+        [RelativePathError, "RELATIVE_PATH"],
         [ProjectLockedError, "PROJECT_LOCKED"],
         [ProjectFormatError, "PROJECT_INVALID"],
         [InsideRepositoryError, "INSIDE_REPOSITORY"],
