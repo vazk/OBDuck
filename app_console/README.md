@@ -229,7 +229,9 @@ not find is `DEVICE_NOT_ATTACHED`.
   that arrives before the install holds the port stops it there, and nothing is sent. Later it
   stops the session at its next step, so no request leaves after it, and closes the port; a port
   whose open was still in flight is closed when the open completes, never left open with no
-  owner. A cancel that comes before
+  owner. Every close of a serial port waits at most `CLOSE_TIMEOUT_MS` (2 s) for the port to
+  answer: a device that hangs its port's close is then given up as lost, its late answer is
+  ignored, and a later open of the same port opens or fails as the system answers. A cancel that comes before
   `BeginObjectTransfer` went out takes back the transfer the project wrote down for this install,
   since nothing was staged for it, and says "nothing was sent" when no byte reached the port. It answers once the session
   has stopped and released the port. What the Gauge staged stays staged, and the window offers

@@ -2,9 +2,9 @@
 // afterwards is closed, never kept by nobody. `InstallLink` over a real `SerialLink`, with only the
 // serial port itself stood in for.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SerialLink } from "../provisioning/serial_link";
+import { CLOSE_TIMEOUT_MS, SerialLink } from "../provisioning/serial_link";
 import type { SerialPortHandle } from "../provisioning/serial_link";
 import { InstallCancelledError, InstallLink } from "./install_link";
 
@@ -13,6 +13,8 @@ class SlowPort implements SerialPortHandle {
     // eslint-disable-next-line @typescript-eslint/naming-convention -- serialport's own property name
     isOpen = false;
     closes = 0;
+    /** A device that hung: its port's close never calls back. */
+    hang_close = false;
     #complete_open: ((error: Error | null) => void) | null = null;
 
     on(): this {
@@ -39,6 +41,9 @@ class SlowPort implements SerialPortHandle {
 
     close(callback: (error?: Error | null) => void): void {
         this.closes += 1;
+        if (this.hang_close) {
+            return;
+        }
         this.isOpen = false;
         callback(null);
     }
@@ -67,5 +72,39 @@ describe("an install cancelled while its port opens", () => {
         await expect(link.open()).rejects.toBeInstanceOf(InstallCancelledError);
         await expect(link.write(Uint8Array.of(0))).rejects.toBeInstanceOf(InstallCancelledError);
         expect(ports).toHaveLength(1);
+    });
+});
+
+describe("an install cancelled while its port hangs its close", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it("finishes the cancel after the close bound, and the session hears the link go", async () => {
+        vi.useFakeTimers();
+        const ports: SlowPort[] = [];
+        const link = new InstallLink(new SerialLink("/dev/gauge", () => {
+            const port = new SlowPort();
+            ports.push(port);
+            return port;
+        }), () => undefined);
+        let lost = 0;
+        link.set_handlers({ data: () => undefined, lost: () => (lost += 1) });
+        const opening = link.open();
+        ports[0]?.finish_open();
+        await opening;
+
+        ports[0]!.hang_close = true;
+        let cancelled = false;
+        const cancelling = link.cancel().then(() => (cancelled = true));
+        await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS - 1);
+        expect(cancelled).toBe(false);
+        expect(lost).toBe(0);
+        await vi.advanceTimersByTimeAsync(1);
+        await cancelling;
+        expect(cancelled).toBe(true);
+        expect(lost).toBe(1);
+        expect(ports[0]?.closes).toBe(1);
+        await expect(link.write(Uint8Array.of(0))).rejects.toBeInstanceOf(InstallCancelledError);
     });
 });

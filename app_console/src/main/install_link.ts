@@ -125,7 +125,8 @@ export class InstallLink implements DeviceLink {
         }
     }
 
-    /** Closes the port for good, and the session hears the link go. */
+    /** Closes the port for good, and the session hears the link go. A port that hangs its close
+     * holds this up no longer than `SerialLink`'s close bound, `CLOSE_TIMEOUT_MS`. */
     async cancel(): Promise<void> {
         if (this.#cancelled) {
             return;

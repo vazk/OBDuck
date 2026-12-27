@@ -1,9 +1,9 @@
 // SerialLink over a stand-in port: an open still in flight when the link is closed never leaves
 // a port open with no owner.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SerialLink } from "./serial_link";
+import { CLOSE_TIMEOUT_MS, SerialLink } from "./serial_link";
 import type { SerialPortHandle } from "./serial_link";
 
 /** A port whose open completes only when the test says so. */
@@ -12,7 +12,10 @@ class FakePort implements SerialPortHandle {
     isOpen = false;
     closes = 0;
     written: Buffer[] = [];
+    /** A port of a device that hung: its close never calls back until `answer_close`. */
+    hang_close = false;
     #complete_open: ((error: Error | null) => void) | null = null;
+    #complete_close: ((error?: Error | null) => void) | null = null;
     #listeners = new Map<string, ((chunk?: Buffer) => void)[]>();
 
     on(event: string, listener: (chunk: Buffer) => void): this {
@@ -48,8 +51,20 @@ class FakePort implements SerialPortHandle {
 
     close(callback: (error?: Error | null) => void): void {
         this.closes += 1;
+        if (this.hang_close) {
+            this.#complete_close = callback;
+            return;
+        }
         this.isOpen = false;
         callback(null);
+    }
+
+    /** The hung close calls back at last, whenever the test says. */
+    answer_close(): void {
+        const callback = this.#complete_close;
+        this.#complete_close = null;
+        this.isOpen = false;
+        callback?.(null);
     }
 
     emit(event: string, chunk?: Buffer): void {
@@ -129,5 +144,110 @@ describe("a SerialLink closed while its open is in flight", () => {
         ports[0]!.emit("close");
         expect(lost).toBe(1);
         await link.close();
+    });
+});
+
+describe("a SerialLink whose port hangs its close", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    /** An open link over its first port, with a count of the losses the session heard. */
+    const opened = async (): Promise<{ link: SerialLink; ports: FakePort[]; lost: () => number }> => {
+        const { link, ports } = link_over();
+        let lost = 0;
+        link.set_handlers({ data: () => undefined, lost: () => (lost += 1) });
+        const opening = link.open();
+        ports[0]!.finish_open();
+        await opening;
+        return { link, ports, lost: () => lost };
+    };
+
+    it("gives the port up as lost after the bound, and a later open of the path works", async () => {
+        vi.useFakeTimers();
+        const { link, ports, lost } = await opened();
+        ports[0]!.hang_close = true;
+        let closed = false;
+        const closing = link.close().then(() => (closed = true));
+
+        await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS - 1);
+        expect(closed).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        await closing;
+        expect(closed).toBe(true);
+        expect(CLOSE_TIMEOUT_MS).toBeGreaterThanOrEqual(1000);
+        expect(CLOSE_TIMEOUT_MS).toBeLessThanOrEqual(5000);
+        await expect(link.write(Uint8Array.of(1))).rejects.toThrow(/not open/u);
+
+        // The same path again: a new port, which opens and carries the writes.
+        const reopening = link.open();
+        ports[1]!.finish_open();
+        await reopening;
+        await link.write(Uint8Array.of(2));
+        expect(ports[1]!.written).toHaveLength(1);
+        expect(ports[0]!.written).toHaveLength(0);
+        // The lost port's own events change nothing.
+        ports[0]!.emit("close");
+        ports[0]!.emit("error");
+        expect(lost()).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("ignores a close callback that arrives after the bound, even once the path is open again", async () => {
+        vi.useFakeTimers();
+        const heard: number[] = [];
+        const { link, ports, lost } = await opened();
+        link.set_handlers({ data: (chunk) => heard.push(...chunk), lost: () => undefined });
+        ports[0]!.hang_close = true;
+        const closing = link.close();
+        await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS);
+        await closing;
+
+        const reopening = link.open();
+        ports[1]!.finish_open();
+        await reopening;
+        ports[0]!.answer_close();
+        ports[0]!.emit("data", Buffer.from([5]));
+        ports[0]!.emit("close");
+        await link.write(Uint8Array.of(3));
+        ports[1]!.emit("data", Buffer.from([6]));
+        expect(ports[1]!.written).toHaveLength(1);
+        expect(heard).toStrictEqual([6]);
+        expect(lost()).toBe(0);
+    });
+
+    it("fails a later open of the path cleanly when the operating system still holds it", async () => {
+        vi.useFakeTimers();
+        const { link, ports } = await opened();
+        ports[0]!.hang_close = true;
+        const closing = link.close();
+        await vi.advanceTimersByTimeAsync(CLOSE_TIMEOUT_MS);
+        await closing;
+
+        const reopening = link.open().catch((error: unknown) => error);
+        ports[1]!.finish_open(new Error("Resource busy"));
+        const outcome = await reopening;
+        expect(outcome).toBeInstanceOf(Error);
+        expect((outcome as Error).message).toBe("Resource busy");
+        await expect(link.write(Uint8Array.of(4))).rejects.toThrow(/not open/u);
+        // And once the OS lets go, the path opens again.
+        const third = link.open();
+        ports[2]!.finish_open();
+        await third;
+        await link.write(Uint8Array.of(5));
+        expect(ports[2]!.written).toHaveLength(1);
+    });
+
+    it("resolves as soon as a close that answers in time does, and leaves no timer", async () => {
+        vi.useFakeTimers();
+        const { link, ports } = await opened();
+        ports[0]!.hang_close = true;
+        let closed = false;
+        const closing = link.close().then(() => (closed = true));
+        await vi.advanceTimersByTimeAsync(100);
+        ports[0]!.answer_close();
+        await closing;
+        expect(closed).toBe(true);
+        expect(vi.getTimerCount()).toBe(0);
     });
 });
