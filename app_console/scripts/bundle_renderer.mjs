@@ -16,5 +16,7 @@ await build({
     platform: "browser",
     target: "es2022",
     sourcemap: true,
-    legalComments: "none"
+    // Licence notices (/*! ... */) of code copied into the bundle, such as device_icons.ts's
+    // Lucide icons, ship at the end of the file, as their licences require.
+    legalComments: "eof"
 });
