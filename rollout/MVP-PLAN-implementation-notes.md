@@ -2861,7 +2861,20 @@ the old file is in `~/.obduck/bench.backup-2026-12-26-pre-d084`), and provisioni
 then the Hub confirmed revision 3 on both. The Hub then streamed simulated RT over USB with its
 ages, under dictionary `cd494d90…`. bridge-1 is still at revision 2 and needs the same.
 
-Not yet observed: the Gauge rendering the Hub's RT, a layout install, Console recording, ctl.
+Then the Gauge showed UPDATING four times and, in its notice, RADIO OFF. The diagnostics build
+(`fw_gauge/sdkconfig.diagnostics`, the log on USB) rendered values, so the product build was the
+difference. Its boot record gave the internal DMA budget: 179 KB at boot, 165 KB after the
+product stack, 85 KB after the display's two 37 KB buffers, and **875 B after the radio**.
+`CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP` moves only Wi-Fi's dynamic buffers to PSRAM; the 16
+static RX buffers stay internal, and ESP-IDF forbids dynamic TX buffers with that option. The
+product build's USB driver (4 KB TX and 1 KB RX ring buffers, a 3 KB task) took the rest, so its
+radio could not start. `b746470` keeps 6 static RX buffers and turns AMPDU off: 17.7 KB left
+after the radio in the diagnostics build, 25 KB running, and the product build's radio binds and
+renders. The same commit hides the widgets behind one 40 px centred status label, which names
+why nothing renders (RADIO OFF, OUT OF SYNC, NOT PROVISIONED, DICTIONARY REFUSED), and wraps the
+notice inside the round panel. The owner saw live values on the product build.
+
+Not yet observed: the NO DATA label with the Hub off, a layout install, Console recording.
 
 ## The external review's three findings — 2026-12-25
 

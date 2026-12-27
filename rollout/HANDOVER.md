@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-26. `main` is at `d2ff275` or later, and nothing is in flight.
+Date of this record: 2026-12-26. `main` is at `b746470` or later, and nothing is in flight.
 
 ## Start here
 
@@ -152,7 +152,7 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 | Board | MAC | Runs | State |
 |---|---|---|---|
 | Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` from `ec64e6d` | Provisioned at revision 3. Streams simulated RT on channel 6 and over USB. No TX gate; CTX is held high by firmware only |
-| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `ec64e6d` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
+| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `b746470` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
 | Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge`, an old image | Unplugged. Provisioned as `bridge-1` at revision 2, before D-084; with current firmware it boots faulted until provisioned again |
 
 **Flashed on 2026-12-26** with `tools/flash_board.py`, its first live run since its fix: both
@@ -162,8 +162,16 @@ current tool upgraded the bench project to format 2 (gauge-1 gets 0x20, and the 
 3), and `provision` brought both back. Any unit provisioned before 2026-12-24 needs the same.
 The pre-upgrade project is kept in `~/.obduck/bench.backup-2026-12-26-pre-d084`.
 
-Not yet observed on these images: the Gauge rendering the Hub's RT, a layout install, Console
-recording, and the ctl transport between the boards.
+**The Gauge renders the Hub's RT over the radio** (2026-12-26, product build `b746470`, seen by
+the owner): BOUND, Hub VERIFIED at revision 3, one join install, ctl get_status answered. It
+needed `b746470`: in the product build the radio never started, because Wi-Fi's static RX
+buffers took the internal RAM the USB driver also needs. Internal DMA RAM after the radio is now
+17.7 KB in the diagnostics build, about 9 KB in the product build; that margin is thin, and the
+next feature that takes internal RAM on the Gauge must be measured on the board.
+
+Not yet observed: the single NO DATA label with the Hub switched off (step 4b's 500 ms check on a
+Gauge), a layout install, Console recording. The touch controller misses an I2C read about every
+4 s (`FT5x06: I2C read error`) while still responding.
 
 The bench project is in `~/.obduck/bench`, outside the repository; its keys are in a 0600 file
 there. The repository's remote is `github.com/vazk/OBDuck`; the bench project and its keys
