@@ -5,7 +5,7 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-26. `main` is at `3084976` or later, and nothing is in flight.
+Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is in flight.
 
 ## Start here
 
@@ -105,11 +105,13 @@ Date of this record: 2026-12-26. `main` is at `3084976` or later, and nothing is
   field; a plain refusal before an envelope opens is an unknown outcome until a sealed answer
   settles it. It also corrects D-096: the salt defect has not been reported upstream, and no
   TypeScript SRP client exists yet.
+- **D-099:** staging is dropped only when its bytes were judged: a staging read after the SHA-256
+  matched (docs/17 K12) and a provisioning commit with nothing to hash with (K7) keep it.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098.
+D-098, D-099.
 
-**The next decision is D-099.**
+**The next decision is D-100.**
 
 ## Nothing is in flight
 
@@ -178,7 +180,16 @@ and every group by about 500 ms (to the 50 ms sampling), no stale value was show
 values resumed with the Hub's restarted clock. The Gauge showed its single NO DATA label and
 recovered. The Hub simulator's 10 s hold of one group every 30 s also showed STALE as it should.
 
-Not yet observed: a layout install, Console recording. The touch controller misses an I2C read about every
+**Step 7b on the boards** (2026-12-27): the Console, with the bench project migrated into the OS
+store, compiled and installed a six-widget Display Studio layout on gauge-1; the Gauge boots it
+(`boot outcome 2, showing the installed layout`). With it, LVGL's pool peaked at 17.0 KB, so
+`cdbda9a` sized the pool to 40 KB; internal RAM after the radio is now 48.9 KB in the diagnostics
+build. **Frame time with six widgets is 14.6 ms average and 18 to 20 ms worst, against the 20 ms
+period**: eight dials will likely overrun, which the dial styling work (colours and sizes, which
+the owner wants improved) must take into account. The bench project is now `os-protected`:
+`provision_cli` refuses it; `~/.obduck/bench.backup-2026-12-26-rev3` is the last headless copy.
+
+Not yet observed: Console recording against the Hub, the Hub on its own power. The touch controller misses an I2C read about every
 4 s (`FT5x06: I2C read error`) while still responding.
 
 The bench project is in `~/.obduck/bench`, outside the repository; its keys are in a 0600 file
@@ -299,9 +310,7 @@ decision, and the two V1 envelope answers.
 | D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
 | The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified |
 | Not yet proven on a hosted runner: the workflow's schema job now installs Node, the Console's packages and protoc 29.0, so its ts-proto check and strict-mode tsc tests should run there instead of skipping | Nothing | Check the next hosted run's log for SKIPPED |
-| A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, and the renderer's "Another Console has this project open" misdescribes that case. Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | Reword the renderer's message when the reclaim guard is the cause |
-| A staging read that fails after the SHA-256 matched (docs/17 K15, in `usb_activator.cpp` and `display_store.cpp`) drops staging, while one that fails during the hash (K7) keeps it; D-085's "not examined" arguably covers both. Provisioning's commit without a digest object drops staging, unlike the object commit's `DIGEST_UNAVAILABLE`; production builds always have one | Nothing in MVP | One decision for both |
-| `SerialLink.close()` and `InstallLink.cancel()` wait for the port's close callback without a bound; a USB device that hangs close too would hang them | Nothing | Bound the close, and treat a port that never closes as lost |
+| A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, as the Console's message now says (`f5c721b`). Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | — |
 | D-098's management resend assumes the Gauge keeps its last applied `transaction_id` across a restart; docs/14 and docs/16 never say so, and without it a resend after a restart gets a sealed conflict, not `already_applied` | V1-B6 | Raised by the fix-round review |
 | V1 flash encryption breaks the staging store's progress bitmap and unaligned writes | V1 | The staging format changes with flash encryption |
 

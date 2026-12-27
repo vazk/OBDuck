@@ -2845,6 +2845,25 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The Console on the boards: layouts, the device strip, D-099 — 2026-12-27
+
+- **The Console with the bench project.** Opening it migrated its keys into the OS store
+  (`project_migrate`, owner's choice); the headless copy is `~/.obduck/bench.backup-2026-12-26-rev3`.
+  The owner provisioned a unit from the Console's wizard, which worked. Typing `~/...` in the folder
+  field failed with the app's directory prepended, and the Mac's Bluetooth serial ports showed as
+  "Unidentified USB device" cards; `ae17c9d` expands `~`, refuses other relative paths, and folds
+  ports with no USB identity into one "Other serial ports" line. The same commit adds the header's
+  device strip (Lucide `router`, `radio-receiver`, `gauge`, a status dot each), which the owner
+  approved on the boards, and `c74adcf` makes notices dismiss themselves by severity, with a
+  "Recent messages" history. `4fe8f48` ships the icons' ISC notice in the bundle.
+- **Step 7b on the board.** A six-widget layout compiled and installed on gauge-1, and the Gauge
+  boots it. LVGL's pool peaked at 17.0 KB (15.6 KB with the built-in four), so `cdbda9a` sets it to
+  40 KB and warns above 75 %. Frames: 14.6 ms average, 18 to 20 ms worst, against 20 ms.
+- **D-099 and two Console edges** (`f75b181`, `7e44a73`, `f5c721b`): staging is dropped only when
+  its bytes were judged, so a read failure after the hash matched (K12) and a provisioning commit
+  with no digest (K7) keep it; a serial port's close is bounded at 2 s; an interrupted lock
+  takeover has its own wording naming the two files to remove.
+
 ## The Hub and the Gauge flashed with `ec64e6d` — 2026-12-26
 
 `tools/flash_board.py` flashed `build/fw_hub` and `build/fw_gauge` by MAC, with no buttons, and
@@ -2909,15 +2928,15 @@ code. One agent fixed them; each new test failed on the old code.
 - **A staging read fault at commit was reported as corrupt bytes and dropped staging**
   (`6010318`), in both the object and the provisioning commit. The digest check returns match,
   mismatch or read failed; a read failure answers `INTERNAL_ERROR / NONE / STAGING_READ_FAILED`
-  and keeps staging (D-085: nothing examined the bytes). docs/17 gains that row (K7, the later K
-  rows renumbered; nothing cited them by number) and the object table's `DIGEST_UNAVAILABLE` row.
+  and keeps staging (D-085: nothing examined the bytes). docs/17 gains that row (K8 since D-099,
+  which renumbered the K rows again) and the object table's `DIGEST_UNAVAILABLE` row.
   The shared corpora cannot inject a staging read fault, so host tests pin it.
 - Gates at `ec64e6d`: `make ci`, 66 host programs plain and sanitized, 394 schema tests, 1820
   Console tests, six firmware builds, the key search; nothing skipped.
 
-Left open, in the handover: a read failure after the hash matched (K15) still drops staging, and
-provisioning without a digest object drops it, both for one decision; closing a hung port is not
-bounded.
+Left open then, and closed by D-099 and `7e44a73`: a read failure after the hash matched (now K12)
+dropped staging, provisioning without a digest object dropped it, and closing a hung port was
+not bounded.
 
 ## The batch review's fix round, D-098, and its review — 2026-12-25
 
