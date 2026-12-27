@@ -2874,6 +2874,15 @@ renders. The same commit hides the widgets behind one 40 px centred status label
 why nothing renders (RADIO OFF, OUT OF SYNC, NOT PROVISIONED, DICTIONARY REFUSED), and wraps the
 notice inside the round panel. The owner saw live values on the product build.
 
+Where the rest goes (the linker map and boot record, product build): of about 342 KB of
+internal RAM, 243 KB is fixed at link time (94 KB code that must run from RAM, LVGL's 64 KB pool,
+about 45 KB of our own statics, 33 KB other data), and at boot the display takes 75 KB, Wi-Fi and
+the radio about 67 KB, the main stack 16 KB, the product stack 14 KB and USB about 8.5 KB.
+`070e75c` cut the main stack to 10 KB (about 5 KB of headroom measured) and adds the stack's
+headroom and LVGL's pool use (15.6 KB peak with the built-in layout) to the status line. Moving
+LVGL's pool to PSRAM was set aside: it would slow every frame's object and style reads, and
+shrinking the pool after measuring an 8-widget layout gains the same without that cost.
+
 Not yet observed: the NO DATA label with the Hub off, a layout install, Console recording.
 
 ## The external review's three findings — 2026-12-25
