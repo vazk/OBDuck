@@ -5,6 +5,10 @@
 
 CONFIG_IDF_TARGET="esp32s3"
 
+# ESP32-S3-MINI Nano S3-N16R8: 16 MB of flash (the N16). ESP-IDF's default is 2 MB, which leaves
+# everything above 2 MB unreachable; today's partitions end at 1.1 MB, but update slots would not.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
 # Two TinyUSB CDC-ACM interfaces: SLCAN and, by default, the Console product interface
 # (main/hub_usb.hpp). A diagnostics build puts the development log on the second one instead;
 # see main/Kconfig.projbuild and sdkconfig.diagnostics.
