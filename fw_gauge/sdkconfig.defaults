@@ -49,6 +49,13 @@ CONFIG_LV_FONT_MONTSERRAT_24=y
 # The one screen-wide status label (display/gauge_lvgl.cpp).
 CONFIG_LV_FONT_MONTSERRAT_40=y
 
+# LVGL's own pool, in internal RAM. Measured on the board (2026-12-26): a 15.6 KB peak with the
+# built-in four-widget layout and 17.0 KB with an installed six-widget one, so about 1 KB per
+# widget; a view holds at most 8 (gauge_ui MAX_WIDGETS_PER_VIEW). 40 KB is about twice the
+# eight-widget estimate and returns 24 KB of the 64 KB default. The status line warns above
+# LVGL_POOL_WARN_PERCENT of it (main/gauge_main.cpp).
+CONFIG_LV_MEM_SIZE=40960
+
 # The radio (step 5). With the radio linked, about 86 KB of internal RAM is left after the static
 # image, and the display's two partial buffers take 74.5 KB of it at boot (display/gauge_lvgl.hpp),
 # which leaves Wi-Fi's own buffers nowhere to go. Wi-Fi and lwIP therefore allocate from PSRAM

@@ -90,6 +90,8 @@ constexpr uint32_t BRINGUP_PIXEL_SHIFT_PERIOD_MS = 30000;
 constexpr uint32_t STATUS_PERIOD_MS = 5000;
 // The status line warns when the main task's stack headroom falls below this (sdkconfig.defaults).
 constexpr uint32_t MAIN_STACK_WARN_BYTES = 2048;
+// And when LVGL's pool has ever been fuller than this, in percent (CONFIG_LV_MEM_SIZE).
+constexpr uint32_t LVGL_POOL_WARN_PERCENT = 75;
 constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
 LayoutInterpreter g_interpreter;
@@ -373,6 +375,10 @@ void report_status() {
     if (g_display_ready && obduck_gauge::display::lvgl_pool_usage(pool)) {
         ESP_LOGI(TAG, "lvgl pool: %u of %u B in use, peak %u B", static_cast<unsigned>(pool.used),
                  static_cast<unsigned>(pool.total), static_cast<unsigned>(pool.peak));
+        if (pool.total != 0 && pool.peak * 100u > pool.total * LVGL_POOL_WARN_PERCENT) {
+            ESP_LOGW(TAG, "lvgl pool: peak above %u%% of %u B; raise CONFIG_LV_MEM_SIZE",
+                     static_cast<unsigned>(LVGL_POOL_WARN_PERCENT), static_cast<unsigned>(pool.total));
+        }
     }
 
     if (!g_display_ready) {
