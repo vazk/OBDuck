@@ -85,6 +85,16 @@ bool lvgl_take_action(DisplayAction& action_out);
 // Runs LVGL's timer handler. Returns the milliseconds until it next wants to be called.
 uint32_t lvgl_tick();
 
+// LVGL's own memory pool (LV_MEM_SIZE), for the status line: its size, what is in use, and the
+// most ever in use. False when LVGL is built without its built-in allocator. Call it from the
+// task that runs LVGL.
+struct PoolUsage {
+    uint32_t total = 0;
+    uint32_t used = 0;
+    uint32_t peak = 0;
+};
+bool lvgl_pool_usage(PoolUsage& usage_out);
+
 // Copies the frame statistics gathered since the last call, and starts a new window.
 void lvgl_take_stats(DisplayStats& stats_out);
 

@@ -710,6 +710,20 @@ bool lvgl_take_action(DisplayAction& action_out) {
     return true;
 }
 
+bool lvgl_pool_usage(PoolUsage& usage_out) {
+#if LV_USE_STDLIB_MALLOC == LV_STDLIB_BUILTIN
+    lv_mem_monitor_t monitor;
+    lv_mem_monitor(&monitor);
+    usage_out.total = static_cast<uint32_t>(monitor.total_size);
+    usage_out.used = static_cast<uint32_t>(monitor.total_size - monitor.free_size);
+    usage_out.peak = static_cast<uint32_t>(monitor.max_used);
+    return true;
+#else
+    (void)usage_out;
+    return false;
+#endif
+}
+
 uint32_t lvgl_tick() {
     return lv_timer_handler();
 }

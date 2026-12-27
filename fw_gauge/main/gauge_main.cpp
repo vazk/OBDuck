@@ -88,6 +88,8 @@ constexpr uint32_t TICK_PERIOD_MS = 20;
 constexpr uint32_t BRINGUP_PIXEL_SHIFT_PERIOD_MS = 30000;
 
 constexpr uint32_t STATUS_PERIOD_MS = 5000;
+// The status line warns when the main task's stack headroom falls below this (sdkconfig.defaults).
+constexpr uint32_t MAIN_STACK_WARN_BYTES = 2048;
 constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
 LayoutInterpreter g_interpreter;
@@ -362,6 +364,16 @@ void report_status() {
                  heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
              static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+    // The main stack was cut to 10 KB on its measured peak; say so if a change eats the margin.
+    if (uxTaskGetStackHighWaterMark(nullptr) < MAIN_STACK_WARN_BYTES) {
+        ESP_LOGW(TAG, "main task stack: under %u B left; raise CONFIG_ESP_MAIN_TASK_STACK_SIZE",
+                 static_cast<unsigned>(MAIN_STACK_WARN_BYTES));
+    }
+    obduck_gauge::display::PoolUsage pool;
+    if (g_display_ready && obduck_gauge::display::lvgl_pool_usage(pool)) {
+        ESP_LOGI(TAG, "lvgl pool: %u of %u B in use, peak %u B", static_cast<unsigned>(pool.used),
+                 static_cast<unsigned>(pool.total), static_cast<unsigned>(pool.peak));
+    }
 
     if (!g_display_ready) {
         return;

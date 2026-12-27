@@ -34,8 +34,10 @@ CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 
 # LVGL renders on app_main's task, in the arc and label code. The 3.5 KB default is a stack
-# overflow. Sized generously for a first run; the status line reports what is really used.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# overflow. 16 KB on the first run left 11 KB unused (2026-12-26), and internal RAM is the
+# Gauge's scarcest resource, so 10 KB: about double the measured peak. The status line reports
+# the headroom and warns below MAIN_STACK_WARN_BYTES (main/gauge_main.cpp).
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 
 # LVGL: RGB565 (docs/10-display-ui.md's 2 B per pixel), and a refresh period matching the
 # application's 20 ms tick. The 33 ms default would cap the needle at 25 Hz on a 50 Hz loop.
