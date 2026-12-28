@@ -255,7 +255,7 @@ Rig& the_rig() {
 
 // One measured step of a one-widget view: `first` drawn whole, then `next` applied. Checks the
 // result against a whole repaint.
-void one_widget_step(const char* name, WidgetKind kind, int x, int y, int w, int h, const gauge_ui::Channel& spec,
+void one_widget_step(Step& out, const char* name, WidgetKind kind, int x, int y, int w, int h, const gauge_ui::Channel& spec,
                      uint8_t palette, const float* first, const float* next, uint32_t warning_since = 0,
                      uint32_t t0 = 1000, uint32_t t1 = 1040) {
     gauge_render::GaugeRenderer& renderer = the_renderer();
@@ -266,36 +266,56 @@ void one_widget_step(const char* name, WidgetKind kind, int x, int y, int w, int
     build(renderer, rig, palette, t0);
     rig.settle();
     rig.set(0, next, t1, warning_since);
-    const Step s = step(renderer, rig, t1);
-    report(name, s);
+    out = step(renderer, rig, t1);
+    report(name, out);
     const std::vector<uint16_t> incremental = frame();
     OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, palette)), 0u);
 }
 
 }  // namespace
 
-OBDUCK_TEST(the_common_cases_invalidate_what_they_change) {
+OBDUCK_TEST(a_value_step_repaints_only_the_glyph_cells_that_changed) {
     gauge_render::host::start();
     std::printf("    %-44s (of %u px)\n", "case", static_cast<unsigned>(PANEL_PIXELS));
+    Step s;
     {
         const float a[1] = {0.85f}, b[1] = {0.86f};
-        one_widget_step("dial value step 0.85 -> 0.86", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b);
+        one_widget_step(s, "dial value step 0.85 -> 0.86", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b);
+        // One 140 px digit cell (about 90 x 102) and a degree of arc, not the 260 x 110 text.
+        OBDUCK_CHECK(s.invalidated < 15000u);
     }
     {
         const gauge_ui::Channel rpm = channel("RPM", 0.0f, 8000.0f, 0);
         const float a[1] = {3456.0f}, b[1] = {3457.0f};
+        uint32_t whole_text = 0;
         for (uint8_t palette = 0; palette < rounded_ring().palette_count; palette++) {
             char name[64];
             const gauge_styles::Palette& p = rounded_ring().palettes[palette];
             const gauge_styles::ValueFontInfo* font = gauge_styles::value_font_info(p.value_font);
             std::snprintf(name, sizeof(name), "number 3456 -> 3457, %s", font == nullptr ? "?" : font->font_id);
-            one_widget_step(name, WidgetKind::NUMBER, 0, 0, 466, 466, rpm, palette, a, b);
+            one_widget_step(s, name, WidgetKind::NUMBER, 0, 0, 466, 466, rpm, palette, a, b);
+            if (palette == 0) {
+                // Nunito's digits share one advance: the last cell alone.
+                OBDUCK_CHECK(s.invalidated < 12000u);
+                OBDUCK_CHECK_EQ(s.areas, 1u);
+            } else {
+                // A proportional face's 6 and 7 differ in width, so the centred text moves whole:
+                // one box around the old and the new text, never a pile of overlapping cells.
+                OBDUCK_CHECK_EQ(s.areas, 1u);
+                whole_text = s.invalidated > whole_text ? s.invalidated : whole_text;
+            }
         }
+        OBDUCK_CHECK(whole_text < 45000u);
     }
     {
         const float a[1] = {0.50f}, b[1] = {0.52f};
-        one_widget_step("bar step 0.50 -> 0.52", WidgetKind::BAR, 80, 183, 306, 100, boost(), 0, a, b);
+        one_widget_step(s, "bar step 0.50 -> 0.52", WidgetKind::BAR, 80, 183, 306, 100, boost(), 0, a, b);
+        OBDUCK_CHECK(s.invalidated < 3000u);
     }
+}
+
+OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
+    gauge_render::host::start();
     {
         // A full strip, then the sample that scrolls it by one.
         gauge_render::GaugeRenderer& renderer = the_renderer();
@@ -352,8 +372,9 @@ OBDUCK_TEST(the_common_cases_invalidate_what_they_change) {
     }
     {
         const float a[1] = {1.70f}, b[1] = {1.90f};
-        one_widget_step("full-face dial entering warning 1.70 -> 1.90", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a,
-                        b, 1040);
+        Step s;
+        one_widget_step(s, "full-face dial entering warning 1.70 -> 1.90", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0,
+                        a, b, 1040);
     }
 }
 

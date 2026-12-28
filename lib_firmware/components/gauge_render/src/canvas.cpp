@@ -193,12 +193,11 @@ void draw_text(const Prim& p, lv_layer_t* layer) {
         return;
     }
     const int32_t width = text_width(p.font, p.text);
-    const float x = p.p[0];
-    const float left = p.anchor == Anchor::MIDDLE ? x - static_cast<float>(width) / 2.0f
-                                                  : (p.anchor == Anchor::END ? x - static_cast<float>(width) : x);
-    const int32_t top = ri(p.p[1]) - (p.font->line_height - p.font->base_line);
+    int32_t left = 0;
+    int32_t top = 0;
+    text_origin(p, left, top);
     lv_area_t area;
-    area.x1 = ri(left);
+    area.x1 = left;
     area.y1 = top;
     area.x2 = area.x1 + width + 4;
     area.y2 = top + p.font->line_height - 1;

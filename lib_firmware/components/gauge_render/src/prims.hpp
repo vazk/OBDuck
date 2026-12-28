@@ -6,8 +6,8 @@
 // The painter (painter.hpp) turns a widget's scene into this list; the LVGL canvas (canvas.hpp)
 // draws it; and diff() compares the list a widget drew last with the one it draws now, so the
 // renderer invalidates only what moved: the span an arc end or a bar end travelled, the old and the
-// new text, the polyline segments that changed (docs/18-gauge-styles.md "Repaints on a value
-// change"). A state change changes many primitives and so repaints most of the widget, which the
+// new glyphs of a text (only the cells that changed, when it stays where it was), the polyline
+// segments that changed (docs/18-gauge-styles.md "Repaints on a value change"). A state change changes many primitives and so repaints most of the widget, which the
 // spec allows.
 //
 // Everything here is fixed-size. A list lives in storage the renderer reserves once (D-092).
@@ -149,6 +149,11 @@ std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
 
 // The width in pixels of `text` in `font` (LVGL's own measure, kerning included).
 int32_t text_width(const lv_font_t* font, const char* text);
+
+// Where a TEXT primitive's label is drawn: the left edge of its first glyph's pen position and the
+// top of its line box, in panel pixels. canvas.cpp draws there, and the dirty regions are measured
+// from there, so the two cannot disagree.
+void text_origin(const Prim& prim, int32_t& left, int32_t& top);
 
 }  // namespace gauge_render
 }  // namespace obduck

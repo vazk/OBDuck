@@ -22,6 +22,15 @@ int32_t ceil_i(float v) {
     return static_cast<int32_t>(std::ceil(v));
 }
 
+lv_area_t join_area(const lv_area_t& a, const lv_area_t& b) {
+    lv_area_t u;
+    u.x1 = a.x1 < b.x1 ? a.x1 : b.x1;
+    u.y1 = a.y1 < b.y1 ? a.y1 : b.y1;
+    u.x2 = a.x2 > b.x2 ? a.x2 : b.x2;
+    u.y2 = a.y2 > b.y2 ? a.y2 : b.y2;
+    return u;
+}
+
 lv_area_t area_of(float x0, float y0, float x1, float y1) {
     lv_area_t a;
     a.x1 = floor_i(x0) - AA_MARGIN;
@@ -208,6 +217,162 @@ void add_segment(AreaSink& sink, const PrimList& list, const Prim& p, uint16_t i
     sink.add(box.area());
 }
 
+// The next code point of UTF-8 `text` at `at`, advancing it; 0 at the end. Labels carry the degree
+// sign; value text is ASCII.
+uint32_t next_letter(const char* text, std::size_t& at) {
+    const uint8_t c = static_cast<uint8_t>(text[at]);
+    if (c == 0) {
+        return 0;
+    }
+    std::size_t length = 1;
+    uint32_t letter = c;
+    if ((c & 0xE0u) == 0xC0u) {
+        length = 2;
+        letter = c & 0x1Fu;
+    } else if ((c & 0xF0u) == 0xE0u) {
+        length = 3;
+        letter = c & 0x0Fu;
+    } else if ((c & 0xF8u) == 0xF0u) {
+        length = 4;
+        letter = c & 0x07u;
+    }
+    for (std::size_t i = 1; i < length; i++) {
+        const uint8_t more = static_cast<uint8_t>(text[at + i]);
+        if ((more & 0xC0u) != 0x80u) {
+            at += i;
+            return 0xFFFDu;
+        }
+        letter = (letter << 6) | (more & 0x3Fu);
+    }
+    at += length;
+    return letter;
+}
+
+// A text primitive's glyphs, one at a time, where LVGL's label draw puts them: each glyph's pen
+// position and the pixels it can touch, its ink box joined with its advance and clipped to the
+// label's draw area (canvas.cpp's draw_text()).
+class GlyphWalk {
+public:
+    explicit GlyphWalk(const Prim& p) : font_(p.font), text_(p.text) {
+        text_origin(p, pen_, top_);
+        left_ = pen_;
+        right_ = pen_ + text_width(font_, text_) + 4;
+        bottom_ = top_ + font_->line_height - 1;
+        letter_ = next_letter(text_, at_);
+    }
+
+    bool next(uint32_t& letter, int32_t& pen, lv_area_t& box) {
+        if (letter_ == 0) {
+            return false;
+        }
+        const uint32_t following = next_letter(text_, at_);
+        lv_font_glyph_dsc_t g;
+        std::memset(&g, 0, sizeof(g));
+        const bool found = lv_font_get_glyph_dsc(font_, &g, letter_, following);
+        letter = letter_;
+        pen = pen_;
+        if (found) {
+            const int32_t ink_x1 = pen_ + g.ofs_x;
+            const int32_t ink_x2 = ink_x1 + static_cast<int32_t>(g.box_w) - 1;
+            box.x1 = ink_x1 < pen_ ? ink_x1 : pen_;
+            box.x2 = ink_x2 > pen_ + g.adv_w - 1 ? ink_x2 : pen_ + g.adv_w - 1;
+        } else {
+            // Not in the font: whatever LVGL draws for it, it is inside the rest of the line.
+            box.x1 = pen_;
+            box.x2 = right_;
+        }
+        box.x1 = box.x1 < left_ ? left_ : box.x1;
+        box.x2 = box.x2 > right_ ? right_ : box.x2;
+        box.y1 = top_;
+        box.y2 = bottom_;
+        pen_ += g.adv_w;
+        letter_ = following;
+        return true;
+    }
+
+private:
+    const lv_font_t* font_;
+    const char* text_;
+    std::size_t at_ = 0;
+    uint32_t letter_ = 0;
+    int32_t pen_ = 0;
+    int32_t top_ = 0;
+    int32_t left_ = 0;
+    int32_t right_ = 0;
+    int32_t bottom_ = 0;
+};
+
+lv_area_t widen(lv_area_t a, int32_t by) {
+    a.x1 -= by;
+    a.y1 -= by;
+    a.x2 += by;
+    a.y2 += by;
+    return a;
+}
+
+// Glyph boxes are exact (LVGL's own placement); one pixel more is margin, never needed.
+constexpr int32_t GLYPH_MARGIN = 1;
+
+int64_t px_of(const lv_area_t& a) {
+    return static_cast<int64_t>(a.x2 - a.x1 + 1) * static_cast<int64_t>(a.y2 - a.y1 + 1);
+}
+
+// The glyphs of `a` and `b` that differ: a glyph drawn at the same pen position in both is the
+// same pixels. Both walks run left to right, so they are merged by pen position. With `sink`
+// null, only measures: the changed cells' total area, and the box around them all.
+void changed_glyphs(const Prim& a, const Prim& b, AreaSink* sink, int64_t& cells_px, lv_area_t& around) {
+    GlyphWalk wa(a);
+    GlyphWalk wb(b);
+    uint32_t la = 0, lb = 0;
+    int32_t pa = 0, pb = 0;
+    lv_area_t ba = {}, bb = {};
+    bool have_a = wa.next(la, pa, ba);
+    bool have_b = wb.next(lb, pb, bb);
+    cells_px = 0;
+    around = {0, 0, -1, -1};
+    const auto changed = [&](const lv_area_t& cell) {
+        const lv_area_t c = widen(cell, GLYPH_MARGIN);
+        cells_px += px_of(c);
+        around = around.x2 < around.x1 ? c : join_area(around, c);
+        if (sink != nullptr) {
+            sink->add(c);
+        }
+    };
+    while (have_a || have_b) {
+        if (have_a && have_b && pa == pb) {
+            if (la != lb) {
+                changed(join_area(ba, bb));
+            }
+            have_a = wa.next(la, pa, ba);
+            have_b = wb.next(lb, pb, bb);
+        } else if (!have_b || (have_a && pa < pb)) {
+            changed(ba);
+            have_a = wa.next(la, pa, ba);
+        } else {
+            changed(bb);
+            have_b = wb.next(lb, pb, bb);
+        }
+    }
+}
+
+// A text whose font, colour, anchor and position are the same, and whose characters are not: only
+// the glyph cells that changed, so 88.8 to 88.9 is one cell. When the text's width changed, a
+// centred text's glyphs all moved, and their cells overlap: then the one box around them, which is
+// the old and the new text.
+void add_changed_glyphs(AreaSink& sink, const Prim& a, const Prim& b) {
+    int64_t cells_px = 0;
+    lv_area_t around = {};
+    changed_glyphs(a, b, nullptr, cells_px, around);
+    if (around.x2 < around.x1) {
+        return;
+    }
+    if (px_of(around) <= cells_px) {
+        sink.add(around);
+        return;
+    }
+    changed_glyphs(a, b, &sink, cells_px, around);
+}
+
 void add_changed_segments(AreaSink& sink, const PrimList& la, const Prim& a, const PrimList& lb,
                           const Prim& b) {
     const uint16_t n = a.point_count;
@@ -225,6 +390,14 @@ void add_changed_segments(AreaSink& sink, const PrimList& la, const Prim& a, con
 }
 
 }  // namespace
+
+void text_origin(const Prim& prim, int32_t& left, int32_t& top) {
+    const float width = static_cast<float>(text_width(prim.font, prim.text));
+    const float x = prim.p[0];
+    const float l = prim.anchor == Anchor::MIDDLE ? x - width / 2.0f : (prim.anchor == Anchor::END ? x - width : x);
+    left = static_cast<int32_t>(std::lround(l));
+    top = static_cast<int32_t>(std::lround(prim.p[1])) - (prim.font->line_height - prim.font->base_line);
+}
 
 int32_t text_width(const lv_font_t* font, const char* text) {
     if (font == nullptr || text == nullptr || text[0] == '\0') {
@@ -364,10 +537,16 @@ void PrimList::text(Part part, uint8_t instance, float x, float baseline, Anchor
     p->font = font;
     std::strncpy(p->text, text, MAX_PRIM_TEXT - 1);
     p->text[MAX_PRIM_TEXT - 1] = '\0';
-    const float width = static_cast<float>(text_width(font, p->text));
-    const float left = anchor == Anchor::MIDDLE ? x - width / 2.0f : (anchor == Anchor::END ? x - width : x);
-    const float top = baseline - static_cast<float>(font->line_height - font->base_line);
-    p->bbox = area_of(left, top, left + width, top + static_cast<float>(font->line_height));
+    // Every pixel a glyph can touch, as LVGL places them.
+    GlyphWalk walk(*p);
+    uint32_t letter = 0;
+    int32_t pen = 0;
+    lv_area_t box = {};
+    lv_area_t all = {0, 0, -1, -1};
+    while (walk.next(letter, pen, box)) {
+        all = all.x2 < all.x1 ? box : join_area(all, box);
+    }
+    p->bbox = all.x2 < all.x1 ? all : widen(all, GLYPH_MARGIN);
 }
 
 bool PrimList::begin_points() {
@@ -500,6 +679,12 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
                 sink.add(box.area());
                 continue;
             }
+        }
+        if (same_style(*a, b) && b.type == PrimType::TEXT && same_float(a->p[0], b.p[0]) &&
+            same_float(a->p[1], b.p[1])) {
+            // A value's digits: only the glyph cells that changed (88.8 to 88.9 is one cell).
+            add_changed_glyphs(sink, *a, b);
+            continue;
         }
         if (same_style(*a, b) && (b.type == PrimType::POLYLINE || b.type == PrimType::POLYFILL) &&
             a->point_count == b.point_count && same_float(a->p[0], b.p[0])) {
