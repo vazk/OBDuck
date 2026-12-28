@@ -116,22 +116,37 @@ What blocks each package:
 
 ## GV2: the firmware decoder and store
 
-- [ ] Size `disp_a`, `disp_b` and `disp_stage` for 31,302 bytes: 52 + 31,302 is 8 sectors per
-  slot. They are the last partitions, so provisioning does not move. `product_stack` checks the
-  sizes at compile time and at boot.
-- [ ] `gauge_ui/layout.hpp`: the format 2 model. That means channels, the optional fields, the
-  style record and the reference run, all statically allocated (D-092).
-- [ ] `display_bundle/bundle.cpp`: decode and validate format 2 in the stated order. Refuse
-  format 1 as `FORMAT_UNSUPPORTED`. The vector class, the fuzz test and the exchange vectors
-  pass.
-- [ ] Install: refuse a known signal whose dictionary unit differs from `source_unit`, as format
-  1 refuses an `expected_unit` mismatch.
-- [ ] `GetObjectStatus`: report format 2, and the `GaugeStyle` and `ValueFont` values the image
-  supports. Change `usb.proto` and rewrite `17-mvp-usb-protocol.md` to match.
-- [ ] A Gauge holding a format 1 bundle boots its built-in layout with the notice (D-094's
-  fallback). Prove it on the host.
+Done by an agent in its own worktree and cherry-picked (`8f3f588`, `2110b76`, `5c01904`), then
+joined to GV4 (`8fbcd1f`).
+
+- [x] Partitions sized for 31,302 bytes:
+  - `disp_a` and `disp_b` are 0x8000 each, and `disp_stage` is 0xA000;
+  - they are still last in the table.
+
+  Object staging needs **2** metadata sectors, not 1: its progress bitmap is one bit per byte
+  after a 208-byte record, so one sector covers only 30,720 bytes.
+  `OBJECT_STAGING_FORMAT` is 2, so an old record is cleared at boot.
+- [x] `gauge_ui/layout.hpp`: the format 2 model, statically allocated. A layout is about 25 KB,
+  so `fw_gauge` puts the interpreter in PSRAM.
+- [x] `display_bundle/bundle.cpp` judges steps 1 to 11 on nanopb's full-width struct, then
+  narrows. Format 1 is refused `FORMAT_UNSUPPORTED`, and its decode path is gone. Class 17
+  passes all 134 cases, and the fuzz test runs it. Class 14's firmware runner is retired.
+- [x] Install refuses `SOURCE_UNIT_MISMATCH`, and at boot the channel is `UNAVAILABLE`.
+- [x] `GetObjectStatus` reports `DisplayObjectStatus.supported`: the styles, fonts and units
+  the image draws. `usb.proto`, `usb_messages_v1.json` and `docs/17` were changed to match.
+- [x] A Gauge holding a format 1 bundle boots its built-in layout with the notice, proved on the
+  host. The USB object exchanges were regenerated with format 2 bundles.
 
 ## GV3: the firmware channel logic, on the host
+
+GV2 built enough of this for a Gauge to boot a format 2 layout:
+- the interpreter reads each widget's channel 0, applying gain and offset;
+- the unit text comes from a compiled table;
+- `resolve_channel()` checks `source_unit`;
+- a conversion that overflows shows `NO_DATA`;
+- dial, number, bar and lamp draw with the seven roles, and the five new kinds show "NOT YET".
+
+The rest is below.
 
 - [ ] Per channel:
   - the conversion `gain × value + offset`;

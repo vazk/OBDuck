@@ -2845,6 +2845,27 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV2: the Gauge decodes format 2 — 2026-12-28
+
+An agent built GV2 in its own worktree in about 100 minutes. Its three commits were
+cherry-picked after GV4. Joining the two needed one conflict resolved and two type errors
+fixed: each branch built without the other's new field.
+
+- **What surprised.** Object staging needs 2 metadata sectors, not the 1 the plan assumed. Its
+  progress bitmap is one bit per byte after a 208-byte record, so one sector covers 30,720
+  bytes, under the 31,302 a format 2 bundle can be. A layout model is now about 25 KB, so the
+  interpreter lives in PSRAM.
+- **A repeated field in `DisplayObjectStatus` broke the Console's encoder.** The three lists of
+  styles, fonts and units are therefore nested in a `DisplaySupport` message.
+- **Readings it chose.**
+  - Empty names use the wire length, so a single NUL fails the grammar, not "required".
+  - `printf` writes −0.0 as +0.0.
+  - `COLUMNS_MISMATCH` compares floats by value.
+  - A nonzero `decimals` on a lamp counts as set.
+- **Not proved.** Nothing ran on a board. The ESP-IDF build passed in the agent's worktree.
+  Gates after the join: host ctest 66/66, `run_tests.py` 418, `schema_validate.sh`, and Console
+  vitest 2,066.
+
 ## GV4: the Console authors format 2 — 2026-12-27
 
 An agent built GV4 in its own worktree in about 90 minutes, and it was fast-forwarded after the
