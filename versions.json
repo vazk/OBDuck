@@ -124,6 +124,11 @@
         "manifest": "fw_gauge/main/idf_component.yml",
         "manifests": ["fw_gauge/main/idf_component.yml", "tools/fonts/spike/main/idf_component.yml"],
         "verified": "components.espressif.com lists 9.6.0~1 (published 2026-09-17) as the newest release; resolved and built into fw_gauge on 2026-11-08 with ESP-IDF v5.5.5",
+        "host_source": {
+            "url": "https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.0.tar.gz",
+            "sha256": "b20ee3acc1bba13c62d854f9ebd62e4c51e0b443b1e0225892e86442defa84df",
+            "note": "The host build of gauge_render (GV7) uses fw_gauge's managed component when present, else this release tarball, downloaded once into build/vendor and checked against this hash (lib_firmware/components/gauge_render/host/lvgl.cmake). Its src/ differs from 9.6.0~1's only in the ESP32-P4 PPA file, which the host does not build."
+        },
         "note": "The Gauge's UI toolkit (fw_gauge/main/display/gauge_lvgl.cpp). The ~1 is a registry packaging revision of 9.6.0. Its freetype, libjpeg-turbo, libpng and lz4 dependencies apply only when those LV_USE_* options are enabled, and none is. Nothing has run on a board."
     },
 

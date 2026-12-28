@@ -74,6 +74,11 @@ add_subdirectory(components/nanopb)
 # nothing that draws. Listed after `wire` and `crypto`, which it links.
 add_subdirectory(components/gauge_ui)
 
+# The Gauge's renderer (D-100, GV7): a RenderPlan drawn with LVGL 9.6.0 in the compiled styles,
+# its tests, and the golden render harness. Its host/lvgl.cmake finds or fetches the pinned LVGL,
+# and skips these targets loudly when it can do neither.
+add_subdirectory(components/gauge_render)
+
 # The Hub's CAN channel: the mode ladder (docs/15-can-modes.md) over a hardware-neutral
 # controller seam, and LAWICEL SLCAN on top of it (D-038). MVP-PLAN.md step 1. The TWAI
 # implementation of the controller, `can_twai`, is device-only and is not listed here.

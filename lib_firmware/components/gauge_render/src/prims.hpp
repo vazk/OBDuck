@@ -1,0 +1,154 @@
+#pragma once
+
+// What a widget draws, as a list of primitives: arcs, lines, triangles, discs, rectangles, text
+// and polylines, in panel pixels and in draw order.
+//
+// The painter (painter.hpp) turns a widget's scene into this list; the LVGL canvas (canvas.hpp)
+// draws it; and diff() compares the list a widget drew last with the one it draws now, so the
+// renderer invalidates only what moved: the span an arc end or a bar end travelled, the old and the
+// new text, the polyline segments that changed (docs/18-gauge-styles.md "Repaints on a value
+// change"). A state change changes many primitives and so repaints most of the widget, which the
+// spec allows.
+//
+// Everything here is fixed-size. A list lives in storage the renderer reserves once (D-092).
+
+#include "gauge_styles_generated.hpp"
+
+#include "lvgl.h"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace obduck {
+namespace gauge_render {
+
+using gauge_styles::Part;
+
+constexpr std::size_t MAX_PRIMS = 112;
+constexpr std::size_t MAX_POINTS = 288;
+constexpr std::size_t MAX_PRIM_TEXT = 24;
+// Up to this many rectangles one diff hands to the invalidation callback.
+constexpr std::size_t MAX_DIRTY_AREAS = 48;
+
+struct PointF {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+enum class PrimType : uint8_t {
+    // A stroked arc of centre radius r and width w from a0 to a1 degrees (0 = 3 o'clock,
+    // clockwise); a1 - a0 >= 360 is a full ring.
+    ARC = 0,
+    LINE = 1,
+    TRIANGLE = 2,
+    DISC = 3,
+    RECT = 4,
+    // A rectangle's outline: x, y, w, h, corner radius, stroke width.
+    RECT_BORDER = 5,
+    // Text with its baseline at y, anchored at x.
+    TEXT = 6,
+    // A stroked polyline through `points`; a NaN point breaks it.
+    POLYLINE = 7,
+    // The area between a polyline and the horizontal line y = p[0], filled; a NaN point breaks it.
+    POLYFILL = 8
+};
+
+enum class Anchor : uint8_t {
+    MIDDLE = 0,
+    START = 1,
+    END = 2
+};
+
+struct Prim {
+    PrimType type = PrimType::LINE;
+    Part part = Part::TRACK;
+    // Which instance of a numbered part: a column, a ring, a trail segment.
+    uint8_t instance = 0;
+    bool round = false;
+    Anchor anchor = Anchor::MIDDLE;
+    uint8_t dash_on = 0;
+    uint8_t dash_off = 0;
+    bool closed = false;
+    uint32_t color = 0;
+    // ARC: cx, cy, r, w, a0, a1. LINE: x0, y0, x1, y1, w. TRIANGLE: x0, y0, x1, y1, x2, y2.
+    // DISC: cx, cy, r. RECT: x, y, w, h. RECT_BORDER: x, y, w, h, radius, width.
+    // TEXT: x, baseline. POLYLINE: width. POLYFILL: base y.
+    float p[6] = {};
+    const lv_font_t* font = nullptr;
+    char text[MAX_PRIM_TEXT] = {};
+    // POLYLINE and POLYFILL: points[first_point] up to first_point + point_count.
+    uint16_t first_point = 0;
+    uint16_t point_count = 0;
+    // What the primitive covers, in panel pixels, inclusive.
+    lv_area_t bbox = {};
+};
+
+class PrimList {
+public:
+    void clear();
+
+    std::size_t count() const {
+        return count_;
+    }
+    const Prim& at(std::size_t index) const {
+        return prims_[index];
+    }
+    // For the painter's sort into draw order only.
+    Prim* mutable_prims() {
+        return prims_;
+    }
+    const PointF* points() const {
+        return points_;
+    }
+    // True when a primitive or a point was dropped because the list was full. The renderer
+    // counts it; it is a bug in the painter's bounds, never a reason to allocate.
+    bool overflowed() const {
+        return overflowed_;
+    }
+
+    void arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0, float a1,
+             uint32_t color, bool round);
+    void line(Part part, uint8_t instance, float x0, float y0, float x1, float y1, uint32_t color,
+              float w, bool round, uint8_t dash_on = 0, uint8_t dash_off = 0);
+    void triangle(Part part, uint8_t instance, float x0, float y0, float x1, float y1, float x2,
+                  float y2, uint32_t color);
+    void disc(Part part, uint8_t instance, float cx, float cy, float r, uint32_t color);
+    void rect(Part part, uint8_t instance, float x, float y, float w, float h, uint32_t color);
+    void rect_border(Part part, uint8_t instance, float x, float y, float w, float h, float radius,
+                     float width, uint32_t color);
+    void text(Part part, uint8_t instance, float x, float baseline, Anchor anchor,
+              const lv_font_t* font, uint32_t color, const char* text);
+    // Starts a run of points for polyline() or polyfill(); returns false when there is no room.
+    bool begin_points();
+    void add_point(float x, float y);
+    void polyline(Part part, uint8_t instance, uint32_t color, float width, bool round,
+                  uint8_t dash_on = 0, uint8_t dash_off = 0, bool closed = false);
+    void polyfill(Part part, uint8_t instance, float base_y, uint32_t color);
+
+private:
+    Prim* push(PrimType type, Part part, uint8_t instance, uint32_t color);
+
+    Prim prims_[MAX_PRIMS];
+    PointF points_[MAX_POINTS];
+    std::size_t count_ = 0;
+    uint16_t point_count_ = 0;
+    uint16_t run_start_ = 0;
+    bool overflowed_ = false;
+};
+
+// The rectangles to repaint when a widget that drew `before` now draws `after`, each widened by
+// `margin` px for anti-aliasing. Returns how many were written; when there are more than
+// `capacity`, the last one written is the union of the rest.
+std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas,
+                 std::size_t capacity);
+
+// Every area a primitive covers, split finely for a long arc, so a full ring is repainted as tiles
+// of the ring and not as the square around it.
+std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
+                       std::size_t capacity);
+
+// The width in pixels of `text` in `font` (LVGL's own measure, kerning included).
+int32_t text_width(const lv_font_t* font, const char* text);
+
+}  // namespace gauge_render
+}  // namespace obduck

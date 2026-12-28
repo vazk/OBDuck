@@ -119,6 +119,17 @@ class ManifestPinTests(unittest.TestCase):
             with self.subTest(component=component):
                 self.assertIn(component, recorded)
 
+    def test_the_host_lvgl_tarball_is_the_one_versions_json_pins(self):
+        # gauge_render's host build (GV7) downloads LVGL by URL and hash. Both live in its CMake
+        # file, which cannot read this one, so the two must say the same.
+        with open(VERSIONS_PATH, encoding="utf-8") as handle:
+            source = json.load(handle)["lvgl_lvgl"]["host_source"]
+        cmake = os.path.join(support.REPO_ROOT, "lib_firmware", "components", "gauge_render", "host", "lvgl.cmake")
+        with open(cmake, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn('set(OBDUCK_LVGL_URL "%s")' % source["url"], text)
+        self.assertIn('set(OBDUCK_LVGL_SHA256 "%s")' % source["sha256"], text)
+
 
 if __name__ == "__main__":
     unittest.main()
