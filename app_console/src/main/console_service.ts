@@ -134,6 +134,7 @@ import type { SerialPortDescriptor, UsbDeviceGroup } from "../serial/serial_type
 import { CommandNotSentError, CommandUnansweredError, DeviceConnection } from "./device_connection";
 import { dictionary_sha256_of, layout_status_of, plan_layout } from "./display_layouts";
 import type { CompiledLayout, KnownGauge } from "./display_layouts";
+import { gauge_image_of } from "../display_install/install_plan";
 import type { CommandExchange, ConnectionOptions } from "./device_connection";
 import {
     COMMAND_TITLES,
@@ -1261,7 +1262,9 @@ export class ConsoleService {
         this.#known_gauges.set(record.device_id_hex, {
             wire_profile: status.panel?.wire_profile ?? 0,
             max_encoded_bytes: status.max_encoded_bytes,
-            active_sha256_hex: status.active?.sha256_hex ?? null
+            active_sha256_hex: status.active?.sha256_hex ?? null,
+            supported_formats: [...status.supported_formats],
+            image: gauge_image_of(objects)
         });
         return status;
     }

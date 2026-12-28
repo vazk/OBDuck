@@ -4,7 +4,7 @@ import { create_display_document, single_channel_widget } from "../display_studi
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
 import { compile_display_bundle } from "../display_studio/compiler/encode";
 import { OBJECT_TYPE } from "../protocol/usb_constants";
-import { build_install_plan, sha256_of } from "./install_plan";
+import { build_install_plan, bundle_needs_of, gauge_image_of, gauge_refusal_for_plan, sha256_of } from "./install_plan";
 
 const compiled = () => {
     const base = create_display_document({ id: "d", name: "D", display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300 });
@@ -72,7 +72,65 @@ describe("build_install_plan", () => {
 
     it("plans any format's envelope: a format 1 bundle's fields 1 to 5 are the same", () => {
         const { bytes, model } = compiled();
-        const plan = build_install_plan(bytes, { ...model, format_version: 1 });
+        const envelope = {
+            format_version: 1,
+            target_device_id: model.target_device_id,
+            target_hardware: model.target_hardware,
+            display_profile: model.display_profile,
+            dictionary_sha256: model.dictionary_sha256
+        };
+        const plan = build_install_plan(bytes, envelope);
         expect(plan.manifest.format_version).toBe(1);
+        expect(plan.needs).toBeNull();
+    });
+
+    it("says what a format 2 bundle needs of the Gauge's image", () => {
+        const { bytes, model } = compiled();
+        expect(build_install_plan(bytes, model).needs).toStrictEqual({ gauge_styles: [1], value_fonts: [1], display_units: [8] });
+        expect(bundle_needs_of(model)).toStrictEqual(build_install_plan(bytes, model).needs);
+    });
+});
+
+describe("gauge_refusal_for_plan", () => {
+    const plan = () => {
+        const { bytes, model } = compiled();
+        return build_install_plan(bytes, model);
+    };
+
+    it("takes a Gauge that lists format 2, and tells one that lists only format 1 to update its firmware", () => {
+        expect(gauge_refusal_for_plan({ supported_formats: [2] }, plan())).toBeNull();
+        expect(gauge_refusal_for_plan({ supported_formats: [1, 2] }, plan())).toBeNull();
+        expect(gauge_refusal_for_plan({ supported_formats: [1] }, plan())).toStrictEqual({
+            refusal: "FORMAT_UNSUPPORTED",
+            message: "this Gauge's firmware takes layout format 1, and this layout is format 2: update the Gauge's firmware, then install"
+        });
+        expect(gauge_refusal_for_plan({ supported_formats: [] }, plan())?.message).toBe("this Gauge takes no layout format, not format 2");
+        expect(gauge_refusal_for_plan({ supported_formats: [3] }, plan())?.message).toBe("this Gauge takes layout format 3, not format 2");
+    });
+
+    it("refuses a style, font or unit the Gauge's image lacks, once the Gauge says what it has", () => {
+        const full = { gauge_styles: [1, 2], value_fonts: [1], display_units: [0, 8] };
+        expect(gauge_refusal_for_plan({ supported_formats: [2] }, plan(), full)).toBeNull();
+        expect(gauge_refusal_for_plan({ supported_formats: [2] }, plan(), { ...full, gauge_styles: [2], display_units: [0] })).toStrictEqual({
+            refusal: "IMAGE_UNSUPPORTED",
+            message: "this Gauge's firmware lacks style 1, display unit 8: update its firmware, or choose another style"
+        });
+        // A plan made from an envelope alone needs nothing it can name.
+        expect(gauge_refusal_for_plan({ supported_formats: [2] }, { ...plan(), needs: null }, { ...full, gauge_styles: [] })).toBeNull();
+    });
+
+    it("reads no image from GetObjectStatus until it carries one: every value display.proto lists is assumed", () => {
+        expect(gauge_image_of({
+            status: { code: 0, detail_code: 0, human_detail: "" },
+            object_type: OBJECT_TYPE.DISPLAY_BUNDLE,
+            supported_formats: [2],
+            max_encoded_bytes: 31302,
+            active: null,
+            previous: null,
+            boot_outcome: 0,
+            boot_detail: "",
+            display: null,
+            pending_transaction_id: new Uint8Array(0)
+        } as unknown as Parameters<typeof gauge_image_of>[0])).toBeNull();
     });
 });

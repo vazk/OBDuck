@@ -47,7 +47,8 @@ const plan_of = (size: number): InstallPlan => {
         },
         transaction_id: new Uint8Array(16).fill(0x7a),
         display_profile: 2,
-        dictionary_sha256: DICTIONARY_SHA256
+        dictionary_sha256: DICTIONARY_SHA256,
+        needs: null
     };
 };
 

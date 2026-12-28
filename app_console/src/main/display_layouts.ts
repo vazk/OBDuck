@@ -18,7 +18,7 @@ import type {
     StoredLayout
 } from "../ipc/console_ipc";
 import type { DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
-import { DISPLAY_BUNDLE_FORMAT_VERSION, describe_bundle_issue } from "../display_studio/compiler/bundle_rules";
+import { DISPLAY_BUNDLE_FORMAT_VERSION, describe_bundle_issue, type BundleImage } from "../display_studio/compiler/bundle_rules";
 import { compile_display_bundle } from "../display_studio/compiler/encode";
 import type { DisplayDocument, SignalCatalogEntry } from "../display_studio/domain/model";
 import {
@@ -77,6 +77,11 @@ export interface KnownGauge {
     wire_profile: number;
     max_encoded_bytes: number;
     active_sha256_hex: string | null;
+    /** `GetObjectStatus.supported_formats`: the bundle formats its firmware decodes. */
+    supported_formats: readonly number[];
+    /** The styles, fonts and units its image has, once `GetObjectStatus` says
+     * (`gauge_image_of()`); null until then, when every value display.proto lists is assumed. */
+    image: BundleImage | null;
 }
 
 export interface PlanTarget {
@@ -126,6 +131,13 @@ export const plan_layout = (
             ));
         }
     }
+    // A Gauge decodes one format only (D-100). One whose firmware still runs format 1 is told to
+    // update, at the desk, before anything is compiled for it.
+    if (known !== null && !known.supported_formats.includes(DISPLAY_BUNDLE_FORMAT_VERSION)) {
+        const listed = known.supported_formats.length === 0 ? "no layout format" : `layout format ${known.supported_formats.join(", ")}`;
+        issues.push(refused("FORMAT_UNSUPPORTED",
+            `this Gauge's firmware takes ${listed}, and this Console compiles format ${String(DISPLAY_BUNDLE_FORMAT_VERSION)}: update the Gauge's firmware`));
+    }
     const base = {
         device_id_hex: target.device_id_hex,
         record_name: target.record_name,
@@ -143,7 +155,8 @@ export const plan_layout = (
             hardware: target.hardware,
             dictionary_sha256
         },
-        profiles: DISPLAY_PROFILES
+        profiles: DISPLAY_PROFILES,
+        ...(known?.image === null || known?.image === undefined ? {} : { image: known.image })
     });
     issues.push(...result.issues.map((issue): DisplayPlanIssue => ({
         severity: issue.severity,

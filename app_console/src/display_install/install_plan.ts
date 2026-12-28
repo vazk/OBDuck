@@ -12,8 +12,9 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
-import type { DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
-import type { ObjectManifest } from "../protocol/object_messages";
+import type { BundleImage, DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
+import { DISPLAY_BUNDLE_FORMAT_VERSION } from "../display_studio/compiler/bundle_rules";
+import type { GetObjectStatusResponse, ObjectManifest } from "../protocol/object_messages";
 import { BOUNDS, OBJECT_TYPE } from "../protocol/usb_constants";
 
 /** The envelope of a bundle model, whatever its format: whom it is for and what it was compiled
@@ -22,6 +23,14 @@ export type InstallPlanSource = Pick<
     DisplayBundleModel,
     "format_version" | "target_device_id" | "target_hardware" | "display_profile" | "dictionary_sha256"
 >;
+
+/** The `GaugeStyle`, `ValueFont` and `DisplayUnit` values a format 2 bundle names, each once, in
+ * ascending order. */
+export interface BundleNeeds {
+    gauge_styles: number[];
+    value_fonts: number[];
+    display_units: number[];
+}
 
 export interface InstallPlan {
     bundle: Uint8Array;
@@ -32,7 +41,80 @@ export interface InstallPlan {
     display_profile: number;
     /** The dictionary the bundle was compiled against: the Gauge must hold the same. */
     dictionary_sha256: Uint8Array;
+    /** What the bundle needs of the Gauge's image, when the plan was made from a format 2 model;
+     * null when it was made from an envelope alone. */
+    needs: BundleNeeds | null;
 }
+
+const sorted_unique = (values: Iterable<number>): number[] => [...new Set(values)].sort((left, right) => left - right);
+
+/** The styles, fonts and units a format 2 model names. */
+export const bundle_needs_of = (model: DisplayBundleModel): BundleNeeds => ({
+    gauge_styles: sorted_unique(model.styles.map((style) => style.style)),
+    value_fonts: sorted_unique(model.styles.map((style) => style.value_font)),
+    display_units: sorted_unique(model.views.flatMap((view) => view.channels.map((channel) => channel.unit)))
+});
+
+const is_format_2_model = (source: InstallPlanSource | DisplayBundleModel): source is DisplayBundleModel =>
+    source.format_version === DISPLAY_BUNDLE_FORMAT_VERSION && "styles" in source && "views" in source;
+
+/**
+ * HOOK: the `GaugeStyle`, `ValueFont` and `DisplayUnit` values a Gauge's image has, as its
+ * `GetObjectStatus` reports them (D-100: "A Gauge reports which styles and fonts it has"). The
+ * fields join `usb.proto` with the Gauge's format 2 decoder (GV2); until this Console's generated
+ * code has them, a Gauge says nothing and this is null. Then the Console assumes every value
+ * `display.proto` lists, and a Gauge whose image lacks one refuses the bundle at its step 6 with
+ * STYLE_UNSUPPORTED, VALUE_FONT_UNSUPPORTED or DISPLAY_UNIT_INVALID. Read the new fields here,
+ * and nothing else changes: the plan and the desk already check what this returns.
+ */
+export const gauge_image_of = (status: GetObjectStatusResponse): BundleImage | null => {
+    void status;
+    return null;
+};
+
+/** Why a Gauge, by its own `GetObjectStatus`, cannot take a plan. */
+export interface GaugeRefusal {
+    refusal: "FORMAT_UNSUPPORTED" | "IMAGE_UNSUPPORTED";
+    message: string;
+}
+
+/**
+ * Whether the Gauge that answered `status` takes `plan`'s format and, when it says what its image
+ * has, every style, font and unit the plan names; null when it does. A Gauge lists the formats it
+ * decodes in `supported_formats`, and decodes one format only (D-100), so a Gauge still running
+ * format 1 is told to update its firmware rather than sent a bundle it would refuse.
+ */
+export const gauge_refusal_for_plan = (
+    status: Pick<GetObjectStatusResponse, "supported_formats">,
+    plan: Pick<InstallPlan, "manifest" | "needs">,
+    image: BundleImage | null = null
+): GaugeRefusal | null => {
+    const format = plan.manifest.format_version;
+    if (!status.supported_formats.includes(format)) {
+        const listed = status.supported_formats.length === 0 ? "no layout format" : `layout format ${status.supported_formats.join(", ")}`;
+        const older = status.supported_formats.length > 0 && status.supported_formats.every((supported) => supported < format);
+        return {
+            refusal: "FORMAT_UNSUPPORTED",
+            message: older
+                ? `this Gauge's firmware takes ${listed}, and this layout is format ${String(format)}: update the Gauge's firmware, then install`
+                : `this Gauge takes ${listed}, not format ${String(format)}`
+        };
+    }
+    if (image !== null && plan.needs !== null) {
+        const missing = [
+            ...plan.needs.gauge_styles.filter((value) => !image.gauge_styles.includes(value)).map((value) => `style ${String(value)}`),
+            ...plan.needs.value_fonts.filter((value) => !image.value_fonts.includes(value)).map((value) => `value font ${String(value)}`),
+            ...plan.needs.display_units.filter((value) => !image.display_units.includes(value)).map((value) => `display unit ${String(value)}`)
+        ];
+        if (missing.length > 0) {
+            return {
+                refusal: "IMAGE_UNSUPPORTED",
+                message: `this Gauge's firmware lacks ${missing.join(", ")}: update its firmware, or choose another style`
+            };
+        }
+    }
+    return null;
+};
 
 /** The bundle envelope's bounds, the same in every format's `display.options` lines. */
 const DEVICE_ID_BYTES = 16;
@@ -45,12 +127,13 @@ export const sha256_of = (bytes: Uint8Array): Uint8Array => Uint8Array.from(crea
 export const new_transaction_id = (): Uint8Array => Uint8Array.from(randomBytes(BOUNDS.TRANSACTION_ID));
 
 /**
- * The plan for installing `bundle`, whose envelope `source` holds. Throws when the envelope is one
- * no Gauge could take, before any device is involved.
+ * The plan for installing `bundle`, whose envelope `source` holds. A format 2 model also says what
+ * the bundle needs of the Gauge's image. Throws when the envelope is one no Gauge could take,
+ * before any device is involved.
  */
 export const build_install_plan = (
     bundle: Uint8Array,
-    source: InstallPlanSource,
+    source: InstallPlanSource | DisplayBundleModel,
     transaction_id: Uint8Array = new_transaction_id()
 ): InstallPlan => {
     if (!Number.isInteger(source.format_version) || source.format_version < 1) {
@@ -86,6 +169,7 @@ export const build_install_plan = (
         },
         transaction_id: Uint8Array.from(transaction_id),
         display_profile: source.display_profile,
-        dictionary_sha256: Uint8Array.from(source.dictionary_sha256)
+        dictionary_sha256: Uint8Array.from(source.dictionary_sha256),
+        needs: is_format_2_model(source) ? bundle_needs_of(source) : null
     };
 };

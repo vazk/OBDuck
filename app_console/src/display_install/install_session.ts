@@ -102,7 +102,7 @@ import {
     STATUS_CODE
 } from "../protocol/usb_constants";
 import { classify_slcan_reply, SLCAN_VERSION_QUERY } from "../serial/slcan_identification";
-import type { InstallPlan } from "./install_plan";
+import { gauge_image_of, gauge_refusal_for_plan, type InstallPlan } from "./install_plan";
 
 export const INSTALL_CONSOLE_VERSION = "obduck-display-install/1";
 
@@ -116,6 +116,7 @@ export type InstallRefusal =
     | "DICTIONARY_MISMATCH"
     | "OBJECT_TRANSFER_UNSUPPORTED"
     | "FORMAT_UNSUPPORTED"
+    | "IMAGE_UNSUPPORTED"
     | "BUNDLE_TOO_LARGE"
     | "DISPLAY_UNAVAILABLE"
     | "PANEL_MISMATCH"
@@ -616,11 +617,11 @@ export class DisplayInstallSession {
             }
             throw error;
         }
-        if (!objects.supported_formats.includes(plan.manifest.format_version)) {
-            throw new InstallRefusedError(
-                "FORMAT_UNSUPPORTED",
-                `the Gauge supports formats ${objects.supported_formats.join(", ")}, not ${String(plan.manifest.format_version)}`
-            );
+        // The formats it decodes, and, once GetObjectStatus says, the styles, fonts and units its
+        // image has (D-100).
+        const refused = gauge_refusal_for_plan(objects, plan, gauge_image_of(objects));
+        if (refused !== null) {
+            throw new InstallRefusedError(refused.refusal, refused.message);
         }
         if (plan.bundle.length > objects.max_encoded_bytes) {
             throw new InstallRefusedError(

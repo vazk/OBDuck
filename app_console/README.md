@@ -208,7 +208,12 @@ not find is `DEVICE_NOT_ATTACHED`.
   other panel, a bundle over the Gauge's limit, and every rule a Gauge would refuse are refused at
   the desk with the firmware's rule names. The answer gives the bundle's size and SHA-256 and every
   issue; the main process holds the accepted bundle for `display_install`. A Gauge never
-  provisioned has no identity to compile for and is refused as `NOT_PROVISIONED`.
+  provisioned has no identity to compile for and is refused as `NOT_PROVISIONED`. A Gauge whose
+  `GetObjectStatus` does not list format 2 runs older firmware: it is refused as
+  `FORMAT_UNSUPPORTED` and told to update, here and again before Begin. Once `GetObjectStatus`
+  reports the styles, fonts and units a Gauge's image has, `gauge_image_of()` reads them and a
+  layout naming one it lacks is refused (`IMAGE_UNSUPPORTED`); until then every value
+  `display.proto` lists is assumed.
 - **Install** (`display_install`) runs `DisplayInstallSession` over its own link to the port,
   holding the port as provisioning does: a port held by provisioning, a live view or a command is
   `DEVICE_BUSY`, and they are refused while an install holds it. Before Begin the transfer's

@@ -552,6 +552,26 @@ describe("installing a layout from Display Studio", () => {
         expect([old_firmware.code, old_firmware.refusal]).toStrictEqual(["LAYOUT_REFUSED", "OBJECT_TRANSFER_UNSUPPORTED"]);
     });
 
+    it("tells a Gauge whose firmware runs format 1 to update, at the desk and at install, and sends it nothing", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1", { supported_formats: [1] });
+        const status = await ok("display_status", { device_id_hex: id });
+        expect(status.supported_formats).toStrictEqual([1]);
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(plan.ok).toBe(false);
+        expect(plan.issues.find((issue) => issue.code === "FORMAT_UNSUPPORTED")?.message).toMatch(/update the Gauge's firmware/u);
+
+        // Compiled while its firmware took format 2, installed after it went back to format 1.
+        gauge.supported_formats = [2];
+        await ok("display_status", { device_id_hex: id });
+        const compiled = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(compiled.ok).toBe(true);
+        gauge.supported_formats = [1];
+        const refused = await failure("display_install", { device_id_hex: id, sha256_hex: compiled.sha256_hex! });
+        expect([refused.code, refused.refusal]).toStrictEqual(["LAYOUT_REFUSED", "FORMAT_UNSUPPORTED"]);
+        expect(refused.message).toMatch(/takes layout format 1, and this layout is format 2: update the Gauge's firmware/u);
+        expect(begins_of(gauge)).toBe(0);
+    });
+
     it("identifies a Gauge by its discovery handle, an unprovisioned one included", async () => {
         const path = "/dev/factory-gauge";
         const gauge = new SimulatedGauge({ factory_mac: Uint8Array.of(0x02, 0, 0, 0xab, 0xcd, 0xef) });
