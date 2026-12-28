@@ -175,7 +175,7 @@ public:
     DisplayBundleActivator(DisplayBundleStore& store, const DisplayTarget& target);
 
     // A refusal's reason begins with docs/14's rule name, such as
-    // "STYLE_KIND_MISMATCH view 1 widget 2 style 0". Staged bytes equal to the active object
+    // "THRESHOLD_INVALID view 1 widget 3 channel 1". Staged bytes equal to the active object
     // answer OK and already_active, and write nothing.
     usb_protocol::ObjectActivationResult activate(
         const usb_protocol::ObjectStagingStore& staging, std::size_t length,

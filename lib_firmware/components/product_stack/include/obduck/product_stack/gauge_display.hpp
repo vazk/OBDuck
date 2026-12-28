@@ -23,7 +23,7 @@
 // and nothing is chosen, and the application shows its waiting screen. A provisioned Gauge with no acceptable bundle is told to show its built-in
 // layout with a notice (Q8).
 //
-// MEMORY. Nothing here allocates. The workspace (about 34 KB), the parsed dictionary and the
+// MEMORY. Nothing here allocates. The workspace (about 115 KB), the parsed dictionary and the
 // chosen layout are the caller's, from PSRAM on a Gauge; so is this object.
 
 #include "obduck/display_bundle/display_store.hpp"
@@ -48,7 +48,7 @@ namespace product_stack {
 constexpr std::size_t DISPLAY_DIGEST_BYTES = usb_protocol::MAX_DISPLAY_BUNDLE_BYTES;
 
 // What the display partitions must hold: a slot is the bundle plus the slot header, staging one
-// metadata sector plus the bundle.
+// metadata sectors plus the bundle.
 constexpr std::size_t DISPLAY_SLOT_MIN_BYTES =
     display_bundle::DISPLAY_SLOT_PAYLOAD_OFFSET + usb_protocol::MAX_DISPLAY_BUNDLE_BYTES;
 constexpr std::size_t DISPLAY_STAGING_MIN_BYTES =

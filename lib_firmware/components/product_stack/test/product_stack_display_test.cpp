@@ -267,6 +267,16 @@ public:
         return device_id_;
     }
 
+    // Writes `bytes` to display slot `slot`, bypassing every check: how a test puts a bundle
+    // in flash that this build would refuse. Stored as format 1, whatever the bytes say.
+    void plant(uint8_t slot, const std::vector<uint8_t>& bytes, uint32_t sequence) {
+        obduck::display_bundle::DisplaySlotStore raw(slots_, workspace_->slot_work,
+                                                     sizeof(workspace_->slot_work));
+        expect(raw.write(slot, bytes.data(), bytes.size(), sequence, 1) ==
+                   obduck::provisioning::StoreError::OK,
+               "a planted slot");
+    }
+
 private:
     static std::vector<uint8_t> transaction_id(uint8_t id_byte) {
         return std::vector<uint8_t>(16, id_byte);
@@ -311,8 +321,8 @@ uint32_t code(DetailCode detail) {
     return static_cast<uint32_t>(detail);
 }
 
-// The largest bundle the family admits: class 14's maximal, padded with an unknown field (which
-// format 1 ignores, docs/14 § Display bundle format 1) to exactly MAX_DISPLAY_BUNDLE_BYTES.
+// The largest bundle the family admits: class 17's maximal, padded with an unknown field (which
+// format 2 ignores, docs/14 § Display bundle format 2) to exactly MAX_DISPLAY_BUNDLE_BYTES.
 std::vector<uint8_t> largest_bundle() {
     std::vector<uint8_t> bytes = encode_case("encode", "maximal");
     const std::size_t pad = usb::MAX_DISPLAY_BUNDLE_BYTES - bytes.size() - 4;   // tag 2, length 2
@@ -362,7 +372,7 @@ OBDUCK_TEST(a_faulted_gauge_considers_no_layout_even_with_one_stored) {
     OBDUCK_CHECK_EQ(status.boot_outcome, usb::OBJECT_BOOT_OUTCOME_NONE);
     OBDUCK_CHECK(!status.built_in_layout);
     OBDUCK_CHECK(!status.active.present);
-    const Answer begun = gauge.begin(encode_case("encode", "all_black_style"), 0x22);
+    const Answer begun = gauge.begin(encode_case("encode", "kind_bar"), 0x22);
     OBDUCK_CHECK_EQ(begun.detail, code(DetailCode::NOT_PROVISIONED));
 }
 
@@ -378,10 +388,29 @@ OBDUCK_TEST(a_provisioned_gauge_with_nothing_stored_shows_its_built_in_layout) {
     OBDUCK_CHECK_EQ(status.display_profile, CO5300);
 }
 
+OBDUCK_TEST(a_gauge_holding_a_format_1_bundle_shows_its_built_in_layout) {
+    // D-100: a Gauge decodes one format. A Gauge reflashed with this build over a format 1
+    // layout refuses it at boot and is told to show its built-in layout, with the notice
+    // (D-094's fallback), until a format 2 bundle is installed.
+    Gauge gauge;
+    gauge.reboot(Provisioning::PROVISIONED, CO5300);
+    gauge.plant(0, encode_case("refused", "format_1_bundle"), 1);
+
+    gauge.reboot(Provisioning::PROVISIONED, CO5300);
+    OBDUCK_CHECK(gauge.display().configured());
+    OBDUCK_CHECK(gauge.display().installed_layout() == nullptr);
+    OBDUCK_CHECK(gauge.display().built_in_layout());
+    const usb::GetObjectStatusResponse status = gauge.object_status();
+    OBDUCK_CHECK_EQ(status.boot_outcome, usb::OBJECT_BOOT_OUTCOME_REFUSED);
+    OBDUCK_CHECK(status.boot_detail.equals("FORMAT_UNSUPPORTED"));
+    OBDUCK_CHECK(status.built_in_layout);
+    OBDUCK_CHECK(!status.active.present);
+}
+
 OBDUCK_TEST(a_commit_changes_nothing_on_screen_until_the_restart_chooses_it) {
     Gauge gauge;
     gauge.reboot(Provisioning::PROVISIONED, CO5300);
-    const Answer committed = gauge.install(encode_case("encode", "follow_group_and_last_default_view"),
+    const Answer committed = gauge.install(encode_case("encode", "kind_columns"),
                                            0x11);
     OBDUCK_CHECK_EQ(committed.status, code(StatusCode::OK));
     OBDUCK_CHECK(committed.restart);
@@ -397,7 +426,7 @@ OBDUCK_TEST(a_commit_changes_nothing_on_screen_until_the_restart_chooses_it) {
         const JsonValue* model = nullptr;
         const JsonValue& cases = ds::fixture().root.at("encode");
         for (std::size_t index = 0; index < cases.size(); index = index + 1) {
-            if (cases.at(index).at("name").as_string() == "follow_group_and_last_default_view") {
+            if (cases.at(index).at("name").as_string() == "kind_columns") {
                 model = &cases.at(index).at("model");
             }
         }

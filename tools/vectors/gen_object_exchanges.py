@@ -26,7 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import display_fixture as fx  # noqa: E402
+import display_v2_fixture as fx  # noqa: E402
 from vector_common import (  # noqa: E402
     EXIT_FAILED, GeneratorError, VECTORS_DIR, protoc_encode, text_bytes, text_string,
     write_or_check)
@@ -60,7 +60,15 @@ DISPLAY_BUNDLE = 3
 FIRMWARE_IMAGE = 5
 NONE_OUTCOME, ACTIVE, FELL_BACK, REFUSED = 1, 2, 3, 4
 CO5300 = fx.PROFILES["DISPLAY_PROFILE_WAVESHARE_143_CO5300"]
-MAX_ENCODED_BYTES = 9414
+# A Gauge decodes display bundle format 2 only (D-100), up to obduck_display_DisplayBundleV2_size.
+FORMAT = 2
+MAX_ENCODED_BYTES = 31302
+
+# docs/17 GetObjectStatus: the GaugeStyle, ValueFont and DisplayUnit values the image draws. The
+# fixture Gauge's image has every value display.proto lists (display_v2_fixture.IMAGE).
+GAUGE_STYLES = list(range(1, len(fx.GAUGE_STYLES)))
+VALUE_FONTS = list(range(1, len(fx.VALUE_FONTS)))
+DISPLAY_UNITS = list(range(len(fx.DISPLAY_UNITS)))
 
 GAUGE = fx.DEVICES["gauge_143_co5300"]
 FIXTURE = {
@@ -75,8 +83,11 @@ FIXTURE = {
         "panel_name": GAUGE["panel"],
         "dictionary_sha256_hex": fx.FIXTURE_SHA256,
         "max_chunk_bytes": 1024,
-        "supported_formats": [1],
+        "supported_formats": [FORMAT],
         "max_encoded_bytes": MAX_ENCODED_BYTES,
+        "gauge_styles": GAUGE_STYLES,
+        "value_fonts": VALUE_FONTS,
+        "display_units": DISPLAY_UNITS,
         "display_slots": "two, both empty at the start",
         "object_staging": "empty at the start",
     },
@@ -92,47 +103,51 @@ FIXTURE = {
 # --- Bundles ---------------------------------------------------------------------------------
 
 def large_bundle():
-    """Five views of eight widgets on known signals: 2,567 bytes, three chunks of 1024."""
-    kinds = (("WIDGET_KIND_DIAL", 0, "engine_rpm", "rpm"),
-             ("WIDGET_KIND_NUMBER", 1, "coolant_c", "degC"),
-             ("WIDGET_KIND_BAR", 2, "engine_rpm", "rpm"),
-             ("WIDGET_KIND_LAMP", 3, "mil_on", ""))
+    """Five views of eight single-channel widgets on known signals: three chunks of 1024."""
+    kinds = (("WIDGET_KIND_DIAL", 0, fx.rpm_channel),
+             ("WIDGET_KIND_NUMBER", 1, fx.coolant_channel),
+             ("WIDGET_KIND_BAR", 2, fx.boost_channel),
+             ("WIDGET_KIND_LAMP", 3, None))
     bundle = fx.envelope("gauge_143_co5300")
-    bundle["styles"] = [fx.style(kind) for kind, _, _, _ in kinds]
+    bundle["styles"] = [fx.style(), fx.style("GAUGE_STYLE_NEEDLE_DIAL", "VALUE_FONT_OSWALD_500"),
+                        fx.style("GAUGE_STYLE_FLAT_BLOCK", "VALUE_FONT_TEKO_600"),
+                        fx.style("GAUGE_STYLE_LED_SEGMENTS", "VALUE_FONT_ORBITRON_600")]
     for view_index in range(5):
         widgets = []
         for widget_index in range(8):
-            kind, style_index, name, unit = kinds[widget_index % 4]
+            kind, style_index, make = kinds[widget_index % 4]
+            label = "W{0}{1}".format(view_index, widget_index)
+            channel = fx.lamp_channel(label=label) if make is None else make(label=label)
             widgets.append(fx.widget(
-                kind, style_index, "W{0}{1} LABEL".format(view_index, widget_index), name, unit,
-                0.0, 1.0 if kind == "WIDGET_KIND_LAMP" else 8000.0, widget_index % 3, 0.5,
-                10 + 50 * (widget_index % 4), 60 + 160 * (widget_index // 4), 48, 140))
-        bundle["views"].append({"name": "Page {0}".format(view_index), "widgets": widgets})
+                kind, style_index, 10 + 50 * (widget_index % 4), 60 + 160 * (widget_index // 4),
+                48, 140, [channel]))
+        bundle["views"].append(fx.view("Page {0}".format(view_index), widgets))
     return bundle
 
 
 def bundle_entry(model, description):
     text = fx.to_protoc_text(model)
-    data = protoc_encode("obduck.display.DisplayBundle", "display.proto", text)
+    data = protoc_encode("obduck.display.DisplayBundleV2", "display.proto", text)
     return {"description": description, "protoc_text": text, "hex": data.hex(),
             "encoded_size": len(data), "sha256_hex": hashlib.sha256(data).hexdigest()}
 
 
 def make_bundles():
     bad = fx.rich_bundle()
-    bad["views"][1]["widgets"][1]["style_index"] = 1
+    # Outside the water channel's scale of -40 to 160: refused at install and at boot alike.
+    bad["views"][1]["channels"][2]["warn_hi"] = fx.f32(200.0)
     other_dictionary = fx.rich_bundle()
     other_dictionary["dictionary_sha256_hex"] = fx.OTHER_SHA256
     other_panel = fx.rich_bundle()
     other_panel["display_profile"] = "DISPLAY_PROFILE_WAVESHARE_143_SH8601"
     foreign = fx.minimal_bundle()
     foreign["target_device_id_hex"] = fx.STRANGER_DEVICE_ID_HEX
+    large = large_bundle()
     return {
-        "X": bundle_entry(fx.minimal_bundle(), "display_bundle_v1.json's minimal: one chunk."),
-        "Y": bundle_entry(large_bundle(), "Five views of eight widgets: three 1024-byte chunks, "
-                                         "or five of 512 and one of 7."),
-        "BAD": bundle_entry(bad, "A lamp referencing the number style: STYLE_KIND_MISMATCH "
-                                 "view 1 widget 1."),
+        "X": bundle_entry(fx.minimal_bundle(), "display_bundle_v2.json's minimal: one chunk."),
+        "Y": bundle_entry(large, "Five views of eight widgets: three 1024-byte chunks."),
+        "BAD": bundle_entry(bad, "A threshold outside its channel's scale: THRESHOLD_INVALID "
+                                 "view 1 widget 1 channel 1."),
         "OTHER_DICTIONARY": bundle_entry(other_dictionary,
                                          "Compiled against another dictionary."),
         "OTHER_PANEL": bundle_entry(other_panel, "Compiled for the SH8601 panel."),
@@ -142,6 +157,9 @@ def make_bundles():
 
 
 BUNDLES = make_bundles()
+# The scenarios send Y as three chunks of 1024 and stage two of them before a reboot.
+if not 2048 < BUNDLES["Y"]["encoded_size"] <= 3072:
+    raise GeneratorError("Y is {0} bytes, not three chunks".format(BUNDLES["Y"]["encoded_size"]))
 
 TRANSACTIONS = {name: bytes(range(base, base + 16)).hex()
                 for name, base in (("T1", 0x10), ("T2", 0x20), ("T3", 0x30), ("T4", 0x40),
@@ -161,7 +179,7 @@ def data(name):
 
 
 def stored(name):
-    return {"sha256_hex": sha(name), "encoded_size": size(name), "format_version": 1}
+    return {"sha256_hex": sha(name), "encoded_size": size(name), "format_version": FORMAT}
 
 
 def manifest(name, **overrides):
@@ -170,7 +188,7 @@ def manifest(name, **overrides):
         "object_type": DISPLAY_BUNDLE,
         "target_device_id_hex": GAUGE["device_id_hex"],
         "target_hw": GAUGE["hardware"],
-        "format_version": 1,
+        "format_version": FORMAT,
         "encoded_size": size(name),
         "decoded_size_limit": size(name),
         "sha256_hex": sha(name),
@@ -353,14 +371,16 @@ class Scenario:
             built_in = active is None
         response = {
             "object_type": DISPLAY_BUNDLE,
-            "supported_formats": [1],
+            "supported_formats": [FORMAT],
             "max_encoded_bytes": MAX_ENCODED_BYTES,
             "active": None if active is None else stored(active),
             "previous": None if previous is None else stored(previous),
             "boot_outcome": outcome,
             "boot_detail": detail_text,
             "display": {"display_profile": profile, "dictionary_current": current,
-                        "built_in_layout": built_in},
+                        "built_in_layout": built_in,
+                        "supported": {"gauge_styles": GAUGE_STYLES, "value_fonts": VALUE_FONTS,
+                                      "display_units": DISPLAY_UNITS}},
             "pending_transaction_id_hex": "" if pending is None else TRANSACTIONS[pending],
         }
         self.request(step_name, "GetObjectStatus", {"object_type": DISPLAY_BUNDLE},
@@ -478,11 +498,11 @@ def begin_refusals():
             target_device_id_hex=GAUGE["device_id_hex"][:30])
     s.begin("firmware_image", "T1", "X", "UNSUPPORTED", "OBJECT_TYPE_UNSUPPORTED",
             object_type=FIRMWARE_IMAGE)
-    s.begin("format_2", "T1", "X", "UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT", format_version=2)
+    s.begin("format_1", "T1", "X", "UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT", format_version=1)
     s.begin("another_device", "T1", "X", "INVALID_ARGUMENT", "WRONG_TARGET",
             target_device_id_hex=fx.STRANGER_DEVICE_ID_HEX)
     s.begin("another_hardware", "T1", "X", "INVALID_ARGUMENT", "WRONG_TARGET",
-            target_hw=fx.HARDWARE_164)
+            target_hw=fx.HARDWARE_OTHER)
     s.begin("size_0", "T1", "X", "INVALID_ARGUMENT", "MALFORMED_PAYLOAD", encoded_size=0,
             decoded_size_limit=0)
     s.begin("size_over_maximum", "T1", "X", "OUT_OF_SPACE", "BUNDLE_TOO_LARGE",
@@ -616,7 +636,7 @@ def content_refusals():
     s.install("install_x", "T1", "X", None)
     for tid, bundle, status, detail, human in (
             ("T2", "BAD", "INVALID_ARGUMENT", "BUNDLE_CONTENT_INVALID",
-             "STYLE_KIND_MISMATCH view 1 widget 1"),
+             "THRESHOLD_INVALID view 1 widget 1 channel 1"),
             ("T3", "OTHER_DICTIONARY", "WRONG_STATE", "DICTIONARY_MISMATCH", None),
             ("T4", "OTHER_PANEL", "INVALID_ARGUMENT", "WRONG_TARGET",
              "DISPLAY_PROFILE_MISMATCH")):
@@ -697,7 +717,7 @@ def boot_fallback():
     s.op("reboot", state={"active_sha256_hex": sha("X"), "previous_sha256_hex": ""})
     s.hello()
     s.object_status("status_fell_back", active="X", outcome=FELL_BACK,
-                    detail_text="STYLE_KIND_MISMATCH")
+                    detail_text="THRESHOLD_INVALID")
     s.install("install_y_again", "T3", "Y", "X")
     s.object_status("status_after", active="Y", previous="X")
     return s.done()
@@ -712,7 +732,7 @@ def boot_refused():
          note="As in boot_fallback. The other slot was never written.")
     s.op("reboot", state={"active_sha256_hex": "", "previous_sha256_hex": ""})
     s.hello()
-    s.object_status("status", outcome=REFUSED, detail_text="STYLE_KIND_MISMATCH")
+    s.object_status("status", outcome=REFUSED, detail_text="THRESHOLD_INVALID")
     return s.done()
 
 
@@ -783,15 +803,18 @@ def build():
         "spec": "OBDuck MVP Console USB typed object transfer exchanges v1",
         "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object "
                   "transfer and layout install; docs/14-wire-format.md section Display bundle "
-                  "format 1 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088, "
-                  "D-090.",
+                  "format 2 - candidate; schema/usb.proto and display.proto; D-085, D-087, "
+                  "D-088, D-090, D-100.",
         "generated_by": "tools/vectors/gen_object_exchanges.py. Do not edit by hand: change the "
                         "generator and run it. make schema-test fails while this file is stale.",
         "note": "Every expectation is written from the documents. payload_hex and every "
                 "response hex are protoc --encode of the protoc_text beside them, except where "
                 "payload_note says otherwise. Enum values are numbers: object_type 3 is "
-                "OBJECT_TYPE_DISPLAY_BUNDLE, display_profile 2 is the CO5300 panel, and "
-                "boot_outcome 1 to 4 are NONE, ACTIVE, FELL_BACK and REFUSED.",
+                "OBJECT_TYPE_DISPLAY_BUNDLE, display_profile 2 is the CO5300 panel, "
+                "boot_outcome 1 to 4 are NONE, ACTIVE, FELL_BACK and REFUSED, and "
+                "gauge_styles, value_fonts and display_units are display.proto's GaugeStyle, "
+                "ValueFont and DisplayUnit numbers. Every bundle is display bundle format 2 "
+                "(D-100).",
         "how_to_run": {
             "scenarios": "Each scenario starts from a fresh Gauge built from fixture.device, "
                          "with the scenario's `device` overrides: kind, provisioning_state, "

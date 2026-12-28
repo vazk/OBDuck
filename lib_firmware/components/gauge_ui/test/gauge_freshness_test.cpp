@@ -23,6 +23,7 @@ using obduck::gauge_ui::AGE_MS_STALE_UNKNOWN;
 using obduck::gauge_ui::IngestStatus;
 using obduck::gauge_ui::ingest_status_name;
 using obduck::gauge_ui::LayoutInterpreter;
+using obduck::gauge_ui::add_widget;
 using obduck::gauge_ui::make_widget;
 using obduck::gauge_ui::MAX_SLOTS_PER_TOPIC;
 using obduck::gauge_ui::RenderPlan;
@@ -54,9 +55,9 @@ uint8_t group_index_of(const SignalDictionary& dictionary, const char* signal_na
 // The three-widget dash used by the hard case: one widget per acquisition group.
 View three_group_view() {
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));    // passive_engine
-    view.add(make_widget("vehicle_speed", WidgetKind::NUMBER, 0.0f, 300.0f));  // passive_vehicle
-    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));    // polled_obd
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));    // passive_engine
+    add_widget(view, make_widget("vehicle_speed", "kph", WidgetKind::NUMBER, 0.0f, 300.0f));  // passive_vehicle
+    add_widget(view, make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 150.0f));    // polled_obd
     return view;
 }
 
@@ -400,8 +401,8 @@ OBDUCK_TEST(a_member_the_hub_stops_sending_is_cleared_while_its_sibling_keeps_up
                     static_cast<unsigned>(group_index_of(dictionary, "intake_air_c")));
 
     View view;
-    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));
-    view.add(make_widget("intake_air_c", WidgetKind::NUMBER, -40.0f, 150.0f));
+    add_widget(view, make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 150.0f));
+    add_widget(view, make_widget("intake_air_c", "degC", WidgetKind::NUMBER, -40.0f, 150.0f));
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
     interpreter.set_dictionary(&dictionary);
@@ -566,10 +567,10 @@ OBDUCK_TEST(a_member_with_a_longer_age_blanks_with_its_group_at_the_strictest_me
     source.attach(dictionary);
 
     View view;
-    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));
-    view.add(make_widget("map_kpa", WidgetKind::NUMBER, 0.0f, 260.0f));
-    view.add(make_widget("mil_on", WidgetKind::LAMP, 0.0f, 1.0f));
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 150.0f));
+    add_widget(view, make_widget("map_kpa", "kPa", WidgetKind::NUMBER, 0.0f, 260.0f));
+    add_widget(view, make_widget("mil_on", "bool", WidgetKind::LAMP, 0.0f, 1.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
     interpreter.set_dictionary(&dictionary);

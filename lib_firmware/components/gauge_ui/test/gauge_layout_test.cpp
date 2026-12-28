@@ -18,6 +18,7 @@
 #include <string>
 
 using obduck::gauge_ui::LayoutInterpreter;
+using obduck::gauge_ui::add_widget;
 using obduck::gauge_ui::make_widget;
 using obduck::gauge_ui::RenderPlan;
 using obduck::gauge_ui::ScreenState;
@@ -25,6 +26,8 @@ using obduck::gauge_ui::screen_state_name;
 using obduck::gauge_ui::SignalDictionary;
 using obduck::gauge_ui::SignalSnapshot;
 using obduck::gauge_ui::View;
+using obduck::gauge_ui::DisplayUnit;
+using obduck::gauge_ui::OneChannelWidget;
 using obduck::gauge_ui::Widget;
 using obduck::gauge_ui::WidgetKind;
 using obduck::gauge_ui::WidgetState;
@@ -54,13 +57,11 @@ void publish(SignalSnapshot& snapshot, const SignalDictionary& dictionary, uint8
     OBDUCK_CHECK(status == obduck::gauge_ui::IngestStatus::OK);
 }
 
-View one_widget_view(const char* signal_name, const char* expect_unit) {
+// One dial converting from `source_unit`, the dictionary unit its gain and offset were written
+// for, with gain 1 and offset 0.
+View one_widget_view(const char* signal_name, const char* source_unit) {
     View view;
-    Widget widget = make_widget(signal_name, WidgetKind::DIAL, 0.0f, 1000.0f);
-    if (expect_unit != nullptr) {
-        std::memcpy(widget.expect_unit, expect_unit, std::strlen(expect_unit) + 1);
-    }
-    view.add(widget);
+    add_widget(view, make_widget(signal_name, source_unit, WidgetKind::DIAL, 0.0f, 1000.0f));
     return view;
 }
 
@@ -83,8 +84,11 @@ OBDUCK_TEST(a_layout_renders_a_signal_that_did_not_exist_when_the_firmware_was_b
 
     // 2. A layout that names it. There is no slot index anywhere in a Widget to fill in.
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("oil_pressure_kpa", WidgetKind::NUMBER, 0.0f, 1000.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    OneChannelWidget oil =
+        make_widget("oil_pressure_kpa", "kPa", WidgetKind::NUMBER, 0.0f, 1000.0f);
+    oil.channel.unit = DisplayUnit::KPA;
+    add_widget(view, oil);
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -127,8 +131,9 @@ OBDUCK_TEST(a_layout_renders_a_signal_that_did_not_exist_when_the_firmware_was_b
     interpreter.evaluate(extended_snapshot, 1000, plan);
     OBDUCK_CHECK_EQ(std::string(widget_state_name(plan.widgets[1].state)), std::string("VALUE"));
     OBDUCK_CHECK_EQ(plan.widgets[1].value, 412.5f);
-    // The unit came from the dictionary, which is the only place it can have come from:
-    // nothing in this binary was compiled knowing that oil_pressure_kpa is in kPa.
+    // The unit text is the display unit's, and it is shown because the dictionary said the
+    // signal is in kPa, the source_unit its conversion was written for: nothing in this binary
+    // was compiled knowing that oil_pressure_kpa is in kPa.
     OBDUCK_CHECK_EQ(std::string(plan.widgets[1].unit), std::string("kPa"));
     OBDUCK_CHECK_EQ(std::string(screen_state_name(plan.screen)), std::string("OK"));
 }
@@ -170,8 +175,8 @@ OBDUCK_TEST(the_same_layout_follows_a_signal_that_moved_to_a_different_slot) {
 OBDUCK_TEST(an_unknown_dictionary_renders_nothing_at_all) {
     // Invariant 1. Not a last value, not a zero, not a unit - nothing.
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("coolant_c", WidgetKind::NUMBER, 0.0f, 150.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("coolant_c", "degC", WidgetKind::NUMBER, 0.0f, 150.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -201,7 +206,7 @@ OBDUCK_TEST(a_parsed_but_unbound_dictionary_renders_nothing) {
     OBDUCK_CHECK(!dictionary.is_renderable());
 
     LayoutInterpreter interpreter;
-    interpreter.set_view(one_widget_view("engine_rpm", nullptr));
+    interpreter.set_view(one_widget_view("engine_rpm", "rpm"));
     interpreter.set_dictionary(&dictionary);
 
     SignalSnapshot snapshot;
@@ -217,7 +222,7 @@ OBDUCK_TEST(values_already_on_screen_are_dropped_when_the_dictionary_becomes_unk
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     LayoutInterpreter interpreter;
-    interpreter.set_view(one_widget_view("engine_rpm", nullptr));
+    interpreter.set_view(one_widget_view("engine_rpm", "rpm"));
     interpreter.set_dictionary(&dictionary);
 
     SignalSnapshot snapshot;
@@ -262,7 +267,7 @@ OBDUCK_TEST(waiting_for_vehicle_and_incompatible_are_distinct_blocking_states) {
 
 OBDUCK_TEST(a_widget_drawn_for_one_unit_refuses_a_signal_in_another) {
     // "A gauge showing the wrong units is worse than a blank one." The dictionary carries
-    // map_kpa in kPa; a widget built for psi must not simply print the number.
+    // map_kpa in kPa; a channel whose conversion was written for psi must not convert it.
     SignalDictionary dictionary;
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
@@ -293,8 +298,8 @@ OBDUCK_TEST(a_widget_naming_a_retired_signal_is_unavailable_not_a_value) {
 
     LayoutInterpreter interpreter;
     View view;
-    view.add(make_widget("intake_air_c", WidgetKind::NUMBER, -40.0f, 120.0f));
-    view.add(make_widget("coolant_c", WidgetKind::NUMBER, -40.0f, 150.0f));
+    add_widget(view, make_widget("intake_air_c", "degC", WidgetKind::NUMBER, -40.0f, 120.0f));
+    add_widget(view, make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 150.0f));
     interpreter.set_view(view);
     interpreter.set_dictionary(&dictionary);
 
@@ -313,9 +318,9 @@ OBDUCK_TEST(one_unresolved_widget_does_not_stop_the_rest_of_the_view) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("a_signal_this_dictionary_never_had", WidgetKind::NUMBER, 0.0f, 1.0f));
-    view.add(make_widget("throttle_pct", WidgetKind::BAR, 0.0f, 100.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("a_signal_this_dictionary_never_had", "kPa", WidgetKind::NUMBER, 0.0f, 1.0f));
+    add_widget(view, make_widget("throttle_pct", "pct", WidgetKind::BAR, 0.0f, 100.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -344,7 +349,7 @@ OBDUCK_TEST(a_signal_that_resolved_but_never_arrived_is_no_data_not_zero) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     LayoutInterpreter interpreter;
-    interpreter.set_view(one_widget_view("coolant_c", nullptr));
+    interpreter.set_view(one_widget_view("coolant_c", "degC"));
     interpreter.set_dictionary(&dictionary);
 
     SignalSnapshot snapshot;
@@ -363,7 +368,7 @@ OBDUCK_TEST(a_nan_value_for_a_present_slot_is_no_data) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     LayoutInterpreter interpreter;
-    interpreter.set_view(one_widget_view("engine_rpm", nullptr));
+    interpreter.set_view(one_widget_view("engine_rpm", "rpm"));
     interpreter.set_dictionary(&dictionary);
 
     SignalSnapshot snapshot;
@@ -379,8 +384,8 @@ OBDUCK_TEST(the_first_plan_is_entirely_dirty_and_an_unchanged_one_is_not) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("throttle_pct", WidgetKind::BAR, 0.0f, 100.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("throttle_pct", "pct", WidgetKind::BAR, 0.0f, 100.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -410,8 +415,8 @@ OBDUCK_TEST(only_the_widget_that_moved_is_dirty) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("throttle_pct", WidgetKind::BAR, 0.0f, 100.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("throttle_pct", "pct", WidgetKind::BAR, 0.0f, 100.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -442,9 +447,9 @@ OBDUCK_TEST(a_change_smaller_than_the_declared_dirty_epsilon_does_not_repaint) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    Widget widget = make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f);
-    widget.dirty_epsilon = 25.0f;
-    view.add(widget);
+    OneChannelWidget widget = make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f);
+    widget.channel.dirty_epsilon = 25.0f;
+    add_widget(view, widget);
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -471,9 +476,9 @@ OBDUCK_TEST(sub_epsilon_steps_accumulate_against_the_last_painted_value) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    Widget widget = make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f);
-    widget.dirty_epsilon = 25.0f;
-    view.add(widget);
+    OneChannelWidget widget = make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f);
+    widget.channel.dirty_epsilon = 25.0f;
+    add_widget(view, widget);
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -495,7 +500,7 @@ OBDUCK_TEST(sub_epsilon_steps_accumulate_against_the_last_painted_value) {
             repaint_count++;
             last_painted_value = plan.widgets[0].value;
         }
-        OBDUCK_CHECK(std::fabs(value - last_painted_value) < widget.dirty_epsilon);
+        OBDUCK_CHECK(std::fabs(value - last_painted_value) < widget.channel.dirty_epsilon);
     }
 
     OBDUCK_CHECK_EQ(repaint_count, static_cast<std::size_t>(3));
@@ -506,8 +511,8 @@ OBDUCK_TEST(a_burn_in_shift_makes_the_whole_view_dirty) {
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
     View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
-    view.add(make_widget("throttle_pct", WidgetKind::BAR, 0.0f, 100.0f));
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    add_widget(view, make_widget("throttle_pct", "pct", WidgetKind::BAR, 0.0f, 100.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(view);
@@ -537,11 +542,210 @@ OBDUCK_TEST(a_burn_in_shift_makes_the_whole_view_dirty) {
 OBDUCK_TEST(a_view_refuses_more_widgets_than_this_build_can_hold) {
     View view;
     for (std::size_t index = 0; index < obduck::gauge_ui::MAX_WIDGETS_PER_VIEW; index++) {
-        OBDUCK_CHECK(view.add(make_widget("engine_rpm", WidgetKind::NUMBER, 0.0f, 1.0f)));
+        OBDUCK_CHECK(add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::NUMBER, 0.0f, 1.0f)));
     }
     // Refused rather than silently clipped: a bundle that half installed is worse than one
     // that was rejected (invariant 14).
-    OBDUCK_CHECK(!view.add(make_widget("engine_rpm", WidgetKind::NUMBER, 0.0f, 1.0f)));
+    OBDUCK_CHECK(!add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::NUMBER, 0.0f, 1.0f)));
     OBDUCK_CHECK_EQ(static_cast<std::size_t>(view.widget_count),
                     obduck::gauge_ui::MAX_WIDGETS_PER_VIEW);
+}
+
+// --- format 2's channel conversion (D-100) -------------------------------------------------
+//
+// A channel shows gain x value + offset, in its display unit, and only for a signal the
+// dictionary carries in the channel's source_unit.
+
+OBDUCK_TEST(a_channel_shows_gain_times_value_plus_offset_in_its_display_unit) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    // coolant_c is in degC; this channel shows degF.
+    View view;
+    OneChannelWidget coolant =
+        make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 300.0f);
+    coolant.channel.unit = DisplayUnit::DEGF;
+    coolant.channel.gain = 1.8f;
+    coolant.channel.offset = 32.0f;
+    add_widget(view, coolant);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    publish(snapshot, dictionary, dictionary.slot_for_name("coolant_c"), 100.0f, 10);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 10, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::VALUE);
+    OBDUCK_CHECK_EQ(plan.widgets[0].value, 1.8f * 100.0f + 32.0f);
+    OBDUCK_CHECK_EQ(std::string(plan.widgets[0].unit), std::string("\xC2\xB0" "F"));
+}
+
+OBDUCK_TEST(boost_in_bar_is_the_presets_gain_and_offset_on_map_kpa) {
+    // D-100's preset: boost in bar is 0.01 x map_kpa - 1.013, a fixed atmosphere.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    View view;
+    OneChannelWidget boost = make_widget("map_kpa", "kPa", WidgetKind::DIAL, -1.0f, 2.0f);
+    boost.channel.unit = DisplayUnit::BAR;
+    boost.channel.gain = 0.01f;
+    boost.channel.offset = -1.013f;
+    add_widget(view, boost);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    publish(snapshot, dictionary, dictionary.slot_for_name("map_kpa"), 201.3f, 10);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 10, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::VALUE);
+    OBDUCK_CHECK_EQ(plan.widgets[0].value, 0.01f * 201.3f + -1.013f);
+    OBDUCK_CHECK(std::fabs(plan.widgets[0].value - 1.0f) < 0.001f);
+    OBDUCK_CHECK_EQ(std::string(plan.widgets[0].unit), std::string("bar"));
+}
+
+OBDUCK_TEST(dirty_epsilon_is_in_the_display_unit) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    // 1 degF of change is worth a repaint: 0.5 degC is 0.9 degF, 0.6 degC is 1.08.
+    View view;
+    OneChannelWidget coolant =
+        make_widget("coolant_c", "degC", WidgetKind::NUMBER, -40.0f, 300.0f);
+    coolant.channel.unit = DisplayUnit::DEGF;
+    coolant.channel.gain = 1.8f;
+    coolant.channel.offset = 32.0f;
+    coolant.channel.dirty_epsilon = 1.0f;
+    add_widget(view, coolant);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    const uint8_t slot = dictionary.slot_for_name("coolant_c");
+    SignalSnapshot snapshot;
+    RenderPlan plan;
+    publish(snapshot, dictionary, slot, 90.0f, 0);
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.widgets[0].dirty);
+
+    publish(snapshot, dictionary, slot, 90.5f, 20);
+    interpreter.evaluate(snapshot, 20, plan);
+    OBDUCK_CHECK(!plan.widgets[0].dirty);
+
+    publish(snapshot, dictionary, slot, 90.6f, 40);
+    interpreter.evaluate(snapshot, 40, plan);
+    OBDUCK_CHECK(plan.widgets[0].dirty);
+}
+
+OBDUCK_TEST(a_dictionary_that_moves_a_signal_to_another_unit_makes_the_channel_unavailable) {
+    // The layout was compiled when map_kpa was in kPa. A later dictionary carries it in psi:
+    // the channel's gain was written for kPa, so it is never applied to psi (D-100).
+    const std::string moved = obduck::gauge_ui_test::with_replacement(
+        committed_canonical_text(), "slot.005.unit=kPa", "slot.005.unit=psi");
+    SignalDictionary before;
+    load_and_bind(before, committed_canonical_text(), DICT_ID);
+    SignalDictionary after;
+    load_and_bind(after, moved, DICT_ID);
+
+    View view;
+    OneChannelWidget boost = make_widget("map_kpa", "kPa", WidgetKind::DIAL, -1.0f, 2.0f);
+    boost.channel.unit = DisplayUnit::BAR;
+    boost.channel.gain = 0.01f;
+    boost.channel.offset = -1.013f;
+    add_widget(view, boost);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&before);
+    OBDUCK_CHECK_EQ(interpreter.resolved_widget_count(), static_cast<std::size_t>(1));
+
+    interpreter.set_dictionary(&after);
+    OBDUCK_CHECK_EQ(interpreter.resolved_widget_count(), static_cast<std::size_t>(0));
+    SignalSnapshot snapshot;
+    publish(snapshot, after, after.slot_for_name("map_kpa"), 30.0f, 10);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 10, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::UNAVAILABLE);
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+    OBDUCK_CHECK_EQ(std::string(plan.widgets[0].unit), std::string(""));
+    OBDUCK_CHECK(plan.screen == ScreenState::DEGRADED);
+}
+
+OBDUCK_TEST(a_lamp_converts_nothing) {
+    // A lamp channel's gain and offset are zero by rule; applying them would turn every lamp
+    // off.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    View view;
+    add_widget(view, make_widget("mil_on", "bool", WidgetKind::LAMP, 0.0f, 0.0f));
+    OBDUCK_CHECK(view.channels[0].gain == 0.0f);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    publish(snapshot, dictionary, dictionary.slot_for_name("mil_on"), 1.0f, 10);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 10, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::VALUE);
+    OBDUCK_CHECK_EQ(plan.widgets[0].value, 1.0f);
+}
+
+OBDUCK_TEST(a_conversion_that_overflows_is_no_data_not_infinity) {
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    View view;
+    OneChannelWidget rpm = make_widget("engine_rpm", "rpm", WidgetKind::NUMBER, 0.0f, 9999.0f);
+    rpm.channel.gain = 3.0e38f;
+    add_widget(view, rpm);
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    publish(snapshot, dictionary, dictionary.slot_for_name("engine_rpm"), 3000.0f, 10);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 10, plan);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+}
+
+OBDUCK_TEST(a_widget_of_a_new_kind_reads_its_channel_0_until_gv3) {
+    // dual, columns, gforce, strip and xy draw a placeholder for now. Their channel 0 still
+    // resolves and blanks exactly as any channel does, so nothing stale reaches the plan.
+    SignalDictionary dictionary;
+    load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
+
+    obduck::gauge_ui::Channel channels[2];
+    std::memcpy(channels[0].signal_name, "engine_rpm", sizeof("engine_rpm"));
+    std::memcpy(channels[0].source_unit, "rpm", sizeof("rpm"));
+    channels[0].unit = DisplayUnit::RPM;
+    std::memcpy(channels[1].signal_name, "no_such_signal", sizeof("no_such_signal"));
+    std::memcpy(channels[1].source_unit, "kPa", sizeof("kPa"));
+    channels[1].unit = DisplayUnit::KPA;
+    Widget dual;
+    dual.kind = WidgetKind::DUAL;
+    View view;
+    OBDUCK_CHECK(view.add(dual, channels, 2));
+
+    LayoutInterpreter interpreter;
+    interpreter.set_view(view);
+    interpreter.set_dictionary(&dictionary);
+
+    SignalSnapshot snapshot;
+    snapshot.note_frame(0);
+    RenderPlan plan;
+    interpreter.evaluate(snapshot, 0, plan);
+    OBDUCK_CHECK(plan.widgets[0].kind == WidgetKind::DUAL);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
 }

@@ -826,8 +826,8 @@ OBDUCK_TEST(begin_refuses_each_condition_with_its_code_and_stages_nothing) {
             request.manifest.object_type = OBJECT_TYPE_FIRMWARE_IMAGE;
         });
     expect_begin_refused(
-        {"format 2", StatusCode::UNSUPPORTED, DetailCode::UNSUPPORTED_BUNDLE_FORMAT},
-        [](BeginObjectTransferRequest& request) { request.manifest.format_version = 2; });
+        {"format 1", StatusCode::UNSUPPORTED, DetailCode::UNSUPPORTED_BUNDLE_FORMAT},
+        [](BeginObjectTransferRequest& request) { request.manifest.format_version = 1; });
     expect_begin_refused({"another device", StatusCode::INVALID_ARGUMENT, DetailCode::WRONG_TARGET},
                          [](BeginObjectTransferRequest& request) {
                              uint8_t other[16] = {0xf0};
@@ -889,12 +889,12 @@ OBDUCK_TEST(begin_checks_its_refusals_in_the_documented_order) {
         {"type before format", StatusCode::UNSUPPORTED, DetailCode::OBJECT_TYPE_UNSUPPORTED},
         [](BeginObjectTransferRequest& request) {
             request.manifest.object_type = OBJECT_TYPE_FIRMWARE_IMAGE;
-            request.manifest.format_version = 2;
+            request.manifest.format_version = 1;
         });
     expect_begin_refused(
         {"format before target", StatusCode::UNSUPPORTED, DetailCode::UNSUPPORTED_BUNDLE_FORMAT},
         [](BeginObjectTransferRequest& request) {
-            request.manifest.format_version = 2;
+            request.manifest.format_version = 1;
             request.manifest.target_hw.assign("waveshare-amoled-164");
         });
     FakeStatus panel_down;

@@ -94,7 +94,9 @@ constexpr uint32_t MAIN_STACK_WARN_BYTES = 2048;
 constexpr uint32_t LVGL_POOL_WARN_PERCENT = 75;
 constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
-LayoutInterpreter g_interpreter;
+// In PSRAM, made first thing in app_main: it holds a copy of the active format 2 layout, about
+// 28 KB in all, and internal RAM is spoken for (rollout/HANDOVER.md).
+LayoutInterpreter* g_interpreter = nullptr;
 PixelShift g_pixel_shift;
 
 // What product_stack chose at boot (D-094): the installed layout, or null. It lives in PSRAM for
@@ -123,6 +125,7 @@ bool g_display_ready = false;
 constexpr uint32_t DEMO_ORANGE_RGB = 0xFF8C1Au;
 constexpr uint32_t DEMO_ORANGE_DIM_RGB = 0xD97A1Fu;
 constexpr uint32_t DEMO_NO_DATA_RGB = 0xFF453Au;
+constexpr uint32_t DEMO_TRACK_RGB = 0x41250Au;
 
 constexpr uint8_t DIAL_STYLE = 0;
 constexpr uint8_t NUMBER_STYLE = 1;
@@ -133,103 +136,89 @@ uint32_t now_ms() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
 
-Widget dial(const char* signal_name, const char* unit, float minimum, float maximum,
-            const char* label, int16_t x, int16_t y, uint16_t size, float epsilon) {
-    Widget widget = make_widget(signal_name, WidgetKind::DIAL, minimum, maximum);
-    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
-    std::memcpy(widget.label, label, std::strlen(label) + 1);
-    widget.style_index = DIAL_STYLE;
-    widget.x = x;
-    widget.y = y;
-    widget.width = size;
-    widget.height = size;
-    widget.dirty_epsilon = epsilon;
-    return widget;
+// One channel converting from the dictionary's own unit (gain 1, offset 0) and showing it in
+// `unit`. The built-in layout converts nothing: a conversion is the Console's to write.
+Channel channel(const char* signal_name, const char* source_unit, DisplayUnit unit,
+                const char* label, float minimum, float maximum, uint8_t decimals,
+                float epsilon) {
+    OneChannelWidget entry =
+        make_widget(signal_name, source_unit, WidgetKind::NUMBER, minimum, maximum);
+    Channel& result = entry.channel;
+    std::memcpy(result.label, label, std::strlen(label) + 1);
+    result.unit = unit;
+    result.decimals = decimals;
+    result.dirty_epsilon = epsilon;
+    return result;
 }
 
-Widget number(const char* signal_name, const char* unit, float minimum, float maximum,
-              const char* label, int16_t x, int16_t y, uint16_t width, uint16_t height, uint8_t decimals,
-              float epsilon) {
-    Widget widget = make_widget(signal_name, WidgetKind::NUMBER, minimum, maximum);
-    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
-    std::memcpy(widget.label, label, std::strlen(label) + 1);
-    widget.style_index = NUMBER_STYLE;
+Widget placed(WidgetKind kind, uint8_t style_index, int16_t x, int16_t y, uint16_t width,
+              uint16_t height) {
+    Widget widget;
+    widget.kind = kind;
+    widget.style_index = style_index;
     widget.x = x;
     widget.y = y;
     widget.width = width;
     widget.height = height;
-    widget.decimals = decimals;
-    widget.dirty_epsilon = epsilon;
+    widget.flags = WIDGET_FLAG_SHOW_VALUE | WIDGET_FLAG_SHOW_LABEL;
     return widget;
 }
 
-Widget bar(const char* signal_name, const char* unit, const char* label, int16_t x, int16_t y,
-           uint16_t width, uint16_t height) {
-    Widget widget = make_widget(signal_name, WidgetKind::BAR, 0.0f, 100.0f);
-    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
-    std::memcpy(widget.label, label, std::strlen(label) + 1);
-    widget.style_index = BAR_STYLE;
-    widget.x = x;
-    widget.y = y;
-    widget.width = width;
-    widget.height = height;
-    widget.dirty_epsilon = 0.5f;
-    return widget;
-}
-
-Widget lamp(const char* signal_name, const char* unit, const char* label, int16_t x, int16_t y,
-            uint16_t width, uint16_t height) {
-    Widget widget = make_widget(signal_name, WidgetKind::LAMP, 0.0f, 1.0f);
-    std::memcpy(widget.expect_unit, unit, std::strlen(unit) + 1);
-    std::memcpy(widget.label, label, std::strlen(label) + 1);
-    widget.style_index = LAMP_STYLE;
-    widget.x = x;
-    widget.y = y;
-    widget.width = width;
-    widget.height = height;
-    return widget;
+void add(View& view, const Widget& widget, const Channel& source) {
+    if (!view.add(widget, &source, 1)) {
+        ESP_LOGE(TAG, "the built-in layout does not fit its view");
+    }
 }
 
 // The built-in layout (D-094 Q8): the bring-up view. Four widgets across three acquisition
 // groups, plus one signal this dictionary does not carry. Built into `layout`, which the
-// caller has value-initialised (in PSRAM: a DisplayLayout is 6.8 KB).
+// caller has value-initialised (in PSRAM: a format 2 DisplayLayout is about 25 KB).
 void build_demo_layout(DisplayLayout& layout, DisplayProfileId profile) {
     layout.display_profile = profile;
     layout.follow_group = false;
 
-    for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::NUMBER, WidgetKind::BAR,
-                            WidgetKind::LAMP}) {
+    for (uint8_t index = 0; index <= LAMP_STYLE; index++) {
         GaugeStyle style;
-        style.kind = kind;
+        style.style = StyleId::ROUNDED_RING;
+        style.value_font = ValueFont::NUNITO_800;
         // Orange values and indicators, at the owner's request after the first look at the
         // panel (2026-12-22): navy on light grey did not read at a glance. Labels and units
         // are the same orange, a little dimmer, so they stay secondary as the burn-in list
-        // asks. NO DATA is red, because orange now means a live value.
+        // asks. NO DATA is red, because orange now means a live value. The track is the dim
+        // orange mixed toward black, as the dial drew it before styles carried a track.
+        style.colors.background_rgb = 0x000000u;
         style.colors.foreground_rgb = DEMO_ORANGE_RGB;
         style.colors.accent_rgb = DEMO_ORANGE_RGB;
         style.colors.muted_rgb = DEMO_ORANGE_DIM_RGB;
         style.colors.warning_rgb = DEMO_NO_DATA_RGB;
+        style.colors.track_rgb = DEMO_TRACK_RGB;
+        style.colors.accent2_rgb = DEMO_ORANGE_DIM_RGB;
         layout.add_style(style);
     }
 
     View road;
     std::memcpy(road.name, "Road", sizeof("Road"));
-    road.add(dial("engine_rpm", "rpm", 0.0f, 8000.0f, "ENGINE RPM", 58, 40, 350, 25.0f));
-    road.add(number("coolant_c", "degC", -40.0f, 150.0f, "COOLANT", 40, 300, 160, 60, 0,
-                    0.5f));
-    road.add(number("vehicle_speed", "kph", 0.0f, 300.0f, "SPEED", 266, 300, 160, 60, 0,
-                    0.5f));
+    add(road, placed(WidgetKind::DIAL, DIAL_STYLE, 58, 40, 350, 350),
+        channel("engine_rpm", "rpm", DisplayUnit::RPM, "ENGINE RPM", 0.0f, 8000.0f, 0, 25.0f));
+    add(road, placed(WidgetKind::NUMBER, NUMBER_STYLE, 40, 300, 160, 60),
+        channel("coolant_c", "degC", DisplayUnit::DEGC, "COOLANT", -40.0f, 150.0f, 0, 0.5f));
+    add(road, placed(WidgetKind::NUMBER, NUMBER_STYLE, 266, 300, 160, 60),
+        channel("vehicle_speed", "kph", DisplayUnit::KPH, "SPEED", 0.0f, 300.0f, 0, 0.5f));
     // Not in the embedded dictionary. Renders unavailable, and the rest of the view does not
     // care - which is the behaviour, not an oversight.
-    road.add(number("oil_pressure_kpa", "kPa", 0.0f, 1000.0f, "OIL", 153, 380, 160, 50, 0,
-                    1.0f));
+    add(road, placed(WidgetKind::NUMBER, NUMBER_STYLE, 153, 380, 160, 50),
+        channel("oil_pressure_kpa", "kPa", DisplayUnit::KPA, "OIL", 0.0f, 1000.0f, 0, 1.0f));
     layout.add_view(road);
 
     View engine;
     std::memcpy(engine.name, "Engine", sizeof("Engine"));
-    engine.add(dial("map_kpa", "kPa", 0.0f, 260.0f, "MANIFOLD", 58, 40, 260, 1.0f));
-    engine.add(bar("throttle_pct", "pct", "THROTTLE", 80, 330, 306, 60));
-    engine.add(lamp("mil_on", "bool", "MIL", 330, 80, 80, 80));
+    add(engine, placed(WidgetKind::DIAL, DIAL_STYLE, 58, 40, 260, 260),
+        channel("map_kpa", "kPa", DisplayUnit::KPA, "MANIFOLD", 0.0f, 260.0f, 0, 1.0f));
+    add(engine, placed(WidgetKind::BAR, BAR_STYLE, 80, 330, 306, 60),
+        channel("throttle_pct", "pct", DisplayUnit::PCT, "THROTTLE", 0.0f, 100.0f, 0, 0.5f));
+    OneChannelWidget mil = make_widget("mil_on", "bool", WidgetKind::LAMP, 0.0f, 0.0f);
+    std::memcpy(mil.channel.label, "MIL", sizeof("MIL"));
+    add(engine, placed(WidgetKind::LAMP, LAMP_STYLE, 330, 80, 80, 80), mil.channel);
     layout.add_view(engine);
 }
 
@@ -296,10 +285,10 @@ void handle_display_action() {
     bool view_changed = false;
     switch (action) {
         case obduck_gauge::display::DisplayAction::NEXT_VIEW:
-            view_changed = g_interpreter.next_view();
+            view_changed = g_interpreter->next_view();
             break;
         case obduck_gauge::display::DisplayAction::PREVIOUS_VIEW:
-            view_changed = g_interpreter.previous_view();
+            view_changed = g_interpreter->previous_view();
             break;
         case obduck_gauge::display::DisplayAction::OPEN_MENU:
             // The shallow brightness/view/device-info menu is a later device-view tree. The
@@ -314,10 +303,10 @@ void handle_display_action() {
         return;
     }
     ESP_ERROR_CHECK_WITHOUT_ABORT(
-        obduck_gauge::display::lvgl_build_view(g_interpreter.current_view()));
-    ESP_LOGI(TAG, "local view %u/%u: %s", static_cast<unsigned>(g_interpreter.current_view_index() + 1),
-             static_cast<unsigned>(g_interpreter.view_count()), g_interpreter.current_view().name);
-    if (g_interpreter.follows_group()) {
+        obduck_gauge::display::lvgl_build_view(g_interpreter->current_view()));
+    ESP_LOGI(TAG, "local view %u/%u: %s", static_cast<unsigned>(g_interpreter->current_view_index() + 1),
+             static_cast<unsigned>(g_interpreter->view_count()), g_interpreter->current_view().name);
+    if (g_interpreter->follows_group()) {
         // The local switch never waits for ctl. Once the authenticated display-to-display
         // action exists, this is where the same index is queued for peers.
         ESP_LOGI(TAG, "follow-group notification pending ctl integration");
@@ -411,13 +400,13 @@ void report_status() {
 // applied half-way through a plan.
 void tick(uint32_t now) {
     if (g_pixel_shift.advance(now)) {
-        g_interpreter.set_pixel_shift(g_pixel_shift.shift_x(), g_pixel_shift.shift_y());
+        g_interpreter->set_pixel_shift(g_pixel_shift.shift_x(), g_pixel_shift.shift_y());
         ESP_LOGI(TAG, "burn-in shift to (%d, %d)", static_cast<int>(g_pixel_shift.shift_x()),
                  static_cast<int>(g_pixel_shift.shift_y()));
     }
 
     RenderPlan plan;
-    obduck_gauge::radio::evaluate(g_interpreter, plan);
+    obduck_gauge::radio::evaluate(*g_interpreter, plan);
 
     // The radio's line, then Q8's notice when the built-in layout stands in for an installed one.
     char notice[64];
@@ -445,14 +434,16 @@ void tick(uint32_t now) {
                      static_cast<unsigned>(plan.widget_count));
             for (std::size_t index = 0; index < plan.widget_count; index++) {
                 const WidgetRender& render = plan.widgets[index];
-                const View& view = g_interpreter.current_view();
+                // The interpreter draws each widget's channel 0 until GV3.
+                const Channel* channel =
+                    g_interpreter->current_view().channel(static_cast<uint8_t>(index), 0);
+                const char* name = channel == nullptr ? "" : channel->signal_name;
                 if (render.state == WidgetState::VALUE) {
-                    ESP_LOGI(TAG, "  %-24s %10.2f %-6s age %u ms",
-                             view.widgets[index].signal_name, static_cast<double>(render.value),
-                             render.unit, static_cast<unsigned>(render.age_ms));
+                    ESP_LOGI(TAG, "  %-24s %10.2f %-6s age %u ms", name,
+                             static_cast<double>(render.value), render.unit,
+                             static_cast<unsigned>(render.age_ms));
                 } else {
-                    ESP_LOGI(TAG, "  %-24s %10s", view.widgets[index].signal_name,
-                             widget_state_name(render.state));
+                    ESP_LOGI(TAG, "  %-24s %10s", name, widget_state_name(render.state));
                 }
             }
         }
@@ -484,6 +475,17 @@ const char* const GAUGE_HARDWARE_STRING = "waveshare-amoled-143";
 
 extern "C" void app_main(void) {
     ESP_LOGI(TAG, "OBDuck Gauge - the Hub's RT over the radio, from the provisioned dictionary");
+    void* interpreter_memory =
+        heap_caps_malloc(sizeof(LayoutInterpreter), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (interpreter_memory == nullptr) {
+        interpreter_memory =
+            heap_caps_malloc(sizeof(LayoutInterpreter), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    if (interpreter_memory == nullptr) {
+        ESP_LOGE(TAG, "no memory for the layout interpreter");
+        return;
+    }
+    g_interpreter = new (interpreter_memory) LayoutInterpreter();
 
     // The product stack first, so a Gauge whose display never comes up can still be
     // provisioned. Nothing in this path touches the display, and no GPIO of the panel or
@@ -549,7 +551,7 @@ extern "C" void app_main(void) {
     // commit and again at this boot; otherwise the built-in one (D-094 Q8).
     bool layout_set = false;
     if (g_installed_layout != nullptr) {
-        const LayoutValidationResult installed_status = g_interpreter.set_layout(*g_installed_layout);
+        const LayoutValidationResult installed_status = g_interpreter->set_layout(*g_installed_layout);
         layout_set = installed_status.ok();
         if (layout_set) {
             ESP_LOGI(TAG, "showing the installed layout: %u views",
@@ -567,7 +569,7 @@ extern "C" void app_main(void) {
             ESP_LOGE(TAG, "no memory for the built-in layout");
             return;
         }
-        const LayoutValidationResult layout_status = g_interpreter.set_layout(*built_in);
+        const LayoutValidationResult layout_status = g_interpreter->set_layout(*built_in);
         if (!layout_status.ok()) {
             ESP_LOGE(TAG, "built-in layout refused: %s",
                      layout_validation_error_name(layout_status.error));
@@ -579,11 +581,11 @@ extern "C" void app_main(void) {
 
     ESP_LOGI(TAG, "%u widgets in the first view; they resolve once the Hub's beacon binds the "
                   "dictionary",
-             static_cast<unsigned>(g_interpreter.current_view().widget_count));
+             static_cast<unsigned>(g_interpreter->current_view().widget_count));
 
     if (g_display_ready) {
         const esp_err_t view_status =
-            obduck_gauge::display::lvgl_build_view(g_interpreter.current_view());
+            obduck_gauge::display::lvgl_build_view(g_interpreter->current_view());
         if (view_status != ESP_OK) {
             ESP_LOGE(TAG, "building the view failed: %s", esp_err_to_name(view_status));
             g_display_ready = false;

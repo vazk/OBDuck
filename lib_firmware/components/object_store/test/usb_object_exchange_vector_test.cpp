@@ -103,9 +103,9 @@ struct Verdict {
 const Verdict VERDICTS[] = {
     {"X", true, StatusCode::OK, DetailCode::NONE, "", true, "", true},
     {"Y", true, StatusCode::OK, DetailCode::NONE, "", true, "", true},
-    // "A lamp referencing the number style: STYLE_KIND_MISMATCH view 1 widget 1."
+    // "A threshold outside its channel's scale: THRESHOLD_INVALID view 1 widget 1 channel 1."
     {"BAD", false, StatusCode::INVALID_ARGUMENT, DetailCode::BUNDLE_CONTENT_INVALID,
-     "STYLE_KIND_MISMATCH view 1 widget 1", false, "STYLE_KIND_MISMATCH", false},
+     "THRESHOLD_INVALID view 1 widget 1 channel 1", false, "THRESHOLD_INVALID", false},
     // "Compiled against another dictionary."
     {"OTHER_DICTIONARY", false, StatusCode::WRONG_STATE, DetailCode::DICTIONARY_MISMATCH,
      "DICTIONARY_MISMATCH", true, "", false},
@@ -131,6 +131,8 @@ struct Fixture {
     uint32_t max_chunk_bytes = 0;
     std::vector<uint32_t> supported_formats;
     uint32_t max_encoded_bytes = 0;
+    // GetObjectStatus's display values the image draws (D-100).
+    DisplaySupport display_support;
     std::map<std::string, std::vector<uint8_t>> bundles;          // name -> bytes
     std::map<std::string, const Verdict*> verdict_by_sha;         // SHA-256 hex -> verdict
 };
@@ -149,6 +151,31 @@ Fixture read_fixture(std::string& problem) {
     for (std::size_t index = 0; index < formats.size(); index = index + 1) {
         out.supported_formats.push_back(static_cast<uint32_t>(formats.at(index).as_uint64()));
     }
+    const struct {
+        const char* key;
+        uint32_t* values;
+        std::size_t capacity;
+        std::size_t* count;
+    } lists[] = {
+        {"gauge_styles", out.display_support.gauge_styles, MAX_SUPPORTED_GAUGE_STYLES,
+         &out.display_support.gauge_style_count},
+        {"value_fonts", out.display_support.value_fonts, MAX_SUPPORTED_VALUE_FONTS,
+         &out.display_support.value_font_count},
+        {"display_units", out.display_support.display_units, MAX_SUPPORTED_DISPLAY_UNITS,
+         &out.display_support.display_unit_count},
+    };
+    for (const auto& list : lists) {
+        const JsonValue& values = device.at(list.key);
+        if (values.size() > list.capacity) {
+            problem += std::string("the fixture's ") + list.key + " do not fit; ";
+            continue;
+        }
+        for (std::size_t index = 0; index < values.size(); index = index + 1) {
+            list.values[index] = static_cast<uint32_t>(values.at(index).as_uint64());
+        }
+        *list.count = values.size();
+    }
+    out.display_support.present = true;
     if (static_cast<uint32_t>(device.at("kind").as_uint64()) != DEVICE_ROLE_GAUGE) {
         problem += "the fixture device is not a Gauge; ";
     }
@@ -391,6 +418,7 @@ public:
         // docs/17 § At boot: the built-in layout is a provisioned Gauge's. FACTORY and FAULTED
         // render nothing.
         out.built_in_layout = provisioned_ && selection_.active < 0;
+        out.display_support = fixture_.display_support;
     }
 
 private:
@@ -743,6 +771,26 @@ public:
         nested.number("display_profile", actual.display_profile);
         nested.flag("dictionary_current", actual.dictionary_current);
         nested.flag("built_in_layout", actual.built_in_layout);
+        nested.supported("supported", actual.display_support);
+        nested.finish();
+    }
+
+    // DisplayObjectStatus.supported: null means absent.
+    void supported(const char* name, const DisplaySupport& actual) {
+        if (!take(name)) {
+            return;
+        }
+        const JsonValue& want = expected_.at(name);
+        if (want.is_null() || !actual.present) {
+            if (want.is_null() != !actual.present) {
+                fail(name, actual.present ? "present, expected absent" : "absent, expected present");
+            }
+            return;
+        }
+        FieldCheck nested(want, path_ + "." + name, errors_);
+        nested.numbers("gauge_styles", actual.gauge_styles, actual.gauge_style_count);
+        nested.numbers("value_fonts", actual.value_fonts, actual.value_font_count);
+        nested.numbers("display_units", actual.display_units, actual.display_unit_count);
         nested.finish();
     }
 

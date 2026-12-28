@@ -46,12 +46,12 @@ const std::vector<uint8_t>& bundle_x() {
 }
 
 const std::vector<uint8_t>& bundle_y() {
-    static const std::vector<uint8_t> bytes = case_bytes("follow_group_and_last_default_view");
+    static const std::vector<uint8_t> bytes = case_bytes("kind_dial");
     return bytes;
 }
 
 const std::vector<uint8_t>& refused_at_boot() {
-    static const std::vector<uint8_t> bytes = case_bytes("format_2");
+    static const std::vector<uint8_t> bytes = case_bytes("format_3");
     return bytes;
 }
 
@@ -123,15 +123,26 @@ OBDUCK_TEST(an_install_persists_to_a_slot_and_is_active_after_the_restart) {
     OBDUCK_CHECK_EQ(status.boot_outcome, obduck::usb_protocol::OBJECT_BOOT_OUTCOME_ACTIVE);
     OBDUCK_CHECK_EQ(active_hex(status), sha_hex_of(bundle_x()));
     OBDUCK_CHECK_EQ(status.active.encoded_size, static_cast<uint64_t>(bundle_x().size()));
-    OBDUCK_CHECK_EQ(status.active.format_version, 1u);
+    OBDUCK_CHECK_EQ(status.active.format_version, FORMAT_VERSION);
     OBDUCK_CHECK_EQ(previous_hex(status), std::string("none"));
     OBDUCK_CHECK(!status.built_in_layout);
     OBDUCK_CHECK(status.dictionary_current);
     OBDUCK_CHECK(status.has_display);
     OBDUCK_CHECK_EQ(status.display_profile, rig.panel());
     OBDUCK_CHECK_EQ(status.supported_format_count, static_cast<std::size_t>(1));
-    OBDUCK_CHECK_EQ(status.supported_formats[0], 1u);
+    OBDUCK_CHECK_EQ(status.supported_formats[0], 2u);
     OBDUCK_CHECK_EQ(status.max_encoded_bytes, obduck::usb_protocol::MAX_DISPLAY_BUNDLE_BYTES);
+    // D-100: every GaugeStyle, ValueFont and DisplayUnit value display.proto lists.
+    const obduck::usb_protocol::DisplaySupport& support = status.display_support;
+    OBDUCK_CHECK(support.present);
+    OBDUCK_CHECK_EQ(support.gauge_style_count, static_cast<std::size_t>(7));
+    OBDUCK_CHECK_EQ(support.gauge_styles[0], 1u);
+    OBDUCK_CHECK_EQ(support.gauge_styles[6], 7u);
+    OBDUCK_CHECK_EQ(support.value_font_count, static_cast<std::size_t>(19));
+    OBDUCK_CHECK_EQ(support.value_fonts[18], 19u);
+    OBDUCK_CHECK_EQ(support.display_unit_count, static_cast<std::size_t>(15));
+    OBDUCK_CHECK_EQ(support.display_units[0], 0u);
+    OBDUCK_CHECK_EQ(support.display_units[14], 14u);
     OBDUCK_CHECK_EQ(std::string(rig.layout().views[0].name), std::string("Main"));
     OBDUCK_CHECK_EQ(rig.slots().illegal_programs, static_cast<std::size_t>(0));
 }
@@ -304,6 +315,29 @@ OBDUCK_TEST(a_store_failure_is_reported_and_leaves_the_active_object) {
     OBDUCK_CHECK_EQ(active_hex(rig.status()), sha_hex_of(bundle_x()));
 }
 
+OBDUCK_TEST(a_format_1_bundle_left_in_a_slot_boots_the_built_in_layout) {
+    // D-100: a Gauge decodes one format. A Gauge flashed with this build over a format 1
+    // layout keeps the slot's bytes, refuses them at boot, and shows its built-in layout with
+    // the notice (D-094's fallback) until a format 2 bundle is installed.
+    GaugeRig rig;
+    DisplaySlotStore raw(rig.slots(), rig.workspace().slot_work, sizeof(rig.workspace().slot_work));
+    const std::vector<uint8_t> format_1 = case_bytes("format_1_bundle");
+    OBDUCK_CHECK(raw.write(0, format_1.data(), format_1.size(), 1, 1) ==
+                 obduck::provisioning::StoreError::OK);
+    OBDUCK_CHECK(!rig.reboot());
+    const ObjectStatus status = rig.status();
+    OBDUCK_CHECK_EQ(status.boot_outcome, obduck::usb_protocol::OBJECT_BOOT_OUTCOME_REFUSED);
+    OBDUCK_CHECK_EQ(detail_text(status), std::string("FORMAT_UNSUPPORTED"));
+    OBDUCK_CHECK(status.built_in_layout);
+    OBDUCK_CHECK(!status.active.present);
+
+    // The next install writes the other slot and is shown after the restart.
+    OBDUCK_CHECK(rig.install(bundle_x()).activated);
+    OBDUCK_CHECK(rig.reboot());
+    OBDUCK_CHECK_EQ(rig.status().boot_outcome, obduck::usb_protocol::OBJECT_BOOT_OUTCOME_ACTIVE);
+    OBDUCK_CHECK(!rig.status().built_in_layout);
+}
+
 OBDUCK_TEST(neither_slot_acceptable_shows_the_built_in_layout_and_names_the_newest_rule) {
     GaugeRig rig;
     rig.plant(0, case_bytes("format_0"), 1);
@@ -446,7 +480,7 @@ OBDUCK_TEST(a_manifest_format_other_than_the_bundles_is_format_unsupported) {
     staging.load(bundle_x());
     const ObjectActivationResult result = rig.activator().activate(
         staging, bundle_x().size(),
-        manifest_for(bundle_x(), rig.device_id().data(), rig.hardware().c_str(), 2));
+        manifest_for(bundle_x(), rig.device_id().data(), rig.hardware().c_str(), 3));
     OBDUCK_CHECK(result.status == StatusCode::UNSUPPORTED);
     OBDUCK_CHECK_EQ(std::string(result.reason), std::string("FORMAT_UNSUPPORTED"));
     OBDUCK_CHECK(result.bytes_examined);

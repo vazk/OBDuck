@@ -12,8 +12,9 @@
 //   Invariant 1  A dictionary that is absent, unparsed, or never bound to an authenticated
 //                identity produces ScreenState::DICTIONARY_UPDATING and WidgetState::BLOCKED
 //                for every widget, with value NaN. Not a stale value, not a last value -
-//                nothing. A widget whose declared unit disagrees with the dictionary's unit
-//                is UNAVAILABLE for the same reason at widget scale.
+//                nothing. A channel whose source_unit disagrees with the dictionary's unit
+//                is UNAVAILABLE for the same reason at widget scale, and its gain is never
+//                applied (D-100).
 //
 //   Invariant 2  Freshness is asked of the SNAPSHOT, per acquisition group, against the
 //                smallest max_age_ms the group's members declare, so a stale group blanks
@@ -21,7 +22,7 @@
 //                NaN. The screen-level frame timeout is a separate, additional badge and
 //                is deliberately not what makes a widget stale.
 //
-//   Invariant 8  resolve() maps widget.signal_name -> slot through the dictionary, at
+//   Invariant 8  resolve() maps a channel's signal_name -> slot through the dictionary, at
 //                layout-load and dictionary-change time, exactly as docs/09-versioning.md
 //                describes. The resolved slot lives in the interpreter, never in the
 //                layout, so there is no way for a slot index to be authored by hand.
@@ -46,20 +47,30 @@ namespace gauge_ui {
 constexpr uint32_t DEFAULT_FRAME_TIMEOUT_MS = 500;
 
 enum class WidgetState : uint8_t {
-    // A fresh value in the dictionary's units.
+    // A fresh value, converted to the channel's display unit.
     VALUE = 0,
     // The signal resolved but its acquisition group is stale, its value never arrived, or
     // the value carried the NaN "acquisition failed" sentinel.
     NO_DATA = 1,
     // The running dictionary does not carry this name, carries it as a tombstone, or
-    // carries it in a unit the widget was not drawn for. The rest of the view still works
-    // (docs/09-versioning.md: degrade per widget, not per screen).
+    // carries it in a unit other than the channel's source_unit. The rest of the view still
+    // works (docs/09-versioning.md: degrade per widget, not per screen).
     UNAVAILABLE = 2,
     // No dictionary this Gauge may render from. Nothing is drawn from any signal.
     BLOCKED = 3
 };
 
 const char* widget_state_name(WidgetState state);
+
+// The slot `channel` of a widget of `kind` reads, or SLOT_INVALID when the channel is
+// UNAVAILABLE: its name is unknown or retired, or the dictionary carries it as another type or
+// in a unit other than its source_unit. The dictionary must be renderable; resolve() asks.
+uint8_t resolve_channel(const SignalDictionary& dictionary, WidgetKind kind,
+                        const Channel& channel);
+
+// A channel's displayed value for a fresh dictionary value: gain x raw + offset, in the
+// channel's display unit (D-100). A lamp converts nothing and shows the raw value.
+float display_value(WidgetKind kind, const Channel& channel, float raw);
 
 enum class ScreenState : uint8_t {
     // Dictionary bound, every widget resolved, frames arriving.
@@ -81,10 +92,12 @@ const char* screen_state_name(ScreenState state);
 
 struct WidgetRender {
     WidgetState state = WidgetState::BLOCKED;
+    WidgetKind kind = WidgetKind::NUMBER;
     // NaN unless state == VALUE.
     float value = 0.0f;
-    // The unit string comes from the DICTIONARY, never from the layout. A layout cannot
-    // relabel a signal into units it is not in.
+    // The display unit's compiled text (display_unit_text()). It is shown only for a channel
+    // whose source_unit the dictionary confirmed, so the conversion that produced `value` was
+    // written for the unit the signal is in.
     const char* unit = "";
     const char* label = "";
     uint8_t decimals = 0;

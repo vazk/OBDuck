@@ -25,6 +25,7 @@ namespace {
 
 const char* TAG = "gauge.lvgl";
 
+using obduck::gauge_ui::Channel;
 using obduck::gauge_ui::MAX_WIDGETS_PER_VIEW;
 using obduck::gauge_ui::GaugeColors;
 using obduck::gauge_ui::RenderPlan;
@@ -45,8 +46,8 @@ static_assert(board::PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + board
 // lines is about 2 ms; this only exists so a lost completion cannot hang the application.
 constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 
-// How much of the muted colour a dial's track keeps, mixed toward the background.
-constexpr lv_opa_t DIAL_TRACK_MIX = LV_OPA_30;
+// What a widget of a kind GV3 has not built yet shows, beside its label.
+const char* const NOT_YET_TEXT = "NOT YET";
 
 lv_display_t* g_display = nullptr;
 lv_indev_t* g_indev = nullptr;
@@ -84,7 +85,7 @@ uint64_t g_window_pixels = 0;
 
 struct WidgetObjects {
     lv_obj_t* container = nullptr;
-    // DIAL, BAR and LAMP draw through this; NUMBER leaves it null.
+    // DIAL, BAR and LAMP draw through this; NUMBER and the placeholders leave it null.
     lv_obj_t* indicator = nullptr;
     lv_obj_t* value_label = nullptr;
     lv_obj_t* unit_label = nullptr;
@@ -93,6 +94,8 @@ struct WidgetObjects {
     float range_min = 0.0f;
     float range_max = 1.0f;
     uint8_t decimals = 0;
+    // dual, columns, gforce, strip and xy: their label and NOT_YET_TEXT until GV3 draws them.
+    bool placeholder = false;
     bool palette_applied = false;
     // The indicator opacity last set, or -1 before the first. See set_indicator_opa().
     int16_t indicator_opa = -1;
@@ -285,7 +288,14 @@ lv_color_t widget_state_color(const GaugeColors& colors, WidgetState state) {
 bool same_colors(const GaugeColors& a, const GaugeColors& b) {
     return a.background_rgb == b.background_rgb && a.foreground_rgb == b.foreground_rgb &&
            a.accent_rgb == b.accent_rgb && a.warning_rgb == b.warning_rgb &&
-           a.muted_rgb == b.muted_rgb;
+           a.muted_rgb == b.muted_rgb && a.track_rgb == b.track_rgb &&
+           a.accent2_rgb == b.accent2_rgb;
+}
+
+// The kinds this simple drawing has. The other five are GV3's and GV7's.
+bool drawn_kind(WidgetKind kind) {
+    return kind == WidgetKind::DIAL || kind == WidgetKind::NUMBER || kind == WidgetKind::BAR ||
+           kind == WidgetKind::LAMP;
 }
 
 void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender& render) {
@@ -300,6 +310,10 @@ void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender&
     objects.palette_state = render.state;
     objects.palette_colors = render.colors;
 
+    // Format 2's seven colour roles onto this simple drawing, until the compiled styles draw
+    // them (GV7): background behind the widget, foreground for the value, muted for the label
+    // and unit, accent for a live indicator and warning for NO DATA, track behind the
+    // indicator. accent2 has nothing to colour here yet.
     const GaugeColors& colors = render.colors;
     lv_obj_set_style_bg_color(objects.container, rgb_color(colors.background_rgb), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(objects.container, LV_OPA_COVER, LV_PART_MAIN);
@@ -311,16 +325,12 @@ void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender&
         return;
     }
     const lv_color_t state_color = widget_state_color(colors, render.state);
+    // The track is the style's own opaque colour, so repainting it needs no alpha blending.
     if (objects.kind == WidgetKind::DIAL) {
-        // The track is the muted colour mixed toward black rather than drawn translucent, so
-        // repainting it needs no alpha blending. It was the full muted colour, which made the
-        // track brighter than a dimmed indicator could read against.
-        const lv_color_t track =
-            lv_color_mix(rgb_color(colors.muted_rgb), rgb_color(colors.background_rgb), DIAL_TRACK_MIX);
-        lv_obj_set_style_arc_color(objects.indicator, track, LV_PART_MAIN);
+        lv_obj_set_style_arc_color(objects.indicator, rgb_color(colors.track_rgb), LV_PART_MAIN);
         lv_obj_set_style_arc_color(objects.indicator, state_color, LV_PART_INDICATOR);
     } else {
-        lv_obj_set_style_bg_color(objects.indicator, rgb_color(colors.muted_rgb), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(objects.indicator, rgb_color(colors.track_rgb), LV_PART_MAIN);
         lv_obj_set_style_bg_color(objects.indicator, state_color, LV_PART_INDICATOR);
     }
 }
@@ -436,11 +446,18 @@ esp_err_t lvgl_build_view(const View& view) {
 
     for (uint8_t index = 0; index < view.widget_count; index++) {
         const obduck::gauge_ui::Widget& widget = view.widgets[index];
+        // Channel 0 drives every kind until GV3. A validated view gives every widget one.
+        static const Channel NO_CHANNEL;
+        const Channel* found = view.channel(index, 0);
+        const Channel& channel = found == nullptr ? NO_CHANNEL : *found;
         WidgetObjects& objects = g_widgets[index];
         objects.kind = widget.kind;
-        objects.range_min = widget.range_min;
-        objects.range_max = widget.range_max;
-        objects.decimals = widget.decimals;
+        // A lamp's channel has no scale (docs/14): off is 0 and on is 1.
+        const bool lamp = widget.kind == WidgetKind::LAMP;
+        objects.range_min = lamp ? 0.0f : channel.minimum;
+        objects.range_max = lamp ? 1.0f : channel.maximum;
+        objects.decimals = channel.decimals;
+        objects.placeholder = !drawn_kind(widget.kind);
 
         objects.container = lv_obj_create(g_root);
         lv_obj_remove_style_all(objects.container);
@@ -479,6 +496,11 @@ esp_err_t lvgl_build_view(const View& view) {
                 lv_obj_set_clickable(objects.indicator, false);
                 break;
             case WidgetKind::NUMBER:
+            case WidgetKind::DUAL:
+            case WidgetKind::COLUMNS:
+            case WidgetKind::GFORCE:
+            case WidgetKind::STRIP:
+            case WidgetKind::XY:
                 break;
         }
 
@@ -487,7 +509,7 @@ esp_err_t lvgl_build_view(const View& view) {
         // The default 14 px font is about 1.1 mm tall on this panel: too small to read "NO
         // DATA" at the distance the panel will be judged from.
         lv_obj_set_style_text_font(objects.value_label, &lv_font_montserrat_24, LV_PART_MAIN);
-        lv_label_set_text(objects.value_label, "--");
+        lv_label_set_text(objects.value_label, objects.placeholder ? NOT_YET_TEXT : "--");
 
         objects.unit_label = lv_label_create(objects.container);
         lv_obj_align(objects.unit_label, LV_ALIGN_BOTTOM_MID, 0, 0);
@@ -497,7 +519,18 @@ esp_err_t lvgl_build_view(const View& view) {
 
         objects.name_label = lv_label_create(objects.container);
         lv_obj_align(objects.name_label, LV_ALIGN_TOP_MID, 0, 0);
-        lv_label_set_text(objects.name_label, widget.label);
+        lv_label_set_text(objects.name_label, channel.label);
+
+        // flags carry the user's choices and have no default: 0 shows neither value nor label
+        // (docs/14). A number has nothing else to show, so its value stays; a placeholder
+        // always says what it is.
+        const bool show_label = objects.placeholder ||
+                                (widget.flags & obduck::gauge_ui::WIDGET_FLAG_SHOW_LABEL) != 0;
+        const bool show_value = objects.placeholder || widget.kind == WidgetKind::NUMBER ||
+                                (widget.flags & obduck::gauge_ui::WIDGET_FLAG_SHOW_VALUE) != 0;
+        lv_obj_set_hidden(objects.name_label, !show_label);
+        lv_obj_set_hidden(objects.value_label, !show_value);
+        lv_obj_set_hidden(objects.unit_label, !show_value || objects.placeholder);
 
         g_widget_count++;
     }
@@ -665,6 +698,11 @@ void lvgl_apply(const RenderPlan& plan, const char* reason) {
 
         WidgetObjects& objects = g_widgets[index];
         apply_palette(objects, render);
+        if (objects.placeholder) {
+            // Not drawn until GV3: its label and NOT YET, never a value.
+            set_widget_text(objects.value_label, NOT_YET_TEXT);
+            continue;
+        }
         set_widget_text(objects.unit_label, render.unit);
 
         switch (render.state) {

@@ -363,10 +363,13 @@ bool check_gauge_ui() {
     SignalDictionary dictionary;
     const ParseStatus parse_status = dictionary.parse(nullptr, 0);
 
-    View view;
-    view.add(make_widget("engine_rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
+    // Static: a format 2 view is about 3 KB and the interpreter, which copies a whole layout,
+    // about 28 KB, too large for a task stack.
+    static View view;
+    view = View();
+    add_widget(view, make_widget("engine_rpm", "rpm", WidgetKind::DIAL, 0.0f, 8000.0f));
 
-    LayoutInterpreter interpreter;
+    static LayoutInterpreter interpreter;
     interpreter.set_view(view);
     interpreter.set_dictionary(&dictionary);
 

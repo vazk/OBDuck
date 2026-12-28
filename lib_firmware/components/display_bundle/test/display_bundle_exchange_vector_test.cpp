@@ -581,6 +581,26 @@ public:
         nested.number("display_profile", actual.display_profile);
         nested.flag("dictionary_current", actual.dictionary_current);
         nested.flag("built_in_layout", actual.built_in_layout);
+        nested.supported("supported", actual.display_support);
+        nested.finish();
+    }
+
+    // DisplayObjectStatus.supported: null means absent.
+    void supported(const char* name, const DisplaySupport& actual) {
+        if (!take(name)) {
+            return;
+        }
+        const JsonValue& want = expected_.at(name);
+        if (want.is_null() || !actual.present) {
+            if (want.is_null() != !actual.present) {
+                fail(name, actual.present ? "present, expected absent" : "absent, expected present");
+            }
+            return;
+        }
+        FieldCheck nested(want, path_ + "." + name, errors_);
+        nested.numbers("gauge_styles", actual.gauge_styles, actual.gauge_style_count);
+        nested.numbers("value_fonts", actual.value_fonts, actual.value_font_count);
+        nested.numbers("display_units", actual.display_units, actual.display_unit_count);
         nested.finish();
     }
 

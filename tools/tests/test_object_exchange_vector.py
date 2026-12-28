@@ -7,8 +7,9 @@ says what it claims: every payload and response re-encodes from its protoc text;
 length and digest recompute; every OK response carries exactly the fields its expectation lists;
 status and detail codes are the registry's; and every scenario, replayed through a model of the
 Gauge written here from docs/17 section "Object transfer and layout install", ends each step
-where the file says it does. Bundle content is judged by test_display_vector's validator, which
-is written from docs/14, not by the generator.
+where the file says it does. Bundle content is judged by test_display_v2_vector's validator,
+which is written from docs/14's format 2 rules, not by the generator: a Gauge decodes display
+bundle format 2 only (D-100).
 
 It also runs the generator's --check, so the committed file is what the generator writes.
 """
@@ -21,7 +22,7 @@ import sys
 import unittest
 
 import support
-import test_display_vector as display
+import test_display_v2_vector as display
 import test_exchange_vector as exchange
 
 VECTOR = os.path.join(support.VECTORS, "usb_object_exchanges_v1.json")
@@ -43,6 +44,13 @@ GAUGE = 3
 PROVISIONED, PENDING = 2, 3
 NONE_OUTCOME, ACTIVE, FELL_BACK, REFUSED = 1, 2, 3, 4
 MAX_IDENTIFY_MS = 30000
+# D-100: the one display bundle format a Gauge decodes.
+FORMAT = 2
+# What the fixture Gauge's image draws: every GaugeStyle, ValueFont and DisplayUnit value
+# display.proto lists, by name, as test_display_v2_vector's judge takes them.
+IMAGE = {"gauge_styles": [display.STYLE_NAMES[number] for number in range(1, 8)],
+         "value_fonts": [display.FONT_NAMES[number] for number in range(1, 20)],
+         "display_units": [display.UNIT_NAMES[number] for number in range(0, 15)]}
 # D-090 part 5: MVP firmware's per-connection cache holds the last four answers.
 CACHE_ENTRIES = 4
 
@@ -66,14 +74,15 @@ class Packed(list):
 
 class Schema(exchange.Schema):
     """test_exchange_vector's reader, plus display.proto and packed repeated scalars, which
-    protoc writes for supported_formats."""
+    protoc writes for supported_formats and DisplayObjectStatus's lists of enum values."""
 
     def __init__(self):
         exchange.Schema.__init__(self)
         self._parse(support.read(os.path.join(support.SCHEMA_DIR, "display.proto")))
 
     def _value(self, message, name, spec, wire, raw, bounded):
-        if spec["repeated"] and wire == 2 and spec["type"] == "uint32":
+        if spec["repeated"] and wire == 2 and (spec["type"] == "uint32" or
+                                               spec["type"] in self.enums):
             values, position = Packed(), 0
             while position < len(raw):
                 value, position = exchange.varint(raw, position)
@@ -142,7 +151,7 @@ class Gauge:
                   "hardware": self.device["hardware"], "panel": self.device["panel"]}
         try:
             return display.judge(data, stage, target, self.device["dictionary_sha256_hex"],
-                                 self.signals), None
+                                 self.signals, IMAGE), None
         except display.Refused as refusal:
             return None, refusal
 
@@ -395,11 +404,11 @@ class Gauge:
             if data is None:
                 return None
             return {"sha256_hex": hashlib.sha256(data).hexdigest(), "encoded_size": len(data),
-                    "format_version": 1}
+                    "format_version": FORMAT}
         active = self.active()
         current = False
         if active is not None:
-            bundle = display.decode("DisplayBundle", active)
+            bundle = display.decode("DisplayBundleV2", active)
             current = bundle["dictionary_sha256"].hex() == self.device["dictionary_sha256_hex"]
         pending = "" if self.staging is None else self.staging["tid"]
         # docs/17 § At boot: FACTORY and FAULTED render nothing, NONE without the built-in
@@ -414,7 +423,10 @@ class Gauge:
             "boot_outcome": self.outcome,
             "boot_detail": self.boot_detail,
             "display": {"display_profile": self.device["panel"], "dictionary_current": current,
-                        "built_in_layout": configured and self.in_use is None},
+                        "built_in_layout": configured and self.in_use is None,
+                        "supported": {"gauge_styles": list(self.device["gauge_styles"]),
+                                      "value_fonts": list(self.device["value_fonts"]),
+                                      "display_units": list(self.device["display_units"])}},
             "pending_transaction_id_hex": pending,
         })
 
@@ -459,7 +471,7 @@ class ObjectExchangeVectorTests(unittest.TestCase):
             data = bytes.fromhex(bundle["hex"])
             completed = subprocess.run(
                 ["protoc", "--proto_path=" + support.SCHEMA_DIR,
-                 "--encode=obduck.display.DisplayBundle",
+                 "--encode=obduck.display.DisplayBundleV2",
                  os.path.join(support.SCHEMA_DIR, "display.proto")],
                 input=bundle["protoc_text"].encode("utf-8"), capture_output=True, check=True)
             self.assertEqual(completed.stdout, data, name)

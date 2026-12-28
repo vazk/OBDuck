@@ -1,7 +1,7 @@
-# Component: display_bundle - display bundle format 1, its validator, the two display slots and
+# Component: display_bundle - display bundle format 2, its validator, the two display slots and
 # the object family's activator and status for display bundles (D-094, step 7b).
 #
-# docs/14-wire-format.md § "Display bundle format 1 - frozen" defines the bytes and the rule
+# docs/14-wire-format.md § "Display bundle format 2 - candidate" defines the bytes and the rule
 # order; docs/17-mvp-usb-protocol.md § "Object transfer and layout install" the commit and the
 # boot selection. Pure logic over caller-owned storage, so all of it builds and is tested on the
 # host against simulated flash.
@@ -25,7 +25,7 @@ target_link_libraries(obduck_display_bundle
     PUBLIC obduck_nanopb obduck_gauge_ui obduck_usb_protocol obduck_provisioning
     PRIVATE obduck_crypto)
 
-# Vector class 14, display_bundle_v1.json: every case's decode, install and boot verdicts and a
+# Vector class 17, display_bundle_v2.json: every case's decode, install and boot verdicts and a
 # refused commit's status and detail, through the real activator and store over simulated flash.
 obduck_add_host_test(display_bundle_vector_test
     SOURCES test/display_bundle_vector_test.cpp

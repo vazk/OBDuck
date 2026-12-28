@@ -1,8 +1,8 @@
 #pragma once
 
 // Shared by the display_bundle host tests: display slots on flash that loses power on command,
-// a memory object staging slot, the class 14 fixture, and a Gauge's display stack assembled as
-// product_stack will assemble it. No test here carries a board.
+// a memory object staging slot, the class 17 fixture (display bundle format 2), and a Gauge's
+// display stack assembled as product_stack will assemble it. No test here carries a board.
 
 #include "obduck/crypto/crypto.hpp"
 #include "obduck/display_bundle/display_store.hpp"
@@ -23,7 +23,7 @@ namespace obduck {
 namespace display_bundle {
 namespace test_support {
 
-constexpr std::size_t SLOT_BYTES = 0x3000;   // disp_a and disp_b, P1 § 2.7
+constexpr std::size_t SLOT_BYTES = 0x8000;   // disp_a and disp_b, fw_gauge/partitions.csv
 constexpr std::size_t FLASH_SECTOR = 4096;
 constexpr std::size_t UNLIMITED = static_cast<std::size_t>(-1);
 
@@ -173,7 +173,7 @@ private:
 // the target is the bundle's own, decoded_size_limit equals encoded_size.
 inline usb_protocol::ObjectManifest manifest_for(const std::vector<uint8_t>& bytes,
                                                  const uint8_t* device_id, const char* hardware,
-                                                 uint32_t format_version = 1) {
+                                                 uint32_t format_version = FORMAT_VERSION) {
     crypto::Sha256Digest digest{};
     crypto::sha256(bytes.data(), bytes.size(), digest);
     usb_protocol::ObjectManifest manifest;
@@ -188,13 +188,12 @@ inline usb_protocol::ObjectManifest manifest_for(const std::vector<uint8_t>& byt
     return manifest;
 }
 
-// The class 14 file. vectors::load_vector() refuses a \u escape above 0x7F, and the file's
-// label_not_ascii model carries one ("TEMP \u00b0C"). So the file is read here and each such
+// A vector file whose strings may carry a \u escape above 0x7F, which vectors::load_vector()
+// refuses: label_not_ascii's model holds a degree sign. So the file is read here and each such
 // escape becomes its UTF-8 bytes, which the shared reader accepts inside a string, before the
 // shared reader parses it. Nothing else about the file is touched.
-inline vectors::JsonValue load_class_14() {
-    const std::string path =
-        std::string(vectors::testvectors_directory()) + "/display_bundle_v1.json";
+inline vectors::JsonValue load_vector_with_utf8(const char* name) {
+    const std::string path = std::string(vectors::testvectors_directory()) + "/" + name;
     std::ifstream file(path.c_str(), std::ios::binary);
     if (!file.is_open()) {
         std::fprintf(stderr, "cannot open %s\n", path.c_str());
@@ -238,13 +237,13 @@ inline vectors::JsonValue load_class_14() {
     return root;
 }
 
-// The class 14 file and its fixture, loaded once per program.
+// The class 17 file, display_bundle_v2.json, and its fixture, loaded once per program.
 struct Fixture {
     vectors::JsonValue root;
     std::string canonical;
     gauge_ui::SignalDictionary dictionary;
 
-    Fixture() : root(load_class_14()) {
+    Fixture() : root(load_vector_with_utf8("display_bundle_v2.json")) {
         canonical = root.at("fixture").at("dictionary").at("canonical_text").as_string();
         if (dictionary.parse(reinterpret_cast<const uint8_t*>(canonical.data()),
                              canonical.size()) != gauge_ui::ParseStatus::OK) {
@@ -316,7 +315,8 @@ public:
     // in flash that this build would refuse.
     void plant(uint8_t slot, const std::vector<uint8_t>& bytes, uint32_t sequence) {
         DisplaySlotStore raw(slots_, workspace_->slot_work, sizeof(workspace_->slot_work));
-        if (raw.write(slot, bytes.data(), bytes.size(), sequence, 1) != provisioning::StoreError::OK) {
+        if (raw.write(slot, bytes.data(), bytes.size(), sequence, FORMAT_VERSION) !=
+            provisioning::StoreError::OK) {
             std::abort();
         }
     }

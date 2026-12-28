@@ -551,9 +551,12 @@ Types `0x0060` to `0x0065` are one generic transfer for any typed object, with t
 transaction's shape (D-094). Their manifest is `obduck.ctl.ObjectManifest`, the one that opens
 an object transfer over the radio ([`14-wire-format.md`](14-wire-format.md) § *One typed
 object-transfer protocol*), and their payloads are in [`../schema/usb.proto`](../schema/usb.proto).
-In MVP only a Gauge accepts an object, and the only object it accepts is a display bundle,
-format 1 of [`14-wire-format.md`](14-wire-format.md) § *Display bundle format 1 — frozen*. A
-dispatcher built without an object service, the Hub's and the Bridge's in MVP, answers all six
+In MVP only a Gauge accepts an object, and the only object it accepts is a display bundle in
+the one format its image decodes (D-100): format 2 of [`14-wire-format.md`](14-wire-format.md)
+§ *Display bundle format 2 — candidate*. Until format 2 is frozen and built, Gauges run format 1
+(§ *Display bundle format 1 — frozen*). A Gauge refuses every other format as `UNSUPPORTED`
+(`UNSUPPORTED_BUNDLE_FORMAT`): at Begin from the manifest, and at commit and at boot from the
+bundle's own `format_version`. A dispatcher built without an object service, the Hub's and the Bridge's in MVP, answers all six
 types and `IdentifyGauge` `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`). The protocol minor
 stays 0: a Console finds the family by asking `GetObjectStatus`, and reports an older image's
 `UNSUPPORTED` as a Gauge that needs its firmware updated.
@@ -694,7 +697,7 @@ read failed (D-099); that, never the detail code, decides whether staging is kep
 | Its format is unsupported or not the manifest's | `UNSUPPORTED` | `UNSUPPORTED_BUNDLE_FORMAT` | dropped |
 | Another device, hardware or panel | `INVALID_ARGUMENT` | `WRONG_TARGET`, `DEVICE_MISMATCH`, `HARDWARE_MISMATCH` or `DISPLAY_PROFILE_MISMATCH` | dropped |
 | Another dictionary | `WRONG_STATE` | `DICTIONARY_MISMATCH` | dropped |
-| Any other rule of the format | `INVALID_ARGUMENT` | `BUNDLE_CONTENT_INVALID`, the rule, as `STYLE_KIND_MISMATCH view 1 widget 2` | dropped |
+| Any other rule of the format | `INVALID_ARGUMENT` | `BUNDLE_CONTENT_INVALID`, the rule and the view, widget, channel and style it names, as `THRESHOLD_INVALID view 1 widget 1 channel 1` | dropped |
 | The object cannot be stored | `INTERNAL_ERROR` | `CONFIGURATION_STORE_FAILED` | dropped |
 | Accepted | `OK`, `active_sha256`, `reboot_required` | — | dropped |
 
@@ -909,9 +912,10 @@ mutation.
 
 ### Step 7b — layouts
 
-1. Wire-format vector class 14, display bundle format 1, in the Gauge firmware's decoder and
+1. Wire-format vector class 17, display bundle format 2, in the Gauge firmware's decoder and
    validator and the Console's encoder and validator,
-   [`../schema/testvectors/display_bundle_v1.json`](../schema/testvectors/display_bundle_v1.json).
+   [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json).
+   Class 14, format 1's, stays until format 2 is frozen (D-100).
 2. The object transfer's scenarios against a Gauge built as `product_stack` builds one and
    against the Console's object session: install, resume after a disconnect and a reboot, the
    chunk rules on a Gauge advertising 512-byte chunks, every Begin refusal, D-085's commit

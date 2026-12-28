@@ -1,9 +1,9 @@
 // Host fuzzing of the display bundle decoder and validator, and of the boot selection over
 // mutated display slots (P1 § 5.6 items 1 and 4; docs/17 § Step 7b).
 //
-// The corpus is hostile on purpose: every class 14 vector mutated by bit flips, byte writes,
-// truncations, insertions, duplicated runs and splices of two vectors, plus uniform noise up to
-// 16 KB. Every iteration asserts:
+// The corpus is hostile on purpose: every class 17 vector (display bundle format 2) mutated by
+// bit flips, byte writes, truncations, insertions, duplicated runs and splices of two vectors,
+// plus uniform noise up to 36 KB, past the largest encoding. Every iteration asserts:
 //
 //   1. Nothing crashes or reads out of bounds. `make host-sanitize` runs this under ASan and
 //      UBSan, which turns "it did not segfault" into a real claim.
@@ -92,7 +92,11 @@ private:
     uint64_t state_;
 };
 
-constexpr std::size_t MAX_STREAM_BYTES = 16384;
+// Above obduck_display_DisplayBundleV2_size, so the maximal case mutates in place and noise
+// reaches past every bound.
+constexpr std::size_t MAX_STREAM_BYTES = 36 * 1024;
+static_assert(MAX_STREAM_BYTES > obduck_display_DisplayBundleV2_size,
+              "the fuzzer's buffer holds every vector and more");
 
 // The accepted cases come first: half the mutations start from one, so a useful share of the
 // streams survive to the later steps instead of failing the decode.

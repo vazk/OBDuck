@@ -11,67 +11,84 @@
 namespace obduck {
 namespace display_bundle {
 
-// --- display.options is the single source of D-067's bounds (D-094) ------------------------
+// --- display.options is the single source of the layout's bounds (D-094, D-100) ------------
 //
 // The model's arrays are sized by gauge_ui's constants and the decoder's by nanopb's generated
 // ones. These tie the two, so raising a bound in one place without the other fails the build
 // instead of truncating a name.
 
-static_assert(sizeof(obduck_display_SignalBinding::signal_name) == gauge_ui::MAX_SIGNAL_NAME_BYTES,
-              "display.options signal_name and dictionary.hpp MAX_SIGNAL_NAME_BYTES differ");
-static_assert(sizeof(obduck_display_SignalBinding::expected_unit) == gauge_ui::MAX_UNIT_BYTES,
-              "display.options expected_unit and dictionary.hpp MAX_UNIT_BYTES differ");
-static_assert(sizeof(obduck_display_Widget::label) == gauge_ui::MAX_LABEL_BYTES,
-              "display.options label and layout.hpp MAX_LABEL_BYTES differ");
-static_assert(sizeof(obduck_display_View::name) == gauge_ui::MAX_VIEW_NAME_BYTES,
-              "display.options View.name and layout.hpp MAX_VIEW_NAME_BYTES differ");
-static_assert(sizeof(obduck_display_View::widgets) / sizeof(obduck_display_Widget) ==
+static_assert(sizeof(obduck_display_Channel::signal_name) == gauge_ui::MAX_SIGNAL_NAME_BYTES,
+              "display.options Channel.signal_name and dictionary.hpp MAX_SIGNAL_NAME_BYTES differ");
+static_assert(sizeof(obduck_display_Channel::source_unit) == gauge_ui::MAX_UNIT_BYTES,
+              "display.options Channel.source_unit and dictionary.hpp MAX_UNIT_BYTES differ");
+static_assert(sizeof(obduck_display_Channel::label) == gauge_ui::MAX_LABEL_BYTES,
+              "display.options Channel.label and layout.hpp MAX_LABEL_BYTES differ");
+static_assert(sizeof(obduck_display_ViewV2::name) == gauge_ui::MAX_VIEW_NAME_BYTES,
+              "display.options ViewV2.name and layout.hpp MAX_VIEW_NAME_BYTES differ");
+static_assert(sizeof(obduck_display_ViewV2::widgets) / sizeof(obduck_display_WidgetV2) ==
                   gauge_ui::MAX_WIDGETS_PER_VIEW,
-              "display.options View.widgets and layout.hpp MAX_WIDGETS_PER_VIEW differ");
-static_assert(sizeof(obduck_display_DisplayBundle::styles) / sizeof(obduck_display_Style) ==
+              "display.options ViewV2.widgets and layout.hpp MAX_WIDGETS_PER_VIEW differ");
+static_assert(sizeof(obduck_display_ViewV2::channels) / sizeof(obduck_display_Channel) ==
+                  gauge_ui::MAX_CHANNELS_PER_VIEW,
+              "display.options ViewV2.channels and layout.hpp MAX_CHANNELS_PER_VIEW differ");
+static_assert(sizeof(obduck_display_ViewV2::reference_points) / sizeof(obduck_display_Point) ==
+                  gauge_ui::MAX_REFERENCE_POINTS_PER_VIEW,
+              "display.options ViewV2.reference_points and layout.hpp differ");
+static_assert(sizeof(obduck_display_DisplayBundleV2::styles) / sizeof(obduck_display_StyleV2) ==
                   gauge_ui::MAX_STYLES_PER_LAYOUT,
               "display.options styles and layout.hpp MAX_STYLES_PER_LAYOUT differ");
-static_assert(sizeof(obduck_display_DisplayBundle::views) / sizeof(obduck_display_View) ==
+static_assert(sizeof(obduck_display_DisplayBundleV2::views) / sizeof(obduck_display_ViewV2) ==
                   gauge_ui::MAX_VIEWS_PER_LAYOUT,
               "display.options views and layout.hpp MAX_VIEWS_PER_LAYOUT differ");
-static_assert(sizeof(obduck_display_DisplayBundle::target_hardware) ==
+static_assert(sizeof(obduck_display_DisplayBundleV2::target_hardware) ==
                   usb_protocol::HardwareString::MAX_CHARS + 1,
               "display.options target_hardware and the USB hardware string differ");
-static_assert(sizeof(obduck_display_DisplayBundle_target_device_id_t::bytes) == DEVICE_ID_BYTES &&
+static_assert(sizeof(obduck_display_DisplayBundleV2_target_device_id_t::bytes) ==
+                      DEVICE_ID_BYTES &&
                   DEVICE_ID_BYTES == usb_protocol::DeviceId::MAX_BYTES,
               "display.options target_device_id is the 16-byte stable device ID");
-static_assert(sizeof(obduck_display_DisplayBundle_dictionary_sha256_t::bytes) ==
+static_assert(sizeof(obduck_display_DisplayBundleV2_dictionary_sha256_t::bytes) ==
                       DICTIONARY_SHA256_BYTES &&
                   DICTIONARY_SHA256_BYTES == crypto::SHA256_DIGEST_BYTES,
               "display.options dictionary_sha256 is one SHA-256");
-static_assert(obduck_display_DisplayBundle_size == usb_protocol::MAX_DISPLAY_BUNDLE_BYTES,
+static_assert(obduck_display_DisplayBundleV2_size == usb_protocol::MAX_DISPLAY_BUNDLE_BYTES,
               "object_service.hpp MAX_DISPLAY_BUNDLE_BYTES is the largest valid encoding");
 static_assert(FORMAT_VERSION == usb_protocol::SUPPORTED_DISPLAY_BUNDLE_FORMAT,
               "the format this decoder reads is the one GetObjectStatus advertises");
 
 // The enum numbers object_service.hpp spells out, and the last value of each enum. A value
-// appended to display.proto fails here until model_profile() or model_kind() maps it.
+// appended to display.proto fails here until model_profile(), model_kind() or the supported
+// lists in bundle.hpp take it.
 static_assert(obduck_display_DisplayProfile_DISPLAY_PROFILE_UNSPECIFIED ==
                       usb_protocol::DISPLAY_PROFILE_UNSPECIFIED &&
                   obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_143_SH8601 ==
                       usb_protocol::DISPLAY_PROFILE_WAVESHARE_143_SH8601 &&
                   obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_143_CO5300 ==
-                      usb_protocol::DISPLAY_PROFILE_WAVESHARE_143_CO5300 &&
-                  obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 ==
-                      usb_protocol::DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 &&
-                  obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 ==
-                      usb_protocol::DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2,
+                      usb_protocol::DISPLAY_PROFILE_WAVESHARE_143_CO5300,
               "display.proto DisplayProfile and object_service.hpp differ");
 static_assert(_obduck_display_DisplayProfile_MAX ==
                   obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2,
               "a new DisplayProfile needs its row in model_profile() and panel_extent()");
-// Format 1 maps DIAL..LAMP in model_kind() and refuses DUAL..XY, which only format 2 carries
-// (D-100).
 static_assert(_obduck_display_WidgetKind_MAX == obduck_display_WidgetKind_WIDGET_KIND_XY,
               "a new WidgetKind needs its row in model_kind() and in gauge_ui");
+static_assert(sizeof(SUPPORTED_GAUGE_STYLES) / sizeof(uint32_t) == _obduck_display_GaugeStyle_MAX &&
+                  sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) == _obduck_display_ValueFont_MAX &&
+                  sizeof(SUPPORTED_DISPLAY_UNITS) / sizeof(uint32_t) ==
+                      _obduck_display_DisplayUnit_MAX + 1u,
+              "this image supports every display.proto value: a new one needs its row in "
+              "bundle.hpp's lists and in the renderer");
+static_assert(sizeof(SUPPORTED_GAUGE_STYLES) / sizeof(uint32_t) <=
+                      usb_protocol::MAX_SUPPORTED_GAUGE_STYLES &&
+                  sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) <=
+                      usb_protocol::MAX_SUPPORTED_VALUE_FONTS &&
+                  sizeof(SUPPORTED_DISPLAY_UNITS) / sizeof(uint32_t) <=
+                      usb_protocol::MAX_SUPPORTED_DISPLAY_UNITS,
+              "GetObjectStatus can report every supported value (usb.options)");
 
-static_assert(DISPLAY_SLOT_PAYLOAD_OFFSET + usb_protocol::MAX_DISPLAY_BUNDLE_BYTES <= 0x3000,
-              "a maximal bundle fits a 12 KB display slot, as P1 sized disp_a and disp_b");
+// fw_gauge/partitions.csv sizes disp_a and disp_b at 8 sectors for format 2.
+static_assert(DISPLAY_SLOT_PAYLOAD_OFFSET + usb_protocol::MAX_DISPLAY_BUNDLE_BYTES <= 0x8000,
+              "a maximal bundle fits a 32 KB display slot, as fw_gauge/partitions.csv sizes "
+              "disp_a and disp_b");
 
 namespace {
 
@@ -108,6 +125,24 @@ Mapping map_rule(BundleRule rule) {
 
 bool foreign(const SlotRecord& record) {
     return record.checked && record.verdict.rule == BundleRule::DEVICE_MISMATCH;
+}
+
+template <std::size_t N, std::size_t M>
+void copy_values(uint32_t (&out)[N], std::size_t& out_count, const uint32_t (&in)[M]) {
+    static_assert(M <= N, "the reported list holds every supported value");
+    for (std::size_t index = 0; index < M; index = index + 1) {
+        out[index] = in[index];
+    }
+    out_count = M;
+}
+
+// D-100: the style, font and unit values this image draws, so a Console finds out before a
+// transfer which bundles step 6 would refuse.
+void fill_support(usb_protocol::DisplaySupport& out) {
+    out.present = true;
+    copy_values(out.gauge_styles, out.gauge_style_count, SUPPORTED_GAUGE_STYLES);
+    copy_values(out.value_fonts, out.value_font_count, SUPPORTED_VALUE_FONTS);
+    copy_values(out.display_units, out.display_unit_count, SUPPORTED_DISPLAY_UNITS);
 }
 
 void fill_stored(const SlotRecord& record, usb_protocol::StoredObjectStatus& out) {
@@ -152,7 +187,7 @@ void DisplayBundleStore::judge(uint8_t slot, const DisplayTarget& target) {
     record.verdict = check_bundle(workspace_.encoded, record.info.length, expected,
                                   workspace_.decoded, workspace_.candidate);
     record.accepted = record.verdict.ok();
-    const obduck_display_DisplayBundle& message = workspace_.decoded.message;
+    const obduck_display_DisplayBundleV2& message = workspace_.decoded.message;
     if (record.verdict.rule != BundleRule::DECODE_FAILED &&
         message.dictionary_sha256.size == DICTIONARY_SHA256_BYTES) {
         record.has_dictionary_sha256 = true;
@@ -303,10 +338,10 @@ usb_protocol::ObjectActivationResult DisplayBundleActivator::refuse(StatusCode s
                                                                     const BundleVerdict* verdict) {
     int written = std::snprintf(reason_, sizeof(reason_), "%s", rule);
     if (verdict != nullptr) {
-        const uint8_t indices[3] = {verdict->view_index, verdict->widget_index,
-                                    verdict->style_index};
-        const char* const names[3] = {"view", "widget", "style"};
-        for (std::size_t index = 0; index < 3; index = index + 1) {
+        const uint8_t indices[4] = {verdict->view_index, verdict->widget_index,
+                                    verdict->channel_index, verdict->style_index};
+        const char* const names[4] = {"view", "widget", "channel", "style"};
+        for (std::size_t index = 0; index < 4; index = index + 1) {
             if (indices[index] == INDEX_NONE || written < 0 ||
                 static_cast<std::size_t>(written) >= sizeof(reason_)) {
                 continue;
@@ -459,6 +494,7 @@ void DisplayBundleStatus::object_status(uint32_t object_type,
     out.has_display = true;
     out.display_profile = target_.display_profile();
     out.built_in_layout = store_.built_in_layout();
+    fill_support(out.display_support);
 }
 
 }  // namespace display_bundle

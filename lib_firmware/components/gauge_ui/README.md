@@ -19,7 +19,8 @@ line:
 dictionary.hpp   the RUNTIME signal dictionary: parses obduck/sigdict-canonical/v1,
                  computes its SHA-256, and refuses to be renderable until an
                  authenticated identity binds it
-layout.hpp       declarative layout data. A Widget is scalars plus one signal NAME
+layout.hpp       declarative layout data, display bundle format 2's model. A Channel is scalars
+                 plus one signal NAME
 snapshot.hpp     latest values, and the per-acquisition-group clock
 interpreter.hpp  layout + dictionary + snapshot -> RenderPlan
 sim_source.hpp   a simulated signal source, so none of the above needs a radio
@@ -76,7 +77,7 @@ why step 3 refuses to accept stopping the whole feed as proof.
 
 ## Things this component deliberately does not do
 
-- **It does not define how a `View` is serialized.** That is display bundle format 1 (D-094,
+- **It does not define how a `View` is serialized.** That is display bundle format 2 (D-100,
   `docs/14-wire-format.md`, `schema/display.proto`). [`../display_bundle/`](../display_bundle/)
   decodes a bundle into `layout.hpp`'s model, validates it, keeps it in the two display slots
   and chooses one at boot; staging and the whole-object hash check (invariant 14) belong to the
@@ -105,7 +106,7 @@ Five executables, 79 cases:
 | Executable | Cases | What it covers |
 |---|---|---|
 | `gauge_dictionary_test` | 31 | canonical parsing, the committed identity vector, every refusal, binding |
-| `gauge_layout_test` | 15 | invariant 8 including the signal-added-after-build case, invariant 1, dirty regions |
+| `gauge_layout_test` | 24 | invariant 8 including the signal-added-after-build case, invariant 1, dirty regions, and format 2's channel: gain × value + offset in the display unit, and a source unit the dictionary no longer carries |
 | `gauge_freshness_test` | 15 | invariant 2, including one group held stale while the others keep updating |
 | `gauge_sim_source_test` | 9 | cadence from the dictionary, determinism, the real RT encode/decode round trip |
 | `gauge_burn_in_test` | 9 | bounded offsets, the ring closes, no repaint claimed for a shift that did not move |

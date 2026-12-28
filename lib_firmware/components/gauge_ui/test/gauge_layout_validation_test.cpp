@@ -1,14 +1,18 @@
+// validate_layout(): the format 2 model's own structure (D-100), which the interpreter relies on
+// to index its arrays and draw a scale. The wire's rules, in docs/14's order, are
+// display_bundle's and vector class 17's; these tests pin the model check and the interpreter's
+// use of a validated layout.
+
 #include "gauge_test_support.hpp"
 
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
-#include "obduck/vectors/vector_file.hpp"
 #include "obduck_test.hpp"
 
-#include <cstring>
 #include <cstdio>
-#include <cstdlib>
+#include <cstring>
 #include <limits>
+#include <string>
 
 using namespace obduck::gauge_ui;
 
@@ -20,20 +24,44 @@ void copy_text(char* destination, std::size_t capacity, const char* text) {
     std::memcpy(destination, text, length + 1);
 }
 
-GaugeStyle style(WidgetKind kind) {
+GaugeStyle style(StyleId id) {
     GaugeStyle result;
-    result.kind = kind;
+    result.style = id;
     return result;
 }
 
-Widget widget(const char* signal_name, WidgetKind kind, uint8_t style_index, int16_t x,
-              int16_t y, uint16_t width, uint16_t height) {
-    Widget result = make_widget(signal_name, kind, 0.0f, 100.0f);
+Channel channel(const char* signal_name, const char* source_unit, DisplayUnit unit,
+                float minimum, float maximum) {
+    Channel result;
+    copy_text(result.signal_name, sizeof(result.signal_name), signal_name);
+    copy_text(result.source_unit, sizeof(result.source_unit), source_unit);
+    result.unit = unit;
+    result.minimum = minimum;
+    result.maximum = maximum;
+    return result;
+}
+
+Channel lamp_channel(const char* signal_name) {
+    Channel result;
+    copy_text(result.signal_name, sizeof(result.signal_name), signal_name);
+    copy_text(result.source_unit, sizeof(result.source_unit), "bool");
+    result.unit = DisplayUnit::UNSPECIFIED;
+    result.gain = 0.0f;
+    result.minimum = 0.0f;
+    result.maximum = 0.0f;
+    return result;
+}
+
+Widget widget(WidgetKind kind, uint8_t style_index, int16_t x, int16_t y, uint16_t width,
+              uint16_t height) {
+    Widget result;
+    result.kind = kind;
     result.style_index = style_index;
     result.x = x;
     result.y = y;
     result.width = width;
     result.height = height;
+    result.flags = WIDGET_FLAG_SHOW_VALUE | WIDGET_FLAG_SHOW_LABEL;
     return result;
 }
 
@@ -43,166 +71,248 @@ View named_view(const char* name) {
     return view;
 }
 
-DisplayLayout four_kind_layout(DisplayProfileId profile) {
+// The four classic kinds on known signals, each in its own style, then a second view with the
+// five format 2 kinds.
+DisplayLayout every_kind_layout(DisplayProfileId profile) {
     DisplayLayout layout;
     layout.display_profile = profile;
-    layout.add_style(style(WidgetKind::DIAL));
-    layout.add_style(style(WidgetKind::NUMBER));
-    layout.add_style(style(WidgetKind::BAR));
-    layout.add_style(style(WidgetKind::LAMP));
+    layout.add_style(style(StyleId::ROUNDED_RING));
+    layout.add_style(style(StyleId::NEEDLE_DIAL));
+    layout.add_style(style(StyleId::GLOW_ARC));
+    layout.add_style(style(StyleId::FLAT_BLOCK));
 
-    View view = named_view("Primary");
-    view.add(widget("engine_rpm", WidgetKind::DIAL, 0, 0, 0, 100, 100));
-    view.add(widget("coolant_c", WidgetKind::NUMBER, 1, 100, 0, 100, 100));
-    view.add(widget("throttle_pct", WidgetKind::BAR, 2, 0, 100, 200, 50));
-    view.add(widget("mil_on", WidgetKind::LAMP, 3, 0, 150, 80, 80));
-    layout.add_view(view);
-    return layout;
-}
+    View primary = named_view("Primary");
+    const Channel rpm = channel("engine_rpm", "rpm", DisplayUnit::RPM, 0.0f, 8000.0f);
+    const Channel coolant = channel("coolant_c", "degC", DisplayUnit::DEGC, -40.0f, 150.0f);
+    const Channel throttle = channel("throttle_pct", "pct", DisplayUnit::PCT, 0.0f, 100.0f);
+    const Channel mil = lamp_channel("mil_on");
+    primary.add(widget(WidgetKind::DIAL, 0, 0, 0, 100, 100), &rpm, 1);
+    primary.add(widget(WidgetKind::NUMBER, 1, 100, 0, 100, 100), &coolant, 1);
+    primary.add(widget(WidgetKind::BAR, 2, 0, 100, 200, 50), &throttle, 1);
+    primary.add(widget(WidgetKind::LAMP, 3, 0, 150, 80, 80), &mil, 1);
+    layout.add_view(primary);
 
-WidgetKind widget_kind_from_text(const std::string& text) {
-    if (text == "dial") return WidgetKind::DIAL;
-    if (text == "number") return WidgetKind::NUMBER;
-    if (text == "bar") return WidgetKind::BAR;
-    if (text == "lamp") return WidgetKind::LAMP;
-    std::abort();
-}
-
-DisplayLayout layout_from_golden(const obduck::vectors::JsonValue& root) {
-    DisplayLayout layout;
-    layout.display_profile = DisplayProfileId::WAVESHARE_143_SH8601;
-    layout.follow_group = root.at("follow_group").as_boolean();
-    layout.default_view_index = static_cast<uint8_t>(root.at("default_view_index").as_uint64());
-
-    const obduck::vectors::JsonValue& styles = root.at("styles");
-    for (std::size_t index = 0; index < styles.size(); index++) {
-        const obduck::vectors::JsonValue& source = styles.at(index);
-        const obduck::vectors::JsonValue& colors = source.at("colors");
-        GaugeStyle target;
-        target.kind = widget_kind_from_text(source.at("kind").as_string());
-        target.colors.background_rgb = static_cast<uint32_t>(colors.at("background_rgb").as_uint64());
-        target.colors.foreground_rgb = static_cast<uint32_t>(colors.at("foreground_rgb").as_uint64());
-        target.colors.accent_rgb = static_cast<uint32_t>(colors.at("accent_rgb").as_uint64());
-        target.colors.muted_rgb = static_cast<uint32_t>(colors.at("muted_rgb").as_uint64());
-        target.colors.warning_rgb = static_cast<uint32_t>(colors.at("warning_rgb").as_uint64());
-        if (!layout.add_style(target)) std::abort();
-    }
-
-    const obduck::vectors::JsonValue& views = root.at("views");
-    for (std::size_t view_index = 0; view_index < views.size(); view_index++) {
-        const obduck::vectors::JsonValue& source_view = views.at(view_index);
-        View target_view;
-        copy_text(target_view.name, sizeof(target_view.name), source_view.at("name").as_string().c_str());
-        const obduck::vectors::JsonValue& widgets = source_view.at("widgets");
-        for (std::size_t widget_index = 0; widget_index < widgets.size(); widget_index++) {
-            const obduck::vectors::JsonValue& source = widgets.at(widget_index);
-            const obduck::vectors::JsonValue& signal = source.at("signal");
-            const obduck::vectors::JsonValue& scale = source.at("scale");
-            const obduck::vectors::JsonValue& bounds = source.at("bounds");
-            Widget target;
-            target.kind = widget_kind_from_text(source.at("kind").as_string());
-            target.style_index = static_cast<uint8_t>(source.at("style_index").as_uint64());
-            copy_text(target.label, sizeof(target.label), source.at("label").as_string().c_str());
-            copy_text(target.signal_name, sizeof(target.signal_name),
-                      signal.at("signal_name").as_string().c_str());
-            copy_text(target.expect_unit, sizeof(target.expect_unit),
-                      signal.at("expected_unit").as_string().c_str());
-            target.range_min = static_cast<float>(scale.at("minimum").as_number());
-            target.range_max = static_cast<float>(scale.at("maximum").as_number());
-            target.decimals = static_cast<uint8_t>(scale.at("decimals").as_uint64());
-            target.dirty_epsilon = static_cast<float>(scale.at("dirty_epsilon").as_number());
-            target.x = static_cast<int16_t>(bounds.at("x").as_number());
-            target.y = static_cast<int16_t>(bounds.at("y").as_number());
-            target.width = static_cast<uint16_t>(bounds.at("width").as_uint64());
-            target.height = static_cast<uint16_t>(bounds.at("height").as_uint64());
-            if (!target_view.add(target)) std::abort();
-        }
-        if (!layout.add_view(target_view)) std::abort();
-    }
+    View more = named_view("More");
+    const Channel pair[2] = {coolant, channel("intake_air_c", "degC", DisplayUnit::DEGC, -40.0f,
+                                              150.0f)};
+    const Channel columns[3] = {coolant, coolant, coolant};
+    const ReferencePoint run[2] = {{-40.0f, -40.0f}, {100.0f, 100.0f}};
+    more.add(widget(WidgetKind::DUAL, 0, 0, 0, 200, 100), pair, 2);
+    more.add(widget(WidgetKind::COLUMNS, 1, 200, 0, 200, 100), columns, 3);
+    more.add(widget(WidgetKind::GFORCE, 2, 0, 100, 200, 100), pair, 2);
+    more.add(widget(WidgetKind::STRIP, 3, 200, 100, 200, 100), &rpm, 1);
+    more.add(widget(WidgetKind::XY, 0, 0, 200, 200, 200), pair, 2, run, 2);
+    layout.add_view(more);
     return layout;
 }
 
 }  // namespace
 
-OBDUCK_TEST(the_bounded_layout_accepts_every_widget_kind_on_both_panel_geometries) {
-    DisplayLayout round = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    OBDUCK_CHECK(validate_layout(round).ok());
-
-    DisplayLayout portrait = four_kind_layout(DisplayProfileId::WAVESHARE_164_CO5300_V2);
-    OBDUCK_CHECK(validate_layout(portrait).ok());
+OBDUCK_TEST(the_bounded_layout_accepts_every_widget_kind_on_every_round_profile) {
+    for (DisplayProfileId profile : {DisplayProfileId::WAVESHARE_143_SH8601,
+                                     DisplayProfileId::WAVESHARE_143_CO5300,
+                                     DisplayProfileId::ROUND_175}) {
+        DisplayLayout layout = every_kind_layout(profile);
+        OBDUCK_CHECK(validate_layout(layout).ok());
+    }
+    PanelExtent extent;
+    OBDUCK_CHECK(!panel_extent(DisplayProfileId::UNKNOWN, extent));
 }
 
-OBDUCK_TEST(layout_validation_rejects_style_references_and_kind_mismatches) {
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+OBDUCK_TEST(a_widget_may_reference_any_style_but_not_one_past_the_list) {
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    // A lamp in the dial's style: format 2 ties no style to a kind.
+    layout.views[0].widgets[3].style_index = 0;
+    OBDUCK_CHECK(validate_layout(layout).ok());
+
     layout.views[0].widgets[1].style_index = 12;
-    LayoutValidationResult result = validate_layout(layout);
+    const LayoutValidationResult result = validate_layout(layout);
     OBDUCK_CHECK(result.error == LayoutValidationError::STYLE_REFERENCE_OUT_OF_RANGE);
     OBDUCK_CHECK_EQ(static_cast<unsigned>(result.view_index), 0u);
     OBDUCK_CHECK_EQ(static_cast<unsigned>(result.widget_index), 1u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.style_index), 12u);
+}
 
-    layout.views[0].widgets[1].style_index = 0;
+OBDUCK_TEST(a_widget_owns_the_channels_its_count_names_in_its_view_list) {
+    const DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    const View& more = layout.views[1];
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.channel_count), 10u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.first_channel(0)), 0u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.first_channel(1)), 2u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.first_channel(2)), 5u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.first_channel(4)), 8u);
+    OBDUCK_CHECK_EQ(std::string(more.channel(0, 1)->signal_name), std::string("intake_air_c"));
+    OBDUCK_CHECK_EQ(std::string(more.channel(3, 0)->signal_name), std::string("engine_rpm"));
+    OBDUCK_CHECK(more.channel(3, 1) == nullptr);
+    OBDUCK_CHECK(more.channel(5, 0) == nullptr);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.first_reference_point(4)), 0u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(more.reference_point_count), 2u);
+}
+
+OBDUCK_TEST(channel_and_reference_counts_follow_the_kind_and_add_up) {
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[0].widgets[0].channel_count = 2;   // a dial takes one
+    LayoutValidationResult result = validate_layout(layout);
+    OBDUCK_CHECK(result.error == LayoutValidationError::CHANNEL_COUNT_INVALID);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.widget_index), 0u);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[1].widgets[1].channel_count = 9;   // columns take 2 to 8
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::CHANNEL_COUNT_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[1].channel_count = 9;
     result = validate_layout(layout);
-    OBDUCK_CHECK(result.error == LayoutValidationError::STYLE_KIND_MISMATCH);
+    OBDUCK_CHECK(result.error == LayoutValidationError::CHANNELS_MISMATCH);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.view_index), 1u);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[1].widgets[0].reference_point_count = 1;   // only xy takes a run
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::REFERENCE_COUNT_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[1].widgets[4].reference_point_count =
+        static_cast<uint8_t>(MAX_REFERENCE_POINTS_PER_WIDGET + 1);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::REFERENCE_COUNT_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_CO5300);
+    layout.views[1].reference_point_count = 3;
+    OBDUCK_CHECK(validate_layout(layout).error ==
+                 LayoutValidationError::REFERENCE_POINTS_MISMATCH);
 }
 
 OBDUCK_TEST(layout_validation_rejects_bad_bounds_scales_strings_and_counts) {
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_164_CO5300_V1);
-    layout.views[0].widgets[0].x = 279;
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::ROUND_175);
+    layout.views[0].widgets[0].x = 465;
     layout.views[0].widgets[0].width = 2;
     OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::BOUNDS_OUTSIDE_PANEL);
 
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_164_CO5300_V1);
-    layout.views[0].widgets[0].range_max = std::numeric_limits<float>::infinity();
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::SCALE_INVALID);
+    layout = every_kind_layout(DisplayProfileId::ROUND_175);
+    layout.views[0].channels[0].maximum = std::numeric_limits<float>::infinity();
+    LayoutValidationResult result = validate_layout(layout);
+    OBDUCK_CHECK(result.error == LayoutValidationError::SCALE_INVALID);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.channel_index), 0u);
 
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_164_CO5300_V1);
-    std::memset(layout.views[0].widgets[0].signal_name, 'x', MAX_SIGNAL_NAME_BYTES);
+    layout = every_kind_layout(DisplayProfileId::ROUND_175);
+    std::memset(layout.views[0].channels[0].signal_name, 'x', MAX_SIGNAL_NAME_BYTES);
     OBDUCK_CHECK(validate_layout(layout).error ==
                  LayoutValidationError::SIGNAL_NAME_NOT_TERMINATED);
 
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_164_CO5300_V1);
+    layout = every_kind_layout(DisplayProfileId::ROUND_175);
     layout.views[0].widget_count = static_cast<uint8_t>(MAX_WIDGETS_PER_VIEW + 1);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::WIDGET_LIMIT_EXCEEDED);
+
+    layout = every_kind_layout(DisplayProfileId::ROUND_175);
+    layout.views[1].channel_count = static_cast<uint8_t>(MAX_CHANNELS_PER_VIEW + 1);
     OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::WIDGET_LIMIT_EXCEEDED);
 }
 
-OBDUCK_TEST(dictionary_activation_checks_signal_type_unit_and_availability) {
-    SignalDictionary dictionary;
-    obduck::gauge_ui_test::load_and_bind(
-        dictionary, obduck::gauge_ui_test::committed_canonical_text());
+OBDUCK_TEST(every_channel_rule_of_the_model_has_a_regression) {
+    // The second channel of the dual (view 1, widget 0, channel 1).
+    auto broken = [](void (*change)(Channel&)) {
+        DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+        change(layout.views[1].channels[1]);
+        return validate_layout(layout);
+    };
+    LayoutValidationResult result = broken([](Channel& c) { c.signal_name[0] = '\0'; });
+    OBDUCK_CHECK(result.error == LayoutValidationError::SIGNAL_NAME_REQUIRED);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.view_index), 1u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.widget_index), 0u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.channel_index), 1u);
 
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    OBDUCK_CHECK(validate_layout(layout, &dictionary).ok());
+    OBDUCK_CHECK(broken([](Channel& c) { c.source_unit[0] = '\0'; }).error ==
+                 LayoutValidationError::SOURCE_UNIT_REQUIRED);
+    OBDUCK_CHECK(broken([](Channel& c) { std::memset(c.source_unit, 'u', MAX_UNIT_BYTES); })
+                     .error == LayoutValidationError::SOURCE_UNIT_NOT_TERMINATED);
+    OBDUCK_CHECK(broken([](Channel& c) { std::memset(c.label, 'l', MAX_LABEL_BYTES); }).error ==
+                 LayoutValidationError::LABEL_NOT_TERMINATED);
+    OBDUCK_CHECK(broken([](Channel& c) { c.unit = DisplayUnit::UNSPECIFIED; }).error ==
+                 LayoutValidationError::DISPLAY_UNIT_REQUIRED);
+    OBDUCK_CHECK(broken([](Channel& c) { c.unit = static_cast<DisplayUnit>(99); }).error ==
+                 LayoutValidationError::DISPLAY_UNIT_INVALID);
+    OBDUCK_CHECK(broken([](Channel& c) { c.gain = 0.0f; }).error ==
+                 LayoutValidationError::CONVERSION_INVALID);
+    OBDUCK_CHECK(broken([](Channel& c) { c.offset = std::numeric_limits<float>::infinity(); })
+                     .error == LayoutValidationError::CONVERSION_INVALID);
+    OBDUCK_CHECK(broken([](Channel& c) { c.minimum = c.maximum; }).error ==
+                 LayoutValidationError::SCALE_INVALID);
+    OBDUCK_CHECK(broken([](Channel& c) { c.decimals = MAX_DECIMALS + 1; }).error ==
+                 LayoutValidationError::DECIMALS_INVALID);
+    OBDUCK_CHECK(broken([](Channel& c) { c.dirty_epsilon = -1.0f; }).error ==
+                 LayoutValidationError::DIRTY_EPSILON_INVALID);
 
-    copy_text(layout.views[0].widgets[0].expect_unit,
-              sizeof(layout.views[0].widgets[0].expect_unit), "kPa");
-    OBDUCK_CHECK(validate_layout(layout, &dictionary).error ==
-                 LayoutValidationError::EXPECTED_UNIT_MISMATCH);
+    // A lamp's channel: source unit "bool", no unit, and every numeric field unset.
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.views[0].channels[3].gain = 1.0f;
+    result = validate_layout(layout);
+    OBDUCK_CHECK(result.error == LayoutValidationError::LAMP_CHANNEL_INVALID);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.widget_index), 3u);
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    copy_text(layout.views[0].channels[3].source_unit,
+              sizeof(layout.views[0].channels[3].source_unit), "pct");
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::LAMP_CHANNEL_INVALID);
+}
 
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    copy_text(layout.views[0].widgets[3].signal_name,
-              sizeof(layout.views[0].widgets[3].signal_name), "engine_rpm");
-    OBDUCK_CHECK(validate_layout(layout, &dictionary).error ==
-                 LayoutValidationError::SIGNAL_TYPE_MISMATCH);
-    LayoutInterpreter interpreter;
-    OBDUCK_CHECK(interpreter.set_layout(layout).ok());
-    interpreter.set_dictionary(&dictionary);
-    OBDUCK_CHECK_EQ(interpreter.resolved_widget_count(), static_cast<std::size_t>(3));
+OBDUCK_TEST(every_structural_layout_rejection_has_a_regression) {
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.display_profile = DisplayProfileId::UNKNOWN;
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::PROFILE_UNKNOWN);
 
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    copy_text(layout.views[0].widgets[0].signal_name,
-              sizeof(layout.views[0].widgets[0].signal_name), "future_signal");
-    OBDUCK_CHECK(validate_layout(layout).ok());
-    OBDUCK_CHECK(validate_layout(layout, &dictionary).ok());
-    OBDUCK_CHECK(interpreter.set_layout(layout).ok());
-    interpreter.set_dictionary(&dictionary);
-    OBDUCK_CHECK_EQ(interpreter.resolved_widget_count(), static_cast<std::size_t>(3));
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.style_count = static_cast<uint8_t>(MAX_STYLES_PER_LAYOUT + 1);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_LIMIT_EXCEEDED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.styles[1].style = static_cast<StyleId>(0);
+    LayoutValidationResult result = validate_layout(layout);
+    OBDUCK_CHECK(result.error == LayoutValidationError::STYLE_UNSUPPORTED);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(result.style_index), 1u);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.styles[0].value_font = static_cast<ValueFont>(VALUE_FONT_LAST + 1);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VALUE_FONT_UNSUPPORTED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.styles[0].colors.track_rgb = 0x1000000u;
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_COLOR_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.view_count = 0;
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_REQUIRED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.view_count = static_cast<uint8_t>(MAX_VIEWS_PER_LAYOUT + 1);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_LIMIT_EXCEEDED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.default_view_index = 2;
+    OBDUCK_CHECK(validate_layout(layout).error ==
+                 LayoutValidationError::DEFAULT_VIEW_OUT_OF_RANGE);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.views[0].name[0] = '\0';
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_NAME_REQUIRED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    std::memset(layout.views[0].name, 'v', MAX_VIEW_NAME_BYTES);
+    OBDUCK_CHECK(validate_layout(layout).error ==
+                 LayoutValidationError::VIEW_NAME_NOT_TERMINATED);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.views[0].widgets[0].kind = static_cast<WidgetKind>(99);
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::WIDGET_KIND_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.views[0].widgets[0].flags = 0x10u;
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::FLAGS_INVALID);
+
+    layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.views[0].widgets[0].width = 0;
+    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::BOUNDS_INVALID);
 }
 
 OBDUCK_TEST(the_interpreter_selects_the_default_view_and_wraps_local_navigation) {
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    View secondary = named_view("Secondary");
-    secondary.add(widget("map_kpa", WidgetKind::NUMBER, 1, 0, 0, 200, 100));
-    OBDUCK_CHECK(layout.add_view(secondary));
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     layout.default_view_index = 1;
     layout.follow_group = true;
 
@@ -211,129 +321,85 @@ OBDUCK_TEST(the_interpreter_selects_the_default_view_and_wraps_local_navigation)
     OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.current_view_index()), 1u);
     OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.view_count()), 2u);
     OBDUCK_CHECK(interpreter.follows_group());
-    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("Secondary"));
+    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("More"));
     OBDUCK_CHECK(interpreter.next_view());
     OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.current_view_index()), 0u);
     OBDUCK_CHECK(interpreter.previous_view());
     OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.current_view_index()), 1u);
-    OBDUCK_CHECK(interpreter.style_for_widget(0) != nullptr);
-    OBDUCK_CHECK(interpreter.style_for_widget(0)->kind == WidgetKind::NUMBER);
+    OBDUCK_CHECK(interpreter.style_for_widget(1) != nullptr);
+    OBDUCK_CHECK(interpreter.style_for_widget(1)->style == StyleId::NEEDLE_DIAL);
 
     DisplayLayout invalid = layout;
     invalid.default_view_index = 2;
     OBDUCK_CHECK(interpreter.set_layout(invalid).error ==
                  LayoutValidationError::DEFAULT_VIEW_OUT_OF_RANGE);
-    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("Secondary"));
+    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("More"));
 }
 
 OBDUCK_TEST(layout_builders_refuse_records_past_the_static_limits) {
     DisplayLayout layout;
     for (std::size_t index = 0; index < MAX_STYLES_PER_LAYOUT; index++) {
-        OBDUCK_CHECK(layout.add_style(style(WidgetKind::NUMBER)));
+        OBDUCK_CHECK(layout.add_style(style(StyleId::FINE_LINE)));
     }
-    OBDUCK_CHECK(!layout.add_style(style(WidgetKind::NUMBER)));
+    OBDUCK_CHECK(!layout.add_style(style(StyleId::FINE_LINE)));
 
     View view = named_view("View");
     for (std::size_t index = 0; index < MAX_VIEWS_PER_LAYOUT; index++) {
         OBDUCK_CHECK(layout.add_view(view));
     }
     OBDUCK_CHECK(!layout.add_view(view));
+
+    // 16 channels per view: two columns widgets of 8 fill it, and a third channel is refused
+    // without changing the view.
+    const Channel eight[8] = {};
+    View full = named_view("Full");
+    OBDUCK_CHECK(full.add(widget(WidgetKind::COLUMNS, 0, 0, 0, 10, 10), eight, 8));
+    OBDUCK_CHECK(full.add(widget(WidgetKind::COLUMNS, 0, 0, 0, 10, 10), eight, 8));
+    OBDUCK_CHECK(!full.add(widget(WidgetKind::NUMBER, 0, 0, 0, 10, 10), eight, 1));
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(full.widget_count), 2u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(full.channel_count), 16u);
+
+    // 102 reference points per view.
+    static const ReferencePoint run[MAX_REFERENCE_POINTS_PER_WIDGET] = {};
+    View points = named_view("Points");
+    OBDUCK_CHECK(points.add(widget(WidgetKind::XY, 0, 0, 0, 10, 10), eight, 2, run,
+                            MAX_REFERENCE_POINTS_PER_WIDGET));
+    OBDUCK_CHECK(points.add(widget(WidgetKind::XY, 0, 0, 0, 10, 10), eight, 2, run,
+                            MAX_REFERENCE_POINTS_PER_WIDGET));
+    OBDUCK_CHECK(!points.add(widget(WidgetKind::XY, 0, 0, 0, 10, 10), eight, 2, run, 1));
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(points.reference_point_count), 102u);
 }
 
-OBDUCK_TEST(legacy_set_view_refuses_an_oversized_public_widget_count_atomically) {
+OBDUCK_TEST(legacy_set_view_refuses_an_oversized_public_count_atomically) {
     View active = named_view("Active");
-    active.add(widget("engine_rpm", WidgetKind::NUMBER, 0, 0, 0, 10, 10));
+    add_widget(active, make_widget("engine_rpm", "rpm", WidgetKind::NUMBER, 0.0f, 10.0f));
 
     LayoutInterpreter interpreter;
     interpreter.set_view(active);
 
     View malformed = named_view("Malformed");
     malformed.widget_count = static_cast<uint8_t>(MAX_WIDGETS_PER_VIEW + 1);
-    interpreter.set_view(malformed);
+    OBDUCK_CHECK(!interpreter.set_view(malformed).ok());
+    malformed = named_view("Malformed");
+    malformed.channel_count = static_cast<uint8_t>(MAX_CHANNELS_PER_VIEW + 1);
+    OBDUCK_CHECK(!interpreter.set_view(malformed).ok());
 
     OBDUCK_CHECK_EQ(static_cast<std::size_t>(interpreter.current_view().widget_count),
                     static_cast<std::size_t>(1));
     OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("Active"));
 }
 
-OBDUCK_TEST(every_structural_layout_rejection_has_a_regression) {
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.display_profile = DisplayProfileId::UNKNOWN;
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::PROFILE_UNKNOWN);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.style_count = static_cast<uint8_t>(MAX_STYLES_PER_LAYOUT + 1);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_LIMIT_EXCEEDED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.view_count = 0;
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_REQUIRED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.view_count = static_cast<uint8_t>(MAX_VIEWS_PER_LAYOUT + 1);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_LIMIT_EXCEEDED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.default_view_index = 1;
-    OBDUCK_CHECK(validate_layout(layout).error ==
-                 LayoutValidationError::DEFAULT_VIEW_OUT_OF_RANGE);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].name[0] = '\0';
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_NAME_REQUIRED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    std::memset(layout.views[0].name, 'v', MAX_VIEW_NAME_BYTES);
-    OBDUCK_CHECK(validate_layout(layout).error ==
-                 LayoutValidationError::VIEW_NAME_NOT_TERMINATED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].widgets[0].kind = static_cast<WidgetKind>(99);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::WIDGET_KIND_INVALID);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.styles[0].kind = static_cast<WidgetKind>(99);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_KIND_INVALID);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.styles[0].colors.accent_rgb = 0x1000000u;
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_COLOR_INVALID);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].widgets[0].signal_name[0] = '\0';
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::SIGNAL_NAME_REQUIRED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    std::memset(layout.views[0].widgets[0].expect_unit, 'u', MAX_UNIT_BYTES);
-    OBDUCK_CHECK(validate_layout(layout).error ==
-                 LayoutValidationError::EXPECTED_UNIT_NOT_TERMINATED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    std::memset(layout.views[0].widgets[0].label, 'l', MAX_LABEL_BYTES);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::LABEL_NOT_TERMINATED);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].widgets[0].decimals = static_cast<uint8_t>(MAX_DECIMALS + 1);
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::DECIMALS_INVALID);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].widgets[0].dirty_epsilon = -1.0f;
-    OBDUCK_CHECK(validate_layout(layout).error ==
-                 LayoutValidationError::DIRTY_EPSILON_INVALID);
-
-    layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
-    layout.views[0].widgets[0].width = 0;
-    OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::BOUNDS_INVALID);
-}
-
 OBDUCK_TEST(render_plans_carry_each_widgets_compiled_palette_by_value) {
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     for (uint8_t index = 0; index < layout.style_count; index++) {
-        layout.styles[index].colors.background_rgb = static_cast<uint32_t>(0x010101u * index);
-        layout.styles[index].colors.foreground_rgb = static_cast<uint32_t>(0x101010u + index);
-        layout.styles[index].colors.accent_rgb = static_cast<uint32_t>(0x202020u + index);
-        layout.styles[index].colors.muted_rgb = static_cast<uint32_t>(0x303030u + index);
-        layout.styles[index].colors.warning_rgb = static_cast<uint32_t>(0x404040u + index);
+        GaugeColors& colors = layout.styles[index].colors;
+        colors.background_rgb = static_cast<uint32_t>(0x010101u * index);
+        colors.foreground_rgb = static_cast<uint32_t>(0x101010u + index);
+        colors.accent_rgb = static_cast<uint32_t>(0x202020u + index);
+        colors.muted_rgb = static_cast<uint32_t>(0x303030u + index);
+        colors.warning_rgb = static_cast<uint32_t>(0x404040u + index);
+        colors.track_rgb = static_cast<uint32_t>(0x505050u + index);
+        colors.accent2_rgb = static_cast<uint32_t>(0x606060u + index);
     }
 
     LayoutInterpreter interpreter;
@@ -351,6 +417,8 @@ OBDUCK_TEST(render_plans_carry_each_widgets_compiled_palette_by_value) {
         OBDUCK_CHECK_EQ(actual.accent_rgb, expected.accent_rgb);
         OBDUCK_CHECK_EQ(actual.muted_rgb, expected.muted_rgb);
         OBDUCK_CHECK_EQ(actual.warning_rgb, expected.warning_rgb);
+        OBDUCK_CHECK_EQ(actual.track_rgb, expected.track_rgb);
+        OBDUCK_CHECK_EQ(actual.accent2_rgb, expected.accent2_rgb);
     }
 
     // Prove the plan owns the palette value rather than retaining a pointer into layout.
@@ -358,11 +426,11 @@ OBDUCK_TEST(render_plans_carry_each_widgets_compiled_palette_by_value) {
     OBDUCK_CHECK_EQ(plan.widgets[0].colors.accent_rgb, 0x202020u);
 }
 
-OBDUCK_TEST(every_widget_kind_has_value_no_data_unavailable_and_blocked_states) {
+OBDUCK_TEST(every_classic_widget_kind_has_value_no_data_unavailable_and_blocked_states) {
     SignalDictionary dictionary;
     obduck::gauge_ui_test::load_and_bind(
         dictionary, obduck::gauge_ui_test::committed_canonical_text());
-    DisplayLayout layout = four_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     LayoutInterpreter interpreter;
     OBDUCK_CHECK(interpreter.set_layout(layout).ok());
     interpreter.set_dictionary(&dictionary);
@@ -384,6 +452,7 @@ OBDUCK_TEST(every_widget_kind_has_value_no_data_unavailable_and_blocked_states) 
     for (uint8_t index = 0; index < plan.widget_count; index++) {
         OBDUCK_CHECK(plan.widgets[index].state == WidgetState::VALUE);
     }
+    OBDUCK_CHECK_EQ(std::string(plan.widgets[1].unit), std::string("\xC2\xB0" "C"));
 
     SignalSnapshot empty_snapshot;
     interpreter.invalidate();
@@ -392,19 +461,18 @@ OBDUCK_TEST(every_widget_kind_has_value_no_data_unavailable_and_blocked_states) 
         OBDUCK_CHECK(plan.widgets[index].state == WidgetState::NO_DATA);
     }
 
-    for (uint8_t index = 0; index < layout.views[0].widget_count; index++) {
-        char future_name[MAX_SIGNAL_NAME_BYTES] = {};
-        std::snprintf(future_name, sizeof(future_name), "future_%u",
-                      static_cast<unsigned>(index));
-        copy_text(layout.views[0].widgets[index].signal_name,
-                  sizeof(layout.views[0].widgets[index].signal_name), future_name);
-    }
+    // A name the dictionary lacks, and a known name in another unit, are both UNAVAILABLE.
+    copy_text(layout.views[0].channels[0].signal_name,
+              sizeof(layout.views[0].channels[0].signal_name), "future_signal");
+    copy_text(layout.views[0].channels[1].source_unit,
+              sizeof(layout.views[0].channels[1].source_unit), "degF");
     OBDUCK_CHECK(interpreter.set_layout(layout).ok());
     interpreter.set_dictionary(&dictionary);
     interpreter.evaluate(snapshot, 10, plan);
-    for (uint8_t index = 0; index < plan.widget_count; index++) {
-        OBDUCK_CHECK(plan.widgets[index].state == WidgetState::UNAVAILABLE);
-    }
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::UNAVAILABLE);
+    OBDUCK_CHECK(plan.widgets[1].state == WidgetState::UNAVAILABLE);
+    OBDUCK_CHECK(plan.widgets[2].state == WidgetState::VALUE);
+    OBDUCK_CHECK(plan.widgets[3].state == WidgetState::VALUE);
 
     interpreter.set_dictionary(nullptr);
     interpreter.evaluate(snapshot, 10, plan);
@@ -413,39 +481,13 @@ OBDUCK_TEST(every_widget_kind_has_value_no_data_unavailable_and_blocked_states) 
     }
 }
 
-OBDUCK_TEST(the_console_ir_golden_builds_the_same_layout_and_interprets_its_default_view) {
-    const obduck::vectors::JsonValue golden =
-        obduck::vectors::load_vector("display_layout_ir_v1.json");
-    OBDUCK_CHECK_EQ(golden.at("format").as_string(),
-                    std::string("obduck/display-bundle-ir/v1"));
-    OBDUCK_CHECK_EQ(golden.at("display_profile_id").as_string(),
-                    std::string("waveshare-s3-touch-amoled-1.43-sh8601"));
-    DisplayLayout layout = layout_from_golden(golden);
-
-    SignalDictionary dictionary;
-    obduck::gauge_ui_test::load_and_bind(
-        dictionary, obduck::gauge_ui_test::committed_canonical_text());
-    OBDUCK_CHECK(validate_layout(layout, &dictionary).ok());
-
-    LayoutInterpreter interpreter;
-    OBDUCK_CHECK(interpreter.set_layout(layout).ok());
-    interpreter.set_dictionary(&dictionary);
-    OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.current_view_index()), 1u);
-    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().name), std::string("Temperatures"));
-    OBDUCK_CHECK_EQ(std::string(interpreter.current_view().widgets[0].signal_name),
-                    std::string("coolant_c"));
-    OBDUCK_CHECK_EQ(interpreter.style_for_widget(0)->colors.accent_rgb, 15246635u);
-
-    SignalSnapshot snapshot;
-    float values[MAX_SLOTS_PER_TOPIC] = {};
-    values[3] = 91.0f;
-    snapshot.note_frame(10);
-    OBDUCK_CHECK(snapshot.apply_group(dictionary, 7, 1, 0, 0x0008u, values, 10) ==
-                 IngestStatus::OK);
-    RenderPlan plan;
-    interpreter.evaluate(snapshot, 10, plan);
-    OBDUCK_CHECK_EQ(static_cast<unsigned>(plan.widget_count), 1u);
-    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::VALUE);
-    OBDUCK_CHECK_EQ(plan.widgets[0].value, 91.0f);
-    OBDUCK_CHECK_EQ(plan.widgets[0].colors.accent_rgb, 15246635u);
+OBDUCK_TEST(the_display_unit_texts_are_the_catalogues) {
+    // schema/gauge_catalogue/types.json's unit texts.
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::BAR)), std::string("bar"));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::DEGC)), std::string("\xC2\xB0" "C"));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::KPH)), std::string("km/h"));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::PCT)), std::string("%"));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::LAMBDA)), std::string("lambda"));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(DisplayUnit::COUNT)), std::string(""));
+    OBDUCK_CHECK_EQ(std::string(display_unit_text(static_cast<DisplayUnit>(99))), std::string(""));
 }

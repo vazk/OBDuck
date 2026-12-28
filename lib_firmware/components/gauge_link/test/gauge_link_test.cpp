@@ -57,12 +57,23 @@ struct World {
         }
     }
 
+    // A number widget per name, each converting from the unit signals.yaml gives that signal.
     void view(std::initializer_list<const char*> names) {
         gauge_ui::View layout;
         for (const char* name : names) {
-            layout.add(gauge_ui::make_widget(name, gauge_ui::WidgetKind::NUMBER, -100.0f, 10000.0f));
+            gauge_ui::add_widget(layout, gauge_ui::make_widget(name, source_unit(name),
+                                                               gauge_ui::WidgetKind::NUMBER,
+                                                               -100.0f, 10000.0f));
         }
         gauge.interpreter.set_view(layout);
+    }
+
+    static const char* source_unit(const char* name) {
+        const std::string signal(name);
+        if (signal == "engine_rpm") return "rpm";
+        if (signal == "vehicle_speed") return "kph";
+        if (signal == "coolant_c" || signal == "intake_air_c") return "degC";
+        return "kPa";
     }
 
     link_loopback::LoopbackNetwork network;

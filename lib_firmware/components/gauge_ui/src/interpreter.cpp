@@ -32,6 +32,44 @@ bool values_differ(float previous, float current, float epsilon) {
 
 }  // namespace
 
+uint8_t resolve_channel(const SignalDictionary& dictionary, WidgetKind kind,
+                        const Channel& channel) {
+    // Invariant 8: by name, through the dictionary. A signal that did not exist when this
+    // firmware was built resolves here exactly like one that did, because nothing here knows
+    // what the build-time dictionary contained.
+    const uint8_t slot = dictionary.slot_for_name(channel.signal_name);
+    if (slot == SLOT_INVALID) {
+        return SLOT_INVALID;
+    }
+    const SignalDescriptor* descriptor = dictionary.descriptor_for_slot(slot);
+    if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE) {
+        return SLOT_INVALID;
+    }
+
+    // Gauge kind is part of meaning, not presentation. A boolean lamp may not consume an
+    // arbitrary float, and a numeric gauge may not turn a boolean into a believable
+    // measurement even if a malformed in-memory layout bypassed activation validation.
+    if (descriptor->type != channel_signal_type(kind)) {
+        return SLOT_INVALID;
+    }
+
+    // The gain and offset were written for source_unit (D-100). A dictionary that now carries
+    // the signal in another unit would turn them into a confident wrong number, so the channel
+    // is UNAVAILABLE and its gain is never applied.
+    if (std::strcmp(channel.source_unit, descriptor->unit) != 0) {
+        return SLOT_INVALID;
+    }
+    return slot;
+}
+
+float display_value(WidgetKind kind, const Channel& channel, float raw) {
+    // A lamp converts nothing: its gain and offset are zero by rule (docs/14).
+    if (kind == WidgetKind::LAMP) {
+        return raw;
+    }
+    return channel.gain * raw + channel.offset;
+}
+
 const char* widget_state_name(WidgetState state) {
     switch (state) {
         case WidgetState::VALUE:
@@ -75,7 +113,8 @@ std::size_t RenderPlan::dirty_count() const {
 }
 
 LayoutValidationResult LayoutInterpreter::set_view(const View& view) {
-    if (view.widget_count > MAX_WIDGETS_PER_VIEW) {
+    if (view.widget_count > MAX_WIDGETS_PER_VIEW || view.channel_count > MAX_CHANNELS_PER_VIEW ||
+        view.reference_point_count > MAX_REFERENCE_POINTS_PER_VIEW) {
         LayoutValidationResult result;
         result.error = LayoutValidationError::WIDGET_LIMIT_EXCEEDED;
         return result;
@@ -181,37 +220,13 @@ void LayoutInterpreter::resolve() {
     }
 
     for (std::size_t index = 0; index < view_.widget_count; index++) {
-        const Widget& widget = view_.widgets[index];
-
-        // Invariant 8: by name, through the dictionary. A signal that did not exist when
-        // this firmware was built resolves here exactly like one that did, because nothing
-        // in this loop knows what the build-time dictionary contained.
-        const uint8_t slot = dictionary_->slot_for_name(widget.signal_name);
-        if (slot == SLOT_INVALID) {
-            continue;
+        // Channel 0 drives every kind for now. The per-channel states of dual, columns, gforce
+        // and xy are GV3's (rollout/execution/04-gauge-v2.md).
+        const Channel* channel = view_.channel(static_cast<uint8_t>(index), 0);
+        if (channel != nullptr) {
+            resolved_slot_[index] =
+                resolve_channel(*dictionary_, view_.widgets[index].kind, *channel);
         }
-        const SignalDescriptor* descriptor = dictionary_->descriptor_for_slot(slot);
-        if (descriptor == nullptr || descriptor->status != SignalStatus::ACTIVE) {
-            continue;
-        }
-
-        // Gauge kind is part of meaning, not presentation. A boolean lamp may not consume
-        // an arbitrary float, and a numeric gauge may not turn a boolean into a believable
-        // measurement even if a malformed in-memory layout bypassed activation validation.
-        const SignalType expected_type =
-            widget.kind == WidgetKind::LAMP ? SignalType::BOOL : SignalType::F32;
-        if (descriptor->type != expected_type) {
-            continue;
-        }
-
-        // A widget that declares the unit it was drawn for and gets a different one is a
-        // wrong-units gauge. Refuse it.
-        if (widget.expect_unit[0] != '\0' &&
-            std::strcmp(widget.expect_unit, descriptor->unit) != 0) {
-            continue;
-        }
-
-        resolved_slot_[index] = slot;
     }
 }
 
@@ -246,8 +261,14 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
     for (std::size_t index = 0; index < view_.widget_count; index++) {
         const Widget& widget = view_.widgets[index];
         WidgetRender& render = plan_out.widgets[index];
-        render.label = widget.label;
-        render.decimals = widget.decimals;
+        // A widget set_view() was handed without its channel resolves to nothing (resolve()
+        // skips it); this stands in so nothing below reads past the view's list.
+        static const Channel NO_CHANNEL;
+        const Channel* found = view_.channel(static_cast<uint8_t>(index), 0);
+        const Channel& channel = found == nullptr ? NO_CHANNEL : *found;
+        render.kind = widget.kind;
+        render.label = channel.label;
+        render.decimals = channel.decimals;
         render.unit = "";
         const GaugeStyle* style = style_for_widget(static_cast<uint8_t>(index));
         render.colors = style == nullptr ? GaugeColors() : style->colors;
@@ -267,16 +288,22 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
                 if (descriptor == nullptr) {
                     write_no_value(render, WidgetState::UNAVAILABLE, AGE_MS_STALE_UNKNOWN);
                 } else {
-                    render.unit = descriptor->unit;
+                    // The display unit's compiled text. resolve() proved the dictionary
+                    // carries the signal in source_unit, the unit the conversion was written
+                    // for, so the converted value is in this unit.
+                    render.unit = display_unit_text(channel.unit);
                     const uint16_t age =
                         snapshot.effective_age_ms(descriptor->group_index, now_ms);
 
                     // INVARIANT 2. Per acquisition group, against the smallest max_age_ms
                     // its members declare, so a stale group blanks every member together
                     // (D-084). Not per frame.
-                    const float value = snapshot.value_for_slot(slot);
+                    const float value =
+                        display_value(widget.kind, channel, snapshot.value_for_slot(slot));
 
-                    if (!snapshot.slot_is_fresh(*dictionary_, slot, now_ms)) {
+                    // A conversion that overflows is no more a reading than a stale value.
+                    if (!snapshot.slot_is_fresh(*dictionary_, slot, now_ms) ||
+                        !std::isfinite(value)) {
                         write_no_value(render, WidgetState::NO_DATA, age);
                     } else {
                         render.state = WidgetState::VALUE;
@@ -295,7 +322,7 @@ void LayoutInterpreter::evaluate(const SignalSnapshot& snapshot, uint32_t now_ms
             !have_previous_ || previous_state_[index] != render.state;
         const bool value_changed =
             !have_previous_ ||
-            values_differ(previous_value_[index], render.value, widget.dirty_epsilon);
+            values_differ(previous_value_[index], render.value, channel.dirty_epsilon);
         render.dirty = shift_moved || state_changed || value_changed;
 
         // These arrays describe what the device was last told to PAINT, not merely what the
