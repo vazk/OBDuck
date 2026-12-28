@@ -110,7 +110,7 @@ describe("check_design", () => {
         // screen's lamp are 100 x 44 px, and its min_size_px is 48 x 48. The rule is applied as
         // written, so the lamp is flagged, and the toolbox builds it 48 px tall.
         const blocks = issues.filter((issue) => issue.severity === "block").map((issue) => issue.message);
-        expect(blocks).toStrictEqual(name === "02_two_up.json" ? ["MIL (lamp) is 100 × 44 px; rounded_ring draws it at 48 × 48 px or more."] : []);
+        expect(blocks).toStrictEqual(name === "02_two_up.json" ? ["Status lamp (customised) \"MIL\" is 100 × 44 px; rounded_ring draws it at 48 × 48 px or more."] : []);
         expect(issues.filter((issue) => issue.code === "OVERLAP")).toStrictEqual([]);
     });
 

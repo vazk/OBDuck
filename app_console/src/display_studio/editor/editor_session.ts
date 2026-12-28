@@ -379,6 +379,92 @@ export class EditorSession {
     }
 
     /**
+     * Swaps widgets of the current view for others in one step, and selects the new ones: a gauge
+     * type clicked with a gauge selected replaces it (EDITOR_NOTES, "The basic flow"). The new
+     * widgets take the layer of the first one removed. Undo brings the old ones back.
+     */
+    swap_widgets(removed_ids: readonly string[], widgets: readonly GaugeInstance[], new_styles: readonly GaugeStyle[] = []): EditorEditResult {
+        const view = this.#required_view();
+        const removed = new Set(removed_ids);
+        if (removed.size === 0 || [...removed].some((id) => !view.widgets.some((widget) => widget.id === id))) {
+            return { changed: false, reason: "widget_not_found" };
+        }
+        if (widgets.length === 0) {
+            return { changed: false, reason: "no_change" };
+        }
+        const kept = new Set(this.#document.views.flatMap((candidate) => candidate.widgets.map((item) => item.id)).filter((id) => !removed.has(id)));
+        const fresh = new Set<string>();
+        for (const widget of widgets) {
+            if (kept.has(widget.id) || fresh.has(widget.id)) {
+                return { changed: false, reason: "duplicate_widget_id" };
+            }
+            fresh.add(widget.id);
+        }
+        const profile = this.#required_profile();
+        if (widgets.some((widget) => !bounds_fit_panel(widget.bounds, profile.width_px, profile.height_px))) {
+            return { changed: false, reason: "bounds_invalid" };
+        }
+        const at = view.widgets.findIndex((widget) => removed.has(widget.id));
+        const remaining = view.widgets.filter((widget) => !removed.has(widget.id)).map(clone_widget);
+        const before_count = view.widgets.slice(0, at).filter((widget) => !removed.has(widget.id)).length;
+        const next_widgets = [...remaining.slice(0, before_count), ...widgets.map(clone_widget), ...remaining.slice(before_count)];
+        const document = this.#replace_view({ ...view, widgets: next_widgets });
+        const known = new Set(document.styles.map((style) => style.id));
+        const styles = [...document.styles, ...new_styles.filter((style) => !known.has(style.id)).map((style) => ({ ...style, colors: { ...style.colors } }))];
+        return this.#commit({ ...document, styles }, widgets.map((widget) => widget.id), "replace");
+    }
+
+    /**
+     * Restyles in one step: each update is applied to its record, as `update_style` does, and then
+     * `assign` points widgets of the current view at a record, adding it when the document has no
+     * record of its ID. The left panel's style and palette with nothing selected restyle a whole
+     * view this way (EDITOR_NOTES, "Changing the style or palette").
+     */
+    restyle(updates: readonly { style_id: string; update: EditorStyleUpdate }[], assign: { record: GaugeStyle; widget_ids: readonly string[] } | null = null): EditorEditResult {
+        let styles = this.#document.styles.map((style) => ({ ...style, colors: { ...style.colors } }));
+        for (const { style_id, update } of updates) {
+            const current = styles.find((style) => style.id === style_id);
+            if (current === undefined) {
+                return { changed: false, reason: "style_not_found" };
+            }
+            const colors = { ...current.colors, ...update.colors };
+            if (Object.values(colors).some((color) => !Number.isInteger(color) || color < 0 || color > 0xffffff)) {
+                return { changed: false, reason: "color_invalid" };
+            }
+            const next: GaugeStyle = {
+                ...current,
+                ...(update.name === undefined ? {} : { name: update.name }),
+                ...(update.gauge_style === undefined ? {} : { gauge_style: update.gauge_style }),
+                ...(update.palette_id === undefined ? {} : { palette_id: update.palette_id }),
+                ...(update.font_id === undefined ? {} : { font_id: update.font_id }),
+                ...(update.light_face === undefined ? {} : { light_face: update.light_face }),
+                colors
+            };
+            styles = styles.map((style) => style.id === style_id ? next : style);
+        }
+        let document: DisplayDocument = { ...this.#document, styles };
+        if (assign !== null && assign.widget_ids.length > 0) {
+            const existing = styles.find((style) => style.id === assign.record.id);
+            if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(assign.record)) {
+                return { changed: false, reason: "style_not_found" };
+            }
+            const view = this.#required_view();
+            const targets = new Set(assign.widget_ids);
+            const widgets = view.widgets.map((widget) => targets.has(widget.id) ? { ...clone_widget(widget), style_id: assign.record.id } : clone_widget(widget));
+            const views = document.views.map((candidate) => candidate.id === view.id ? { ...view, widgets } : candidate);
+            document = {
+                ...document,
+                views,
+                styles: existing === undefined ? [...styles, { ...assign.record, colors: { ...assign.record.colors } }] : styles
+            };
+        }
+        if (JSON.stringify(document) === JSON.stringify(this.#document)) {
+            return { changed: false, reason: "no_change" };
+        }
+        return this.#commit(document, this.#selected_widget_ids, "style");
+    }
+
+    /**
      * Replaces widgets of the current view by ID, in one step: what the designer's flow computes
      * (a unit written to every channel that shows a type channel, Customise, a reference run).
      */

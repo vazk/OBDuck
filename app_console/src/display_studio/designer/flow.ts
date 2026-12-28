@@ -1,9 +1,9 @@
 // The designer's three steps, and its two modes (EDITOR_NOTES, "The basic flow" and "Two modes").
 //
-// 1. Style, gauge type and palette: `create_gauge()` builds a predefined type's widgets at the
-//    toolbox's default size with the type's flags and slots, and `create_custom_widget()` one
-//    ordinary widget of a kind. `customise()` turns a predefined gauge's widgets into ordinary
-//    widgets, keeping `type_ref`.
+// 1. Style, gauge type and palette: `create_gauge()` builds a predefined type's widgets with the
+//    type's flags and slots, in an area `placement.ts` chooses or at the toolbox's default size,
+//    and `create_custom_widget()` one ordinary widget of a kind. `customise()` turns a predefined
+//    gauge's widgets into ordinary widgets, keeping `type_ref`.
 // 2. Measurement: `signal_choices()` lists the dictionary signals whose unit is the channel's
 //    quantity's dictionary unit, and the proposed signals the catalogue names for that unit under
 //    "Not in this dictionary". `apply_signal()` binds one.
@@ -38,6 +38,7 @@ import {
     type GaugeChannel,
     type GaugeInstance,
     type GaugeStyle,
+    type PixelBounds,
     type SignalCatalogEntry,
     type WidgetFlags
 } from "../domain/model";
@@ -383,43 +384,67 @@ export interface Panel {
     height_px: number;
 }
 
-const centred = (panel: Panel, width: number, height: number): { x: number; y: number; width: number; height: number } => ({
+const centred = (panel: Panel, width: number, height: number): PixelBounds => ({
     x: Math.round((panel.width_px - width) / 2),
     y: Math.round((panel.height_px - height) / 2),
     width,
     height
 });
 
-const recipe_for = (type: GaugeType, gauge_style: string): readonly RecipeWidget[] => type.recipe_by_style[gauge_style] ?? type.recipe;
+/** The recipe a type builds in a style: the style's own, when it has one, or the default. */
+export const recipe_for = (type: GaugeType, gauge_style: string): readonly RecipeWidget[] => type.recipe_by_style[gauge_style] ?? type.recipe;
+
+/** A recipe slot placed in a gauge's area, in whole pixels. */
+export const slot_bounds = (area: PixelBounds, slot: RecipeWidget["slot"]): PixelBounds => {
+    const [x, y, slot_width, slot_height] = slot;
+    return {
+        x: area.x + Math.round(x * area.width),
+        y: area.y + Math.round(y * area.height),
+        width: Math.max(1, Math.round(slot_width * area.width)),
+        height: Math.max(1, Math.round(slot_height * area.height))
+    };
+};
 
 /**
- * A predefined gauge: the type's widgets at the toolbox's default size, centred, with the type's
- * flags, variant, param and slots, each channel from its preset in the quantity's first unit and
- * bound to the type's example signal. A default size below the type's minimum in the style is
- * raised to it (`status_lamp` is 100 × 44 by default and 48 px tall at least).
+ * The size a type's gauge starts at: the toolbox's default, raised to the type's minimum in the
+ * style when it is below it (`status_lamp` is 100 × 44 by default and 48 px tall at least).
  */
-export const create_gauge = (context: DesignerContext, document: DisplayDocument, type: GaugeType, style: GaugeStyle, panel: Panel): GaugeInstance[] => {
+export const default_gauge_size = (context: DesignerContext, type: GaugeType, gauge_style: string, panel: Panel): [number, number] => {
     const [default_width, default_height] = context.catalogue.rules.toolbox.default_size_px[type.type_id] ?? [panel.width_px, panel.height_px];
-    const recipe = recipe_for(type, style.gauge_style);
+    const recipe = recipe_for(type, gauge_style);
     const minimum = recipe.length === 1
-        ? min_size_of(context, { ...placeholder_widget(recipe[0]!.kind), type_ref: type.type_id }, style.gauge_style)
+        ? min_size_of(context, { ...placeholder_widget(recipe[0]!.kind), type_ref: type.type_id }, gauge_style)
         : null;
-    const width = Math.min(panel.width_px, Math.max(default_width, minimum?.[0] ?? 0));
-    const height = Math.min(panel.height_px, Math.max(default_height, minimum?.[1] ?? 0));
+    return [
+        Math.min(panel.width_px, Math.max(default_width, minimum?.[0] ?? 0)),
+        Math.min(panel.height_px, Math.max(default_height, minimum?.[1] ?? 0))
+    ];
+};
+
+/**
+ * A predefined gauge: the type's widgets with the type's flags, variant, param and slots, each
+ * channel from its preset in the quantity's first unit and bound to the type's example signal.
+ * The slots are placed in `area`; without one, in the default size (`default_gauge_size()`),
+ * centred.
+ */
+export const create_gauge = (
+    context: DesignerContext,
+    document: DisplayDocument,
+    type: GaugeType,
+    style: GaugeStyle,
+    panel: Panel,
+    area?: PixelBounds
+): GaugeInstance[] => {
+    const recipe = recipe_for(type, style.gauge_style);
     const group_id = next_free_id(document, type.type_id);
-    const area = centred(panel, width, height);
+    const [width, height] = default_gauge_size(context, type, style.gauge_style, panel);
+    const placed = area ?? centred(panel, width, height);
     return recipe.map((item, index) => {
-        const [x, y, slot_width, slot_height] = item.slot;
         return {
             id: `${group_id}-${String(index + 1)}`,
             kind: item.kind,
             style_id: style.id,
-            bounds: {
-                x: area.x + Math.round(x * area.width),
-                y: area.y + Math.round(y * area.height),
-                width: Math.max(1, Math.round(slot_width * area.width)),
-                height: Math.max(1, Math.round(slot_height * area.height))
-            },
+            bounds: slot_bounds(placed, item.slot),
             variant: item.variant,
             flags: flags_of(item.flags),
             param: item.param,
@@ -467,7 +492,14 @@ export const CUSTOM_KIND_SIZE_PX: Readonly<Record<GaugeKind, readonly [number, n
  * that builds a widget of the kind gives its flags, variant, param and channels, and the widget
  * names no type (`type_ref` is for a gauge made from one).
  */
-export const create_custom_widget = (context: DesignerContext, document: DisplayDocument, kind: GaugeKind, style: GaugeStyle, panel: Panel): GaugeInstance => {
+export const create_custom_widget = (
+    context: DesignerContext,
+    document: DisplayDocument,
+    kind: GaugeKind,
+    style: GaugeStyle,
+    panel: Panel,
+    bounds?: PixelBounds
+): GaugeInstance => {
     const { catalogue } = context;
     const template = catalogue.rules.toolbox.order
         .map((type_id) => catalogue.types.find((type) => type.type_id === type_id))
@@ -480,7 +512,7 @@ export const create_custom_widget = (context: DesignerContext, document: Display
         id: next_free_id(document, kind),
         kind,
         style_id: style.id,
-        bounds: centred(panel, width, height),
+        bounds: bounds === undefined ? centred(panel, width, height) : { ...bounds },
         variant: template.item.variant,
         flags: kind === "lamp" ? flags_of(["show_label"]) : { ...flags_of(template.item.flags), show_value: true, show_label: true },
         param: template.item.param,

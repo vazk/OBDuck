@@ -25,7 +25,7 @@
 import type { DesignRules, GaugeCatalogue, GaugeType, RecipeWidget } from "../catalogue/gauge_catalogue";
 import { palette_sheet_of, type GaugeStyleBook, type KindSheet, type PaletteSheet } from "../catalogue/gauge_styles";
 import { GAUGE_KINDS, type GaugeKind } from "../domain/gauge_enums";
-import { widget_label, type DisplayDocument, type GaugeInstance, type GaugeStyle, type SignalCatalogEntry } from "../domain/model";
+import type { DisplayDocument, GaugeInstance, GaugeStyle, SignalCatalogEntry } from "../domain/model";
 import { validate_display_document, type DisplayValidationIssueCode } from "../domain/validation";
 import {
     bounds_inside,
@@ -39,6 +39,7 @@ import {
     type Circle,
     type PanelShape
 } from "./layout_geometry";
+import { gauge_name } from "./names";
 
 /** What the designer reads: the catalogue, the styles and the dictionary. */
 export interface DesignerContext {
@@ -234,10 +235,8 @@ const view_and_widget_of = (document: DisplayDocument, path: string): { view_id:
     return { view_id: view?.id ?? null, widget_ids: widget === undefined ? [] : [widget.id] };
 };
 
-const name_of = (widget: GaugeInstance): string => {
-    const label = widget_label(widget);
-    return label === "" ? `${widget.kind} ${widget.id}` : `${label} (${widget.kind})`;
-};
+/** A widget as the messages name it: its gauge's type, or its kind, and its label (`names.ts`). */
+const name_of = (catalogue: GaugeCatalogue, widget: GaugeInstance): string => gauge_name(catalogue, widget);
 
 const badge_zone_of = (rules: DesignRules): Circle | null => {
     const zone = rules.layout.reserved_zones.find((candidate) => candidate["for"] === "degraded_badge" && candidate["shape"] === "circle");
@@ -300,37 +299,37 @@ export const check_design = (document: DisplayDocument, context: DesignerContext
             const ids = [widget.id];
             if (shapes.some((shape) => !shape_inside_circle(shape, safe))) {
                 add("block", "OUTSIDE_SAFE_CIRCLE", view.id, ids,
-                    `${name_of(widget)} draws outside the round panel's safe circle (radius ${String(safe.r)} px from its centre). Move it in or make it smaller.`);
+                    `${name_of(context.catalogue, widget)} draws outside the round panel's safe circle (radius ${String(safe.r)} px from its centre). Move it in or make it smaller.`);
             }
             if (style !== undefined) {
                 const minimum = min_size_of(context, widget, style.gauge_style);
                 if (minimum !== null && (widget.bounds.width < minimum[0] || widget.bounds.height < minimum[1])) {
                     add("block", "BELOW_MIN_SIZE", view.id, ids,
-                        `${name_of(widget)} is ${String(widget.bounds.width)} × ${String(widget.bounds.height)} px; ${style.gauge_style} draws it at ${String(minimum[0])} × ${String(minimum[1])} px or more.`);
+                        `${name_of(context.catalogue, widget)} is ${String(widget.bounds.width)} × ${String(widget.bounds.height)} px; ${style.gauge_style} draws it at ${String(minimum[0])} × ${String(minimum[1])} px or more.`);
                 }
             }
             if (sheet !== undefined) {
                 const dropped = dropped_parts(sheet, widget);
                 if (dropped.length > 0) {
-                    add("warn", "SIZE_STEP", view.id, ids, `${name_of(widget)} is too small for its full size step and drops: ${dropped.join(", ")}.`);
+                    add("warn", "SIZE_STEP", view.id, ids, `${name_of(context.catalogue, widget)} is too small for its full size step and drops: ${dropped.join(", ")}.`);
                 }
             }
             if (badge !== null && shapes.some((shape) => shape_gap(shape, { shape: "circle", ...badge }) < 0)) {
                 add("warn", "BADGE_ZONE", view.id, ids,
-                    `${name_of(widget)} reaches into the degraded badge's zone at the bottom of the face; the badge is drawn on top of it when it shows.`);
+                    `${name_of(context.catalogue, widget)} reaches into the degraded badge's zone at the bottom of the face; the badge is drawn on top of it when it shows.`);
             }
             widget.channels.forEach((channel, index) => {
                 if (channel.signal_name !== "" && !signal_names.has(channel.signal_name)) {
                     add("warn", "PROPOSED_SIGNAL", view.id, ids,
-                        `${name_of(widget)}: '${channel.signal_name}' is not in this dictionary; the gauge shows unavailable until the dictionary carries it.`, String(index));
+                        `${name_of(context.catalogue, widget)}: '${channel.signal_name}' is not in this dictionary; the gauge shows unavailable until the dictionary carries it.`, String(index));
                 }
             });
             const palette = style === undefined ? undefined : palette_sheet_of(context.styles, style.palette_id);
             const run_in_single_hue = widget.kind === "dual" || (widget.kind === "xy" && widget.reference_run.length > 0);
             if (palette !== undefined && run_in_single_hue && palette_is_single_hue(rules, palette)) {
                 add("warn", "SINGLE_HUE", view.id, ids, widget.kind === "dual"
-                    ? `${name_of(widget)}: ${palette.name} is single-hue, so the two arcs differ only in lightness.`
-                    : `${name_of(widget)}: ${palette.name} is single-hue, so the reference run differs from the live trace only in lightness.`);
+                    ? `${name_of(context.catalogue, widget)}: ${palette.name} is single-hue, so the two arcs differ only in lightness.`
+                    : `${name_of(context.catalogue, widget)}: ${palette.name} is single-hue, so the reference run differs from the live trace only in lightness.`);
             }
         }
         for (let left = 0; left < placed.length; left++) {
@@ -345,11 +344,11 @@ export const check_design = (document: DisplayDocument, context: DesignerContext
                 if (overlapping) {
                     if (!overlap_allowed(a.widget, b.widget, b.shapes) && !overlap_allowed(b.widget, a.widget, a.shapes)) {
                         add("warn", "OVERLAP", view.id, [a.widget.id, b.widget.id],
-                            `${name_of(a.widget)} and ${name_of(b.widget)} overlap. Only a widget inside a dial's centre (within ${String(ALLOWED_OVERLAP_RATIO)} of its size) may.`);
+                            `${name_of(context.catalogue, a.widget)} and ${name_of(context.catalogue, b.widget)} overlap. Only a widget inside a dial's centre (within ${String(ALLOWED_OVERLAP_RATIO)} of its size) may.`);
                     }
                 } else if (gap < rules.layout.min_gap_px) {
                     add("warn", "GAP_TOO_SMALL", view.id, [a.widget.id, b.widget.id],
-                        `${name_of(a.widget)} and ${name_of(b.widget)} are ${gap.toFixed(1)} px apart; leave at least ${String(rules.layout.min_gap_px)} px.`);
+                        `${name_of(context.catalogue, a.widget)} and ${name_of(context.catalogue, b.widget)} are ${gap.toFixed(1)} px apart; leave at least ${String(rules.layout.min_gap_px)} px.`);
                 }
             }
         }
