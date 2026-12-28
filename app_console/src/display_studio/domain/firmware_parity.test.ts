@@ -3,9 +3,27 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { DisplayProfile as WireProfile, WidgetKind as WireKind } from "../../protocol/generated/display";
+import {
+    DisplayProfile as WireProfile,
+    DisplayUnit as WireUnit,
+    GaugeStyle as WireStyle,
+    ValueFont as WireFont,
+    WidgetFlag as WireFlag,
+    WidgetKind as WireKind
+} from "../../protocol/generated/display";
 import { BUNDLE_BOUNDS, WIRE_WIDGET_KIND } from "../compiler/bundle_rules";
+import { FORMAT_2_LIMITS, FORMAT_2_RULES } from "../compiler/bundle_rules_v2";
 import { WIRE_KIND_BY_GAUGE_KIND } from "../compiler/encode";
+import {
+    DISPLAY_UNIT_TEXT,
+    identity_display_unit,
+    WIDGET_FLAG_MASK,
+    WIRE_DISPLAY_UNIT,
+    WIRE_GAUGE_STYLE,
+    WIRE_VALUE_FONT,
+    WIRE_WIDGET_FLAG,
+    WIRE_WIDGET_KIND_V2
+} from "./gauge_enums";
 import { DISPLAY_PROFILE_IDS, DISPLAY_PROFILES, WIRE_DISPLAY_PROFILE } from "./profiles";
 import { FIRMWARE_LAYOUT_LIMITS } from "./validation";
 
@@ -75,6 +93,103 @@ describe("Console/schema layout parity", () => {
         for (const [key, id] of Object.entries(DISPLAY_PROFILE_IDS)) {
             expect(DISPLAY_PROFILES[id].wire_profile, key).toBe(WIRE_DISPLAY_PROFILE[key as keyof typeof DISPLAY_PROFILE_IDS]);
         }
+    });
+
+    it("fails when a format 2 bound drifts from display.options' format 2 lines", () => {
+        const bounds = display_options();
+        const L = FORMAT_2_LIMITS;
+        // A string's max_size holds nanopb's terminator; a bytes field's is exact.
+        const expected: Record<string, number> = {
+            "Channel.label": L.label_bytes + 1,
+            "Channel.signal_name": L.signal_name_bytes + 1,
+            "Channel.source_unit": L.source_unit_bytes + 1,
+            "ViewV2.name": L.view_name_bytes + 1,
+            "ViewV2.widgets": L.widgets_per_view,
+            "ViewV2.channels": L.channels_per_view,
+            "ViewV2.reference_points": L.reference_points_per_view,
+            "DisplayBundleV2.target_device_id": L.device_id_bytes,
+            "DisplayBundleV2.target_hardware": L.hardware_bytes + 1,
+            "DisplayBundleV2.dictionary_sha256": L.sha256_bytes,
+            "DisplayBundleV2.styles": L.styles,
+            "DisplayBundleV2.views": L.views
+        };
+        const format_2 = [...bounds.entries()]
+            .filter(([field]) => /^obduck\.display\.(?:Channel|WidgetV2|ViewV2|DisplayBundleV2|StyleV2|ColorsV2|Point)\./u.test(field))
+            .map(([field, value]) => [field.replace("obduck.display.", ""), value] as const);
+        expect(Object.fromEntries(format_2)).toStrictEqual(expected);
+        // Two runs of 51 points fill a view, and a widget's channels fit its view's.
+        expect(FORMAT_2_RULES.reference_points_per_widget * 2).toBe(L.reference_points_per_view);
+        expect(FORMAT_2_RULES.channels_per_widget).toBeLessThanOrEqual(L.channels_per_view);
+    });
+
+    it("fails when a format 2 enum drifts from display.proto's GaugeStyle, ValueFont, DisplayUnit, WidgetFlag or WidgetKind", () => {
+        const proto = repository_file("schema/display.proto").replace(/\/\/[^\n]*/gu, "");
+        const enum_values = (name: string): Record<string, number> => {
+            const body = new RegExp(`enum\\s+${name}\\s*\\{([^}]*)\\}`, "u").exec(proto)?.[1];
+            if (body === undefined) {
+                throw new Error(`display.proto has no enum ${name}`);
+            }
+            return Object.fromEntries([...body.matchAll(/(\w+)\s*=\s*(\d+)\s*;/gu)].map((match) => [match[1] ?? "", Number(match[2])]));
+        };
+        // Every non-zero value, by the Console's ID upper-cased under the enum's prefix, exactly.
+        const by_id = (prefix: string, table: Readonly<Record<string, number>>): Record<string, number> =>
+            Object.fromEntries(Object.entries(table).map(([id, value]) => [`${prefix}${id.toUpperCase()}`, value]));
+        const non_zero = (values: Record<string, number>): Record<string, number> =>
+            Object.fromEntries(Object.entries(values).filter(([, value]) => value !== 0));
+        expect(non_zero(enum_values("GaugeStyle"))).toStrictEqual(by_id("GAUGE_STYLE_", WIRE_GAUGE_STYLE));
+        expect(non_zero(enum_values("ValueFont"))).toStrictEqual(by_id("VALUE_FONT_", WIRE_VALUE_FONT));
+        expect(non_zero(enum_values("DisplayUnit"))).toStrictEqual(by_id("DISPLAY_UNIT_", WIRE_DISPLAY_UNIT));
+        expect(non_zero(enum_values("WidgetFlag"))).toStrictEqual(by_id("WIDGET_FLAG_", WIRE_WIDGET_FLAG));
+        expect(non_zero(enum_values("WidgetKind"))).toStrictEqual(by_id("WIDGET_KIND_", WIRE_WIDGET_KIND_V2));
+        // The generated code is display.proto's too. A ts-proto enum also maps each number back
+        // to its name, and has UNRECOGNIZED = -1.
+        const generated = (values: object): Record<string, number> => Object.fromEntries(
+            Object.entries(values).filter((entry): entry is [string, number] => typeof entry[1] === "number" && entry[1] > 0)
+        );
+        expect(by_id("GAUGE_STYLE_", WIRE_GAUGE_STYLE)).toStrictEqual(generated(WireStyle));
+        expect(by_id("VALUE_FONT_", WIRE_VALUE_FONT)).toStrictEqual(generated(WireFont));
+        expect(by_id("DISPLAY_UNIT_", WIRE_DISPLAY_UNIT)).toStrictEqual(generated(WireUnit));
+        expect(by_id("WIDGET_FLAG_", WIRE_WIDGET_FLAG)).toStrictEqual(generated(WireFlag));
+        expect(by_id("WIDGET_KIND_", WIRE_WIDGET_KIND_V2)).toStrictEqual(generated(WireKind));
+        expect(WIDGET_FLAG_MASK).toBe(15);
+    });
+
+    it("fails when the Console's unit table drifts from the catalogue's", () => {
+        const types = JSON.parse(repository_file("schema/gauge_catalogue/types.json")) as {
+            units: Record<string, { dictionary_unit: string; options: Record<string, { text: string }> }>;
+        };
+        const options = new Map<string, string>();
+        for (const quantity of Object.values(types.units)) {
+            for (const [id, option] of Object.entries(quantity.options)) {
+                options.set(id, option.text);
+            }
+        }
+        expect([...options.keys()]).toStrictEqual(Object.keys(WIRE_DISPLAY_UNIT));
+        expect(Object.fromEntries(options)).toStrictEqual(DISPLAY_UNIT_TEXT);
+        // A quantity's dictionary unit shows unchanged in the option of the same name.
+        for (const quantity of Object.values(types.units)) {
+            const identity = identity_display_unit(quantity.dictionary_unit);
+            if (identity !== null) {
+                expect(quantity.options[identity], quantity.dictionary_unit).toMatchObject({ gain: 1, offset: 0 });
+            } else {
+                expect(quantity.dictionary_unit).toBe("bool");
+            }
+        }
+    });
+
+    it("fails when a style or font drifts from schema/gauge_styles", () => {
+        const index = JSON.parse(repository_file("schema/gauge_styles/index.json")) as { styles: { style_id: string }[] };
+        expect(index.styles.map((style) => style.style_id)).toStrictEqual(Object.keys(WIRE_GAUGE_STYLE));
+        const fonts: string[] = [];
+        for (const { style_id } of index.styles) {
+            const style = JSON.parse(repository_file(`schema/gauge_styles/${style_id}/style.json`)) as { palettes: { font_id: string }[] };
+            for (const palette of style.palettes) {
+                if (!fonts.includes(palette.font_id)) {
+                    fonts.push(palette.font_id);
+                }
+            }
+        }
+        expect(fonts).toStrictEqual(Object.keys(WIRE_VALUE_FONT));
     });
 
     it("fails when a profile's geometry drifts from the comment display.proto gives it", () => {
