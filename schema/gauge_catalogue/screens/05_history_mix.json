@@ -1,0 +1,46 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "fine_line",
+   "palette_id": "stealth",
+   "font_id": "inter_300",
+   "roles": {"background": "#000000", "foreground": "#E0E0E0", "accent": "#FFFFFF", "muted": "#8A8A8A", "warning": "#FF453A", "track": "#2A2A2A", "accent2": "#8F8F8F"}
+  }
+ ],
+ "views": [
+  {
+   "name": "BOOST LOG",
+   "widgets": [
+    {
+     "kind": "strip",
+     "style": 0,
+     "bounds": [63, 60, 340, 220],
+     "type_ref": "strip_chart",
+     "channels": [{"label": "BOOST", "signal": "map_kpa", "source_unit": "kPa", "unit": "bar", "gain": 0.01, "offset": -1.013, "min": -1, "max": 2, "decimals": 2, "dirty_epsilon": 0.01, "warn_hi": 1.8}],
+     "flags": ["show_value", "show_label", "show_peak"],
+     "param": 30
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [88, 292, 140, 100],
+     "type_ref": "big_number",
+     "channels": [{"label": "INTAKE", "signal": "intake_air_c", "source_unit": "degC", "unit": "degC", "gain": 1, "offset": 0, "min": 0, "max": 80, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 60}],
+     "flags": ["show_value", "show_label"]
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [238, 292, 140, 100],
+     "type_ref": "big_number",
+     "channels": [{"label": "THROTTLE", "signal": "throttle_pct", "source_unit": "pct", "unit": "pct", "gain": 1, "offset": 0, "min": 0, "max": 100, "decimals": 0, "dirty_epsilon": 1}],
+     "flags": ["show_value", "show_label"]
+    }
+   ]
+  }
+ ],
+ "channel_count": 3,
+ "note": "A history kind above two numbers."
+}

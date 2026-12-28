@@ -1,0 +1,46 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "rounded_ring",
+   "palette_id": "activity_rings",
+   "font_id": "nunito_800",
+   "roles": {"background": "#000000", "foreground": "#FFFFFF", "accent": "#FA114F", "muted": "#A0A0A6", "warning": "#FFD60A", "track": "#370411", "accent2": "#A6FF00"}
+  }
+ ],
+ "views": [
+  {
+   "name": "DRIVE",
+   "widgets": [
+    {
+     "kind": "dial",
+     "style": 0,
+     "bounds": [0, 0, 466, 466],
+     "type_ref": "rim_ring_centre",
+     "channels": [{"label": "RPM", "signal": "engine_rpm", "source_unit": "rpm", "unit": "rpm", "gain": 1, "offset": 0, "min": 0, "max": 9000, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 7500}],
+     "flags": [],
+     "variant": 0
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [143, 118, 180, 184],
+     "type_ref": "rim_ring_centre",
+     "channels": [{"label": "KM/H", "signal": "vehicle_speed", "source_unit": "kph", "unit": "kph", "gain": 1, "offset": 0, "min": 0, "max": 300, "decimals": 0, "dirty_epsilon": 1}],
+     "flags": ["show_value", "show_label"]
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [150, 318, 166, 64],
+     "type_ref": "rim_ring_centre",
+     "channels": [{"label": "RPM", "signal": "engine_rpm", "source_unit": "rpm", "unit": "rpm", "gain": 1, "offset": 0, "min": 0, "max": 9000, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 7500}],
+     "flags": ["show_value"]
+    }
+   ]
+  }
+ ],
+ "channel_count": 3,
+ "note": "Rim ring recipe. Speed takes the centre because the dictionary has no gear signal. engine_rpm is bound twice and counts as two channels."
+}

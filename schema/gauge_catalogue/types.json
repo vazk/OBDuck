@@ -1,0 +1,241 @@
+{
+ "catalogue_version": 2,
+ "output_path": "schema/gauge_catalogue/",
+ "max_size_px": [466, 466],
+ "thumbnail": "thumbs/<type_id>-<style_id>.svg",
+ "units": {
+  "pressure_boost": {
+   "dictionary_unit": "kPa",
+   "options": {
+    "bar": {"text": "bar", "gain": 0.01, "offset": -1.013, "note": "gauge pressure, fixed 101.3 kPa atmosphere"},
+    "psi": {"text": "psi", "gain": 0.145038, "offset": -14.692, "note": "gauge pressure, fixed 101.3 kPa atmosphere"},
+    "kPa": {"text": "kPa", "gain": 1, "offset": 0, "note": "absolute"}
+   }
+  },
+  "pressure_fluid": {"dictionary_unit": "kPa", "options": {"bar": {"text": "bar", "gain": 0.01, "offset": 0}, "psi": {"text": "psi", "gain": 0.145038, "offset": 0}, "kPa": {"text": "kPa", "gain": 1, "offset": 0}}},
+  "temperature": {"dictionary_unit": "degC", "options": {"degC": {"text": "°C", "gain": 1, "offset": 0}, "degF": {"text": "°F", "gain": 1.8, "offset": 32}}},
+  "speed": {"dictionary_unit": "kph", "options": {"kph": {"text": "km/h", "gain": 1, "offset": 0}, "mph": {"text": "mph", "gain": 0.621371, "offset": 0}}},
+  "rotation": {"dictionary_unit": "rpm", "options": {"rpm": {"text": "rpm", "gain": 1, "offset": 0}}},
+  "percent": {"dictionary_unit": "pct", "options": {"pct": {"text": "%", "gain": 1, "offset": 0}}},
+  "voltage": {"dictionary_unit": "V", "options": {"V": {"text": "V", "gain": 1, "offset": 0}}},
+  "mixture": {"dictionary_unit": "lambda", "proposed_unit": true, "options": {"afr": {"text": "AFR", "gain": 14.7, "offset": 0, "note": "petrol stoichiometric 14.7"}, "lambda": {"text": "lambda", "gain": 1, "offset": 0}}},
+  "acceleration": {"dictionary_unit": "g", "proposed_unit": true, "options": {"g": {"text": "g", "gain": 1, "offset": 0}}},
+  "count": {"dictionary_unit": "count", "proposed_unit": true, "options": {"count": {"text": "", "gain": 1, "offset": 0}}},
+  "boolean": {"dictionary_unit": "bool", "options": {}}
+ },
+ "presets": {
+  "boost": {
+   "quantity": "pressure_boost",
+   "by_unit": {
+    "bar": {"min": -1, "max": 2, "decimals": 2, "dirty_epsilon": 0.01, "origin": 0, "warn_hi": 1.8},
+    "psi": {"min": -15, "max": 30, "decimals": 1, "dirty_epsilon": 0.1, "origin": 0, "warn_hi": 26},
+    "kPa": {"min": 0, "max": 300, "decimals": 0, "dirty_epsilon": 1, "origin": 101, "warn_hi": 280}
+   }
+  },
+  "coolant": {"quantity": "temperature", "by_unit": {"degC": {"min": 40, "max": 130, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 110}, "degF": {"min": 100, "max": 270, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 230}}},
+  "intake": {"quantity": "temperature", "by_unit": {"degC": {"min": 0, "max": 80, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 60}, "degF": {"min": 30, "max": 180, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 140}}},
+  "egt": {"quantity": "temperature", "by_unit": {"degC": {"min": 400, "max": 1000, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 900}, "degF": {"min": 750, "max": 1850, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 1650}}},
+  "oil_pressure": {
+   "quantity": "pressure_fluid",
+   "by_unit": {
+    "bar": {"min": 0, "max": 9, "decimals": 1, "dirty_epsilon": 0.1, "warn_lo": 1.0},
+    "psi": {"min": 0, "max": 130, "decimals": 0, "dirty_epsilon": 1, "warn_lo": 15},
+    "kPa": {"min": 0, "max": 900, "decimals": 0, "dirty_epsilon": 1, "warn_lo": 100}
+   }
+  },
+  "rpm": {"quantity": "rotation", "by_unit": {"rpm": {"min": 0, "max": 9000, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 7500}}},
+  "rpm_pull": {"quantity": "rotation", "by_unit": {"rpm": {"min": 2000, "max": 7000, "decimals": 0, "dirty_epsilon": 1}}},
+  "speed": {"quantity": "speed", "by_unit": {"kph": {"min": 0, "max": 300, "decimals": 0, "dirty_epsilon": 1}, "mph": {"min": 0, "max": 190, "decimals": 0, "dirty_epsilon": 1}}},
+  "percent": {"quantity": "percent", "by_unit": {"pct": {"min": 0, "max": 100, "decimals": 0, "dirty_epsilon": 1}}},
+  "duty": {"quantity": "percent", "by_unit": {"pct": {"min": 0, "max": 100, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 85}}},
+  "voltage": {"quantity": "voltage", "by_unit": {"V": {"min": 10, "max": 16, "decimals": 1, "dirty_epsilon": 0.1, "warn_lo": 11.8, "warn_hi": 15.0}}},
+  "mixture": {
+   "quantity": "mixture",
+   "by_unit": {"afr": {"min": 10, "max": 18, "decimals": 1, "dirty_epsilon": 0.1, "origin": 14.7, "target": 11.5}, "lambda": {"min": 0.68, "max": 1.22, "decimals": 2, "dirty_epsilon": 0.01, "origin": 1.0, "target": 0.78}}
+  },
+  "accel": {"quantity": "acceleration", "by_unit": {"g": {"min": -1.5, "max": 1.5, "decimals": 2, "dirty_epsilon": 0.01}}}
+ },
+ "types": [
+  {
+   "type_id": "boost_centre_zero",
+   "name": "Boost, centre-zero arc",
+   "purpose": "Signed pressure around atmospheric, with peak hold.",
+   "built_as": {"kind": "dial", "variant": 0, "flags": ["show_value", "show_label", "show_peak"]},
+   "channels": [{"role": "arc", "value_type": "f32", "quantity": "pressure_boost", "source_unit": "kPa", "example_signal": "map_kpa", "proposed": false, "preset": "boost"}],
+   "min_size_px": [120, 120],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "sweep_arc",
+   "name": "Sweep arc",
+   "purpose": "One fast value over the full sweep.",
+   "built_as": {"kind": "dial", "variant": 0, "flags": ["show_value", "show_label"]},
+   "channels": [{"role": "arc", "value_type": "f32", "quantity": "pressure_fluid", "source_unit": "kPa", "example_signal": "oil_pressure_kpa", "proposed": true, "preset": "oil_pressure"}],
+   "min_size_px": [120, 120],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "semicircle_arc",
+   "name": "Semicircle arc",
+   "purpose": "One slow value over a 180 degree scale, with room below for a second widget.",
+   "built_as": {"kind": "dial", "variant": 1, "flags": ["show_value", "show_label"]},
+   "channels": [{"role": "arc", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "coolant_c", "proposed": false, "preset": "coolant"}],
+   "min_size_px": [120, 120],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "big_number",
+   "name": "Big number",
+   "purpose": "One value as large as the face allows.",
+   "built_as": {"kind": "number", "flags": ["show_value", "show_label", "show_peak"]},
+   "channels": [{"role": "value", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "intake_air_c", "proposed": false, "preset": "intake"}],
+   "min_size_px": [96, 64],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "linear_bars",
+   "name": "Linear bars",
+   "purpose": "Three horizontal bars for percentages.",
+   "built_as": {
+    "recipe": [
+     {"kind": "bar", "variant": 0, "flags": ["show_value", "show_label"], "slot": [0.17, 0.2, 0.66, 0.2], "channel": 0},
+     {"kind": "bar", "variant": 0, "flags": ["show_value", "show_label"], "slot": [0.17, 0.43, 0.66, 0.2], "channel": 1},
+     {"kind": "bar", "variant": 0, "flags": ["show_value", "show_label"], "slot": [0.17, 0.66, 0.66, 0.2], "channel": 2}
+    ]
+   },
+   "channels": [
+    {"role": "bar 1", "value_type": "f32", "quantity": "percent", "source_unit": "pct", "example_signal": "throttle_pct", "proposed": false, "preset": "percent"},
+    {"role": "bar 2", "value_type": "f32", "quantity": "percent", "source_unit": "pct", "example_signal": "injector_duty_pct", "proposed": true, "preset": "duty"},
+    {"role": "bar 3", "value_type": "f32", "quantity": "percent", "source_unit": "pct", "example_signal": "ethanol_pct", "proposed": true, "preset": "percent"}
+   ],
+   "min_size_px": [240, 240],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "dual_arcs",
+   "name": "Dual arcs",
+   "purpose": "Two related values on concentric arcs.",
+   "built_as": {"kind": "dual", "flags": ["show_value", "show_label"]},
+   "channels": [
+    {"role": "outer arc", "value_type": "f32", "quantity": "pressure_boost", "source_unit": "kPa", "example_signal": "map_kpa", "proposed": false, "preset": "boost"},
+    {"role": "inner arc", "value_type": "f32", "quantity": "mixture", "source_unit": "lambda", "example_signal": "wideband_lambda", "proposed": true, "preset": "mixture"}
+   ],
+   "min_size_px": [200, 200],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "column_set",
+   "name": "Column set",
+   "purpose": "One column per cylinder; the highest is marked. All channels share one conversion and one scale.",
+   "built_as": {"kind": "columns", "flags": ["show_value", "show_label"]},
+   "channels": [
+    {"role": "cylinder 1", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "egt_1_c", "proposed": true, "preset": "egt"},
+    {"role": "cylinder 2", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "egt_2_c", "proposed": true, "preset": "egt"},
+    {"role": "cylinder 3", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "egt_3_c", "proposed": true, "preset": "egt"},
+    {"role": "cylinder 4", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "egt_4_c", "proposed": true, "preset": "egt"}
+   ],
+   "min_size_px": [200, 200],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "gforce_circle",
+   "name": "G-force circle",
+   "purpose": "Lateral and longitudinal acceleration as a dot with a trail.",
+   "built_as": {"kind": "gforce", "flags": ["show_value", "show_peak"], "param": 8},
+   "channels": [
+    {"role": "lateral", "value_type": "f32", "quantity": "acceleration", "source_unit": "g", "example_signal": "accel_lat_g", "proposed": true, "preset": "accel"},
+    {"role": "longitudinal", "value_type": "f32", "quantity": "acceleration", "source_unit": "g", "example_signal": "accel_long_g", "proposed": true, "preset": "accel"}
+   ],
+   "min_size_px": [180, 180],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "strip_chart",
+   "name": "Strip chart",
+   "purpose": "One value over the last 30 seconds.",
+   "built_as": {"kind": "strip", "flags": ["show_value", "show_label", "show_peak"], "param": 30},
+   "channels": [{"role": "trace", "value_type": "f32", "quantity": "pressure_boost", "source_unit": "kPa", "example_signal": "map_kpa", "proposed": false, "preset": "boost"}],
+   "min_size_px": [200, 160],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "xy_trace",
+   "name": "XY trace",
+   "purpose": "One value against another, compared with a saved run.",
+   "built_as": {"kind": "xy", "flags": ["show_value", "show_label"]},
+   "channels": [
+    {"role": "x axis", "value_type": "f32", "quantity": "rotation", "source_unit": "rpm", "example_signal": "engine_rpm", "proposed": false, "preset": "rpm_pull"},
+    {"role": "y axis", "value_type": "f32", "quantity": "pressure_boost", "source_unit": "kPa", "example_signal": "map_kpa", "proposed": false, "preset": "boost"}
+   ],
+   "min_size_px": [200, 200],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "number_with_bar",
+   "name": "Number with bar",
+   "purpose": "An exact value above a bar that shows deviation from an origin. Origin and target apply to the bar only.",
+   "built_as": {"recipe": [{"kind": "number", "flags": ["show_value", "show_label"], "slot": [0.1, 0.14, 0.8, 0.42], "channel": 0}, {"kind": "bar", "variant": 0, "flags": [], "slot": [0.12, 0.58, 0.76, 0.22], "channel": 0}]},
+   "channels": [{"role": "value and bar", "value_type": "f32", "quantity": "mixture", "source_unit": "lambda", "example_signal": "wideband_lambda", "proposed": true, "preset": "mixture"}],
+   "min_size_px": [220, 220],
+   "runs_on_current_dictionary": false
+  },
+  {
+   "type_id": "quad_split",
+   "name": "Quad split",
+   "purpose": "Four slow values, each with a small level bar.",
+   "built_as": {
+    "recipe": [
+     {"kind": "number", "flags": ["show_value", "show_label", "show_level_bar"], "slot": [0.09, 0.17, 0.4, 0.31], "channel": 0},
+     {"kind": "number", "flags": ["show_value", "show_label", "show_level_bar"], "slot": [0.51, 0.17, 0.4, 0.31], "channel": 1},
+     {"kind": "number", "flags": ["show_value", "show_label", "show_level_bar"], "slot": [0.09, 0.52, 0.4, 0.31], "channel": 2},
+     {"kind": "number", "flags": ["show_value", "show_label", "show_level_bar"], "slot": [0.51, 0.52, 0.4, 0.31], "channel": 3}
+    ]
+   },
+   "channels": [
+    {"role": "top left", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "coolant_c", "proposed": false, "preset": "coolant"},
+    {"role": "top right", "value_type": "f32", "quantity": "temperature", "source_unit": "degC", "example_signal": "intake_air_c", "proposed": false, "preset": "intake"},
+    {"role": "bottom left", "value_type": "f32", "quantity": "voltage", "source_unit": "V", "example_signal": "control_module_voltage_v", "proposed": false, "preset": "voltage"},
+    {"role": "bottom right", "value_type": "f32", "quantity": "speed", "source_unit": "kph", "example_signal": "vehicle_speed", "proposed": false, "preset": "speed"}
+   ],
+   "min_size_px": [300, 300],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "rim_ring_centre",
+   "name": "Rim ring with centre",
+   "purpose": "A fast value on the rim, a second value large in the centre.",
+   "built_as": {
+    "recipe": [
+     {"kind": "dial", "variant": 0, "flags": [], "slot": [0, 0, 1, 1], "channel": 0},
+     {"kind": "number", "flags": ["show_value", "show_label"], "slot": [0.307, 0.253, 0.386, 0.395], "channel": 1},
+     {"kind": "number", "flags": ["show_value"], "slot": [0.322, 0.682, 0.356, 0.137], "channel": 0}
+    ],
+    "recipe_needle_dial": [{"kind": "dial", "variant": 0, "flags": [], "slot": [0, 0, 1, 1], "channel": 0}, {"kind": "number", "flags": ["show_value", "show_label"], "slot": [0.3, 0.6, 0.4, 0.22], "channel": 1}]
+   },
+   "channels": [
+    {"role": "rim", "value_type": "f32", "quantity": "rotation", "source_unit": "rpm", "example_signal": "engine_rpm", "proposed": false, "preset": "rpm"},
+    {"role": "centre", "value_type": "f32", "quantity": "speed", "source_unit": "kph", "example_signal": "vehicle_speed", "proposed": false, "preset": "speed"}
+   ],
+   "min_size_px": [300, 300],
+   "runs_on_current_dictionary": true
+  },
+  {
+   "type_id": "status_lamp",
+   "name": "Status lamp",
+   "purpose": "A boolean signal as a lit shape with a label. Added to the 13; not on the canvas.",
+   "built_as": {"kind": "lamp", "flags": ["show_label"]},
+   "channels": [{"role": "lamp", "value_type": "bool", "quantity": "boolean", "source_unit": "bool", "example_signal": "mil_on", "proposed": false, "preset": null}],
+   "min_size_px": [48, 48],
+   "runs_on_current_dictionary": true
+  }
+ ],
+ "notes": [
+  "quantity is a catalogue concept, not a dictionary field. The Console lists signals for a channel by dictionary_unit. pressure_boost and pressure_fluid both take kPa and differ only in the offset of the unit option.",
+  "source_unit on a channel is the dictionary_unit of its quantity. If the dictionary carries the signal in another unit, the channel is unavailable and the gain is not applied.",
+  "dirty_epsilon is in the display unit: the smallest change that repaints the widget.",
+  "A preset names its quantity and holds one default set per unit option, in the display unit. origin and target reach only dial, bar and dual channels; thresholds reach every kind except lamp and gforce.",
+  "A lamp channel has preset null. Its unit, gain, offset, scale and dirty_epsilon are unset.",
+  "proposed: true means the signal is not in the current dictionary; the widget shows unavailable until it is. proposed_unit: true marks a unit the dictionary does not use yet.",
+  "min_size_px values are proposals until tested on the board."
+ ]
+}

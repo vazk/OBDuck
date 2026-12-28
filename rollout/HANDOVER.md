@@ -114,7 +114,8 @@ Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is
   the Gauge displays are two round 466 × 466 panels, 1.43 and 1.75 inch. It is a **candidate**:
   no code, proto or vectors exist yet, and Gauges run format 1. Its rollout placement is open in
   `MVP-PLAN.md`. The design agent's style spec, catalogue and the developer's replies are
-  untracked in `research_notes/gauge-*.md`. The style sources are not in the repository yet.
+  untracked in `research_notes/gauge-*.md`. GV0 imported the seven styles, the catalogue and the
+  generator, with the golden PNGs in Git LFS (owner's choice). A clone needs `git lfs install`.
   The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
   on the branch `feat/gaugev2`.
 

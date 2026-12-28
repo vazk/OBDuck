@@ -60,7 +60,8 @@ fw_gauge/      thin ESP-IDF app for the Gauge
 fw_tpms_tool/  conditional future TPMS Service Tool app
 lib_firmware/  shared ESP-IDF components used by the firmware targets
 app_console/   Console (Electron implementation)
-schema/        DBC vehicle profiles, signals.yaml, control.proto, usb.proto, testvectors/
+schema/        DBC vehicle profiles, signals.yaml, control.proto, usb.proto, testvectors/,
+               gauge_styles/ and gauge_catalogue/ (from tools/gauge_gen/)
 hardware/      KiCad, BOM
 tools/         gen_schema.py, simulators, host-side tests
 docs/          current design documents; 00 is the append-only decision log

@@ -1,0 +1,1592 @@
+{
+ "size": [
+  466,
+  466
+ ],
+ "outside_circle": "#202020, not part of any comparison",
+ "images": [
+  {
+   "file": "dial-value-low.png",
+   "kind": "dial",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    -0.45
+   ],
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-value-mid.png",
+   "kind": "dial",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85
+   ],
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-value-high.png",
+   "kind": "dial",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.62
+   ],
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-warning.png",
+   "kind": "dial",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.92
+   ],
+   "peak": 1.92,
+   "variant": 0
+  },
+  {
+   "file": "dial-over-range.png",
+   "kind": "dial",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    2.35
+   ],
+   "peak": 2.35,
+   "variant": 0
+  },
+  {
+   "file": "dial-no_data.png",
+   "kind": "dial",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-unavailable.png",
+   "kind": "dial",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-blocked.png",
+   "kind": "dial",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "number-value-low.png",
+   "kind": "number",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    12
+   ],
+   "peak": 52
+  },
+  {
+   "file": "number-value-mid.png",
+   "kind": "number",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    38
+   ],
+   "peak": 52
+  },
+  {
+   "file": "number-value-high.png",
+   "kind": "number",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    55
+   ],
+   "peak": 55
+  },
+  {
+   "file": "number-warning.png",
+   "kind": "number",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    67
+   ],
+   "peak": 67
+  },
+  {
+   "file": "number-over-range.png",
+   "kind": "number",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    96
+   ],
+   "peak": 96
+  },
+  {
+   "file": "number-no_data.png",
+   "kind": "number",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "number-unavailable.png",
+   "kind": "number",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "number-blocked.png",
+   "kind": "number",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "bar-value-low.png",
+   "kind": "bar",
+   "state": "value-low",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    12
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-value-mid.png",
+   "kind": "bar",
+   "state": "value-mid",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    55
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-value-high.png",
+   "kind": "bar",
+   "state": "value-high",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    82
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-warning.png",
+   "kind": "bar",
+   "state": "warning",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    93
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-over-range.png",
+   "kind": "bar",
+   "state": "over-range",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    104
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-no_data.png",
+   "kind": "bar",
+   "state": "no_data",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "variant": 0
+  },
+  {
+   "file": "bar-unavailable.png",
+   "kind": "bar",
+   "state": "unavailable",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "variant": 0
+  },
+  {
+   "file": "bar-blocked.png",
+   "kind": "bar",
+   "state": "blocked",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "variant": 0
+  },
+  {
+   "file": "lamp-value-low.png",
+   "kind": "lamp",
+   "state": "value-low",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "rally_led",
+   "values": [
+    0
+   ]
+  },
+  {
+   "file": "lamp-value-high.png",
+   "kind": "lamp",
+   "state": "value-high",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "rally_led",
+   "values": [
+    1
+   ]
+  },
+  {
+   "file": "lamp-no_data.png",
+   "kind": "lamp",
+   "state": "no_data",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "lamp-unavailable.png",
+   "kind": "lamp",
+   "state": "unavailable",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "lamp-blocked.png",
+   "kind": "lamp",
+   "state": "blocked",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "dual-value-low.png",
+   "kind": "dual",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    -0.45,
+    14.6
+   ]
+  },
+  {
+   "file": "dual-value-mid.png",
+   "kind": "dual",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85,
+    12.4
+   ]
+  },
+  {
+   "file": "dual-value-high.png",
+   "kind": "dual",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.62,
+    11.8
+   ]
+  },
+  {
+   "file": "dual-warning.png",
+   "kind": "dual",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.92,
+    11.6
+   ]
+  },
+  {
+   "file": "dual-over-range.png",
+   "kind": "dual",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    2.35,
+    9.4
+   ]
+  },
+  {
+   "file": "dual-no_data.png",
+   "kind": "dual",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.42,
+    null
+   ],
+   "note": "inner channel no_data, outer live"
+  },
+  {
+   "file": "dual-unavailable.png",
+   "kind": "dual",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "dual-blocked.png",
+   "kind": "dual",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "columns-value-low.png",
+   "kind": "columns",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    520,
+    540,
+    560,
+    530
+   ]
+  },
+  {
+   "file": "columns-value-mid.png",
+   "kind": "columns",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    842,
+    861,
+    880,
+    850
+   ]
+  },
+  {
+   "file": "columns-value-high.png",
+   "kind": "columns",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    860,
+    880,
+    895,
+    870
+   ]
+  },
+  {
+   "file": "columns-warning.png",
+   "kind": "columns",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    842,
+    861,
+    918,
+    850
+   ]
+  },
+  {
+   "file": "columns-over-range.png",
+   "kind": "columns",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    842,
+    861,
+    1040,
+    850
+   ]
+  },
+  {
+   "file": "columns-no_data.png",
+   "kind": "columns",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    842,
+    861,
+    null,
+    850
+   ],
+   "note": "channel 3 no_data"
+  },
+  {
+   "file": "columns-unavailable.png",
+   "kind": "columns",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "columns-blocked.png",
+   "kind": "columns",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "gforce-value-low.png",
+   "kind": "gforce",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.1,
+    0.05
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "gforce-value-mid.png",
+   "kind": "gforce",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.82,
+    0.37
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "gforce-value-high.png",
+   "kind": "gforce",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.2,
+    -0.6
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "gforce-over-range.png",
+   "kind": "gforce",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.7,
+    0.4
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "gforce-no_data.png",
+   "kind": "gforce",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "gforce-unavailable.png",
+   "kind": "gforce",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "gforce-blocked.png",
+   "kind": "gforce",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "strip-value-low.png",
+   "kind": "strip",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    -0.45
+   ],
+   "peak": 0.4
+  },
+  {
+   "file": "strip-value-mid.png",
+   "kind": "strip",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85
+   ],
+   "peak": 1.2
+  },
+  {
+   "file": "strip-value-high.png",
+   "kind": "strip",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.42
+   ],
+   "peak": 1.68
+  },
+  {
+   "file": "strip-warning.png",
+   "kind": "strip",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.92
+   ],
+   "peak": 1.95
+  },
+  {
+   "file": "strip-over-range.png",
+   "kind": "strip",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    2.35
+   ],
+   "peak": 2.4
+  },
+  {
+   "file": "strip-no_data.png",
+   "kind": "strip",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "note": "samples stop at 80% of the window; the gap is on the right"
+  },
+  {
+   "file": "strip-unavailable.png",
+   "kind": "strip",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "strip-blocked.png",
+   "kind": "strip",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "xy-value-low.png",
+   "kind": "xy",
+   "state": "value-low",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    2600,
+    -0.23
+   ]
+  },
+  {
+   "file": "xy-value-mid.png",
+   "kind": "xy",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    4050,
+    1.42
+   ]
+  },
+  {
+   "file": "xy-value-high.png",
+   "kind": "xy",
+   "state": "value-high",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    5200,
+    1.67
+   ]
+  },
+  {
+   "file": "xy-warning.png",
+   "kind": "xy",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    6400,
+    1.93
+   ]
+  },
+  {
+   "file": "xy-over-range.png",
+   "kind": "xy",
+   "state": "over-range",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    6400,
+    2.44
+   ]
+  },
+  {
+   "file": "xy-no_data.png",
+   "kind": "xy",
+   "state": "no_data",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "xy-unavailable.png",
+   "kind": "xy",
+   "state": "unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "xy-blocked.png",
+   "kind": "xy",
+   "state": "blocked",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led"
+  },
+  {
+   "file": "dial-variant1-value-mid.png",
+   "kind": "dial",
+   "state": "variant1-value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    92
+   ],
+   "variant": 1
+  },
+  {
+   "file": "dial-target-value-mid.png",
+   "kind": "dial",
+   "state": "target-value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85
+   ],
+   "target": 1.2,
+   "variant": 0
+  },
+  {
+   "file": "bar-variant1-value-mid.png",
+   "kind": "bar",
+   "state": "variant1-value-mid",
+   "bounds": [
+    193,
+    83,
+    80,
+    300
+   ],
+   "palette": "rally_led",
+   "values": [
+    55
+   ],
+   "variant": 1
+  },
+  {
+   "file": "bar-target-value-mid.png",
+   "kind": "bar",
+   "state": "target-value-mid",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "rally_led",
+   "values": [
+    12.4
+   ],
+   "origin": 14.7,
+   "target": 11.5,
+   "variant": 0
+  },
+  {
+   "file": "number-levelbar-value-mid.png",
+   "kind": "number",
+   "state": "levelbar-value-mid",
+   "bounds": [
+    140,
+    161,
+    186,
+    144
+   ],
+   "palette": "rally_led",
+   "values": [
+    92
+   ],
+   "flags": [
+    "show_value",
+    "show_label",
+    "show_level_bar"
+   ]
+  },
+  {
+   "file": "dual-mixed-unavailable.png",
+   "kind": "dual",
+   "state": "mixed-unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    1.42,
+    null
+   ],
+   "note": "inner channel unavailable, outer live"
+  },
+  {
+   "file": "columns-mixed-unavailable.png",
+   "kind": "columns",
+   "state": "mixed-unavailable",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    842,
+    861,
+    null,
+    850
+   ],
+   "note": "channel 3 unavailable"
+  },
+  {
+   "file": "overlay-degraded_badge.png",
+   "kind": "overlay",
+   "state": "degraded_badge",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85
+   ],
+   "note": "a user layout: the badge alone"
+  },
+  {
+   "file": "overlay-built_in_layout.png",
+   "kind": "overlay",
+   "state": "built_in_layout",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "rally_led",
+   "values": [
+    0.85
+   ],
+   "note": "the built-in layout: notice and badge together"
+  },
+  {
+   "file": "dial-value-mid-carbon_race.png",
+   "kind": "dial",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    0.85
+   ],
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "number-value-mid-carbon_race.png",
+   "kind": "number",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    38
+   ],
+   "peak": 52
+  },
+  {
+   "file": "bar-value-mid-carbon_race.png",
+   "kind": "bar",
+   "state": "value-mid",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "carbon_race",
+   "values": [
+    55
+   ],
+   "variant": 0
+  },
+  {
+   "file": "lamp-value-high-carbon_race.png",
+   "kind": "lamp",
+   "state": "value-high",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "carbon_race",
+   "values": [
+    1
+   ]
+  },
+  {
+   "file": "dual-value-mid-carbon_race.png",
+   "kind": "dual",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    0.85,
+    12.4
+   ]
+  },
+  {
+   "file": "columns-value-mid-carbon_race.png",
+   "kind": "columns",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    842,
+    861,
+    880,
+    850
+   ]
+  },
+  {
+   "file": "gforce-value-mid-carbon_race.png",
+   "kind": "gforce",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    0.82,
+    0.37
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "strip-value-mid-carbon_race.png",
+   "kind": "strip",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    0.85
+   ],
+   "peak": 1.2
+  },
+  {
+   "file": "xy-value-mid-carbon_race.png",
+   "kind": "xy",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "carbon_race",
+   "values": [
+    4050,
+    1.42
+   ]
+  },
+  {
+   "file": "dial-value-mid-lcd_retro.png",
+   "kind": "dial",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    0.85
+   ],
+   "peak": 1.68,
+   "variant": 0
+  },
+  {
+   "file": "dial-warning-lcd_retro.png",
+   "kind": "dial",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    1.92
+   ],
+   "peak": 1.92,
+   "variant": 0
+  },
+  {
+   "file": "number-value-mid-lcd_retro.png",
+   "kind": "number",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    38
+   ],
+   "peak": 52
+  },
+  {
+   "file": "number-warning-lcd_retro.png",
+   "kind": "number",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    67
+   ],
+   "peak": 67
+  },
+  {
+   "file": "bar-value-mid-lcd_retro.png",
+   "kind": "bar",
+   "state": "value-mid",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    55
+   ],
+   "variant": 0
+  },
+  {
+   "file": "bar-warning-lcd_retro.png",
+   "kind": "bar",
+   "state": "warning",
+   "bounds": [
+    80,
+    183,
+    306,
+    100
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    93
+   ],
+   "variant": 0
+  },
+  {
+   "file": "lamp-value-high-lcd_retro.png",
+   "kind": "lamp",
+   "state": "value-high",
+   "bounds": [
+    163,
+    193,
+    140,
+    80
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    1
+   ]
+  },
+  {
+   "file": "dual-value-mid-lcd_retro.png",
+   "kind": "dual",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    0.85,
+    12.4
+   ]
+  },
+  {
+   "file": "dual-warning-lcd_retro.png",
+   "kind": "dual",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    1.92,
+    11.6
+   ]
+  },
+  {
+   "file": "columns-value-mid-lcd_retro.png",
+   "kind": "columns",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    842,
+    861,
+    880,
+    850
+   ]
+  },
+  {
+   "file": "columns-warning-lcd_retro.png",
+   "kind": "columns",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    842,
+    861,
+    918,
+    850
+   ]
+  },
+  {
+   "file": "gforce-value-mid-lcd_retro.png",
+   "kind": "gforce",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    0.82,
+    0.37
+   ],
+   "note": "gforce takes no thresholds and has no warning state"
+  },
+  {
+   "file": "strip-value-mid-lcd_retro.png",
+   "kind": "strip",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    0.85
+   ],
+   "peak": 1.2
+  },
+  {
+   "file": "strip-warning-lcd_retro.png",
+   "kind": "strip",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    1.92
+   ],
+   "peak": 1.95
+  },
+  {
+   "file": "xy-value-mid-lcd_retro.png",
+   "kind": "xy",
+   "state": "value-mid",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    4050,
+    1.42
+   ]
+  },
+  {
+   "file": "xy-warning-lcd_retro.png",
+   "kind": "xy",
+   "state": "warning",
+   "bounds": [
+    0,
+    0,
+    466,
+    466
+   ],
+   "palette": "lcd_retro",
+   "values": [
+    6400,
+    1.93
+   ]
+  }
+ ]
+}

@@ -1,0 +1,151 @@
+{
+ "rules_version": 2,
+ "output_path": "schema/gauge_catalogue/",
+ "limits": {"widgets_per_view": 8, "views": 8, "channels_per_view": 16, "channels_per_widget": 8, "styles_per_bundle": 16, "label_max_chars": 15, "label_charset": "printable ASCII", "value_max_chars": 5},
+ "locked": {
+  "rule": "Everything tagged T1 in style.json is locked. This list is for display in the editor, not a second source of truth.",
+  "items": [
+   "indicator_mode",
+   "track and indicator widths",
+   "inset_ratio",
+   "end_caps",
+   "glow layers",
+   "segment and tick counts",
+   "needle shape",
+   "part positions",
+   "part-to-role mapping",
+   "font size steps",
+   "size_steps",
+   "content_shape",
+   "state appearance"
+  ]
+ },
+ "adjustable_by_kind": {
+  "dial": {
+   "variant": {"values": [0, 1], "default": 0, "meaning": "0 = the full sweep, 1 = a 180 degree sweep"},
+   "flags": {"show_value": true, "show_label": true, "show_peak": false},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "target": "optional, per channel, inside the scale",
+   "origin": "optional, per channel, inside the scale; default 0 if the scale spans 0, else min"
+  },
+  "number": {
+   "flags": {"show_value": true, "show_label": true, "show_peak": false, "show_level_bar": false},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi"
+  },
+  "bar": {
+   "variant": {"values": [0, 1], "default": 0, "meaning": "0 = horizontal, 1 = vertical"},
+   "flags": {"show_value": true, "show_label": true},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "target": "optional, per channel",
+   "origin": "optional, per channel; same default rule as dial"
+  },
+  "lamp": {"flags": {"show_label": true}, "channel": "boolean signal, source_unit bool; unit, gain, offset, min, max, decimals and dirty_epsilon are unset"},
+  "dual": {
+   "channels": {"count": 2},
+   "flags": {"show_value": true, "show_label": true},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "target": "optional, per channel",
+   "origin": "optional, per channel"
+  },
+  "columns": {
+   "channels": {"min": 2, "max": 8, "shared_on_every_channel": ["source_unit", "unit", "gain", "offset", "min", "max", "decimals", "dirty_epsilon"]},
+   "flags": {"show_value": true, "show_label": true},
+   "warn_lo": "optional, on channel 0 only; applies to every column",
+   "warn_hi": "optional, on channel 0 only; applies to every column"
+  },
+  "gforce": {
+   "channels": {"count": 2, "quantity": "acceleration"},
+   "scale": {"max_g": {"min": 1.0, "max": 2.5, "default": 1.5}},
+   "param": {"meaning": "trail length in samples", "min": 4, "max": 16, "default": 8},
+   "flags": {"show_value": true, "show_peak": true}
+  },
+  "strip": {
+   "param": {"meaning": "window in seconds", "min": 10, "max": 300, "default": 30},
+   "flags": {"show_value": true, "show_label": true, "show_peak": true},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi"
+  },
+  "xy": {
+   "channels": {"count": 2},
+   "reference_run": {"points": {"min": 2, "max": 51}, "optional": true, "units": "display units of the two channels"},
+   "flags": {"show_value": true, "show_label": true},
+   "warn_lo": "optional, per channel, inside the scale; warn_lo below warn_hi; the warning state follows the y channel",
+   "warn_hi": "optional, per channel, inside the scale; warn_lo below warn_hi; the warning state follows the y channel"
+  }
+ },
+ "field_rules": {
+  "thresholds_not_offered_on": ["lamp", "gforce"],
+  "origin_and_target_offered_on": ["dial", "bar", "dual"],
+  "preset_fields_a_kind_does_not_take": "A preset may carry origin, target or thresholds. The editor drops the ones the kind does not take when it fills a channel.",
+  "preset_quantity": "Each preset names its quantity. The editor offers a preset only on a channel of that quantity."
+ },
+ "scale_rules": [
+  "min < max",
+  "decimals 0 to 3",
+  "the widest formatted value, sign included, is at most value_max_chars",
+  "a 5-character value uses one font step smaller than a 4-character value",
+  "changing the unit or rebinding to a signal of another quantity resets min, max, decimals, dirty_epsilon, thresholds, target and origin to that unit's preset"
+ ],
+ "color_rules": {
+  "free_hex": false,
+  "per_widget_colour": false,
+  "to_colour_a_widget_differently": "add another style record; it counts against styles_per_bundle",
+  "palette_switch_within_style": "always allowed",
+  "palette_from_another_style": "allowed; the palette keeps its own font_id; the editor marks it as not tuned for this style",
+  "light_palette": "allowed; the editor warns about night glare and notes the firmware brightness cap",
+  "first_palette_offered": "the style's dark default"
+ },
+ "layout_rules": {
+  "snap_px": 2,
+  "safe_circle": {"cx": 233, "cy": 233, "r": 223},
+  "content_shape": "schema/gauge_styles/<style_id>/style.json, kinds.<kind>.content_shape. It is the outer edge of what the kind draws, per style.",
+  "inside_safe_circle": "every content shape of every widget lies inside the safe circle: block. The bounds rectangle is not checked.",
+  "min_gap_px": 6,
+  "gap_applies_to": "content shapes of widgets that are not allowed to overlap: warn",
+  "allowed_overlap": "a widget whose bounds lie inside a dial or dual may overlap it when every content shape of that widget stays within 0.36 of the dial size from the dial centre",
+  "other_overlap": "warn",
+  "too_small": "below the type's min_size_px: block. Between size steps: allow, and list the parts that are dropped",
+  "reserved_zones": [
+   {"for": "degraded_badge", "shape": "circle", "cx": 233, "cy": 439, "r": 16, "applies_to": "every layout", "rule": "warn, never block, when a content shape of a widget enters the zone. The badge is drawn last, on top."},
+   {"for": "built_in_layout_notice", "shape": "rect", "bounds": [165, 396, 136, 24], "applies_to": "the built-in layout only", "rule": "not checked on user layouts"}
+  ]
+ },
+ "style_exceptions": {
+  "needle_dial": [
+   "The needle sweeps the centre, so nothing may overlap a dial there. The rim-ring recipe uses recipe_needle_dial from types.json: the centre number sits below the hub and the readout is dropped.",
+   "dual is drawn with fill arcs, not two needles.",
+   "The dial sweeps 240 degrees, not 270."
+  ],
+  "glow_arc": [],
+  "rounded_ring": [],
+  "flat_block": [],
+  "led_segments": ["Arc resolution is the scale span divided by 54. The editor shows the value of one segment next to the scale fields."],
+  "tick_scale": ["Palettes are single-hue. accent2 differs from accent only in lightness, so dual and the xy reference run are offered with a warning."],
+  "fine_line": ["min_size_px is multiplied by 1.25 for every type. Lines are too thin to read below that."]
+ },
+ "toolbox": {
+  "order": ["boost_centre_zero", "sweep_arc", "semicircle_arc", "big_number", "linear_bars", "dual_arcs", "column_set", "gforce_circle", "strip_chart", "xy_trace", "number_with_bar", "quad_split", "rim_ring_centre", "status_lamp"],
+  "default_size_px": {
+   "boost_centre_zero": [466, 466],
+   "sweep_arc": [466, 466],
+   "semicircle_arc": [466, 466],
+   "big_number": [466, 466],
+   "linear_bars": [466, 466],
+   "dual_arcs": [466, 466],
+   "column_set": [466, 466],
+   "gforce_circle": [466, 466],
+   "strip_chart": [466, 466],
+   "xy_trace": [466, 466],
+   "number_with_bar": [466, 466],
+   "quad_split": [466, 466],
+   "rim_ring_centre": [466, 466],
+   "status_lamp": [100, 44]
+  },
+  "custom_kinds": ["dial", "number", "bar", "lamp", "dual", "columns", "gforce", "strip", "xy"],
+  "same_for_all_styles": true
+ }
+}

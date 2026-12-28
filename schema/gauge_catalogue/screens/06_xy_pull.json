@@ -1,0 +1,85 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "glow_arc",
+   "palette_id": "neon_grid",
+   "font_id": "orbitron_600",
+   "roles": {"background": "#000000", "foreground": "#E8FBFF", "accent": "#00E5FF", "muted": "#6FA0B5", "warning": "#FF3D6E", "track": "#10293A", "accent2": "#FF3DCB"}
+  }
+ ],
+ "views": [
+  {
+   "name": "PULL",
+   "widgets": [
+    {
+     "kind": "xy",
+     "style": 0,
+     "bounds": [0, 0, 466, 466],
+     "type_ref": "xy_trace",
+     "channels": [
+      {"label": "RPM", "signal": "engine_rpm", "source_unit": "rpm", "unit": "rpm", "gain": 1, "offset": 0, "min": 2000, "max": 7000, "decimals": 0, "dirty_epsilon": 1},
+      {"label": "BOOST", "signal": "map_kpa", "source_unit": "kPa", "unit": "bar", "gain": 0.01, "offset": -1.013, "min": -1, "max": 2, "decimals": 2, "dirty_epsilon": 0.01, "warn_hi": 1.8}
+     ],
+     "flags": ["show_value", "show_label"],
+     "reference_run": [
+      [2000, -0.39],
+      [2100, -0.38],
+      [2200, -0.38],
+      [2300, -0.37],
+      [2400, -0.36],
+      [2500, -0.35],
+      [2600, -0.33],
+      [2700, -0.31],
+      [2800, -0.27],
+      [2900, -0.23],
+      [3000, -0.18],
+      [3100, -0.12],
+      [3200, -0.04],
+      [3300, 0.06],
+      [3400, 0.18],
+      [3500, 0.31],
+      [3600, 0.45],
+      [3700, 0.6],
+      [3800, 0.75],
+      [3900, 0.89],
+      [4000, 1.02],
+      [4100, 1.14],
+      [4200, 1.24],
+      [4300, 1.32],
+      [4400, 1.38],
+      [4500, 1.43],
+      [4600, 1.47],
+      [4700, 1.51],
+      [4800, 1.53],
+      [4900, 1.55],
+      [5000, 1.56],
+      [5100, 1.57],
+      [5200, 1.58],
+      [5300, 1.58],
+      [5400, 1.59],
+      [5500, 1.59],
+      [5600, 1.58],
+      [5700, 1.58],
+      [5800, 1.57],
+      [5900, 1.56],
+      [6000, 1.55],
+      [6100, 1.54],
+      [6200, 1.53],
+      [6300, 1.52],
+      [6400, 1.51],
+      [6500, 1.5],
+      [6600, 1.49],
+      [6700, 1.48],
+      [6800, 1.47],
+      [6900, 1.46],
+      [7000, 1.45]
+     ]
+    }
+   ]
+  }
+ ],
+ "channel_count": 2,
+ "note": "XY trace with a 51-point reference run built by the Console. Run points are in display units: rpm, bar."
+}

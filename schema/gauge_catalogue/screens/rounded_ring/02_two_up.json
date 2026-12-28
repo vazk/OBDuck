@@ -1,0 +1,55 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "rounded_ring",
+   "palette_id": "activity_rings",
+   "font_id": "nunito_800",
+   "roles": {"background": "#000000", "foreground": "#FFFFFF", "accent": "#FA114F", "muted": "#A0A0A6", "warning": "#FFD60A", "track": "#370411", "accent2": "#A6FF00"}
+  }
+ ],
+ "views": [
+  {
+   "name": "ENGINE",
+   "widgets": [
+    {
+     "kind": "dial",
+     "style": 0,
+     "bounds": [10, 123, 220, 220],
+     "type_ref": "semicircle_arc",
+     "channels": [{"label": "COOLANT", "signal": "coolant_c", "source_unit": "degC", "unit": "degC", "gain": 1, "offset": 0, "min": 40, "max": 130, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 110}],
+     "flags": ["show_value", "show_label"],
+     "variant": 1
+    },
+    {
+     "kind": "dial",
+     "style": 0,
+     "bounds": [236, 123, 220, 220],
+     "type_ref": "sweep_arc",
+     "channels": [{"label": "VOLTS", "signal": "control_module_voltage_v", "source_unit": "V", "unit": "V", "gain": 1, "offset": 0, "min": 10, "max": 16, "decimals": 1, "dirty_epsilon": 0.1, "warn_lo": 11.8, "warn_hi": 15.0}],
+     "flags": ["show_value", "show_label"],
+     "variant": 0
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [153, 40, 160, 80],
+     "type_ref": "big_number",
+     "channels": [{"label": "KM/H", "signal": "vehicle_speed", "source_unit": "kph", "unit": "kph", "gain": 1, "offset": 0, "min": 0, "max": 300, "decimals": 0, "dirty_epsilon": 1}],
+     "flags": ["show_value"]
+    },
+    {
+     "kind": "lamp",
+     "style": 0,
+     "bounds": [183, 372, 100, 44],
+     "type_ref": "status_lamp",
+     "channels": [{"label": "MIL", "signal": "mil_on", "source_unit": "bool", "unit": null, "gain": null, "offset": null, "min": null, "max": null, "decimals": null, "dirty_epsilon": null}],
+     "flags": ["show_label"]
+    }
+   ]
+  }
+ ],
+ "channel_count": 4,
+ "note": "Two 220 px dials side by side, speed above, MIL lamp below. The lamp channel has no numbers: its numeric fields are null."
+}

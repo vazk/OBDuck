@@ -2845,6 +2845,21 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV0: the gauge style package imported — 2026-12-27
+
+`feat/gaugev2` now holds the design agent's seven styles under `schema/gauge_styles/`, the
+catalogue under `schema/gauge_catalogue/`, the generator under `tools/gauge_gen/`, and the spec
+as `docs/18-gauge-styles.md`. The 666 golden PNGs (22 MB) are in Git LFS, and a clone needs
+`git lfs install`. `git lfs ls-files` lists 640, because it shows identical content once.
+
+- **What the review found.** Every palette, RGB565 value, blend and image list is right, and
+  `style.json` matches the generator. The content shapes are not: they are the same in every
+  style and smaller than what is drawn. `glow_arc`'s glow reaches r 242, past the panel edge,
+  and the zero and target markers reach r 227. The generator's own assertion only checked the
+  published shape against the circle, so it could not see this. It went back to the designer.
+- **Reproducible in part.** `gen.py` and `catalogue.py` rebuild every JSON and SVG file byte
+  for byte. The PNGs need Playwright's Chromium and were not rebuilt.
+
 ## Gauge styles and D-100, display bundle format 2 — 2026-12-27
 
 No code. A design agent turned the owner's approved gauge renderings into a style spec and a

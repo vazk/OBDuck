@@ -1,0 +1,30 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "rounded_ring",
+   "palette_id": "activity_rings",
+   "font_id": "nunito_800",
+   "roles": {"background": "#000000", "foreground": "#FFFFFF", "accent": "#FA114F", "muted": "#A0A0A6", "warning": "#FFD60A", "track": "#370411", "accent2": "#A6FF00"}
+  }
+ ],
+ "views": [
+  {
+   "name": "BOOST",
+   "widgets": [
+    {
+     "kind": "dial",
+     "style": 0,
+     "bounds": [0, 0, 466, 466],
+     "type_ref": "boost_centre_zero",
+     "channels": [{"label": "BOOST", "signal": "map_kpa", "source_unit": "kPa", "unit": "bar", "gain": 0.01, "offset": -1.013, "min": -1, "max": 2, "decimals": 2, "dirty_epsilon": 0.01, "warn_hi": 1.8, "origin": 0}],
+     "flags": ["show_value", "show_label", "show_peak"],
+     "variant": 0
+    }
+   ]
+  }
+ ],
+ "channel_count": 1,
+ "note": "One full-face dial. Boost in bar from map_kpa."
+}

@@ -1,0 +1,1307 @@
+{
+ "style_id": "glow_arc",
+ "name": "Glow arc",
+ "spec_version": 3,
+ "intent": "A round-capped arc with a soft glow, for a neon look after dark.",
+ "angle_convention": "0 = 3 o'clock, clockwise",
+ "palettes": [
+  {
+   "palette_id": "neon_grid",
+   "face": "dark",
+   "single_hue": false,
+   "font_id": "orbitron_600",
+   "value_scale": 0.72,
+   "roles": {
+    "background": {
+     "hex": "#000000",
+     "rgb565": "0x0000"
+    },
+    "foreground": {
+     "hex": "#E8FBFF",
+     "rgb565": "0xEFDF"
+    },
+    "accent": {
+     "hex": "#00E5FF",
+     "rgb565": "0x073F"
+    },
+    "muted": {
+     "hex": "#6FA0B5",
+     "rgb565": "0x6D16"
+    },
+    "warning": {
+     "hex": "#FF3D6E",
+     "rgb565": "0xF9ED"
+    },
+    "track": {
+     "hex": "#10293A",
+     "rgb565": "0x1147"
+    },
+    "accent2": {
+     "hex": "#FF3DCB",
+     "rgb565": "0xF9F9"
+    }
+   },
+   "blends": {
+    "warning_band": {
+     "of": "warning 60% over track",
+     "hex": "#9F3559",
+     "rgb565": "0x99AB"
+    },
+    "plot_fill": {
+     "of": "accent 25% over background",
+     "hex": "#003940",
+     "rgb565": "0x01C8"
+    },
+    "glow_outer_accent": {
+     "of": "accent 18% over background",
+     "hex": "#00292E",
+     "rgb565": "0x0145"
+    },
+    "glow_outer_accent2": {
+     "of": "accent2 18% over background",
+     "hex": "#2E0B25",
+     "rgb565": "0x2844"
+    },
+    "glow_outer_warning": {
+     "of": "warning 18% over background",
+     "hex": "#2E0B14",
+     "rgb565": "0x2842"
+    },
+    "glow_inner_accent": {
+     "of": "accent 35% over background",
+     "hex": "#005059",
+     "rgb565": "0x028B"
+    },
+    "glow_inner_accent2": {
+     "of": "accent2 35% over background",
+     "hex": "#591547",
+     "rgb565": "0x58A8"
+    },
+    "glow_inner_warning": {
+     "of": "warning 35% over background",
+     "hex": "#591526",
+     "rgb565": "0x58A4"
+    }
+   }
+  },
+  {
+   "palette_id": "synthwave",
+   "face": "dark",
+   "single_hue": false,
+   "font_id": "audiowide_400",
+   "value_scale": 0.74,
+   "roles": {
+    "background": {
+     "hex": "#1A0A33",
+     "rgb565": "0x1846"
+    },
+    "foreground": {
+     "hex": "#FFE9FB",
+     "rgb565": "0xFF5F"
+    },
+    "accent": {
+     "hex": "#FF4FD8",
+     "rgb565": "0xFA7B"
+    },
+    "muted": {
+     "hex": "#BE97DE",
+     "rgb565": "0xBCBB"
+    },
+    "warning": {
+     "hex": "#FFC857",
+     "rgb565": "0xFE4A"
+    },
+    "track": {
+     "hex": "#3D1D66",
+     "rgb565": "0x38EC"
+    },
+    "accent2": {
+     "hex": "#7DF9FF",
+     "rgb565": "0x7FDF"
+    }
+   },
+   "blends": {
+    "warning_band": {
+     "of": "warning 60% over track",
+     "hex": "#B1845D",
+     "rgb565": "0xB42B"
+    },
+    "plot_fill": {
+     "of": "accent 25% over background",
+     "hex": "#531B5C",
+     "rgb565": "0x50CB"
+    },
+    "glow_outer_accent": {
+     "of": "accent 18% over background",
+     "hex": "#431651",
+     "rgb565": "0x40AA"
+    },
+    "glow_outer_accent2": {
+     "of": "accent2 18% over background",
+     "hex": "#2C3558",
+     "rgb565": "0x29AB"
+    },
+    "glow_outer_warning": {
+     "of": "warning 18% over background",
+     "hex": "#432C39",
+     "rgb565": "0x4167"
+    },
+    "glow_inner_accent": {
+     "of": "accent 35% over background",
+     "hex": "#6A226D",
+     "rgb565": "0x690D"
+    },
+    "glow_inner_accent2": {
+     "of": "accent2 35% over background",
+     "hex": "#3D5E7A",
+     "rgb565": "0x3AEF"
+    },
+    "glow_inner_warning": {
+     "of": "warning 35% over background",
+     "hex": "#6A4C40",
+     "rgb565": "0x6A68"
+    }
+   }
+  }
+ ],
+ "type": {
+  "value_font": {
+   "source": "palette.font_id",
+   "steps_px": [
+    140,
+    84,
+    44
+   ],
+   "glyphs": "0123456789.-+:",
+   "tier": "T1",
+   "rule": "largest step not above the target height; the smallest step if none fits"
+  },
+  "label_font": {
+   "family": "Montserrat",
+   "weight": 500,
+   "steps_px": [
+    34,
+    28,
+    24,
+    14
+   ],
+   "glyphs": "printable ASCII",
+   "tier": "T1"
+  },
+  "unit_font": {
+   "family": "Montserrat",
+   "weight": 500,
+   "steps_px": [
+    34,
+    28,
+    24,
+    14
+   ],
+   "glyphs": "printable ASCII plus U+00B0",
+   "tier": "T1"
+  },
+  "text_baseline": "text is centred on its position; value baseline = centre + 0.355 x font size"
+ },
+ "content_shape_rule": "content_shape is the outer edge of what the kind draws, as ratios of its bounds (of S for radial kinds). The Console checks these shapes, not the bounds rectangle, against the safe circle of radius 223. The warning edge_band is outside the shape on purpose.",
+ "kinds": {
+  "dial": {
+   "ref_size_px": 466,
+   "ratio_base": "S = min(width, height), centred in bounds",
+   "fields": {
+    "channels": 1,
+    "thresholds": "per channel",
+    "origin_target": true,
+    "variants": [
+     0,
+     1
+    ]
+   },
+   "content_shape": {
+    "0": [
+     {
+      "shape": "circle",
+      "cx": 0.5,
+      "cy": 0.5,
+      "r": 0.4785,
+      "of": "S"
+     }
+    ],
+    "1": [
+     {
+      "shape": "circle",
+      "cx": 0.5,
+      "cy": 0.5,
+      "r": 0.4785,
+      "of": "S"
+     }
+    ]
+   },
+   "geometry": {
+    "inset_ratio": 0.0215,
+    "track_width_ratio": 0.06,
+    "indicator_width_ratio": 0.06,
+    "end_caps": "round",
+    "indicator_mode": "fill",
+    "variants": {
+     "0": {
+      "sweep_start_deg": 135,
+      "sweep_end_deg": 45,
+      "label_cy": 0.27,
+      "value_cy": 0.515,
+      "unit_cy": 0.7,
+      "secondary_cy": 0.8
+     },
+     "1": {
+      "sweep_start_deg": 180,
+      "sweep_end_deg": 0,
+      "label_cy": 0.36,
+      "value_cy": 0.575,
+      "unit_cy": 0.745,
+      "secondary_cy": 0.84
+     }
+    },
+    "value_h_ratio": 0.31,
+    "label_h_ratio": 0.062,
+    "secondary_h_ratio": 0.075,
+    "zero_mark": {
+     "outer_ratio": 0.006,
+     "inner_ratio": 0.03,
+     "width_px": 5
+    },
+    "peak_marker": {
+     "gap_ratio": 0.011,
+     "height_ratio": 0.047,
+     "half_width_ratio": 0.028
+    },
+    "target_marker": {
+     "width_px": 6,
+     "overshoot_ratio": 0.008
+    },
+    "over_range_chevron": {
+     "offset_deg": 7,
+     "half_width_ratio": 0.03
+    },
+    "edge_band": {
+     "outer_inset_ratio": 0.004,
+     "width_ratio": 0.015
+    },
+    "unavailable_mark": {
+     "half_span_ratio": 0.25,
+     "width_ratio": 0.013
+    },
+    "glow_layers": [
+     {
+      "part": "glow_outer",
+      "width_add_ratio": 0.04,
+      "opacity": 0.18
+     },
+     {
+      "part": "glow_inner",
+      "width_add_ratio": 0.02,
+      "opacity": 0.35
+     }
+    ]
+   },
+   "draw_order": [
+    {
+     "part": "glow_outer, glow_inner",
+     "color": "blend of the indicator colour over background; drawn first, under the track"
+    },
+    {
+     "part": "track",
+     "color": "track"
+    },
+    {
+     "part": "warning_band_hi / warning_band_lo",
+     "color": "blend: warning 60% over track"
+    },
+    {
+     "part": "indicator",
+     "color": "accent; warning in the warning state"
+    },
+    {
+     "part": "over_range_chevron",
+     "color": "foreground"
+    },
+    {
+     "part": "zero_mark",
+     "color": "foreground"
+    },
+    {
+     "part": "target_marker",
+     "color": "accent2"
+    },
+    {
+     "part": "peak_marker",
+     "color": "accent2"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "unit",
+     "color": "muted"
+    },
+    {
+     "part": "secondary",
+     "color": "foreground"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_bounds_px": 380,
+     "show": [
+      "value",
+      "label",
+      "unit",
+      "secondary",
+      "peak_marker"
+     ]
+    },
+    {
+     "min_bounds_px": 220,
+     "show": [
+      "value",
+      "label",
+      "peak_marker"
+     ]
+    },
+    {
+     "min_bounds_px": 120,
+     "show": [
+      "value"
+     ]
+    }
+   ]
+  },
+  "number": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": 1,
+    "thresholds": "per channel",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "rect",
+     "x": 0.2,
+     "y": 0.17,
+     "w": 0.6,
+     "h": 0.62
+    },
+    {
+     "shape": "rect",
+     "x": 0.33,
+     "y": 0.8,
+     "w": 0.34,
+     "h": 0.09,
+     "when": "show_peak and height >= 380"
+    }
+   ],
+   "geometry": {
+    "label_h_of_height": 0.17,
+    "value_h_of_height": 0.5,
+    "value_width_fill": 0.92,
+    "glyph_advance": 0.6,
+    "label_by": 0.25,
+    "value_cy": 0.52,
+    "unit_by": 0.74,
+    "secondary_by": 0.86,
+    "unit_min_height_px": 300,
+    "secondary_min_height_px": 380,
+    "level_bar": {
+     "cy": 0.84,
+     "width_of_width": 0.66,
+     "thickness_of_height": 0.065,
+     "min_thickness_px": 8
+    }
+   },
+   "draw_order": [
+    {
+     "part": "level_track",
+     "color": "track"
+    },
+    {
+     "part": "level_indicator",
+     "color": "accent; warning in the warning state"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "unit",
+     "color": "muted"
+    },
+    {
+     "part": "secondary",
+     "color": "foreground"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 380,
+     "show": [
+      "value",
+      "label",
+      "unit",
+      "secondary"
+     ]
+    },
+    {
+     "min_height_px": 300,
+     "show": [
+      "value",
+      "label",
+      "unit"
+     ]
+    },
+    {
+     "min_height_px": 64,
+     "show": [
+      "value",
+      "label"
+     ]
+    }
+   ],
+   "content_shape_with_level_bar": [
+    {
+     "shape": "rect",
+     "x": 0.2,
+     "y": 0.17,
+     "w": 0.6,
+     "h": 0.62
+    },
+    {
+     "shape": "rect",
+     "x": 0.17,
+     "y": 0.79,
+     "w": 0.66,
+     "h": 0.1,
+     "when": "show_level_bar"
+    }
+   ]
+  },
+  "bar": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": 1,
+    "thresholds": "per channel",
+    "origin_target": true,
+    "variants": [
+     0,
+     1
+    ]
+   },
+   "content_shape": {
+    "0": [
+     {
+      "shape": "rect",
+      "x": 0.0,
+      "y": 0.12,
+      "w": 1.0,
+      "h": 0.8
+     }
+    ],
+    "1": [
+     {
+      "shape": "rect",
+      "x": 0.2,
+      "y": 0.0,
+      "w": 0.6,
+      "h": 1.0
+     }
+    ]
+   },
+   "geometry": {
+    "text_by": 0.42,
+    "bar_cy": 0.74,
+    "thickness_of_height": 0.3,
+    "track_thickness_px": null,
+    "max_thickness_px": 34,
+    "label_h_of_height": 0.28,
+    "value_h_of_height": 0.46,
+    "end_caps": "round",
+    "origin_mark": {
+     "overshoot_px": 8,
+     "width_px": 5
+    },
+    "target_marker": {
+     "height_of_thickness": 0.6
+    },
+    "vertical": {
+     "bar_top": 0.2,
+     "bar_bottom": 0.84,
+     "thickness_of_width": 0.34,
+     "value_by": 0.12,
+     "label_by": 0.97
+    }
+   },
+   "draw_order": [
+    {
+     "part": "glow_outer, glow_inner",
+     "color": "blend of the indicator colour over background; drawn first, under the track"
+    },
+    {
+     "part": "track",
+     "color": "track"
+    },
+    {
+     "part": "warning_band_hi / warning_band_lo",
+     "color": "blend: warning 60% over track"
+    },
+    {
+     "part": "indicator",
+     "color": "accent; warning in the warning state"
+    },
+    {
+     "part": "over_range_chevron",
+     "color": "foreground"
+    },
+    {
+     "part": "origin_mark",
+     "color": "foreground"
+    },
+    {
+     "part": "target_marker",
+     "color": "accent2"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 48,
+     "show": [
+      "value",
+      "label"
+     ]
+    }
+   ]
+  },
+  "lamp": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": 1,
+    "thresholds": "none",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "rect",
+     "x": 0.05,
+     "y": 0.1,
+     "w": 0.9,
+     "h": 0.8
+    }
+   ],
+   "geometry": {
+    "disc_r_of_height": 0.32,
+    "disc_cx_of_height": 0.5,
+    "label_x_of_height": 0.98,
+    "label_h_of_height": 0.3
+   },
+   "draw_order": [
+    {
+     "part": "disc",
+     "color": "warning when on; track when off; muted outline for no_data; track outline for blocked"
+    },
+    {
+     "part": "no_data_mark",
+     "color": "muted"
+    },
+    {
+     "part": "label",
+     "color": "foreground when on; muted otherwise"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 48,
+     "show": [
+      "label"
+     ]
+    }
+   ]
+  },
+  "dual": {
+   "ref_size_px": 466,
+   "ratio_base": "S = min(width, height), centred in bounds",
+   "fields": {
+    "channels": 2,
+    "thresholds": "per channel",
+    "origin_target": true
+   },
+   "content_shape": [
+    {
+     "shape": "circle",
+     "cx": 0.5,
+     "cy": 0.5,
+     "r": 0.4785,
+     "of": "S"
+    }
+   ],
+   "geometry": {
+    "inset_ratio": 0.0215,
+    "track_width_ratio": 0.055,
+    "indicator_width_ratio": 0.055,
+    "gap_ratio": 0.013,
+    "end_caps": "round",
+    "label0_cy": 0.305,
+    "value0_cy": 0.42,
+    "divider_cy": 0.53,
+    "value1_cy": 0.64,
+    "label1_cy": 0.765,
+    "value_h_ratio": 0.19,
+    "label_h_ratio": 0.062,
+    "dot_r_ratio": 0.019
+   },
+   "draw_order": [
+    {
+     "part": "outer_glow_*, inner_glow_*",
+     "color": "blend of each indicator colour over background; drawn first"
+    },
+    {
+     "part": "outer_track / inner_track",
+     "color": "track"
+    },
+    {
+     "part": "outer_warning_band_* / inner_warning_band_*",
+     "color": "blend: warning 60% over track"
+    },
+    {
+     "part": "outer_indicator",
+     "color": "accent; warning"
+    },
+    {
+     "part": "inner_indicator",
+     "color": "accent2; warning"
+    },
+    {
+     "part": "outer_value / inner_value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "outer_unavailable_mark / inner_unavailable_mark",
+     "color": "muted, in place of that value"
+    },
+    {
+     "part": "outer_dot",
+     "color": "accent"
+    },
+    {
+     "part": "inner_dot",
+     "color": "accent2"
+    },
+    {
+     "part": "outer_label / inner_label",
+     "color": "muted"
+    },
+    {
+     "part": "divider",
+     "color": "track"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted, when both channels are unavailable"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_bounds_px": 380,
+     "show": [
+      "value",
+      "label"
+     ]
+    },
+    {
+     "min_bounds_px": 200,
+     "show": [
+      "value"
+     ]
+    }
+   ]
+  },
+  "columns": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": "2 to 8",
+    "thresholds": "channel 0 only, applied to all",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "rect",
+     "x": 0.17,
+     "y": 0.16,
+     "w": 0.66,
+     "h": 0.12
+    },
+    {
+     "shape": "rect",
+     "x": 0.17,
+     "y": 0.3,
+     "w": 0.66,
+     "h": 0.5
+    },
+    {
+     "shape": "rect",
+     "x": 0.33,
+     "y": 0.8,
+     "w": 0.34,
+     "h": 0.07
+    }
+   ],
+   "geometry": {
+    "area": {
+     "x0": 0.17,
+     "x1": 0.83,
+     "y0": 0.34,
+     "y1": 0.68
+    },
+    "column_fill_of_pitch": 0.68,
+    "track_width_px": null,
+    "header_by": 0.265,
+    "label_x": 0.17,
+    "value_x": 0.83,
+    "value_h_of_height": 0.18,
+    "numbers_by": 0.762,
+    "secondary_by": 0.832,
+    "marker": {
+     "height_ratio": 0.043,
+     "half_width_ratio": 0.026
+    }
+   },
+   "draw_order": [
+    {
+     "part": "colN_track",
+     "color": "track"
+    },
+    {
+     "part": "colN_unavailable_mark",
+     "color": "muted, in place of that track"
+    },
+    {
+     "part": "colN_indicator",
+     "color": "accent; warning beyond a threshold"
+    },
+    {
+     "part": "highest_marker",
+     "color": "foreground"
+    },
+    {
+     "part": "colN_number",
+     "color": "foreground for the highest; muted otherwise"
+    },
+    {
+     "part": "warning_line_hi / warning_line_lo",
+     "color": "blend: warning 60% over track, dashed"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "secondary",
+     "color": "muted"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 380,
+     "show": [
+      "value",
+      "label",
+      "numbers",
+      "secondary"
+     ]
+    },
+    {
+     "min_height_px": 200,
+     "show": [
+      "value",
+      "label",
+      "numbers"
+     ]
+    }
+   ]
+  },
+  "gforce": {
+   "ref_size_px": 466,
+   "ratio_base": "S = min(width, height), centred in bounds",
+   "fields": {
+    "channels": 2,
+    "thresholds": "none",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "circle",
+     "cx": 0.5,
+     "cy": 0.44,
+     "r": 0.3345,
+     "of": "S"
+    },
+    {
+     "shape": "rect",
+     "x": 0.36,
+     "y": 0.78,
+     "w": 0.3,
+     "h": 0.09,
+     "of": "S"
+    }
+   ],
+   "geometry": {
+    "cy_ratio": 0.44,
+    "g_radius_ratio": 0.223,
+    "rings_g": [
+     0.5,
+     1.0,
+     1.5
+    ],
+    "ring_width_px": 3.5,
+    "dot_r_ratio": 0.045,
+    "halo_r_ratio": 0.066,
+    "trail": {
+     "samples": 8,
+     "width_min_px": 4,
+     "width_max_px": 11
+    },
+    "envelope": {
+     "directions": 12,
+     "width_px": 3.5,
+     "dash_px": [
+      8,
+      7
+     ]
+    },
+    "value_cy": 0.83,
+    "value_h_ratio": 0.125
+   },
+   "draw_order": [
+    {
+     "part": "ring_1..3",
+     "color": "track"
+    },
+    {
+     "part": "cross_h / cross_v",
+     "color": "track"
+    },
+    {
+     "part": "peak_envelope",
+     "color": "accent2, dashed stroke, no fill"
+    },
+    {
+     "part": "ring_label",
+     "color": "muted"
+    },
+    {
+     "part": "trail_1..N",
+     "color": "accent, width grows toward the dot"
+    },
+    {
+     "part": "dot",
+     "color": "accent"
+    },
+    {
+     "part": "halo",
+     "color": "accent"
+    },
+    {
+     "part": "over_range_chevron",
+     "color": "foreground"
+    },
+    {
+     "part": "value",
+     "color": "foreground; muted for no_data"
+    },
+    {
+     "part": "unit",
+     "color": "muted"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_bounds_px": 300,
+     "show": [
+      "value",
+      "ring_label",
+      "peak_envelope"
+     ]
+    },
+    {
+     "min_bounds_px": 180,
+     "show": [
+      "value"
+     ]
+    }
+   ]
+  },
+  "strip": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": 1,
+    "thresholds": "per channel",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "rect",
+     "x": 0.28,
+     "y": 0.09,
+     "w": 0.44,
+     "h": 0.26
+    },
+    {
+     "shape": "rect",
+     "x": 0.12,
+     "y": 0.4,
+     "w": 0.78,
+     "h": 0.36
+    },
+    {
+     "shape": "rect",
+     "x": 0.33,
+     "y": 0.79,
+     "w": 0.34,
+     "h": 0.08
+    }
+   ],
+   "geometry": {
+    "label_by": 0.14,
+    "value_cy": 0.275,
+    "value_h_of_height": 0.2,
+    "plot": {
+     "x0": 0.12,
+     "x1": 0.9,
+     "y0": 0.42,
+     "y1": 0.74
+    },
+    "plot_mode": "fill",
+    "line_width_ratio": 0.013,
+    "end_dot_r_ratio": 0.026,
+    "secondary_by": 0.82,
+    "samples": 60,
+    "fill_opacity": 0.25
+   },
+   "draw_order": [
+    {
+     "part": "plot_fill",
+     "color": "blend: accent 25% over background"
+    },
+    {
+     "part": "grid_1..3",
+     "color": "track, dashed"
+    },
+    {
+     "part": "warning_line",
+     "color": "blend: warning 60% over track, dashed"
+    },
+    {
+     "part": "origin_line",
+     "color": "muted"
+    },
+    {
+     "part": "plot_line",
+     "color": "accent"
+    },
+    {
+     "part": "end_dot",
+     "color": "accent; warning"
+    },
+    {
+     "part": "peak_marker",
+     "color": "accent2"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "secondary",
+     "color": "foreground"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 380,
+     "show": [
+      "value",
+      "label",
+      "secondary"
+     ]
+    },
+    {
+     "min_height_px": 160,
+     "show": [
+      "value",
+      "label"
+     ]
+    }
+   ]
+  },
+  "xy": {
+   "ref_size_px": 466,
+   "ratio_base": "own width and height, as each field is named",
+   "fields": {
+    "channels": 2,
+    "thresholds": "per channel",
+    "origin_target": false
+   },
+   "content_shape": [
+    {
+     "shape": "rect",
+     "x": 0.28,
+     "y": 0.09,
+     "w": 0.44,
+     "h": 0.26
+    },
+    {
+     "shape": "rect",
+     "x": 0.16,
+     "y": 0.4,
+     "w": 0.7,
+     "h": 0.335
+    },
+    {
+     "shape": "rect",
+     "x": 0.16,
+     "y": 0.755,
+     "w": 0.7,
+     "h": 0.05
+    }
+   ],
+   "geometry": {
+    "label_by": 0.14,
+    "value_cy": 0.275,
+    "value_h_of_height": 0.2,
+    "plot": {
+     "x0": 0.16,
+     "x1": 0.86,
+     "y0": 0.4,
+     "y1": 0.735
+    },
+    "line_width_ratio": 0.013,
+    "reference_width_px": 4,
+    "reference_dash_px": [
+     9,
+     8
+    ],
+    "dot_r_ratio": 0.028,
+    "axis_labels_by": 0.8,
+    "bins": 51
+   },
+   "draw_order": [
+    {
+     "part": "axes",
+     "color": "muted"
+    },
+    {
+     "part": "reference_run",
+     "color": "accent2, dashed"
+    },
+    {
+     "part": "live_trace",
+     "color": "accent"
+    },
+    {
+     "part": "dot",
+     "color": "accent; warning"
+    },
+    {
+     "part": "label",
+     "color": "muted"
+    },
+    {
+     "part": "value",
+     "color": "foreground; warning in the warning state; muted for no_data"
+    },
+    {
+     "part": "axis_min / axis_max",
+     "color": "muted"
+    },
+    {
+     "part": "edge_band",
+     "color": "warning"
+    },
+    {
+     "part": "unavailable_mark",
+     "color": "muted"
+    }
+   ],
+   "size_steps": [
+    {
+     "min_height_px": 300,
+     "show": [
+      "value",
+      "label",
+      "axis_labels"
+     ]
+    },
+    {
+     "min_height_px": 200,
+     "show": [
+      "value",
+      "label"
+     ]
+    }
+   ]
+  }
+ },
+ "states": {
+  "value": "Indicator from the origin to the value. Origin is the channel origin on dial, bar and dual; otherwise 0 if the scale spans 0, else the minimum.",
+  "warning": {
+   "trigger": "value above warn_hi or below warn_lo of its channel; clears after returning inside by 2% of the span",
+   "changes": [
+    "indicator -> warning role",
+    "value text -> warning role",
+    "edge_band appears: blinks at 2 Hz for 3 s, then stays lit"
+   ]
+  },
+  "over_range": "Indicator stops at the scale end. over_range_chevron appears just past that end. The value text shows the true number.",
+  "no_data": "Indicator removed. Value text is --- in muted. Track, label and peak marker stay.",
+  "unavailable": "Track, indicator and value removed. unavailable_mark, one diagonal line in muted, crosses the widget. The label stays.",
+  "blocked": "Only the track and other static chrome. No text.",
+  "per_channel": "dual and columns hold one state per channel; a missing channel gets its own small unavailable_mark or a --- value. gforce and xy are no_data if either channel is."
+ },
+ "overlays": {
+  "degraded_badge": {
+   "cx": 233,
+   "cy": 439,
+   "r": 16,
+   "fill_role": "warning",
+   "mark": "!",
+   "mark_font_px": 24,
+   "mark_role": "background",
+   "zone": [
+    215,
+    421,
+    36,
+    36
+   ],
+   "rule": "Drawn last, on top of everything. May appear on any layout."
+  },
+  "built_in_layout_notice": {
+   "text": "BUILT-IN",
+   "cx": 233,
+   "baseline_y": 416,
+   "font_px": 24,
+   "color_role": "muted",
+   "zone": [
+    165,
+    396,
+    136,
+    24
+   ],
+   "rule": "Appears only on the built-in layout."
+  }
+ },
+ "motion": {
+  "indicator_easing_ms": 120,
+  "notes": "Ease the arc end, bar end or needle only. Text changes are immediate. Nothing animates across the whole face."
+ },
+ "tiers": {
+  "T1": [
+   "all geometry",
+   "draw order",
+   "part colours",
+   "font steps",
+   "size_steps",
+   "content_shape",
+   "state appearance",
+   "overlays",
+   "blend ratios"
+  ],
+  "T2": [
+   "palette roles",
+   "font_id",
+   "value_scale",
+   "kind",
+   "channels",
+   "variant",
+   "flags",
+   "param",
+   "reference_run"
+  ]
+ },
+ "constraints_broken": [
+  "Background is a palette role, not always #000000.",
+  "edge_band sits 2 to 9 px from the bounds edge, outside the 8 px safe margin; it repeats what the indicator colour already says."
+ ]
+}

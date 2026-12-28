@@ -60,17 +60,23 @@ What blocks each package:
 
 ## GV0: import the design package
 
-- [ ] Finish the review of the package: the developer's list of fixes, the catalogue against
-  the format 2 rules, the seven styles' colours and image sets, and the generator.
-- [ ] **Decide: where the golden images live.** The package has 663 PNGs, 22 MB. The firmware
-  and Console acceptance checks need them. Recommendation: commit them. Regenerations replace
-  only the images that changed. Move to Git LFS if regeneration churns the history.
-- [ ] Copy `schema/gauge_styles/`, `schema/gauge_catalogue/` and `tools/gauge_gen/` in by
+- [x] Finish the review of the package: the developer's list of fixes, the catalogue against
+  the format 2 rules, the seven styles' colours and image sets, and the generator. Two fixes
+  are only partly done. The content shapes are the same in every style, and smaller than what
+  is drawn: `glow_arc`'s glow reaches r 242, past the panel's edge. A dial's empty bottom still
+  counts against the badge zone. Both went back to the designer
+  (`research_notes/gauge-package3-response.md`). Neither affects GV1 to GV7.
+- [x] **Decided: the golden images live in Git LFS** (owner, 2026-12-27). There are 666 PNGs,
+  22 MB. `.gitattributes` routes `schema/gauge_styles/**/*.png` to LFS. A clone needs
+  `git lfs install`, and the LFS hooks are set up only in this checkout (`--local`).
+- [x] Copy `schema/gauge_styles/`, `schema/gauge_catalogue/` and `tools/gauge_gen/` in by
   explicit path. The spec becomes `docs/18-gauge-styles.md`, a current analysis kept accurate.
   The designer's replies stay out of the tree.
-- [ ] Rebuild once from the pinned generator on this machine. The JSON and SVG files must be
-  byte-identical. Record how far the PNGs differ, since Chromium and the rasteriser decide that.
-- [ ] Add `schema/gauge_styles/` and `schema/gauge_catalogue/` to `CLAUDE.md`'s repo shape and
+- [x] Rebuild once from the pinned generator on this machine. `gen.py` and `catalogue.py`
+  reproduce every JSON and SVG file byte for byte.
+- [ ] Rebuild the PNGs with Playwright 1.63.0's Chromium, and record how far they differ. This
+  needs the npm and pip installs, so it is not done yet.
+- [x] Add `schema/gauge_styles/` and `schema/gauge_catalogue/` to `CLAUDE.md`'s repo shape and
   to `schema/README.md`.
 
 ## GV1: the format 2 schema and vectors

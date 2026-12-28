@@ -43,3 +43,7 @@ network_key.bin
 #
 # tools/tests/test_nanopb.py asserts none of these is ignored, so a future rule that
 # swallowed one would fail the test suite rather than quietly delete them from the tree.
+
+# tools/gauge_gen's scratch files, written at the root during a rebuild
+/_jobs.json
+/_page.html

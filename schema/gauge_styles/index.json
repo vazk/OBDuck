@@ -1,0 +1,158 @@
+{
+ "styles": [
+  {
+   "style_id": "rounded_ring",
+   "name": "Rounded ring",
+   "palettes": [
+    "activity_rings",
+    "soft_slate",
+    "infograph",
+    "ice"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 104
+  },
+  {
+   "style_id": "needle_dial",
+   "name": "Needle dial",
+   "palettes": [
+    "motorsport_classic",
+    "flieger",
+    "chronograph",
+    "white_face_tuner"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 104
+  },
+  {
+   "style_id": "glow_arc",
+   "name": "Glow arc",
+   "palettes": [
+    "neon_grid",
+    "synthwave"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 86
+  },
+  {
+   "style_id": "flat_block",
+   "name": "Flat block",
+   "palettes": [
+    "night_block",
+    "e_paper",
+    "heritage_livery"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 95
+  },
+  {
+   "style_id": "led_segments",
+   "name": "LED segments",
+   "palettes": [
+    "rally_led",
+    "carbon_race",
+    "lcd_retro"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 102
+  },
+  {
+   "style_id": "tick_scale",
+   "name": "Tick scale",
+   "palettes": [
+    "amber_night",
+    "hud"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 86
+  },
+  {
+   "style_id": "fine_line",
+   "name": "Fine line",
+   "palettes": [
+    "stealth",
+    "blueprint"
+   ],
+   "kinds": [
+    "dial",
+    "number",
+    "bar",
+    "lamp",
+    "dual",
+    "columns",
+    "gforce",
+    "strip",
+    "xy"
+   ],
+   "highest_tier": "T2",
+   "golden_images": 86
+  }
+ ],
+ "system_screens": "_system/system.json"
+}

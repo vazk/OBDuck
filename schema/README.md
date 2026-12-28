@@ -11,6 +11,8 @@ control.proto (+ .options)   ctl messages, compiled by nanopb and ts-proto
 usb.proto (+ .options)       Console USB product protocol payloads (D-047)
 provisioning.proto (+ .options)  the provisioning bundle (D-068)
 display.proto (+ .options)   the display bundle, format 1 (D-094)
+gauge_styles/<style_id>/     a Gauge style: style.json, kind SVGs, golden images (Git LFS), notes (D-100)
+gauge_catalogue/             the Console's gauge types, units, presets, editor rules and example screens
 slots.lock.json              append-only registry of every slot ever issued (invariant 7)
 generated/                   every generated output; committed, never hand-edited
 testvectors/                 committed vectors; required runners depend on the format endpoints
@@ -23,6 +25,10 @@ Two generators write into `generated/`, and each has a `--check` mode that CI ru
 |---|---|---|
 | `../tools/gen_schema.py` | `sigdict_generated.h`, `signals.ts`, `sigdict_canonical_v1.txt`, two vector files, `slots.lock.json` | `signals.yaml` |
 | `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `display.pb.{c,h}`, `usb.pb.{c,h}`, `provisioning.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
+
+`gauge_styles/` and `gauge_catalogue/` are written by `../tools/gauge_gen/` (its README has the
+rebuild), never by hand. The golden PNGs need Chromium to rebuild, so CI does not regenerate
+them.
 
 `slots.lock.json` and everything in `generated/` are committed on purpose. The registry is
 what makes invariant 7 enforceable *across commits* rather than only within one, and the

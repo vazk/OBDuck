@@ -1,0 +1,53 @@
+{
+ "format": 2,
+ "panel": {"width": 466, "height": 466, "shape": "round"},
+ "styles": [
+  {
+   "style_id": "rounded_ring",
+   "palette_id": "soft_slate",
+   "font_id": "outfit_500",
+   "roles": {"background": "#1D242D", "foreground": "#EAF0F6", "accent": "#7CC4FF", "muted": "#9AA9BA", "warning": "#FF6B6B", "track": "#3B4756", "accent2": "#FFB4A2"}
+  }
+ ],
+ "views": [
+  {
+   "name": "VITALS",
+   "widgets": [
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [42, 79, 186, 144],
+     "type_ref": "quad_split",
+     "channels": [{"label": "COOLANT", "signal": "coolant_c", "source_unit": "degC", "unit": "degC", "gain": 1, "offset": 0, "min": 40, "max": 130, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 110}],
+     "flags": ["show_value", "show_label", "show_level_bar"]
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [238, 79, 186, 144],
+     "type_ref": "quad_split",
+     "channels": [{"label": "INTAKE", "signal": "intake_air_c", "source_unit": "degC", "unit": "degC", "gain": 1, "offset": 0, "min": 0, "max": 80, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 60}],
+     "flags": ["show_value", "show_label", "show_level_bar"]
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [42, 242, 186, 144],
+     "type_ref": "quad_split",
+     "channels": [{"label": "VOLTS", "signal": "control_module_voltage_v", "source_unit": "V", "unit": "V", "gain": 1, "offset": 0, "min": 10, "max": 16, "decimals": 1, "dirty_epsilon": 0.1, "warn_lo": 11.8, "warn_hi": 15.0}],
+     "flags": ["show_value", "show_label", "show_level_bar"]
+    },
+    {
+     "kind": "number",
+     "style": 0,
+     "bounds": [238, 242, 186, 144],
+     "type_ref": "quad_split",
+     "channels": [{"label": "KM/H", "signal": "vehicle_speed", "source_unit": "kph", "unit": "kph", "gain": 1, "offset": 0, "min": 0, "max": 300, "decimals": 0, "dirty_epsilon": 1}],
+     "flags": ["show_value", "show_label", "show_level_bar"]
+    }
+   ]
+  }
+ ],
+ "channel_count": 4,
+ "note": "Quad split recipe at full face. Rectangle corners lie outside the safe circle; the content shapes lie inside."
+}

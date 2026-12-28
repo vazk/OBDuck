@@ -1,0 +1,25 @@
+{
+  "name": "gauge-gen-fonts",
+  "private": true,
+  "description": "Font files for the gauge style generator. Versions are pinned so golden images are reproducible.",
+  "dependencies": {
+    "@fontsource/audiowide": "6.0.0",
+    "@fontsource/barlow-condensed": "6.0.1",
+    "@fontsource/bebas-neue": "6.0.0",
+    "@fontsource/chakra-petch": "6.0.1",
+    "@fontsource/inter": "6.0.1",
+    "@fontsource/jetbrains-mono": "6.0.1",
+    "@fontsource/jost": "6.0.0",
+    "@fontsource/manrope": "6.0.0",
+    "@fontsource/montserrat": "6.0.1",
+    "@fontsource/nunito": "6.0.1",
+    "@fontsource/orbitron": "6.0.0",
+    "@fontsource/oswald": "6.0.1",
+    "@fontsource/outfit": "6.0.0",
+    "@fontsource/russo-one": "6.0.0",
+    "@fontsource/saira-condensed": "6.0.1",
+    "@fontsource/share-tech-mono": "6.0.0",
+    "@fontsource/space-grotesk": "6.0.1",
+    "@fontsource/teko": "6.0.0"
+  }
+}

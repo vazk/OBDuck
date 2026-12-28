@@ -1,0 +1,51 @@
+{
+ "font": {
+  "family": "Montserrat",
+  "weight": 500,
+  "sizes_px": [
+   34,
+   28,
+   24
+  ]
+ },
+ "colors": {
+  "background": "#000000",
+  "foreground": "#E0E0E0",
+  "muted": "#8A8A8A",
+  "track": "#2A2A2A",
+  "warning": "#FF453A"
+ },
+ "screens": {
+  "waiting_for_vehicle": {
+   "when": "The Hub has not been heard from. Doubles as an attract screen.",
+   "text": {
+    "line1": "WAITING FOR",
+    "line2": "VEHICLE"
+   },
+   "motion": "The three dots light in turn, one step per 400 ms. Only the dots repaint.",
+   "svg": "waiting_for_vehicle.svg",
+   "png": "waiting_for_vehicle.png"
+  },
+  "dictionary_updating": {
+   "when": "The Gauge is receiving a new dictionary.",
+   "text": {
+    "line1": "UPDATING",
+    "line2": "DICTIONARY"
+   },
+   "motion": "The 90 degree arc turns once per 1.2 s. Only the ring repaints.",
+   "svg": "dictionary_updating.svg",
+   "png": "dictionary_updating.png"
+  },
+  "incompatible": {
+   "when": "The Gauge and the Hub cannot work together.",
+   "text": {
+    "title": "INCOMPATIBLE",
+    "device_line": "<DEVICE> <VERSION>, one line per device",
+    "action": "UPDATE THE <DEVICE>"
+   },
+   "motion": "None.",
+   "svg": "incompatible.svg",
+   "png": "incompatible.png"
+  }
+ }
+}
