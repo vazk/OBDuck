@@ -2845,6 +2845,20 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV6, host half: the fonts cost a fifth of the estimate — 2026-12-28
+
+An agent measured every value font with lv_font_conv and the ESP-IDF compiler, and built a spike
+app that has not been flashed. No Gauge was attached.
+
+- **What surprised.** The spec estimated about 1.5 MB for 19 faces at three sizes. Measured, it is
+  279 KB with LVGL's RLE compression and 999 KB raw. Flash no longer argues for fewer faces or
+  smaller digits. A 200 px step for the gear digit costs 244 KB.
+- **What LVGL does that D-092 must know.** LVGL 9.6's label code allocates and frees a glyph
+  buffer from LVGL's own pool on every draw, for bitmap fonts too. That never reaches the system
+  heap D-092 watches. The spike counts it.
+- **Not proved.** Draw times and Tiny TTF's cache behaviour: they need the board run. The spike is
+  not in CI, because it needs Node and generated fonts.
+
 ## GV2: the Gauge decodes format 2 — 2026-12-28
 
 An agent built GV2 in its own worktree in about 100 minutes. Its three commits were

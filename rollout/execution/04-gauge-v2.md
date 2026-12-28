@@ -210,16 +210,31 @@ of D-100: `style.json` becomes the firmware's and the Console's tables.
 
 ## GV6: the font spike, on the board
 
-- [ ] LVGL 9's TrueType renderer (`LV_USE_TINY_TTF`), with one value face cut down to 14
-  glyphs. Measure:
-  - the time to draw a 140 px and a 200 px glyph the first time, and from the cache;
-  - the cache size for three sizes;
-  - whether the cache can be reserved at boot, with no allocation in steady state (D-092);
-  - the flash cost.
-- [ ] Compare it with bitmap fonts at 140, 84 and 44 px from `lv_font_conv`: measure the real
-  flash per face, which the spec only estimates.
-- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. Bitmaps fix the size steps.
-  TrueType removes them, and the gear digit can be drawn at 200 px.
+The host half is done (`gv6-font-spike.md`). The board run waits for a Gauge on USB.
+
+- [x] Measured flash, with `tools/fonts/measure_fonts.py` (lv_font_conv 1.5.3 and fontTools,
+  pinned). Every font is compiled with the ESP-IDF xtensa gcc, and the link map agrees. The 19
+  value faces at 140, 84 and 44 px:
+  - option A: **279 KB** at 4 bpp RLE, or 999 KB raw;
+  - option B (7 faces): 97 KB;
+  - option C (A at 2 bpp): 184 KB.
+
+  The spec estimated 1.5 MB. A 200 px size for every face adds 244 KB RLE. The labels add
+  20 KB. With option A and the labels, `fw_gauge` is 1.69 MB, 54 % of the 3 MB app partition.
+- [x] Subset TrueType files: 50 KB for all 19 faces. Tiny TTF's code adds 17.5 KB. Its cache
+  needs about 119 KB of PSRAM per face for three sizes.
+- [x] A spike app, `tools/fonts/spike/`, built into `build/fw_gauge_font_spike` (974 KB) and not
+  flashed. It prints one block every 10 s, read by `tools/fonts/read_spike_log.py`. The block
+  times digits at 140 and 200 px, cold and warm, for Tiny TTF and for RLE, raw and 2 bpp bitmaps.
+  It also counts LVGL's own allocations over 300 frames, and the system heap.
+- [ ] The board run: `python3 tools/flash_board.py build/fw_gauge_font_spike`, capture the block,
+  then reflash `build/fw_gauge`.
+- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. The recommendation, pending
+  the board run, is bitmaps, option A at 4 bpp RLE, with a 200 px step affordable.
+- [ ] **Owner: confirm the font licences.** All 19 faces are OFL-1.1. Five declare a Reserved
+  Font Name: Russo One, Orbitron, Audiowide, Saira Condensed and Share Tech Mono. A bitmap or
+  subset conversion is a Modified Version under the OFL, which may not be distributed under the
+  reserved name.
 
 ## GV7: the firmware renderer, `rounded_ring`
 
