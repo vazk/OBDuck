@@ -27,8 +27,11 @@ using gauge_styles::Part;
 constexpr std::size_t MAX_PRIMS = 112;
 constexpr std::size_t MAX_POINTS = 288;
 constexpr std::size_t MAX_PRIM_TEXT = 24;
-// Up to this many rectangles one diff hands to the invalidation callback.
-constexpr std::size_t MAX_DIRTY_AREAS = 48;
+// What one more invalidated area costs, in the pixels the panel link could have sent instead: LVGL
+// renders each area as its own pass over the tree, and the flush sends each to its own panel
+// window. An area is split, or two are joined, by this. A first estimate, to be measured on the
+// Gauge (about 150 us an area, at 2.5 px/us).
+constexpr int32_t AREA_COST_PX = 384;
 
 struct PointF {
     float x = 0.0f;
@@ -136,14 +139,15 @@ private:
     bool overflowed_ = false;
 };
 
-// The rectangles to repaint when a widget that drew `before` now draws `after`, each widened by
-// `margin` px for anti-aliasing. Returns how many were written; when there are more than
-// `capacity`, the last one written is the union of the rest.
+// The rectangles to repaint when a widget that drew `before` now draws `after`, anti-aliasing
+// included. Returns how many were written; when there are more than `capacity`, the ones that
+// cost the fewest extra pixels to join are joined.
 std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas,
                  std::size_t capacity);
 
-// Every area a primitive covers, split finely for a long arc, so a full ring is repainted as tiles
-// of the ring and not as the square around it.
+// Every area a primitive covers: an arc as thin slices of itself, a long diagonal line in pieces, a
+// rounded outline as four strips, so a full ring is repainted as the ring and not the square
+// around it.
 std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
                        std::size_t capacity);
 

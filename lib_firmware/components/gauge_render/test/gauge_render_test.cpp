@@ -368,6 +368,128 @@ OBDUCK_TEST(rounded_rings_value_fonts_and_the_label_steps_are_compiled_and_steps
     OBDUCK_CHECK_EQ(gauge_render::pick_step(t.type.value_px, t.type.value_count, 20.0f), 44);
 }
 
+namespace {
+
+// One primitive list, drawn by its own object over the whole panel.
+gauge_render::PrimList g_shape;
+
+void draw_shape(lv_event_t* event) {
+    gauge_render::draw_prims(g_shape, lv_event_get_layer(event));
+}
+
+// Draws g_shape alone on black and returns how many lit pixels lie outside every area
+// prim_areas() gives for it, and the areas' total.
+std::size_t pixels_outside_areas(uint64_t& areas_px, std::size_t& area_count) {
+    lv_obj_t* obj = lv_obj_create(screen());
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_pos(obj, 0, 0);
+    lv_obj_set_size(obj, PANEL_PX, PANEL_PX);
+    // Opaque black over whatever the other tests left on the screen.
+    lv_obj_set_style_bg_color(obj, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_add_event_cb(obj, draw_shape, LV_EVENT_DRAW_MAIN, nullptr);
+    lv_obj_invalidate(screen());
+    gauge_render::host::refresh();
+    const std::vector<uint16_t> image = frame();
+    lv_obj_delete(obj);
+    static lv_area_t areas[256];
+    area_count = 0;
+    for (std::size_t i = 0; i < g_shape.count(); i++) {
+        area_count += gauge_render::prim_areas(g_shape, g_shape.at(i), areas + area_count, 256 - area_count);
+    }
+    areas_px = 0;
+    for (std::size_t a = 0; a < area_count; a++) {
+        areas_px += static_cast<uint64_t>(areas[a].x2 - areas[a].x1 + 1) * static_cast<uint64_t>(areas[a].y2 - areas[a].y1 + 1);
+    }
+    std::size_t outside = 0;
+    for (int32_t y = 0; y < PANEL_PX; y++) {
+        for (int32_t x = 0; x < PANEL_PX; x++) {
+            if (image[static_cast<std::size_t>(y) * PANEL_PX + x] == 0) {
+                continue;
+            }
+            bool covered = false;
+            for (std::size_t a = 0; a < area_count && !covered; a++) {
+                covered = x >= areas[a].x1 && x <= areas[a].x2 && y >= areas[a].y1 && y <= areas[a].y2;
+            }
+            outside += covered ? 0u : 1u;
+        }
+    }
+    return outside;
+}
+
+}  // namespace
+
+OBDUCK_TEST(an_arcs_areas_are_slices_that_hold_every_pixel_it_draws) {
+    start();
+    struct ArcCase {
+        float cx, cy, r, w, a0, a1;
+        bool round;
+    };
+    // The edge band, a dial's track and indicators at every quadrant, spans across 0 and 360,
+    // small rings, and a thick arc whose inner edge nearly reaches the centre.
+    const ArcCase cases[] = {
+        {233.0f, 233.0f, 227.6f, 7.0f, 0.0f, 360.0f, false},  {233.0f, 233.0f, 203.0f, 40.0f, 135.0f, 405.0f, true},
+        {233.0f, 233.0f, 203.0f, 40.0f, 225.0f, 396.0f, true}, {233.0f, 233.0f, 203.0f, 40.0f, 10.0f, 80.0f, true},
+        {233.0f, 233.0f, 203.0f, 40.0f, 100.0f, 170.0f, true}, {233.0f, 233.0f, 203.0f, 40.0f, 190.0f, 260.0f, true},
+        {233.0f, 233.0f, 203.0f, 40.0f, 280.0f, 350.0f, true}, {233.0f, 233.0f, 150.0f, 12.0f, -30.0f, 30.0f, false},
+        {233.0f, 233.0f, 150.0f, 12.0f, 330.0f, 390.0f, true}, {160.0f, 300.0f, 22.0f, 2.5f, 0.0f, 360.0f, false},
+        {233.0f, 233.0f, 60.0f, 110.0f, 45.0f, 300.0f, true},  {233.0f, 233.0f, 203.0f, 40.0f, 300.0f, 300.5f, true},
+    };
+    for (const ArcCase& c : cases) {
+        g_shape.clear();
+        g_shape.arc(gauge_styles::Part::INDICATOR, 0, c.cx, c.cy, c.r, c.w, c.a0, c.a1, 0xFFFFFFu, c.round);
+        uint64_t areas_px = 0;
+        std::size_t count = 0;
+        const std::size_t outside = pixels_outside_areas(areas_px, count);
+        const float span = (c.a1 - c.a0 >= 360.0f ? 360.0f : c.a1 - c.a0) * 3.14159265f / 180.0f;
+        const float drawn = (span * c.r + (c.round ? c.w : 0.0f)) * (c.w + 4.0f);
+        if (outside != 0u || static_cast<float>(areas_px) > 3.0f * drawn + 4000.0f) {
+            std::printf("    arc r %.1f w %.1f %.1f..%.1f: %u px outside, %u areas of %u px for about %.0f drawn\n",
+                        static_cast<double>(c.r), static_cast<double>(c.w), static_cast<double>(c.a0),
+                        static_cast<double>(c.a1), static_cast<unsigned>(outside), static_cast<unsigned>(count),
+                        static_cast<unsigned>(areas_px), static_cast<double>(drawn));
+        }
+        OBDUCK_CHECK_EQ(outside, 0u);
+        // Slices of the ring, not boxes around it.
+        OBDUCK_CHECK(static_cast<float>(areas_px) <= 3.0f * drawn + 4000.0f);
+    }
+    // The edge band as a ring of slices: about 2.5 times its own pixels, not the 58k of 20 degree
+    // sectors.
+    g_shape.clear();
+    g_shape.arc(gauge_styles::Part::EDGE_BAND, 0, 233.0f, 233.0f, 227.6f, 7.0f, 0.0f, 360.0f, 0xFFFFFFu, false);
+    uint64_t ring_px = 0;
+    std::size_t ring_areas = 0;
+    OBDUCK_CHECK_EQ(pixels_outside_areas(ring_px, ring_areas), 0u);
+    std::printf("    edge band ring: %u areas, %u px\n", static_cast<unsigned>(ring_areas), static_cast<unsigned>(ring_px));
+    OBDUCK_CHECK(ring_px < 40000u);
+}
+
+OBDUCK_TEST(a_lines_and_an_outlines_areas_hold_every_pixel_they_draw) {
+    start();
+    // The unavailable slash across a full face, a gforce trail segment, a radial mark.
+    g_shape.clear();
+    g_shape.line(gauge_styles::Part::UNAVAILABLE_MARK, 0, 100.0f, 366.0f, 366.0f, 100.0f, 0xFFFFFFu, 16.0f, true);
+    g_shape.line(gauge_styles::Part::TRAIL, 0, 200.0f, 210.0f, 260.0f, 250.0f, 0xFFFFFFu, 6.0f, true);
+    g_shape.line(gauge_styles::Part::ZERO_MARK, 0, 233.0f, 20.0f, 233.0f, 60.0f, 0xFFFFFFu, 4.0f, false);
+    g_shape.rect_border(gauge_styles::Part::EDGE_BAND, 0, 43.0f, 103.0f, 374.0f, 254.0f, 10.0f, 5.0f, 0xFFFFFFu);
+    uint64_t areas_px = 0;
+    std::size_t count = 0;
+    OBDUCK_CHECK_EQ(pixels_outside_areas(areas_px, count), 0u);
+    std::printf("    slash, trail, mark and outline: %u areas, %u px\n", static_cast<unsigned>(count),
+                static_cast<unsigned>(areas_px));
+    // The slash alone has a 282 px square box (79k px); the outline's box is 98k px.
+    OBDUCK_CHECK(areas_px < 40000u);
+    // A full-face lamp's disc, and a gforce dot.
+    g_shape.clear();
+    g_shape.disc(gauge_styles::Part::DISC, 1, 233.0f, 233.0f, 150.0f, 0xFFFFFFu);
+    g_shape.disc(gauge_styles::Part::DOT, 0, 120.5f, 340.25f, 9.0f, 0xFFFFFFu);
+    OBDUCK_CHECK_EQ(pixels_outside_areas(areas_px, count), 0u);
+    std::printf("    a 150 px disc and a 9 px dot: %u areas, %u px\n", static_cast<unsigned>(count),
+                static_cast<unsigned>(areas_px));
+    // The disc's box is 91k px; the disc 71k.
+    OBDUCK_CHECK(areas_px < 85000u);
+}
+
 OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_would) {
     start();
     static gauge_render::GaugeRenderer renderer;

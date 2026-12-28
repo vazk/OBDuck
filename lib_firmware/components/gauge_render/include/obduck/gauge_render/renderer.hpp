@@ -12,18 +12,23 @@
 // widget, one for the system screens and one for the overlays. Each object draws its own
 // primitive list in LV_EVENT_DRAW_MAIN.
 //
-// DIRTY REGIONS. Applying a plan paints each changed widget's previous and next scenes into two
-// primitive lists and invalidates only their difference: the arc span an indicator end travelled,
-// the bar stretch, the old and new text, the trace segments that changed. A value change is a
-// few small rectangles; a state change is most of the widget, which docs/18 allows. The areas of
-// one apply are merged to fewer than LVGL's invalidation buffer holds, so they never overflow into
-// a whole-screen refresh.
+// DIRTY REGIONS. The panel link, about 5 MB/s, is the frame's budget, so what an apply invalidates
+// is kept to what changed. Applying a plan paints each changed widget's previous and next scenes
+// into two primitive lists and invalidates only their difference: the arc span an indicator end
+// travelled, the bar stretch, the glyph cells of a value that changed, the trace segments that
+// moved and, under a strip's fill, the band between the old and the new curve. What is repainted
+// whole is cut to its shape: an arc or a ring into thin row and column slices of itself, a long
+// slanted line into slices across it, an outline into four strips. A value change is a few small
+// rectangles; a state change is most of the widget, which docs/18 allows. The areas of one apply
+// are rounded to the panel's even boundaries and joined, cheapest first, while a join costs fewer
+// pixels than an area does (AREA_COST_PX) or there are more than LVGL's invalidation buffer holds,
+// so they never overflow into a whole-screen refresh.
 //
 // MEMORY. Everything the renderer keeps is inside this object, reserved when it is constructed:
-// one scene per widget, one more to build the next, and two primitive lists (D-092). It allocates
-// nothing after that. LVGL's own allocations, its objects at a view build and its draw tasks on
-// every refresh, are from LVGL's pool. The object is large, about 50 KB, so the Gauge places it in
-// PSRAM; nothing in it is touched by the panel's DMA.
+// one scene per widget, one more to build the next, two primitive lists and the areas of one apply
+// (D-092). It allocates nothing after that. LVGL's own allocations, its objects at a view build and
+// its draw tasks on every refresh, are from LVGL's pool. The object is about 74 KB, so the Gauge
+// places it in PSRAM; nothing in it is touched by the panel's DMA.
 
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
@@ -36,13 +41,17 @@
 namespace obduck {
 namespace gauge_render {
 
+class PrimList;
+
 // The brightness a light-face palette is capped at, in percent of the panel's maximum (docs/18
 // "Panel rules": "The firmware caps brightness on light palettes at a compiled level"; the level
 // is not given, so this is the firmware's choice, to be judged on the board).
 constexpr uint8_t LIGHT_FACE_BRIGHTNESS_CAP_PERCENT = 60;
 
-// LVGL keeps 32 invalidated areas a refresh and refreshes the whole screen past that; one apply
-// hands it at most this many.
+// LVGL keeps 32 invalidated areas a refresh (LV_INV_BUF_SIZE) and refreshes the whole screen past
+// that; one apply hands it at most this many. A ring in slices would take about 40 at
+// AREA_COST_PX; at this cap the edge band is joined into 24 (43.8k px, against 35.5k px at 56).
+// Raising LVGL's buffer is worth it only if the Gauge measures an area as cheap as AREA_COST_PX.
 constexpr std::size_t MAX_AREAS_PER_APPLY = 24;
 
 struct ApplyOptions {
@@ -123,7 +132,8 @@ private:
     static void on_overlay_draw(lv_event_t* event);
     static void on_ext_draw_size(lv_event_t* event);
 
-    void queue_area(const lv_area_t& area);
+    void queue_diff(const PrimList& before, const PrimList& after);
+    void join_queued();
     void flush_areas();
     void set_shift(int8_t shift_x, int8_t shift_y);
 

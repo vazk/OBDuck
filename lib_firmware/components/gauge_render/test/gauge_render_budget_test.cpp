@@ -314,6 +314,22 @@ OBDUCK_TEST(a_value_step_repaints_only_the_glyph_cells_that_changed) {
     }
 }
 
+OBDUCK_TEST(every_kinds_value_step_at_full_face) {
+    gauge_render::host::start();
+    const WidgetKind kinds[] = {WidgetKind::DIAL, WidgetKind::NUMBER, WidgetKind::BAR, WidgetKind::LAMP, WidgetKind::DUAL,
+                                WidgetKind::COLUMNS, WidgetKind::GFORCE, WidgetKind::STRIP, WidgetKind::XY};
+    const char* names[] = {"dial", "number", "bar", "lamp", "dual", "columns", "gforce", "strip", "xy"};
+    for (std::size_t k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++) {
+        const bool lamp = kinds[k] == WidgetKind::LAMP;
+        const float a[4] = {lamp ? 0.0f : 0.85f, 0.80f, 0.75f, 0.70f};
+        const float b[4] = {lamp ? 1.0f : 0.95f, 0.90f, 0.85f, 0.80f};
+        char name[64];
+        std::snprintf(name, sizeof(name), "%s value step", names[k]);
+        Step s;
+        one_widget_step(s, name, kinds[k], 0, 0, 466, 466, boost(), 0, a, b);
+    }
+}
+
 OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
     gauge_render::host::start();
     {
@@ -333,6 +349,8 @@ OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
         rig.set(0, v, t + 500);
         const Step s = step(renderer, rig, t + 500);
         report("strip sample (the plot scrolls one sample)", s);
+        // The band between the old and the new curve, column by column, not the plot.
+        OBDUCK_CHECK(s.invalidated < 40000u);
         const std::vector<uint16_t> incremental = frame();
         OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
     }
@@ -352,6 +370,7 @@ OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
         rig.set(0, v, t + 40);
         const Step s = step(renderer, rig, t + 40);
         report("gforce dot move (trail of 8)", s);
+        OBDUCK_CHECK(s.invalidated < 15000u);
         const std::vector<uint16_t> incremental = frame();
         OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
     }
@@ -367,6 +386,8 @@ OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
         rig.settle();
         const Step s = step(renderer, rig, 10260);
         report("edge band toggle (dial, blinking off)", s);
+        // Slices of the ring, as many as LVGL keeps, not 20 degree boxes.
+        OBDUCK_CHECK(s.invalidated < 50000u);
         const std::vector<uint16_t> incremental = frame();
         OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
     }
@@ -375,6 +396,8 @@ OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
         Step s;
         one_widget_step(s, "full-face dial entering warning 1.70 -> 1.90", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0,
                         a, b, 1040);
+        // The indicator and the text change colour and the band comes: most of the face, but not all.
+        OBDUCK_CHECK(s.invalidated < 120000u);
     }
 }
 

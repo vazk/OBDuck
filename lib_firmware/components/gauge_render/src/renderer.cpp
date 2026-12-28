@@ -22,7 +22,13 @@ constexpr int32_t PANEL_PX = 466;
 // How far a widget may draw outside its bounds: a bar's over-range chevron sits 4 to 16 px past
 // its end (gen.py).
 constexpr int32_t EXT_DRAW_PX = 24;
-constexpr std::size_t MAX_QUEUED_AREAS = 96;
+// The areas one apply gathers before they are joined to what LVGL keeps: a full ring in slices is
+// about fifty.
+constexpr std::size_t MAX_QUEUED_AREAS = 192;
+// The room a diff is given at least: past this, what is queued is joined first.
+constexpr std::size_t MIN_DIFF_ROOM = 64;
+// No widget's primitives are in State::before.
+constexpr int16_t NOT_PAINTED = -1;
 
 int64_t area_px(const lv_area_t& a) {
     return static_cast<int64_t>(a.x2 - a.x1 + 1) * static_cast<int64_t>(a.y2 - a.y1 + 1);
@@ -69,10 +75,14 @@ struct GaugeRenderer::State {
     WidgetScene next;
     PrimList before;
     PrimList after;
-    // One diff's rectangles, here and not on the caller's stack: the Gauge applies plans on its
-    // 10 KB main task.
-    lv_area_t diff_areas[MAX_DIRTY_AREAS];
+    // Which widget's primitives `before` holds, so a refresh of many small areas paints each
+    // widget once and not once an area.
+    int16_t painted = NOT_PAINTED;
+    // One apply's rectangles, and for each its cheapest partner to join and what joining costs,
+    // here and not on the caller's stack: the Gauge applies plans on its 10 KB main task.
     lv_area_t queued[MAX_QUEUED_AREAS];
+    int64_t join_cost[MAX_QUEUED_AREAS];
+    uint16_t join_partner[MAX_QUEUED_AREAS];
     std::size_t queued_count = 0;
 
     // The system screen and the overlays as last drawn.
@@ -135,8 +145,12 @@ void GaugeRenderer::on_widget_draw(lv_event_t* event) {
     if (s.system_shown) {
         return;
     }
-    // `before` is free between applies: LVGL draws inside lv_timer_handler(), never during one.
-    paint(s.scenes[slot->index], s.before);
+    // `before` is free between applies: LVGL draws inside lv_timer_handler(), never during one. A
+    // refresh of many small areas draws this widget in each; it is painted once.
+    if (s.painted != slot->index) {
+        paint(s.scenes[slot->index], s.before);
+        s.painted = slot->index;
+    }
     draw_prims(s.before, lv_event_get_layer(event));
 }
 
@@ -146,8 +160,9 @@ void GaugeRenderer::on_system_draw(lv_event_t* event) {
     if (!s.system_shown) {
         return;
     }
-    paint_system(s.system_screen, s.system_now_ms, s.system_texts, owner->shift_x_, owner->shift_y_, s.before);
-    draw_prims(s.before, lv_event_get_layer(event));
+    // In `after`, which is also free between applies, so `before` keeps the widget painted last.
+    paint_system(s.system_screen, s.system_now_ms, s.system_texts, owner->shift_x_, owner->shift_y_, s.after);
+    draw_prims(s.after, lv_event_get_layer(event));
 }
 
 void GaugeRenderer::on_overlay_draw(lv_event_t* event) {
@@ -156,15 +171,17 @@ void GaugeRenderer::on_overlay_draw(lv_event_t* event) {
     if (s.system_shown) {
         return;
     }
-    s.before.clear();
+    // The overlay covers the panel, so it is drawn in every area: in `after`, so `before` keeps the
+    // widget painted last.
+    s.after.clear();
     if (s.built_in) {
-        paint_built_in_notice(*s.overlay_tables, s.overlay_palette, s.before);
+        paint_built_in_notice(*s.overlay_tables, s.overlay_palette, s.after);
     }
     // The degraded badge is drawn last, on top of everything (docs/18).
     if (s.badge) {
-        paint_degraded_badge(*s.overlay_tables, s.overlay_palette, s.before);
+        paint_degraded_badge(*s.overlay_tables, s.overlay_palette, s.after);
     }
-    draw_prims(s.before, lv_event_get_layer(event));
+    draw_prims(s.after, lv_event_get_layer(event));
 }
 
 bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view, const gauge_ui::GaugeStyle* styles,
@@ -202,6 +219,7 @@ bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view,
         }
     }
     s.queued_count = 0;
+    s.painted = NOT_PAINTED;
     for (uint8_t i = 0; i < widget_count_; i++) {
         const gauge_ui::GaugeStyle& style = widget_styles[i] != nullptr ? *widget_styles[i] : default_style();
         const gauge_styles::StyleTables* tables = gauge_styles::style_tables(static_cast<uint8_t>(style.style));
@@ -272,51 +290,115 @@ bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view,
     return true;
 }
 
-void GaugeRenderer::queue_area(const lv_area_t& area) {
+void GaugeRenderer::queue_diff(const PrimList& before, const PrimList& after) {
     State& s = state();
-    if (area.x2 < area.x1 || area.y2 < area.y1) {
-        return;
+    // A diff short of room would have to join its areas into boxes; join what is queued first.
+    if (MAX_QUEUED_AREAS - s.queued_count < MIN_DIFF_ROOM) {
+        join_queued();
     }
-    if (s.queued_count < MAX_QUEUED_AREAS) {
-        s.queued[s.queued_count++] = area;
-        return;
+    s.queued_count += diff(before, after, s.queued + s.queued_count, MAX_QUEUED_AREAS - s.queued_count);
+}
+
+namespace {
+
+// What joining two areas costs: the pixels the joined box adds over the two. Negative when they
+// overlap, which LVGL would otherwise draw and send twice.
+int64_t join_cost(const lv_area_t& a, const lv_area_t& b) {
+    return area_px(join(a, b)) - area_px(a) - area_px(b);
+}
+
+}  // namespace
+
+void GaugeRenderer::join_queued() {
+    State& s = state();
+    lv_area_t* q = s.queued;
+    // On the panel, clipped, and on the even boundaries the Gauge's panels address (the display
+    // layer rounds them the same way), so what is joined below is what is sent.
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < s.queued_count; i++) {
+        lv_area_t a = q[i];
+        a.x1 = (a.x1 < 0 ? 0 : a.x1) & ~static_cast<int32_t>(1);
+        a.y1 = (a.y1 < 0 ? 0 : a.y1) & ~static_cast<int32_t>(1);
+        a.x2 = (a.x2 >= PANEL_PX ? PANEL_PX - 1 : a.x2) | 1;
+        a.y2 = (a.y2 >= PANEL_PX ? PANEL_PX - 1 : a.y2) | 1;
+        if (a.x2 >= a.x1 && a.y2 >= a.y1) {
+            q[n++] = a;
+        }
     }
-    s.queued[MAX_QUEUED_AREAS - 1] = join(s.queued[MAX_QUEUED_AREAS - 1], area);
+    // Join while there are more than LVGL keeps, or while a join costs fewer pixels than an area
+    // does, cheapest first. Each area keeps its cheapest partner, so a join recomputes only the
+    // areas it touched.
+    int64_t* cost = s.join_cost;
+    uint16_t* partner = s.join_partner;
+    const auto best_for = [&](std::size_t i) {
+        cost[i] = INT64_MAX;
+        partner[i] = static_cast<uint16_t>(i);
+        for (std::size_t j = 0; j < n; j++) {
+            if (j != i) {
+                const int64_t c = join_cost(q[i], q[j]);
+                if (c < cost[i]) {
+                    cost[i] = c;
+                    partner[i] = static_cast<uint16_t>(j);
+                }
+            }
+        }
+    };
+    for (std::size_t i = 0; i < n; i++) {
+        best_for(i);
+    }
+    while (n > 1) {
+        std::size_t i = 0;
+        for (std::size_t k = 1; k < n; k++) {
+            if (cost[k] < cost[i]) {
+                i = k;
+            }
+        }
+        if (n <= MAX_AREAS_PER_APPLY && cost[i] > static_cast<int64_t>(AREA_COST_PX)) {
+            break;
+        }
+        std::size_t j = partner[i];
+        q[i] = join(q[i], q[j]);
+        // The last area takes j's place.
+        const std::size_t last = n - 1;
+        q[j] = q[last];
+        cost[j] = cost[last];
+        partner[j] = partner[last];
+        n--;
+        if (i == last) {
+            i = j;
+        }
+        for (std::size_t k = 0; k < n; k++) {
+            if (partner[k] == last) {
+                partner[k] = static_cast<uint16_t>(j);
+            }
+        }
+        best_for(i);
+        for (std::size_t k = 0; k < n; k++) {
+            if (k == i) {
+                continue;
+            }
+            if (partner[k] == i || partner[k] == j || k == j) {
+                best_for(k);
+                continue;
+            }
+            const int64_t c = join_cost(q[k], q[i]);
+            if (c < cost[k]) {
+                cost[k] = c;
+                partner[k] = static_cast<uint16_t>(i);
+            }
+        }
+    }
+    s.queued_count = n;
 }
 
 void GaugeRenderer::flush_areas() {
     State& s = state();
-    std::size_t n = s.queued_count;
-    // Join while there are more than LVGL keeps, cheapest union first.
-    while (n > MAX_AREAS_PER_APPLY) {
-        std::size_t best_i = 0, best_j = 1;
-        int64_t best_cost = INT64_MAX;
-        for (std::size_t i = 0; i < n; i++) {
-            for (std::size_t j = i + 1; j < n; j++) {
-                const int64_t cost = area_px(join(s.queued[i], s.queued[j])) - area_px(s.queued[i]) - area_px(s.queued[j]);
-                if (cost < best_cost) {
-                    best_cost = cost;
-                    best_i = i;
-                    best_j = j;
-                }
-            }
-        }
-        s.queued[best_i] = join(s.queued[best_i], s.queued[best_j]);
-        s.queued[best_j] = s.queued[n - 1];
-        n--;
-    }
+    join_queued();
+    const std::size_t n = s.queued_count;
     uint32_t pixels = 0;
     for (std::size_t i = 0; i < n; i++) {
-        lv_area_t a = s.queued[i];
-        a.x1 = a.x1 < 0 ? 0 : a.x1;
-        a.y1 = a.y1 < 0 ? 0 : a.y1;
-        a.x2 = a.x2 >= PANEL_PX ? PANEL_PX - 1 : a.x2;
-        a.y2 = a.y2 >= PANEL_PX ? PANEL_PX - 1 : a.y2;
-        if (a.x2 < a.x1 || a.y2 < a.y1) {
-            continue;
-        }
-        lv_obj_invalidate_area(root_, &a);
-        pixels += static_cast<uint32_t>(area_px(a));
+        lv_obj_invalidate_area(root_, &s.queued[i]);
+        pixels += static_cast<uint32_t>(area_px(s.queued[i]));
     }
     stats_.last_areas = static_cast<uint32_t>(n);
     stats_.last_pixels = pixels;
@@ -402,6 +484,7 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
     }
     State& s = state();
     stats_.applies++;
+    s.painted = NOT_PAINTED;
     if (plan.shift_x != shift_x_ || plan.shift_y != shift_y_) {
         set_shift(plan.shift_x, plan.shift_y);
         force_ = true;
@@ -436,10 +519,7 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
         paint_system(screen, plan.now_ms, texts, shift_x_, shift_y_, s.after);
         s.system_now_ms = plan.now_ms;
         s.system_texts = texts;
-        const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
-        for (std::size_t i = 0; i < n; i++) {
-            queue_area(s.diff_areas[i]);
-        }
+        queue_diff(s.before, s.after);
         flush_areas();
         return;
     }
@@ -470,10 +550,7 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
             if (s.before.overflowed() || s.after.overflowed()) {
                 stats_.list_overflows++;
             }
-            const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
-            for (std::size_t a = 0; a < n; a++) {
-                queue_area(s.diff_areas[a]);
-            }
+            queue_diff(s.before, s.after);
         }
         current = s.next;
     }
@@ -498,10 +575,7 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
         s.badge = badge;
         s.built_in = options.built_in_notice;
         if (!full) {
-            const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
-            for (std::size_t a = 0; a < n; a++) {
-                queue_area(s.diff_areas[a]);
-            }
+            queue_diff(s.before, s.after);
         }
     }
     if (full) {

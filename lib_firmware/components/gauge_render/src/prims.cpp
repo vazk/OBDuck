@@ -9,9 +9,10 @@ namespace {
 
 // Anti-aliasing reaches one pixel past a shape's edge; one more keeps rounding honest.
 constexpr int32_t AA_MARGIN = 2;
-// A long arc is repainted as sectors this wide, so a ring costs its own tiles and not the square
-// around it.
-constexpr float ARC_SECTOR_DEG = 20.0f;
+// An arc is cut into row slices (where it runs up and down) and column slices (where it runs
+// across), this many pixels each before they are joined, so a ring is repainted as thin slices of
+// itself and not as boxes around it.
+constexpr int32_t ARC_SLICE_PX = 4;
 
 constexpr float PI_F = 3.14159265358979f;
 
@@ -142,6 +143,14 @@ bool same_prim(const PrimList& la, const Prim& a, const PrimList& lb, const Prim
     return same_points(la, a, lb, b);
 }
 
+int64_t px_of(const lv_area_t& a) {
+    return static_cast<int64_t>(a.x2 - a.x1 + 1) * static_cast<int64_t>(a.y2 - a.y1 + 1);
+}
+
+bool inside(const lv_area_t& a, const lv_area_t& outer) {
+    return a.x1 >= outer.x1 && a.y1 >= outer.y1 && a.x2 <= outer.x2 && a.y2 <= outer.y2;
+}
+
 class AreaSink {
 public:
     AreaSink(lv_area_t* areas, std::size_t capacity) : areas_(areas), capacity_(capacity) {
@@ -151,31 +160,38 @@ public:
         if (area.x2 < area.x1 || area.y2 < area.y1 || capacity_ == 0) {
             return;
         }
-        // Inside one already there: nothing new.
-        for (std::size_t i = 0; i < count_; i++) {
-            if (area.x1 >= areas_[i].x1 && area.y1 >= areas_[i].y1 && area.x2 <= areas_[i].x2 &&
-                area.y2 <= areas_[i].y2) {
+        for (std::size_t i = 0; i < count_;) {
+            // Inside one already there: nothing new.
+            if (inside(area, areas_[i])) {
                 return;
             }
+            // Holding one already there: that one goes.
+            if (inside(areas_[i], area)) {
+                areas_[i] = areas_[--count_];
+                continue;
+            }
+            i++;
         }
         if (count_ < capacity_) {
             areas_[count_++] = area;
             return;
         }
-        lv_area_t& last = areas_[capacity_ - 1];
-        last.x1 = area.x1 < last.x1 ? area.x1 : last.x1;
-        last.y1 = area.y1 < last.y1 ? area.y1 : last.y1;
-        last.x2 = area.x2 > last.x2 ? area.x2 : last.x2;
-        last.y2 = area.y2 > last.y2 ? area.y2 : last.y2;
+        // Full: joined to the area it costs the fewest extra pixels to join it to.
+        std::size_t best = 0;
+        int64_t best_cost = INT64_MAX;
+        for (std::size_t i = 0; i < count_; i++) {
+            const int64_t cost = px_of(join_area(areas_[i], area)) - px_of(areas_[i]);
+            if (cost < best_cost) {
+                best_cost = cost;
+                best = i;
+            }
+        }
+        const lv_area_t joined = join_area(areas_[best], area);
+        areas_[best] = areas_[--count_];
+        add(joined);
     }
 
-    void add_all(const PrimList& list, const Prim& prim) {
-        lv_area_t parts[24];
-        const std::size_t n = prim_areas(list, prim, parts, 24);
-        for (std::size_t i = 0; i < n; i++) {
-            add(parts[i]);
-        }
-    }
+    void add_all(const PrimList& list, const Prim& prim);
 
     std::size_t count() const {
         return count_;
@@ -187,34 +203,255 @@ private:
     std::size_t count_ = 0;
 };
 
-void add_arc_span(AreaSink& sink, const Prim& p, float a0, float a1) {
+// A run of slices along one side of an arc, joined while a joined box wastes no more than an area
+// costs (AREA_COST_PX): far from the diagonals, a slice is the next one's neighbour and joins.
+class SliceRun {
+public:
+    explicit SliceRun(AreaSink& sink) : sink_(sink) {
+    }
+    ~SliceRun() {
+        end();
+    }
+    SliceRun(const SliceRun&) = delete;
+    SliceRun& operator=(const SliceRun&) = delete;
+
+    void add(const lv_area_t& slice) {
+        if (slice.x2 < slice.x1 || slice.y2 < slice.y1) {
+            end();
+            return;
+        }
+        if (!open_) {
+            run_ = slice;
+            held_ = px_of(slice);
+            open_ = true;
+            return;
+        }
+        const lv_area_t joined = join_area(run_, slice);
+        const int64_t slice_px = px_of(slice);
+        if (px_of(joined) - held_ - slice_px <= static_cast<int64_t>(AREA_COST_PX)) {
+            run_ = joined;
+            held_ += slice_px;
+            return;
+        }
+        sink_.add(run_);
+        run_ = slice;
+        held_ = slice_px;
+    }
+
+    void end() {
+        if (open_) {
+            sink_.add(run_);
+        }
+        open_ = false;
+    }
+
+private:
+    AreaSink& sink_;
+    lv_area_t run_ = {};
+    int64_t held_ = 0;
+    bool open_ = false;
+};
+
+float deg_of(float y, float x) {
+    return std::atan2(y, x) * 180.0f / PI_F;
+}
+
+// Whether a slice can hold a point of the arc's angular span a0 .. a1 (degrees, a1 - a0 < 360):
+// the angles its corners make with the centre bound every angle in it, unless it holds the
+// centre.
+bool slice_meets_span(const lv_area_t& a, float cx, float cy, float a0, float a1) {
+    const float xs[2] = {static_cast<float>(a.x1) - cx, static_cast<float>(a.x2 + 1) - cx};
+    const float ys[2] = {static_cast<float>(a.y1) - cy, static_cast<float>(a.y2 + 1) - cy};
+    if (xs[0] <= 0.0f && xs[1] >= 0.0f && ys[0] <= 0.0f && ys[1] >= 0.0f) {
+        return true;
+    }
+    const float base = deg_of(ys[0], xs[0]);
+    float lo = 0.0f;
+    float hi = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        float d = deg_of(ys[i / 2], xs[i % 2]) - base;
+        d = d > 180.0f ? d - 360.0f : (d <= -180.0f ? d + 360.0f : d);
+        lo = d < lo ? d : lo;
+        hi = d > hi ? d : hi;
+    }
+    float start = base + lo;
+    const float shift = std::floor((start - a0) / 360.0f) * 360.0f;
+    start -= shift;
+    const float stop = base + hi - shift;
+    return start <= a1 || stop >= a0 + 360.0f;
+}
+
+// The pixels an arc can touch from a0 to a1 degrees (a1 - a0 >= 360 is a full ring), band r - w/2
+// to r + w/2, with round caps at its ends when `caps`: one box when the box wastes no more than an
+// area costs, else slices of the ring. Rows where it runs up and down (within 45 degrees of 0 and
+// 180), columns where it runs across, so no slice lies along the ring.
+void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, float a1, bool caps) {
     if (a1 < a0) {
         const float t = a0;
         a0 = a1;
         a1 = t;
     }
-    for (float a = a0; a < a1; a += ARC_SECTOR_DEG) {
-        const float b = a + ARC_SECTOR_DEG < a1 ? a + ARC_SECTOR_DEG : a1;
-        // Caps only at the span's ends: they are where the old and the new end were.
-        sink.add(arc_box(p.p[0], p.p[1], p.p[2], p.p[3], a, b, p.round && (a == a0 || b == a1)).area());
+    const bool full = a1 - a0 >= 359.99f;
+    const float margin = static_cast<float>(AA_MARGIN);
+    const float ro = r + w / 2.0f + margin;
+    const float ri = r - w / 2.0f - margin;
+    const float cap = w / 2.0f + margin;
+    {
+        const lv_area_t box = arc_box(cx, cy, r, w, a0, a1, caps && !full).area();
+        const float span = (full ? 360.0f : a1 - a0) * PI_F / 180.0f;
+        const float drawn = (span * r + (caps && !full ? w : 0.0f)) * (w + 2.0f * margin);
+        // A short span, as an indicator end's step is, is its caps' box whatever the angle.
+        if (span * r <= w / 2.0f || static_cast<float>(px_of(box)) <= drawn + static_cast<float>(AREA_COST_PX)) {
+            sink.add(box);
+            return;
+        }
     }
-    if (a1 == a0) {
-        sink.add(arc_box(p.p[0], p.p[1], p.p[2], p.p[3], a0, a0, p.round).area());
+    const float split = ro * 0.70710678f;
+    const auto meets = [&](const lv_area_t& slice) {
+        return full || slice_meets_span(slice, cx, cy, a0, a1);
+    };
+    // Rows, each a left and a right slice.
+    const int32_t row_first = floor_i(cy - split) & ~static_cast<int32_t>(1);
+    int32_t row_last = row_first - 1;
+    {
+        SliceRun left(sink);
+        SliceRun right(sink);
+        for (int32_t y = row_first; static_cast<float>(y) <= cy + split; y += ARC_SLICE_PX) {
+            const int32_t y2 = y + ARC_SLICE_PX - 1;
+            row_last = y2;
+            const float d0 = static_cast<float>(y) - cy;
+            const float d1 = static_cast<float>(y2 + 1) - cy;
+            const float near = (d0 <= 0.0f && d1 >= 0.0f) ? 0.0f : (std::fabs(d0) < std::fabs(d1) ? std::fabs(d0) : std::fabs(d1));
+            const float far = std::fabs(d0) > std::fabs(d1) ? std::fabs(d0) : std::fabs(d1);
+            if (near >= ro) {
+                left.end();
+                right.end();
+                continue;
+            }
+            const float xo = std::sqrt(ro * ro - near * near);
+            const float xi = (ri > 0.0f && far < ri) ? std::sqrt(ri * ri - far * far) : 0.0f;
+            const lv_area_t l = {floor_i(cx - xo), y, ceil_i(cx - xi), y2};
+            const lv_area_t rr = {floor_i(cx + xi), y, ceil_i(cx + xo), y2};
+            if (meets(l)) {
+                left.add(l);
+            } else {
+                left.end();
+            }
+            if (meets(rr)) {
+                right.add(rr);
+            } else {
+                right.end();
+            }
+        }
+    }
+    // Columns, each a top and a bottom slice, outside the rows.
+    {
+        SliceRun top(sink);
+        SliceRun bottom(sink);
+        for (int32_t x = floor_i(cx - split) & ~static_cast<int32_t>(1); static_cast<float>(x) <= cx + split;
+             x += ARC_SLICE_PX) {
+            const int32_t x2 = x + ARC_SLICE_PX - 1;
+            const float d0 = static_cast<float>(x) - cx;
+            const float d1 = static_cast<float>(x2 + 1) - cx;
+            const float near = (d0 <= 0.0f && d1 >= 0.0f) ? 0.0f : (std::fabs(d0) < std::fabs(d1) ? std::fabs(d0) : std::fabs(d1));
+            const float far = std::fabs(d0) > std::fabs(d1) ? std::fabs(d0) : std::fabs(d1);
+            if (near >= ro) {
+                top.end();
+                bottom.end();
+                continue;
+            }
+            const float yo = std::sqrt(ro * ro - near * near);
+            const float yi = (ri > 0.0f && far < ri) ? std::sqrt(ri * ri - far * far) : 0.0f;
+            lv_area_t t = {x, floor_i(cy - yo), x2, ceil_i(cy - yi)};
+            lv_area_t b = {x, floor_i(cy + yi), x2, ceil_i(cy + yo)};
+            t.y2 = t.y2 < row_first - 1 ? t.y2 : row_first - 1;
+            b.y1 = b.y1 > row_last + 1 ? b.y1 : row_last + 1;
+            if (t.y2 >= t.y1 && meets(t)) {
+                top.add(t);
+            } else {
+                top.end();
+            }
+            if (b.y2 >= b.y1 && meets(b)) {
+                bottom.add(b);
+            } else {
+                bottom.end();
+            }
+        }
+    }
+    if (caps && !full) {
+        const float ends[2] = {a0, a1};
+        for (float a : ends) {
+            const float t = a * PI_F / 180.0f;
+            const float ex = cx + r * std::cos(t);
+            const float ey = cy + r * std::sin(t);
+            sink.add(area_of(ex - cap + margin, ey - cap + margin, ex + cap - margin, ey + cap - margin));
+        }
     }
 }
 
-void add_segment(AreaSink& sink, const PrimList& list, const Prim& p, uint16_t i, uint16_t j) {
-    const PointF& a = list.points()[p.first_point + i];
-    const PointF& b = list.points()[p.first_point + j];
-    Box box;
-    const float pad = p.type == PrimType::POLYLINE ? p.p[0] / 2.0f : 0.0f;
-    box.add(a.x, a.y, pad);
-    box.add(b.x, b.y, pad);
-    if (p.type == PrimType::POLYFILL) {
-        box.add(a.x, p.p[0]);
-        box.add(b.x, p.p[0]);
+void add_arc_span(AreaSink& sink, const Prim& p, float a0, float a1) {
+    // Caps only at the span's ends: they are where the old and the new end were.
+    add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round);
+}
+
+// A line's pixels: its box, or for a long slanted line, slices across it, rows where it runs up
+// and down and columns where it runs across. On each row (column), the stroke covers the centre
+// line's point there, widened by half its width and the anti-aliasing margin over the sine of its
+// slant; the round caps are inside that strip too.
+void add_line(AreaSink& sink, float x0, float y0, float x1, float y1, float w) {
+    Box whole;
+    whole.add(x0, y0, w / 2.0f);
+    whole.add(x1, y1, w / 2.0f);
+    const lv_area_t box = whole.area();
+    const float dx = x1 - x0;
+    const float dy = y1 - y0;
+    const float length = std::hypot(dx, dy);
+    const float reach = w / 2.0f + static_cast<float>(AA_MARGIN);
+    const float drawn = (length + 2.0f * reach) * 2.0f * reach;
+    if (length <= 0.0f || static_cast<float>(px_of(box)) <= drawn + static_cast<float>(AREA_COST_PX)) {
+        sink.add(box);
+        return;
     }
-    sink.add(box.area());
+    // Along the line's longer axis: u is that axis, v the other.
+    const bool rows = std::fabs(dy) >= std::fabs(dx);
+    const float u0 = rows ? y0 : x0;
+    const float u1 = rows ? y1 : x1;
+    const float v0 = rows ? x0 : y0;
+    const float v1 = rows ? x1 : y1;
+    const float u_lo = (u0 < u1 ? u0 : u1) - reach;
+    const float u_hi = (u0 > u1 ? u0 : u1) + reach;
+    const float across = reach * length / std::fabs(u1 - u0);
+    const float slope = (v1 - v0) / (u1 - u0);
+    SliceRun run(sink);
+    for (int32_t u = floor_i(u_lo) & ~static_cast<int32_t>(1); static_cast<float>(u) <= u_hi; u += ARC_SLICE_PX) {
+        const int32_t u2 = u + ARC_SLICE_PX - 1;
+        const float va = v0 + slope * (static_cast<float>(u) - u0);
+        const float vb = v0 + slope * (static_cast<float>(u2 + 1) - u0);
+        const int32_t lo = floor_i((va < vb ? va : vb) - across);
+        const int32_t hi = ceil_i((va > vb ? va : vb) + across);
+        const lv_area_t slice = rows ? lv_area_t{lo, u, hi, u2} : lv_area_t{u, lo, u2, hi};
+        run.add(slice);
+    }
+}
+
+// A rounded rectangle's outline: four strips, each corner's curve inside the top and bottom
+// strips.
+void add_rect_border(AreaSink& sink, const Prim& p) {
+    const float half = p.p[5] / 2.0f;
+    const float x0 = p.p[0] - half;
+    const float y0 = p.p[1] - half;
+    const float x1 = p.p[0] + p.p[2] + half;
+    const float y1 = p.p[1] + p.p[3] + half;
+    const float corner = p.p[4] + half;
+    const float band = corner > p.p[5] ? corner : p.p[5];
+    if (2.0f * band >= y1 - y0 || 2.0f * p.p[5] >= x1 - x0) {
+        sink.add(p.bbox);
+        return;
+    }
+    sink.add(area_of(x0, y0, x1, y0 + band));
+    sink.add(area_of(x0, y1 - band, x1, y1));
+    sink.add(area_of(x0, y0 + band, x0 + p.p[5], y1 - band));
+    sink.add(area_of(x1 - p.p[5], y0 + band, x1, y1 - band));
 }
 
 // The next code point of UTF-8 `text` at `at`, advancing it; 0 at the end. Labels carry the degree
@@ -313,10 +550,6 @@ lv_area_t widen(lv_area_t a, int32_t by) {
 // Glyph boxes are exact (LVGL's own placement); one pixel more is margin, never needed.
 constexpr int32_t GLYPH_MARGIN = 1;
 
-int64_t px_of(const lv_area_t& a) {
-    return static_cast<int64_t>(a.x2 - a.x1 + 1) * static_cast<int64_t>(a.y2 - a.y1 + 1);
-}
-
 // The glyphs of `a` and `b` that differ: a glyph drawn at the same pen position in both is the
 // same pixels. Both walks run left to right, so they are merged by pen position. With `sink`
 // null, only measures: the changed cells' total area, and the box around them all.
@@ -373,6 +606,24 @@ void add_changed_glyphs(AreaSink& sink, const Prim& a, const Prim& b) {
     changed_glyphs(a, b, &sink, cells_px, around);
 }
 
+lv_area_t segment_area(const PrimList& list, const Prim& p, uint16_t i, uint16_t j) {
+    const PointF& a = list.points()[p.first_point + i];
+    const PointF& b = list.points()[p.first_point + j];
+    Box box;
+    const float pad = p.type == PrimType::POLYLINE ? p.p[0] / 2.0f : 0.0f;
+    box.add(a.x, a.y, pad);
+    box.add(b.x, b.y, pad);
+    if (p.type == PrimType::POLYFILL) {
+        box.add(a.x, p.p[0]);
+        box.add(b.x, p.p[0]);
+    }
+    return box.area();
+}
+
+bool finite_point(const PointF& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y);
+}
+
 void add_changed_segments(AreaSink& sink, const PrimList& la, const Prim& a, const PrimList& lb,
                           const Prim& b) {
     const uint16_t n = a.point_count;
@@ -380,13 +631,77 @@ void add_changed_segments(AreaSink& sink, const PrimList& la, const Prim& a, con
     for (uint16_t s = 0; s < segments; s++) {
         const uint16_t i = s;
         const uint16_t j = static_cast<uint16_t>((s + 1) % n);
-        if (same_point(la.points()[a.first_point + i], lb.points()[b.first_point + i]) &&
-            same_point(la.points()[a.first_point + j], lb.points()[b.first_point + j])) {
+        const PointF& ai = la.points()[a.first_point + i];
+        const PointF& aj = la.points()[a.first_point + j];
+        const PointF& bi = lb.points()[b.first_point + i];
+        const PointF& bj = lb.points()[b.first_point + j];
+        if (same_point(ai, bi) && same_point(aj, bj)) {
             continue;
         }
-        add_segment(sink, la, a, i, j);
-        add_segment(sink, lb, b, i, j);
+        if (b.type == PrimType::POLYFILL && finite_point(ai) && finite_point(aj) && finite_point(bi) &&
+            finite_point(bj) && ai.x == bi.x && aj.x == bj.x) {
+            // The fill under a curve that moved changes only between the old and the new curve.
+            Box box;
+            box.add(ai.x, ai.y);
+            box.add(aj.x, aj.y);
+            box.add(bi.x, bi.y);
+            box.add(bj.x, bj.y);
+            sink.add(box.area());
+            continue;
+        }
+        const lv_area_t old_area = segment_area(la, a, i, j);
+        const lv_area_t new_area = segment_area(lb, b, i, j);
+        const lv_area_t joined = join_area(old_area, new_area);
+        if (px_of(joined) <= px_of(old_area) + px_of(new_area)) {
+            sink.add(joined);
+        } else {
+            sink.add(old_area);
+            sink.add(new_area);
+        }
     }
+}
+
+// Every area a primitive covers.
+void add_prim(AreaSink& sink, const PrimList& list, const Prim& prim) {
+    switch (prim.type) {
+        case PrimType::ARC: {
+            const float span = prim.p[5] - prim.p[4];
+            add_arc(sink, prim.p[0], prim.p[1], prim.p[2], prim.p[3], prim.p[4],
+                    span >= 360.0f ? prim.p[4] + 360.0f : prim.p[5], prim.round);
+            return;
+        }
+        case PrimType::LINE:
+            add_line(sink, prim.p[0], prim.p[1], prim.p[2], prim.p[3], prim.p[4]);
+            return;
+        case PrimType::RECT_BORDER:
+            add_rect_border(sink, prim);
+            return;
+        case PrimType::POLYLINE:
+        case PrimType::POLYFILL:
+            if (prim.point_count > 2) {
+                const uint16_t n = prim.point_count;
+                const uint16_t segments = (prim.closed && n > 2) ? n : static_cast<uint16_t>(n - 1);
+                for (uint16_t s = 0; s < segments; s++) {
+                    sink.add(segment_area(list, prim, s, static_cast<uint16_t>((s + 1) % n)));
+                }
+                return;
+            }
+            break;
+        case PrimType::DISC:
+            // A ring as wide as the disc's radius, whose slices are the disc's rows and columns
+            // when it is large (a full-face lamp), its box when it is small.
+            add_arc(sink, prim.p[0], prim.p[1], prim.p[2] / 2.0f, prim.p[2], 0.0f, 360.0f, false);
+            return;
+        case PrimType::TRIANGLE:
+        case PrimType::RECT:
+        case PrimType::TEXT:
+            break;
+    }
+    sink.add(prim.bbox);
+}
+
+void AreaSink::add_all(const PrimList& list, const Prim& prim) {
+    add_prim(*this, list, prim);
 }
 
 }  // namespace
@@ -615,20 +930,7 @@ void PrimList::polyfill(Part part, uint8_t instance, float base_y, uint32_t colo
 std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
                        std::size_t capacity) {
     AreaSink sink(areas, capacity);
-    if (prim.type == PrimType::ARC && prim.p[5] - prim.p[4] > ARC_SECTOR_DEG) {
-        const float a0 = prim.p[4];
-        const float a1 = prim.p[5] - prim.p[4] >= 360.0f ? prim.p[4] + 360.0f : prim.p[5];
-        add_arc_span(sink, prim, a0, a1);
-    } else if ((prim.type == PrimType::POLYLINE || prim.type == PrimType::POLYFILL) &&
-               prim.point_count > 2) {
-        const uint16_t n = prim.point_count;
-        const uint16_t segments = (prim.closed && n > 2) ? n : static_cast<uint16_t>(n - 1);
-        for (uint16_t s = 0; s < segments; s++) {
-            add_segment(sink, list, prim, s, static_cast<uint16_t>((s + 1) % n));
-        }
-    } else {
-        sink.add(prim.bbox);
-    }
+    add_prim(sink, list, prim);
     return sink.count();
 }
 
