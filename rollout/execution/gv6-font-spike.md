@@ -233,7 +233,86 @@ Then put the product back:
 The spike is not in `tools/ci/build_firmware.sh`: it needs Node and the generated fonts, which
 CI does not have, and it lives only until the decision.
 
-## 4. Recommendation, pending the board run
+## 4. The board run, 2026-12-28
+
+Run on the owner's 1.43 inch Gauge (CO5300 panel, QSPI at 40 MHz). The first two flashes crashed
+in a boot loop: LVGL's TLSF refuses a pool larger than its largest block,
+`1 << ceil(log2(LV_MEM_SIZE))`, which is 64 KB with the product's 40 KB pool. The 1 MB PSRAM pool
+was refused, and the first glyph fetch then read a null buffer. LVGL 9.6's
+`LV_MEM_POOL_EXPAND_SIZE_KILOBYTES` no longer reaches the TLSF. The spike now adds its PSRAM as
+sixteen 64 KB pools, so no single LVGL allocation can exceed about 64 KB.
+
+The block, as `read_spike_log.py` printed it:
+
+```
+=== FONT_SPIKE BEGIN 1 ===
+meta lvgl=9.6.0 face=nunito_800 ttf_bytes=2996 cpu_mhz=240 lv_pool_bytes=40960 psram_pool_bytes=1048576 ttf_cache_glyphs=16 bitmap_fonts=62 value_faces=19 panel=CO5300 done=1
+heap when=boot internal_free=318571 internal_largest=221184 internal_min=286540 psram_free=8386308 psram_min=8386308
+heap when=display internal_free=240267 internal_largest=147456 internal_min=208220 psram_free=8386308 psram_min=8386308
+heap when=pool internal_free=240267 internal_largest=147456 internal_min=208220 psram_free=7337668 psram_min=7337668
+heap when=end internal_free=240267 internal_largest=147456 internal_min=208220 psram_free=7337668 psram_min=7337668
+glyph font=ttf size=44 glyphs=14 first_total_us=6346 first_max_us=816 cached_total_us=106 cached_max_us=23 font_bytes=412 cache_bytes=12112 largest_box_px=884
+glyph font=ttf size=84 glyphs=14 first_total_us=10770 first_max_us=1120 cached_total_us=107 cached_max_us=24 font_bytes=412 cache_bytes=34700 largest_box_px=3038
+glyph font=ttf size=140 glyphs=14 first_total_us=21436 first_max_us=2121 cached_total_us=106 cached_max_us=22 font_bytes=412 cache_bytes=88496 largest_box_px=8343
+glyph font=ttf size=200 glyphs=14 first_total_us=37917 first_max_us=3867 cached_total_us=116 cached_max_us=24 font_bytes=412 cache_bytes=174896 largest_box_px=16644
+glyph font=bmp_4bpp_rle size=44 glyphs=14 first_total_us=2661 first_max_us=345 cached_total_us=2511 cached_max_us=235 font_bytes=0 cache_bytes=0 largest_box_px=775
+glyph font=bmp_4bpp_rle size=84 glyphs=14 first_total_us=8236 first_max_us=816 cached_total_us=8120 cached_max_us=788 font_bytes=0 cache_bytes=0 largest_box_px=2928
+glyph font=bmp_4bpp_rle size=140 glyphs=14 first_total_us=20568 first_max_us=1993 cached_total_us=20391 cached_max_us=1975 font_bytes=0 cache_bytes=0 largest_box_px=8160
+glyph font=bmp_4bpp_raw size=140 glyphs=14 first_total_us=4399 first_max_us=431 cached_total_us=4353 cached_max_us=412 font_bytes=0 cache_bytes=0 largest_box_px=8160
+glyph font=bmp_2bpp_rle size=140 glyphs=14 first_total_us=20120 first_max_us=1939 cached_total_us=19997 cached_max_us=1923 font_bytes=0 cache_bytes=0 largest_box_px=8160
+glyph font=bmp_4bpp_rle size=200 glyphs=14 first_total_us=40172 first_max_us=3850 cached_total_us=40021 cached_max_us=3846 font_bytes=0 cache_bytes=0 largest_box_px=16385
+render font=ttf size=140 text=88.8 first_us=11292 render_avg_us=6429 render_max_us=6462 frame_avg_us=50140 frame_max_us=54164 w=288 h=190
+render font=ttf size=140 text=-0.45 first_us=16276 render_avg_us=8164 render_max_us=8192 frame_avg_us=69676 frame_max_us=69930 w=350 h=190
+render font=ttf size=200 text=88.8 first_us=16273 render_avg_us=11657 render_max_us=11686 frame_avg_us=99785 frame_max_us=99929 w=412 h=272
+render font=ttf size=200 text=-0.45 first_us=26444 render_avg_us=13959 render_max_us=13995 frame_avg_us=89957 frame_max_us=90396 w=500 h=272
+render font=bmp_4bpp_rle size=140 text=88.8 first_us=23902 render_avg_us=22586 render_max_us=22611 frame_avg_us=26105 frame_max_us=26128 w=288 h=102
+render font=bmp_4bpp_rle size=140 text=-0.45 first_us=24180 render_avg_us=22731 render_max_us=22752 frame_avg_us=29778 frame_max_us=29930 w=350 h=102
+render font=bmp_4bpp_raw size=140 text=88.8 first_us=8466 render_avg_us=7116 render_max_us=7147 frame_avg_us=10675 frame_max_us=10702 w=288 h=102
+render font=bmp_4bpp_raw size=140 text=-0.45 first_us=9393 render_avg_us=7795 render_max_us=7826 frame_avg_us=19948 frame_max_us=20385 w=350 h=102
+render font=bmp_2bpp_rle size=140 text=88.8 first_us=23301 render_avg_us=22037 render_max_us=22053 frame_avg_us=25563 frame_max_us=25581 w=288 h=102
+render font=bmp_2bpp_rle size=140 text=-0.45 first_us=23752 render_avg_us=22323 render_max_us=22350 frame_avg_us=30207 frame_max_us=35517 w=350 h=102
+render font=bmp_4bpp_rle size=200 text=88.8 first_us=55097 render_avg_us=66103 render_max_us=66144 frame_avg_us=79921 frame_max_us=79927 w=412 h=146
+render font=bmp_4bpp_rle size=200 text=-0.45 first_us=57671 render_avg_us=67268 render_max_us=67333 frame_avg_us=79621 frame_max_us=79936 w=500 h=146
+full font=ttf size=140 text=88.8 render_avg_us=10168 frame_avg_us=109646 frame_max_us=109935
+full font=bmp_4bpp_rle size=140 text=88.8 render_avg_us=33045 frame_avg_us=100372 frame_max_us=104287
+steady font=ttf size=140 frames=300 frame_avg_us=61169 lv_allocs=8563 lv_allocs_psram=8563 lv_alloc_bytes=15767613 lv_used_delta=0 lv_blocks_delta=0 lv_peak_delta=0 internal_free_delta=0 psram_free_delta=0 internal_min_delta=0
+steady font=ttf size=200 frames=300 frame_avg_us=90976 lv_allocs=15787 lv_allocs_psram=15787 lv_alloc_bytes=52649092 lv_used_delta=0 lv_blocks_delta=0 lv_peak_delta=0 internal_free_delta=0 psram_free_delta=0 internal_min_delta=0
+steady font=bmp_4bpp_rle size=140 frames=300 frame_avg_us=29900 lv_allocs=14577 lv_allocs_psram=14577 lv_alloc_bytes=11270359 lv_used_delta=0 lv_blocks_delta=0 lv_peak_delta=0 internal_free_delta=0 psram_free_delta=0 internal_min_delta=0
+pool lv_total=1085140 lv_used=365344 lv_peak=437660 lv_blocks=728 ttf_cache_bytes_44_84_140=136544
+stack main_free_bytes=12028 flush_timeouts=0
+=== FONT_SPIKE END ===
+```
+
+What it shows:
+
+- **RLE is too slow for large digits.** "88.8" at 140 px takes 22.6 ms to draw from 4 bpp RLE,
+  and the frame takes 26.1 ms, over the 20 ms budget before anything else is drawn. Raw 4 bpp
+  takes 7.1 ms to draw and 10.7 ms for the frame. At 200 px, RLE takes 66 ms. 2 bpp RLE is no
+  faster than 4 bpp RLE.
+- **Tiny TTF draws as fast as raw once cached** (6.4 ms), but its label box is 190 px tall
+  against the bitmap's 102 px, because its line height is the whole font's. So a frame moves
+  nearly twice the pixels and takes 50 ms. Rasterising 14 glyphs costs 21 ms at 140 px. Three
+  sizes of one face cache 137 KB in PSRAM.
+- **The panel link is the bottleneck.** A full-screen redraw takes about 100 ms with either font,
+  about 4.5 MB/s, well below what QSPI at 40 MHz could carry. A value repaint is small enough.
+  A whole-widget repaint of a full-face gauge, which GV7 allows on a state change, costs about
+  100 ms.
+- **No allocation in steady state.** Over 300 frames per font, the system heap did not move, and
+  LVGL's pools returned to where they started. LVGL allocates per draw from its own pool: 8,563
+  to 15,787 allocations per 300 frames, all in the PSRAM pools.
+
+## 5. Recommendation
+
+**Bitmaps, option A, 4 bpp raw.** RLE misses the frame budget on large digits, and Tiny TTF's
+taller boxes double the pixels a value change sends. Raw option A with the labels makes
+`fw_gauge` about 2.44 MB, 78 % of the 3 MB factory app. A 200 px step does not fit raw, so the
+gear digit stays at 140 px unless the factory partition grows. That partition can grow, because
+the flash is 16 MB, but it would move the provisioning partitions behind it.
+
+Worth measuring next, in GV7: the panel's QSPI clock. A faster link helps every frame.
+
+## 6. The host recommendation, before the board run
+
 
 **Bitmaps, option A, 4 bpp RLE.** This rests on the host numbers only. The board run can change
 it.

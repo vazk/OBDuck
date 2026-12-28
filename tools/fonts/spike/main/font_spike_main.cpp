@@ -55,6 +55,7 @@ constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 // LVGL's second pool, in PSRAM, for the Tiny TTF caches and the glyph scratch buffers. 1 MB is
 // far more than the measured need; the block reports the peak.
 constexpr size_t PSRAM_POOL_BYTES = 1024 * 1024;
+constexpr size_t PSRAM_POOL_CHUNK_BYTES = 64 * 1024;
 constexpr uint32_t TTF_CACHE_GLYPHS = CONFIG_LV_TINY_TTF_CACHE_GLYPH_CNT;
 constexpr int CACHED_RUNS = 20;
 constexpr int FULL_RUNS = 10;
@@ -328,7 +329,7 @@ uint32_t fetch_glyph(const lv_font_t* font, uint32_t letter, uint32_t& box_out) 
     const int64_t start = esp_timer_get_time();
     lv_font_glyph_dsc_t glyph;
     std::memset(&glyph, 0, sizeof(glyph));
-    if (lv_font_get_glyph_dsc(font, &glyph, letter, 0)) {
+    if (g_glyph_buf != nullptr && lv_font_get_glyph_dsc(font, &glyph, letter, 0)) {
         lv_draw_buf_reshape(g_glyph_buf, LV_COLOR_FORMAT_A8, glyph.box_w, glyph.box_h, LV_STRIDE_AUTO);
         lv_font_get_glyph_bitmap(&glyph, g_glyph_buf);
         lv_font_glyph_release_draw_data(&glyph);
@@ -516,7 +517,11 @@ void run_measurements() {
     lv_obj_set_style_bg_opa(lv_screen_active(), LV_OPA_COVER, 0);
     g_discard_flush = false;
     timed_refresh();
-    g_glyph_buf = lv_draw_buf_create(256, 256, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+    // A 200 px digit's box fits 200 x 220 A8, 44 KB, under the TLSF's largest block.
+    g_glyph_buf = lv_draw_buf_create(200, 220, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+    if (g_glyph_buf == nullptr) {
+        ESP_LOGE(TAG, "no glyph buffer: the glyph measurements are skipped");
+    }
 
     // Tiny TTF: one font per size, kept for the steady-state run. Each font's bytes are what
     // creating it took; its cache's are what fetching all 14 glyphs added.
@@ -676,9 +681,22 @@ extern "C" void app_main() {
     g_results.controller = display::panel_controller_name(identity.controller);
     g_results.heap_display = heap_now();
 
-    void* pool = heap_caps_malloc(PSRAM_POOL_BYTES, MALLOC_CAP_SPIRAM);
-    if (pool == nullptr || lv_mem_add_pool(pool, PSRAM_POOL_BYTES) == nullptr) {
-        ESP_LOGE(TAG, "no %u B PSRAM pool for LVGL", static_cast<unsigned>(PSRAM_POOL_BYTES));
+    // LVGL's TLSF refuses a pool larger than its largest block, 1 << ceil(log2(LV_MEM_SIZE)):
+    // 64 KB with the product's 40 KB pool. A single 1 MB pool was refused, and the first glyph
+    // then crashed on a null buffer. So the PSRAM goes in as 64 KB pools, and no single
+    // allocation may exceed about 64 KB. LVGL 9.6's LV_MEM_POOL_EXPAND_SIZE_KILOBYTES would
+    // raise the limit, but nothing maps it to the TLSF any more.
+    size_t pooled = 0;
+    while (pooled < PSRAM_POOL_BYTES) {
+        void* pool = heap_caps_malloc(PSRAM_POOL_CHUNK_BYTES, MALLOC_CAP_SPIRAM);
+        if (pool == nullptr || lv_mem_add_pool(pool, PSRAM_POOL_CHUNK_BYTES) == nullptr) {
+            break;
+        }
+        pooled += PSRAM_POOL_CHUNK_BYTES;
+    }
+    if (pooled < PSRAM_POOL_BYTES) {
+        ESP_LOGE(TAG, "only %u of %u B of PSRAM pools for LVGL", static_cast<unsigned>(pooled),
+                 static_cast<unsigned>(PSRAM_POOL_BYTES));
     }
     g_results.heap_pool = heap_now();
 
