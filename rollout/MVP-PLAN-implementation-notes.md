@@ -2845,6 +2845,19 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV3: every channel, warnings, peaks and histories — 2026-12-28
+
+An agent built GV3 on the host in about 40 minutes.
+
+- **Readings it chose where the docs are silent:**
+  - a `gforce` trail point is added when the dot moves by its channels' `dirty_epsilon`;
+  - envelope direction 0 is +y, clockwise, as the generator draws it;
+  - one channel `UNAVAILABLE` and the other `NO_DATA` makes the widget `UNAVAILABLE`;
+  - a warning clears during `NO_DATA` and starts again with a new time;
+  - peaks and histories are hidden while `UNAVAILABLE` or `BLOCKED`.
+- **Costs to watch.** The interpreter is about 57 KB, in PSRAM. A render plan on the 10 KB main
+  stack grew by about 700 B, against about 5 KB of measured headroom. Nothing ran on a board.
+
 ## GV6, host half: the fonts cost a fifth of the estimate — 2026-12-28
 
 An agent measured every value font with lv_font_conv and the ESP-IDF compiler, and built a spike

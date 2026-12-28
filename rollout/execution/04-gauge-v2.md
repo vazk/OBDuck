@@ -139,33 +139,32 @@ joined to GV4 (`8fbcd1f`).
 
 ## GV3: the firmware channel logic, on the host
 
-GV2 built enough of this for a Gauge to boot a format 2 layout:
-- the interpreter reads each widget's channel 0, applying gain and offset;
-- the unit text comes from a compiled table;
-- `resolve_channel()` checks `source_unit`;
-- a conversion that overflows shows `NO_DATA`;
-- dial, number, bar and lamp draw with the seven roles, and the five new kinds show "NOT YET".
+Done by an agent in its own worktree and cherry-picked (`fe87fe1`, `350e13a`). Gates: host ctest
+68/68, sanitizers 68/68, and the ESP-IDF build.
 
-The rest is below.
-
-- [ ] Per channel:
-  - the conversion `gain × value + offset`;
-  - the `source_unit` check against the running dictionary, which makes the channel
-    `UNAVAILABLE`;
-  - the state: `VALUE`, `NO_DATA`, `UNAVAILABLE` or `BLOCKED`;
+- [x] Every channel of every widget gets:
+  - resolution by name;
+  - the `source_unit` check;
+  - conversion by its own gain and offset;
+  - its own group's staleness;
   - `dirty_epsilon` in the display unit.
-- [ ] Widget state from channel state: per channel on `dual` and `columns`, and `NO_DATA` on
-  `gforce` and `xy` when either channel is.
-- [ ] Warning with 2 % hysteresis. Refuse thresholds on `lamp` and `gforce`. `columns` reads
-  channel 0's.
-- [ ] Peak hold: it survives a view change, resets on a menu action and at power-on, and is
-  never stored.
-- [ ] History, reserved at boot for every widget:
-  - `strip`: 60 samples on the Gauge's own timer, a gap for a stale sample, and the window
-    set by `param`.
-  - `gforce`: a trail of `param` samples and a 12-direction peak envelope.
-  - `xy`: 51 bins along x, each cleared when it has not been refreshed for 10 s.
-- [ ] Tests for each, including invariant 2: no stale value reaches the render model.
+- [x] Per-channel state on `dual` and `columns`. On `gforce` and `xy`, either channel short of
+  `VALUE` gives both channels the widget's state, the most severe one.
+- [x] Warning with 2 % hysteresis and its start time, so GV7 can blink for 3 s. `columns` uses
+  channel 0's thresholds. `lamp` and `gforce` ignore thresholds. Over-range is flagged, and the
+  true value is kept.
+- [x] Peak hold on `dial`, `number` and `strip`. It survives a swipe and a dictionary change,
+  stays during `NO_DATA`, and resets on `reset_peaks()`, a new layout, or power-on.
+- [x] History for every widget of every view, updated whichever view is shown:
+  - `strip`'s 60 samples, with gaps for stale samples;
+  - `gforce`'s trail and 12-direction envelope;
+  - `xy`'s 51 bins, each cleared after 10 s.
+- [x] `gauge_records_test` and `gauge_channels_test`, 32 cases, including sweeps over all nine
+  kinds for invariants 1 and 2.
+- [ ] The long-press menu calls `reset_peaks()` (GV7, with the menu).
+- [ ] **Watch the main stack.** A render plan is now about 1.2 KB, about 700 B more, on the
+  Gauge's 10 KB main stack, which had about 5 KB of measured headroom. Measure it on the board
+  in GV7. `LayoutInterpreter` is about 57 KB and lives in PSRAM.
 
 ## GV4: the Console data model
 
