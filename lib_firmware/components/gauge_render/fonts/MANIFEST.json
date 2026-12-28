@@ -1,7 +1,7 @@
 {
  "generator": "tools/fonts/gen_gauge_fonts.py",
  "bpp": 4,
- "compressed": true,
+ "compressed": false,
  "drawn_styles": [
   "rounded_ring"
  ],
@@ -26,7 +26,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "5a593edea35a54d6869d149e15d515c61c7dab2d84abc30eb8dd72f59ad147c9"
+   "sha256": "82fdd0dbd3a71330d8c540b5678bd72886be10a1622bb05e172508ef2cd42fdb"
   },
   {
    "file": "obduck_value_nunito_800_84.c",
@@ -35,7 +35,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "4cfb98ed6d044d282449f8f1883e009b3187250fc81836a433f2f133ecd8cfe1"
+   "sha256": "f633a084044c9e0f8b23a27c1f209b16024a5c2e2fbf627a6310be72526c421f"
   },
   {
    "file": "obduck_value_nunito_800_44.c",
@@ -44,7 +44,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "97465a0be2a95c3b5d2649758c9ae85134749a7be904c7fc8c5aa01d56bc0e94"
+   "sha256": "a657bc3a3130bd628bffaeba174a4074f231ba8b011d6cb211d9c89ef11d31f5"
   },
   {
    "file": "obduck_value_outfit_500_140.c",
@@ -53,7 +53,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "39f84a4830bf0327b348afe66ad6117b0bed70967f57c786369eb8a0d7a102a8"
+   "sha256": "6b47578d9ff2c9b090f6cfa461fe096bca686ee328fd7f07cc7e2b71a89479fa"
   },
   {
    "file": "obduck_value_outfit_500_84.c",
@@ -62,7 +62,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "fed4ad49a212f2917cf6f2de056856e6eec3991eecf74113901bb423f8346c43"
+   "sha256": "929002546141e196b790dda0f60dd59fc80bc1cfd88064034d7d4fe318e60260"
   },
   {
    "file": "obduck_value_outfit_500_44.c",
@@ -71,7 +71,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "a0079cdb1538d714ba85723e54377e5410974baff34098e308cf319c402636ed"
+   "sha256": "fb55752d044805ae406ac047d4b9b4a0360afe4aacdbb93aa2b722a454271be8"
   },
   {
    "file": "obduck_value_inter_600_140.c",
@@ -80,7 +80,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "43957141cda10a90b97459eb3a598f564d135cb20c29ee2f9c529f9f20374d13"
+   "sha256": "1409ac2b39887586ef2e19edaa5fbfc59ce2218a7a111d18dc316d3d5559117b"
   },
   {
    "file": "obduck_value_inter_600_84.c",
@@ -89,7 +89,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "24bb2b36cbb822fd22fa54ce64558b235380ee1064a1f8e2e718ab9348e0454d"
+   "sha256": "a27cad6dabda10f0bc1784f1b9dfcdb47bfcecc5d889816eab9d553f577542d0"
   },
   {
    "file": "obduck_value_inter_600_44.c",
@@ -98,7 +98,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "cc78b7974cc6b19a3ab05e588bf38ff106322e655a029ced944280d23e32eb59"
+   "sha256": "4011aa3d492a27eef0905dedbf4fed698eab15d16eebb08b165f8f103544b40a"
   },
   {
    "file": "obduck_value_manrope_700_140.c",
@@ -107,7 +107,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "4afa460d4e97c35296fdac1291bcf2fcd9e8f951f29539ae39e83bbb09438568"
+   "sha256": "94db9f8f6614b35dba23ec189374be5a3a297939ebf46df851ed0d5d1ace3321"
   },
   {
    "file": "obduck_value_manrope_700_84.c",
@@ -116,7 +116,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "30d595fd0ca50a258161d7c773861d35d96da62c2ba5428ad0953703ee71b052"
+   "sha256": "da9c68452ae09eb42b5a6b07a844016443308a7ca62d7eac77dee825458aa368"
   },
   {
    "file": "obduck_value_manrope_700_44.c",
@@ -125,7 +125,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
-   "sha256": "6f12c3bb28c9fd0870b64aa14c47fdad3f0477ebfc86b357c29523d8e7b53166"
+   "sha256": "3f80430073a6ea450348dce7622b714170009a055110a8a721faa7238a851048"
   },
   {
    "file": "obduck_label_montserrat_500_34.c",
@@ -137,7 +137,7 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "1cacccb7dd15e9ac0812af284b9457fdef298229457cfa7538790464f140a747"
+   "sha256": "a8b27dad5ac90331f350ed9416c4ecf46580ba7a14c3649d00eb9eb499fa3a12"
   },
   {
    "file": "obduck_label_montserrat_500_28.c",
@@ -149,7 +149,7 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "04b8c100374b0dead65beb458b9187a63d93fb3bd8931852e1ba93505a65a6eb"
+   "sha256": "b472c4e6e310d6737afbe6cabb99a90e977a1b0f1ba77d507d0b12a86cdc794c"
   },
   {
    "file": "obduck_label_montserrat_500_24.c",
@@ -161,7 +161,7 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "979238ce5f3eb11ee8d4b12dc921bb3edd1995f1d71d4f061f2191882f0c9faa"
+   "sha256": "70c5af547d7ac4540322df16e566262bf2962af60981b0c71a96353787e244ff"
   },
   {
    "file": "obduck_label_montserrat_500_14.c",
@@ -173,7 +173,7 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "ee88cd9422329a3750930976f94be17ce7f7ee8b2b87acb3c184cba0fb8cbfaa"
+   "sha256": "768441b711026688be7331bc79cdbd7eda2283f5b015203a5b47c342d5a6862c"
   }
  ],
  "licence": "Every face is under the SIL Open Font License 1.1; each converted font is a Modified Version. The licence texts are in the @fontsource packages (rollout/execution/gv6-font-spike.md, section 2)."

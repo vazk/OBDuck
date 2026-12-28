@@ -6,8 +6,8 @@
     python3 tools/fonts/gen_gauge_fonts.py            write the fonts and their manifest
     python3 tools/fonts/gen_gauge_fonts.py --check    fail if they are stale
 
-GV6's recommendation, pending the board run: bitmaps, option A, 4 bpp RLE
-(rollout/execution/gv6-font-spike.md). For each drawn style (DRAWN_STYLES, rounded_ring until
+GV6's board run: bitmaps, option A, 4 bpp raw. RLE took 22.6 ms to draw a 140 px value, over
+the 20 ms frame (rollout/execution/gv6-font-spike.md). For each drawn style (DRAWN_STYLES, rounded_ring until
 GV9), every palette's value face at the style's value steps, with the style's value glyphs; and
 Montserrat 500 at the label steps, printable ASCII plus U+00B0, for labels, units, the overlays and
 the system screens. The faces are tools/gauge_gen's pinned @fontsource packages, the same WOFF2 the
@@ -43,7 +43,7 @@ import measure_fonts  # noqa: E402  (font_source, to_ttf, lv_font_conv)
 GENERATOR = "tools/fonts/gen_gauge_fonts.py"
 DRAWN_STYLES = ("rounded_ring",)
 BPP = 4
-COMPRESSED = True
+COMPRESSED = False
 LABEL_FONT_ID = "montserrat_500"
 LABEL_RANGES = ("0x20-0x7E", "0xB0")
 OUT_DIR = os.path.join(REPO_ROOT, "lib_firmware", "components", "gauge_render", "fonts")
