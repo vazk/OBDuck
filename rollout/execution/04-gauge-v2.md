@@ -154,15 +154,31 @@ What blocks each package:
 
 ## GV4: the Console data model
 
-- [ ] `display_studio/domain/model.ts`: `obduck/display-document/v2`, with channels, unit,
-  `source_unit`, gain, offset and the optional fields. Migrate v1 documents. A v1 widget
-  becomes one channel with gain 1, offset 0 and `source_unit` set to its dictionary unit.
-- [ ] Validation that mirrors `14-wire-format.md`'s rules and order. The firmware parity test
-  reads `display.options` and the enum lists.
-- [ ] Compile to `obduck/display-bundle-ir/v2` and encode format 2. The vector class passes in
-  TypeScript.
-- [ ] Load the catalogue: `types.json` (the units, presets and types) and `design_rules.json`.
-- [ ] Install sends format 2. A Gauge that reports format 1 only is told to update.
+Done by an agent in its own worktree and fast-forwarded (`dc2b681`, `a6d0ad9`, `0546c35`,
+`08d5271`).
+
+- [x] `obduck/display-document/v2`, with channels, unit, `source_unit`, gain, offset and the
+  optional fields. `domain/migrate.ts` migrates v1 on draft load and file import:
+  - one channel with gain 1 and offset 0;
+  - `source_unit` from the expected unit, else from the dictionary's unit;
+  - styles become `rounded_ring` with palette `custom`.
+
+  A unit it cannot fill is left for validation to report.
+- [x] Validation that mirrors `14-wire-format.md`'s eleven steps and reports every issue. The
+  parity test reads `display.options`' format 2 lines, `display.proto`'s enums (as text and as
+  generated code), `types.json` and the style index.
+- [x] `obduck/display-bundle-ir/v2` and the format 2 encoder. Class 17 runs in TypeScript, 277
+  tests. All 19 encode cases match their hex. Every refused case gets the firmware's first rule
+  and indices, and 74 of them are also checked through the document validator. The class 14
+  runner and the format 1 encoder are deleted.
+- [x] `display_studio/catalogue/`: typed `types.json` and `design_rules.json`, presets by unit,
+  and gauge types as widgets. All six `rounded_ring` screens become valid documents and encode.
+- [x] Install refuses a Gauge whose `GetObjectStatus` does not list format 2.
+  `gauge_image_of()` in `install_plan.ts` is the hook for GV2's style and font lists.
+  `simulated_gauge.ts` decodes format 2.
+- [ ] Wire `gauge_image_of()` to GV2's `GetObjectStatus` fields once GV2 is merged.
+- [ ] Restore a decimals check in the firmware parity test against GV2's constants. Format 1's
+  6 against format 2's 3 was dropped.
 
 ## GV5: the style tables generator
 

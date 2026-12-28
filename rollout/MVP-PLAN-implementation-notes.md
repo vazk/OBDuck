@@ -2845,6 +2845,24 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV4: the Console authors format 2 — 2026-12-27
+
+An agent built GV4 in its own worktree in about 90 minutes, and it was fast-forwarded after the
+gates passed again here: build, `tsc`, `eslint`, and vitest with 63 files and 2,066 tests (was
+1,854).
+
+- **What it settled by reading the text literally.**
+  - Within step 6: the default view, then each widget's kind, flags, style index and bounds,
+    then that widget's channels.
+  - A channel reports only its first step 8 rule.
+  - Styles sort by wire value. The class 17 `maximal` case uses another order, so it is the one
+    encode case not compiled from a document.
+  - Profile 5 has no name yet, so its panel lives in `bundle_rules.ts`.
+- **Kept.** `display_layout_ir_v1.json` still has two readers: the firmware's
+  `gauge_layout_validation_test.cpp` and `gen_display_vectors.py`. It retires with format 1.
+- **Not done.** The style and font lists from `GetObjectStatus` (GV2) are a null hook. The
+  firmware parity test no longer compares decimals.
+
 ## GV1, second half: format 2's rule order and vector class 17 — 2026-12-27
 
 `docs/14` states format 2's eleven-step rule order. An agent wrote class 17 from that text alone:
