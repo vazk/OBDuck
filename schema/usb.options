@@ -96,6 +96,13 @@ obduck.usb.AbortObjectTransferRequest.transaction_id         max_size:16
 
 obduck.usb.StoredObject.sha256                               max_size:32
 
+# The display values an image supports (D-100). display.proto has 7 GaugeStyle, 19 ValueFont and
+# 15 DisplayUnit values; the bounds leave room for values appended later without an options
+# change.
+obduck.usb.DisplaySupport.gauge_styles                       max_count:16
+obduck.usb.DisplaySupport.value_fonts                        max_count:32
+obduck.usb.DisplaySupport.display_units                      max_count:32
+
 obduck.usb.GetObjectStatusResponse.supported_formats         max_count:4
 obduck.usb.GetObjectStatusResponse.boot_detail               max_size:33
 obduck.usb.GetObjectStatusResponse.pending_transaction_id    max_size:16

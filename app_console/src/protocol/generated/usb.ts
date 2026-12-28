@@ -14,7 +14,7 @@
 /* eslint-disable */
 import { BinaryReader, BinaryWriter } from "@bufbuild/protobuf/wire";
 import { CommandResult, DeviceRole, ObjectManifest, ObjectType, StatusCode, StatusReport } from "./control";
-import { DisplayProfile } from "./display";
+import { DisplayProfile, DisplayUnit, GaugeStyle, ValueFont } from "./display";
 
 export const protobufPackage = "obduck.usb";
 
@@ -553,6 +553,17 @@ export interface StoredObject {
   format_version: number;
 }
 
+/**
+ * What a Gauge's image can draw (D-100), each list in display.proto's order. A bundle naming a
+ * value missing here is refused as an unknown enum value, so the Console checks first.
+ */
+export interface DisplaySupport {
+  gauge_styles: GaugeStyle[];
+  value_fonts: ValueFont[];
+  /** UNSPECIFIED included: a lamp's */
+  display_units: DisplayUnit[];
+}
+
 export interface DisplayObjectStatus {
   /** UNSPECIFIED: the panel is not running */
   display_profile: DisplayProfile;
@@ -560,6 +571,8 @@ export interface DisplayObjectStatus {
   dictionary_current: boolean;
   /** no installed bundle is in use */
   built_in_layout: boolean;
+  /** absent from an image that predates format 2 */
+  supported: DisplaySupport | undefined;
 }
 
 export interface GetObjectStatusRequest {
@@ -3514,8 +3527,112 @@ export const StoredObject: MessageFns<StoredObject> = {
   },
 };
 
+function createBaseDisplaySupport(): DisplaySupport {
+  return { gauge_styles: [], value_fonts: [], display_units: [] };
+}
+
+export const DisplaySupport: MessageFns<DisplaySupport> = {
+  encode(message: DisplaySupport, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    writer.uint32(10).fork();
+    for (const v of message.gauge_styles) {
+      writer.int32(v);
+    }
+    writer.join();
+    writer.uint32(18).fork();
+    for (const v of message.value_fonts) {
+      writer.int32(v);
+    }
+    writer.join();
+    writer.uint32(26).fork();
+    for (const v of message.display_units) {
+      writer.int32(v);
+    }
+    writer.join();
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DisplaySupport {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDisplaySupport();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag === 8) {
+              message.gauge_styles.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 10) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.gauge_styles.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 2: {
+            if (tag === 16) {
+              message.value_fonts.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 18) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.value_fonts.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+          case 3: {
+            if (tag === 24) {
+              message.display_units.push(reader.int32() as any);
+
+              continue;
+            }
+
+            if (tag === 26) {
+              const end2 = reader.uint32() + reader.pos;
+              while (reader.pos < end2) {
+                message.display_units.push(reader.int32() as any);
+              }
+
+              continue;
+            }
+
+            break;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
 function createBaseDisplayObjectStatus(): DisplayObjectStatus {
-  return { display_profile: 0, dictionary_current: false, built_in_layout: false };
+  return { display_profile: 0, dictionary_current: false, built_in_layout: false, supported: undefined };
 }
 
 export const DisplayObjectStatus: MessageFns<DisplayObjectStatus> = {
@@ -3528,6 +3645,9 @@ export const DisplayObjectStatus: MessageFns<DisplayObjectStatus> = {
     }
     if (message.built_in_layout !== false) {
       writer.uint32(24).bool(message.built_in_layout);
+    }
+    if (message.supported !== undefined) {
+      DisplaySupport.encode(message.supported, writer.uint32(34).fork()).join();
     }
     return writer;
   },
@@ -3567,6 +3687,14 @@ export const DisplayObjectStatus: MessageFns<DisplayObjectStatus> = {
             }
 
             message.built_in_layout = reader.bool();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.supported = DisplaySupport.decode(reader, reader.uint32());
             continue;
           }
         }

@@ -1285,11 +1285,23 @@ OBDUCK_TEST(get_object_status_reports_the_source_and_the_pending_transaction) {
     device.status.status.active.present = true;
     device.status.status.active.sha256 = digest_of(object_bytes(164, 1));
     device.status.status.active.encoded_size = 164;
-    device.status.status.active.format_version = 1;
+    device.status.status.active.format_version = SUPPORTED_DISPLAY_BUNDLE_FORMAT;
     device.status.status.boot_outcome = OBJECT_BOOT_OUTCOME_FELL_BACK;
     device.status.status.boot_detail.assign("DEVICE_MISMATCH");
     device.status.status.dictionary_current = true;
     device.status.status.built_in_layout = false;
+    // D-100: the style, font and unit values the image draws, carried through as given.
+    DisplaySupport& support = device.status.status.display_support;
+    support.present = true;
+    support.gauge_styles[0] = 1;
+    support.gauge_styles[1] = 7;
+    support.gauge_style_count = 2;
+    support.value_fonts[0] = 19;
+    support.value_font_count = 1;
+    for (uint32_t unit = 0; unit < MAX_SUPPORTED_DISPLAY_UNITS; unit++) {
+        support.display_units[unit] = unit;
+    }
+    support.display_unit_count = MAX_SUPPORTED_DISPLAY_UNITS;
     device.hello();
 
     const std::vector<uint8_t> bytes = object_bytes(300, 2);
@@ -1303,7 +1315,7 @@ OBDUCK_TEST(get_object_status_reports_the_source_and_the_pending_transaction) {
                                                    status));
     OBDUCK_CHECK_EQ(status.object_type, OBJECT_TYPE_DISPLAY_BUNDLE);
     OBDUCK_CHECK_EQ(status.supported_format_count, static_cast<std::size_t>(1));
-    OBDUCK_CHECK_EQ(status.supported_formats[0], 1u);
+    OBDUCK_CHECK_EQ(status.supported_formats[0], SUPPORTED_DISPLAY_BUNDLE_FORMAT);
     OBDUCK_CHECK_EQ(status.max_encoded_bytes, MAX_DISPLAY_BUNDLE_BYTES);
     OBDUCK_CHECK(status.active.present);
     OBDUCK_CHECK(status.active.sha256.equals(device.status.status.active.sha256));
@@ -1314,6 +1326,13 @@ OBDUCK_TEST(get_object_status_reports_the_source_and_the_pending_transaction) {
     OBDUCK_CHECK_EQ(status.display_profile, DISPLAY_PROFILE_WAVESHARE_143_CO5300);
     OBDUCK_CHECK(status.dictionary_current);
     OBDUCK_CHECK(!status.built_in_layout);
+    OBDUCK_CHECK(status.display_support.present);
+    OBDUCK_CHECK_EQ(status.display_support.gauge_style_count, static_cast<std::size_t>(2));
+    OBDUCK_CHECK_EQ(status.display_support.gauge_styles[1], 7u);
+    OBDUCK_CHECK_EQ(status.display_support.value_font_count, static_cast<std::size_t>(1));
+    OBDUCK_CHECK_EQ(status.display_support.value_fonts[0], 19u);
+    OBDUCK_CHECK_EQ(status.display_support.display_unit_count, MAX_SUPPORTED_DISPLAY_UNITS);
+    OBDUCK_CHECK_EQ(status.display_support.display_units[31], 31u);
     OBDUCK_CHECK(status.pending_transaction_id.equals(id));
 
     const Answer unsupported = device.object_status(OBJECT_TYPE_FIRMWARE_IMAGE);

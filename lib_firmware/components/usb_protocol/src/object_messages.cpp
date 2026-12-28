@@ -172,6 +172,60 @@ bool stored_from_generated(StoredObjectStatus& out, const obduck_usb_StoredObjec
     return bytes_from_generated(out.sha256, in.sha256);
 }
 
+// One of DisplaySupport's lists of enum values. The typed side holds each value as the
+// number it is; nanopb's array holds it through the enum type, which carries any 32-bit
+// number because every display.proto enum is generated unsigned (D-091).
+template <typename Enum, std::size_t N, std::size_t M>
+bool values_to_generated(Enum (&out)[N], pb_size_t& out_count, const uint32_t (&in)[M],
+                         std::size_t count) {
+    static_assert(N == M, "usb.options and object_service.hpp bound this list alike");
+    if (count > N) {
+        return false;
+    }
+    for (std::size_t index = 0; index < count; ++index) {
+        out[index] = static_cast<Enum>(in[index]);
+    }
+    out_count = static_cast<pb_size_t>(count);
+    return true;
+}
+
+template <typename Enum, std::size_t N, std::size_t M>
+void values_from_generated(uint32_t (&out)[N], std::size_t& out_count, const Enum (&in)[M],
+                           pb_size_t count) {
+    static_assert(N == M, "usb.options and object_service.hpp bound this list alike");
+    // nanopb never decodes more than the array holds.
+    out_count = count < N ? count : N;
+    for (std::size_t index = 0; index < out_count; ++index) {
+        out[index] = enum_number(in[index]);
+    }
+}
+
+bool support_to_generated(obduck_usb_DisplayObjectStatus& out, const DisplaySupport& in) {
+    out.has_supported = in.present;
+    if (!in.present) {
+        return true;
+    }
+    return values_to_generated(out.supported.gauge_styles, out.supported.gauge_styles_count,
+                               in.gauge_styles, in.gauge_style_count) &&
+           values_to_generated(out.supported.value_fonts, out.supported.value_fonts_count,
+                               in.value_fonts, in.value_font_count) &&
+           values_to_generated(out.supported.display_units, out.supported.display_units_count,
+                               in.display_units, in.display_unit_count);
+}
+
+void support_from_generated(DisplaySupport& out, const obduck_usb_DisplayObjectStatus& in) {
+    out.present = in.has_supported;
+    if (!in.has_supported) {
+        return;
+    }
+    values_from_generated(out.gauge_styles, out.gauge_style_count, in.supported.gauge_styles,
+                          in.supported.gauge_styles_count);
+    values_from_generated(out.value_fonts, out.value_font_count, in.supported.value_fonts,
+                          in.supported.value_fonts_count);
+    values_from_generated(out.display_units, out.display_unit_count, in.supported.display_units,
+                          in.supported.display_units_count);
+}
+
 #define OBDUCK_OBJECT_STATUS_TO(generated, message)                      \
     (generated).has_status = true;                                       \
     if (!status_to_generated((generated).status, (message).status)) {    \
@@ -560,6 +614,9 @@ bool encode_get_object_status_response(const GetObjectStatusResponse& message, u
             static_cast<obduck_display_DisplayProfile>(message.display_profile);
         generated.display.dictionary_current = message.dictionary_current;
         generated.display.built_in_layout = message.built_in_layout;
+        if (!support_to_generated(generated.display, message.display_support)) {
+            return false;
+        }
     }
     return encode_generated(obduck_usb_GetObjectStatusResponse_fields, generated, out, capacity,
                             length_out);
@@ -595,6 +652,7 @@ bool decode_get_object_status_response(const uint8_t* data, std::size_t length,
         message_out.display_profile = enum_number(generated.display.display_profile);
         message_out.dictionary_current = generated.display.dictionary_current;
         message_out.built_in_layout = generated.display.built_in_layout;
+        support_from_generated(message_out.display_support, generated.display);
     }
     return string_from_generated(message_out.boot_detail, generated.boot_detail) &&
            bytes_from_generated(message_out.pending_transaction_id,

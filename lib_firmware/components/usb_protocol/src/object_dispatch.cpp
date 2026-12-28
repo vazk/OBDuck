@@ -621,6 +621,7 @@ Dispatcher::Reply Dispatcher::handle_object_status(const ValidationResult& valid
     response.display_profile = status.display_profile;
     response.dictionary_current = status.dictionary_current;
     response.built_in_layout = status.built_in_layout;
+    response.display_support = status.display_support;
     // A staged transaction is never in use; this names it so the Console can resume or abort.
     if (object_staging_active_ && object_manifest_.object_type == request.object_type) {
         response.pending_transaction_id = object_transaction_id_;

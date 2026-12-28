@@ -389,7 +389,7 @@ subscription as it was.
 | `0x0062` | `GetObjectTransferStatus` | request/response | Return the staged transaction's identity and next required offset |
 | `0x0063` | `CommitObjectTransfer` | request/response | Verify, validate, and atomically activate the staged object |
 | `0x0064` | `AbortObjectTransfer` | request/response | Delete inactive object staging for the named transaction |
-| `0x0065` | `GetObjectStatus` | request/response | Per object type: formats, limits, the active and previous object, the boot outcome, and for a display bundle the panel's profile |
+| `0x0065` | `GetObjectStatus` | request/response | Per object type: formats, limits, the active and previous object, the boot outcome, and for a display bundle the panel's profile and the styles, fonts and units the image draws |
 
 A type with no registry entry is `UNSUPPORTED` (`UNKNOWN_MESSAGE_TYPE`). A registered type this
 build does not implement is `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`). A Hub-only type on a
@@ -579,8 +579,10 @@ does not know, without asking (D-088).
 2. `GetStatus`: its `StatusReport.dictionary_sha256` must equal the project's current
    dictionary, or the Console has the operator provision the Gauge first.
 3. `GetObjectStatus(OBJECT_TYPE_DISPLAY_BUNDLE)` returns the supported formats and size limit,
-   the panel's display profile (the compile target), the active object's hash, and any pending
-   transaction. If the active hash is the new bundle's, the layout is installed and the Console
+   the panel's display profile (the compile target), the styles, value fonts and display units
+   the image draws, the active object's hash, and any pending transaction. The Console refuses a
+   bundle in a format the Gauge does not list, or naming a value it does not draw, before a
+   transfer. If the active hash is the new bundle's, the layout is installed and the Console
    stops.
 4. `BeginObjectTransfer` carries a random 16-byte transaction ID and the manifest. The same
    transaction ID with the same manifest resumes from `next_offset`, `resumed` true. The
@@ -625,6 +627,24 @@ Checked in this order. Nothing is written to staging before every check has pass
 | 11 | Another transaction is staged, or the same ID with another manifest | `BUSY` | `TRANSACTION_BUSY` |
 
 `GetObjectStatus` for a type the device does not accept is refused as check 4.
+
+### `GetObjectStatus`
+
+For a type the device accepts, the answer is `OK` with `supported_formats`, `max_encoded_bytes`,
+the `active` and `previous` objects, `boot_outcome` and `boot_detail` (§ *At boot*), and
+`pending_transaction_id` when a transaction is staged. For a display bundle, `display` adds:
+
+| Field | Meaning |
+|---|---|
+| `display_profile` | The panel the Gauge identified at boot, the profile a bundle must name. `UNSPECIFIED`: no panel runs, and every display bundle and `IdentifyGauge` is refused `DISPLAY_UNAVAILABLE` |
+| `dictionary_current` | The active bundle was compiled against the Gauge's provisioned dictionary |
+| `built_in_layout` | No installed bundle is in use: a provisioned Gauge shows its built-in layout |
+| `supported` | The `GaugeStyle`, `ValueFont` and `DisplayUnit` values the image draws, each list in `display.proto`'s order (D-100). `display_units` includes `UNSPECIFIED`, a lamp channel's unit |
+
+A format 2 bundle that names a style, font or unit missing from `supported` is refused at
+step 6 of [`14-wire-format.md`](14-wire-format.md)'s format 2 list, as `STYLE_UNSUPPORTED`,
+`VALUE_FONT_UNSUPPORTED` or `DISPLAY_UNIT_INVALID`. An image that predates format 2 sends no
+`supported`.
 
 ### `WriteObjectChunk` refusals
 

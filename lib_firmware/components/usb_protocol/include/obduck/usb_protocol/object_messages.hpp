@@ -102,6 +102,7 @@ struct GetObjectStatusResponse {
     uint32_t display_profile = DISPLAY_PROFILE_UNSPECIFIED;
     bool dictionary_current = false;
     bool built_in_layout = false;
+    DisplaySupport display_support;
     TransactionId pending_transaction_id;
 };
 
@@ -116,11 +117,12 @@ struct IdentifyGaugeResponse {
 
 // Encoded-size budgets, each at least nanopb's bound for the messages it covers (checked in
 // object_messages.cpp). The largest request is a chunk at 1,051 bytes; the largest response,
-// GetObjectStatusResponse, is 308 and is never cached. Every cached response (Begin, Write,
-// Commit, Abort) fits the dispatcher's 256-byte cache record with its header and framing.
+// GetObjectStatusResponse, is 472 with its display lists full and is never cached. Every cached
+// response (Begin, Write, Commit, Abort) fits the dispatcher's 256-byte cache record with its
+// header and framing.
 constexpr std::size_t MAX_OBJECT_REQUEST_ENCODED = MAX_OBJECT_CHUNK_BYTES + 64;
 constexpr std::size_t MAX_OBJECT_RESPONSE_ENCODED = 192;
-constexpr std::size_t MAX_GET_OBJECT_STATUS_RESPONSE_ENCODED = 320;
+constexpr std::size_t MAX_GET_OBJECT_STATUS_RESPONSE_ENCODED = 512;
 // obduck.ctl.ObjectManifest at its bounds.
 constexpr std::size_t MAX_OBJECT_MANIFEST_ENCODED = 150;
 

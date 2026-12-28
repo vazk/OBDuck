@@ -60,6 +60,24 @@ constexpr std::size_t MAX_OBJECT_CHUNK_BYTES = MAX_PROVISION_CHUNK_BYTES;
 
 // Bounds that match schema/usb.options and control.options.
 constexpr std::size_t MAX_SUPPORTED_OBJECT_FORMATS = 4;
+
+// DisplayObjectStatus's lists of the display values an image draws (usb.options).
+constexpr std::size_t MAX_SUPPORTED_GAUGE_STYLES = 16;
+constexpr std::size_t MAX_SUPPORTED_VALUE_FONTS = 32;
+constexpr std::size_t MAX_SUPPORTED_DISPLAY_UNITS = 32;
+
+// The obduck.display.GaugeStyle, ValueFont and DisplayUnit values an image draws (D-100), each
+// in display.proto's order: DisplayObjectStatus.supported. A bundle naming another value is
+// refused as an unknown enum value. Absent unless `present`.
+struct DisplaySupport {
+    bool present = false;
+    uint32_t gauge_styles[MAX_SUPPORTED_GAUGE_STYLES] = {};
+    std::size_t gauge_style_count = 0;
+    uint32_t value_fonts[MAX_SUPPORTED_VALUE_FONTS] = {};
+    std::size_t value_font_count = 0;
+    uint32_t display_units[MAX_SUPPORTED_DISPLAY_UNITS] = {};
+    std::size_t display_unit_count = 0;
+};
 constexpr std::size_t MAX_BOOT_DETAIL_CHARS = 32;
 
 using ObjectId = pb::BoundedBytes<32>;
@@ -178,6 +196,7 @@ struct ObjectStatus {
     uint32_t display_profile = DISPLAY_PROFILE_UNSPECIFIED;
     bool dictionary_current = false;
     bool built_in_layout = false;
+    DisplaySupport display_support;
 };
 
 // The device's half of the object family: which types it accepts and what it holds. Read on the

@@ -756,9 +756,9 @@
     {
       "name": "get_object_status_response_fell_back",
       "message": "obduck.usb.GetObjectStatusResponse",
-      "description": "Every field set: the newest bundle was refused at boot, so the other slot is in use, and a transaction is staged. supported_formats is packed, as protoc writes it.",
-      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 1\nmax_encoded_bytes: 9414\nactive { sha256: \"\\222\\250\\321\\032\\307\\307\\300\\370\\213\\256\\347\\316\\260\\363\\221\\225\\246\\372\\311\\346\\146\\034\\352\\366\\137\\306\\070\\266\\373\\114\\100\\322\" encoded_size: 2480 format_version: 1 }\nprevious { sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\" encoded_size: 2567 format_version: 1 }\nboot_outcome: OBJECT_BOOT_OUTCOME_FELL_BACK\nboot_detail: \"DICTIONARY_MISMATCH\"\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 dictionary_current: true }\npending_transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\n",
-      "encoded_hex": "0a0010031a010120c6492a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210b013180132270a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10871418013803421344494354494f4e4152595f4d49534d415443484a04080210015210303132333435363738393a3b3c3d3e3f",
+      "description": "Every field set: the newest bundle was refused at boot, so the other slot is in use, and a transaction is staged. supported_formats and the display lists are packed, as protoc writes them. The image draws every GaugeStyle, ValueFont and DisplayUnit value display.proto lists (D-100).",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 2\nmax_encoded_bytes: 31302\nactive { sha256: \"\\222\\250\\321\\032\\307\\307\\300\\370\\213\\256\\347\\316\\260\\363\\221\\225\\246\\372\\311\\346\\146\\034\\352\\366\\137\\306\\070\\266\\373\\114\\100\\322\" encoded_size: 2480 format_version: 2 }\nprevious { sha256: \"\\005\\020\\033\\046\\061\\074\\107\\122\\135\\150\\163\\176\\211\\224\\237\\252\\265\\300\\313\\326\\341\\354\\367\\002\\015\\030\\043\\056\\071\\104\\117\\132\" encoded_size: 2567 format_version: 2 }\nboot_outcome: OBJECT_BOOT_OUTCOME_FELL_BACK\nboot_detail: \"DICTIONARY_MISMATCH\"\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 dictionary_current: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } }\npending_transaction_id: \"\\060\\061\\062\\063\\064\\065\\066\\067\\070\\071\\072\\073\\074\\075\\076\\077\"\n",
+      "encoded_hex": "0a0010031a010220c6f4012a270a2092a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d210b013180232270a2005101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a10871418023803421344494354494f4e4152595f4d49534d415443484a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210303132333435363738393a3b3c3d3e3f",
       "fields": {
         "status": {
           "status": 0,
@@ -767,25 +767,74 @@
         },
         "object_type": 3,
         "supported_formats": [
-          1
+          2
         ],
-        "max_encoded_bytes": 9414,
+        "max_encoded_bytes": 31302,
         "active": {
           "sha256_hex": "92a8d11ac7c7c0f88baee7ceb0f39195a6fac9e6661ceaf65fc638b6fb4c40d2",
           "encoded_size": 2480,
-          "format_version": 1
+          "format_version": 2
         },
         "previous": {
           "sha256_hex": "05101b26313c47525d68737e89949faab5c0cbd6e1ecf7020d18232e39444f5a",
           "encoded_size": 2567,
-          "format_version": 1
+          "format_version": 2
         },
         "boot_outcome": 3,
         "boot_detail": "DICTIONARY_MISMATCH",
         "display": {
           "display_profile": 2,
           "dictionary_current": true,
-          "built_in_layout": false
+          "built_in_layout": false,
+          "supported": {
+            "gauge_styles": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7
+            ],
+            "value_fonts": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19
+            ],
+            "display_units": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14
+            ]
+          }
         },
         "pending_transaction_id_hex": "303132333435363738393a3b3c3d3e3f"
       }
@@ -794,8 +843,8 @@
       "name": "get_object_status_response_none",
       "message": "obduck.usb.GetObjectStatusResponse",
       "description": "Nothing stored: no active or previous object, so both submessages are absent, and the built-in layout is on screen.",
-      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 1\nmax_encoded_bytes: 9414\nboot_outcome: OBJECT_BOOT_OUTCOME_NONE\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 built_in_layout: true }\n",
-      "encoded_hex": "0a0010031a010120c64938014a0408021801",
+      "protoc_text": "status { }\nobject_type: OBJECT_TYPE_DISPLAY_BUNDLE\nsupported_formats: 2\nmax_encoded_bytes: 31302\nboot_outcome: OBJECT_BOOT_OUTCOME_NONE\ndisplay { display_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300 built_in_layout: true }\n",
+      "encoded_hex": "0a0010031a010220c6f40138014a0408021801",
       "fields": {
         "status": {
           "status": 0,
@@ -804,9 +853,9 @@
         },
         "object_type": 3,
         "supported_formats": [
-          1
+          2
         ],
-        "max_encoded_bytes": 9414,
+        "max_encoded_bytes": 31302,
         "active": null,
         "previous": null,
         "boot_outcome": 1,

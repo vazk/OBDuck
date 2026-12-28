@@ -474,10 +474,19 @@ message StoredObject {
     uint32 format_version = 3;
 }
 
+// What a Gauge's image can draw (D-100), each list in display.proto's order. A bundle naming a
+// value missing here is refused as an unknown enum value, so the Console checks first.
+message DisplaySupport {
+    repeated obduck.display.GaugeStyle gauge_styles = 1;
+    repeated obduck.display.ValueFont value_fonts = 2;
+    repeated obduck.display.DisplayUnit display_units = 3;  // UNSPECIFIED included: a lamp's
+}
+
 message DisplayObjectStatus {
     obduck.display.DisplayProfile display_profile = 1;  // UNSPECIFIED: the panel is not running
     bool dictionary_current = 2;    // the active bundle was compiled against this Gauge's dictionary
     bool built_in_layout = 3;       // no installed bundle is in use
+    DisplaySupport supported = 4;   // absent from an image that predates format 2
 }
 
 message GetObjectStatusRequest {

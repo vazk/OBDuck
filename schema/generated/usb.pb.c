@@ -126,7 +126,10 @@ PB_BIND(obduck_usb_AbortObjectTransferResponse, obduck_usb_AbortObjectTransferRe
 PB_BIND(obduck_usb_StoredObject, obduck_usb_StoredObject, AUTO)
 
 
-PB_BIND(obduck_usb_DisplayObjectStatus, obduck_usb_DisplayObjectStatus, AUTO)
+PB_BIND(obduck_usb_DisplaySupport, obduck_usb_DisplaySupport, 2)
+
+
+PB_BIND(obduck_usb_DisplayObjectStatus, obduck_usb_DisplayObjectStatus, 2)
 
 
 PB_BIND(obduck_usb_GetObjectStatusRequest, obduck_usb_GetObjectStatusRequest, AUTO)

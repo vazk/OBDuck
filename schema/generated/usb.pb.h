@@ -461,10 +461,23 @@ typedef struct _obduck_usb_StoredObject {
     uint32_t format_version;
 } obduck_usb_StoredObject;
 
+/* What a Gauge's image can draw (D-100), each list in display.proto's order. A bundle naming a
+ value missing here is refused as an unknown enum value, so the Console checks first. */
+typedef struct _obduck_usb_DisplaySupport {
+    pb_size_t gauge_styles_count;
+    obduck_display_GaugeStyle gauge_styles[16];
+    pb_size_t value_fonts_count;
+    obduck_display_ValueFont value_fonts[32];
+    pb_size_t display_units_count;
+    obduck_display_DisplayUnit display_units[32]; /* UNSPECIFIED included: a lamp's */
+} obduck_usb_DisplaySupport;
+
 typedef struct _obduck_usb_DisplayObjectStatus {
     obduck_display_DisplayProfile display_profile; /* UNSPECIFIED: the panel is not running */
     bool dictionary_current; /* the active bundle was compiled against this Gauge's dictionary */
     bool built_in_layout; /* no installed bundle is in use */
+    bool has_supported;
+    obduck_usb_DisplaySupport supported; /* absent from an image that predates format 2 */
 } obduck_usb_DisplayObjectStatus;
 
 typedef struct _obduck_usb_GetObjectStatusRequest {
@@ -554,6 +567,10 @@ extern "C" {
 
 
 
+#define obduck_usb_DisplaySupport_gauge_styles_ENUMTYPE obduck_display_GaugeStyle
+#define obduck_usb_DisplaySupport_value_fonts_ENUMTYPE obduck_display_ValueFont
+#define obduck_usb_DisplaySupport_display_units_ENUMTYPE obduck_display_DisplayUnit
+
 #define obduck_usb_DisplayObjectStatus_display_profile_ENUMTYPE obduck_display_DisplayProfile
 
 #define obduck_usb_GetObjectStatusRequest_object_type_ENUMTYPE obduck_ctl_ObjectType
@@ -603,7 +620,8 @@ extern "C" {
 #define obduck_usb_AbortObjectTransferRequest_init_default {{0, {0}}}
 #define obduck_usb_AbortObjectTransferResponse_init_default {false, obduck_usb_ResponseStatus_init_default, 0}
 #define obduck_usb_StoredObject_init_default     {{0, {0}}, 0, 0}
-#define obduck_usb_DisplayObjectStatus_init_default {_obduck_display_DisplayProfile_MIN, 0, 0}
+#define obduck_usb_DisplaySupport_init_default   {0, {_obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN}, 0, {_obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN}, 0, {_obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN}}
+#define obduck_usb_DisplayObjectStatus_init_default {_obduck_display_DisplayProfile_MIN, 0, 0, false, obduck_usb_DisplaySupport_init_default}
 #define obduck_usb_GetObjectStatusRequest_init_default {_obduck_ctl_ObjectType_MIN}
 #define obduck_usb_GetObjectStatusResponse_init_default {false, obduck_usb_ResponseStatus_init_default, _obduck_ctl_ObjectType_MIN, 0, {0, 0, 0, 0}, 0, false, obduck_usb_StoredObject_init_default, false, obduck_usb_StoredObject_init_default, _obduck_usb_ObjectBootOutcome_MIN, "", false, obduck_usb_DisplayObjectStatus_init_default, {0, {0}}}
 #define obduck_usb_ResponseStatus_init_zero      {_obduck_ctl_StatusCode_MIN, 0, ""}
@@ -646,7 +664,8 @@ extern "C" {
 #define obduck_usb_AbortObjectTransferRequest_init_zero {{0, {0}}}
 #define obduck_usb_AbortObjectTransferResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, 0}
 #define obduck_usb_StoredObject_init_zero        {{0, {0}}, 0, 0}
-#define obduck_usb_DisplayObjectStatus_init_zero {_obduck_display_DisplayProfile_MIN, 0, 0}
+#define obduck_usb_DisplaySupport_init_zero      {0, {_obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN, _obduck_display_GaugeStyle_MIN}, 0, {_obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN, _obduck_display_ValueFont_MIN}, 0, {_obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN, _obduck_display_DisplayUnit_MIN}}
+#define obduck_usb_DisplayObjectStatus_init_zero {_obduck_display_DisplayProfile_MIN, 0, 0, false, obduck_usb_DisplaySupport_init_zero}
 #define obduck_usb_GetObjectStatusRequest_init_zero {_obduck_ctl_ObjectType_MIN}
 #define obduck_usb_GetObjectStatusResponse_init_zero {false, obduck_usb_ResponseStatus_init_zero, _obduck_ctl_ObjectType_MIN, 0, {0, 0, 0, 0}, 0, false, obduck_usb_StoredObject_init_zero, false, obduck_usb_StoredObject_init_zero, _obduck_usb_ObjectBootOutcome_MIN, "", false, obduck_usb_DisplayObjectStatus_init_zero, {0, {0}}}
 
@@ -784,9 +803,13 @@ extern "C" {
 #define obduck_usb_StoredObject_sha256_tag       1
 #define obduck_usb_StoredObject_encoded_size_tag 2
 #define obduck_usb_StoredObject_format_version_tag 3
+#define obduck_usb_DisplaySupport_gauge_styles_tag 1
+#define obduck_usb_DisplaySupport_value_fonts_tag 2
+#define obduck_usb_DisplaySupport_display_units_tag 3
 #define obduck_usb_DisplayObjectStatus_display_profile_tag 1
 #define obduck_usb_DisplayObjectStatus_dictionary_current_tag 2
 #define obduck_usb_DisplayObjectStatus_built_in_layout_tag 3
+#define obduck_usb_DisplayObjectStatus_supported_tag 4
 #define obduck_usb_GetObjectStatusRequest_object_type_tag 1
 #define obduck_usb_GetObjectStatusResponse_status_tag 1
 #define obduck_usb_GetObjectStatusResponse_object_type_tag 2
@@ -1122,12 +1145,21 @@ X(a, STATIC,   SINGULAR, UINT32,   format_version,    3)
 #define obduck_usb_StoredObject_CALLBACK NULL
 #define obduck_usb_StoredObject_DEFAULT NULL
 
+#define obduck_usb_DisplaySupport_FIELDLIST(X, a) \
+X(a, STATIC,   REPEATED, UENUM,    gauge_styles,      1) \
+X(a, STATIC,   REPEATED, UENUM,    value_fonts,       2) \
+X(a, STATIC,   REPEATED, UENUM,    display_units,     3)
+#define obduck_usb_DisplaySupport_CALLBACK NULL
+#define obduck_usb_DisplaySupport_DEFAULT NULL
+
 #define obduck_usb_DisplayObjectStatus_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    display_profile,   1) \
 X(a, STATIC,   SINGULAR, BOOL,     dictionary_current,   2) \
-X(a, STATIC,   SINGULAR, BOOL,     built_in_layout,   3)
+X(a, STATIC,   SINGULAR, BOOL,     built_in_layout,   3) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  supported,         4)
 #define obduck_usb_DisplayObjectStatus_CALLBACK NULL
 #define obduck_usb_DisplayObjectStatus_DEFAULT NULL
+#define obduck_usb_DisplayObjectStatus_supported_MSGTYPE obduck_usb_DisplaySupport
 
 #define obduck_usb_GetObjectStatusRequest_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UENUM,    object_type,       1)
@@ -1192,6 +1224,7 @@ extern const pb_msgdesc_t obduck_usb_CommitObjectTransferResponse_msg;
 extern const pb_msgdesc_t obduck_usb_AbortObjectTransferRequest_msg;
 extern const pb_msgdesc_t obduck_usb_AbortObjectTransferResponse_msg;
 extern const pb_msgdesc_t obduck_usb_StoredObject_msg;
+extern const pb_msgdesc_t obduck_usb_DisplaySupport_msg;
 extern const pb_msgdesc_t obduck_usb_DisplayObjectStatus_msg;
 extern const pb_msgdesc_t obduck_usb_GetObjectStatusRequest_msg;
 extern const pb_msgdesc_t obduck_usb_GetObjectStatusResponse_msg;
@@ -1237,6 +1270,7 @@ extern const pb_msgdesc_t obduck_usb_GetObjectStatusResponse_msg;
 #define obduck_usb_AbortObjectTransferRequest_fields &obduck_usb_AbortObjectTransferRequest_msg
 #define obduck_usb_AbortObjectTransferResponse_fields &obduck_usb_AbortObjectTransferResponse_msg
 #define obduck_usb_StoredObject_fields &obduck_usb_StoredObject_msg
+#define obduck_usb_DisplaySupport_fields &obduck_usb_DisplaySupport_msg
 #define obduck_usb_DisplayObjectStatus_fields &obduck_usb_DisplayObjectStatus_msg
 #define obduck_usb_GetObjectStatusRequest_fields &obduck_usb_GetObjectStatusRequest_msg
 #define obduck_usb_GetObjectStatusResponse_fields &obduck_usb_GetObjectStatusResponse_msg
@@ -1257,10 +1291,11 @@ extern const pb_msgdesc_t obduck_usb_GetObjectStatusResponse_msg;
 #define obduck_usb_CommitObjectTransferResponse_size 148
 #define obduck_usb_CommitProvisionRequest_size   63
 #define obduck_usb_CommitProvisionResponse_size  118
-#define obduck_usb_DisplayObjectStatus_size      6
+#define obduck_usb_DisplayObjectStatus_size      169
+#define obduck_usb_DisplaySupport_size           160
 #define obduck_usb_ExecuteCommandResponse_size   392
 #define obduck_usb_GetObjectStatusRequest_size   2
-#define obduck_usb_GetObjectStatusResponse_size  308
+#define obduck_usb_GetObjectStatusResponse_size  472
 #define obduck_usb_GetObjectTransferStatusRequest_size 0
 #define obduck_usb_GetObjectTransferStatusResponse_size 181
 #define obduck_usb_GetProvisionStatusRequest_size 18

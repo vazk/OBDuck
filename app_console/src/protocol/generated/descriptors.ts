@@ -402,6 +402,13 @@ const OBDUCK_USB_DISPLAY_OBJECT_STATUS: MessageSpec = {
     1: { name: "display_profile", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "dictionary_current", wire_types: [0], shape: "scalar", bits: 32 },
     3: { name: "built_in_layout", wire_types: [0], shape: "scalar", bits: 32 },
+    4: { name: "supported", wire_types: [2], shape: "message", message: "obduck.usb.DisplaySupport" },
+};
+
+const OBDUCK_USB_DISPLAY_SUPPORT: MessageSpec = {
+    1: { name: "gauge_styles", wire_types: [0, 2], shape: "repeated", bits: 32, bound: 16 },
+    2: { name: "value_fonts", wire_types: [0, 2], shape: "repeated", bits: 32, bound: 32 },
+    3: { name: "display_units", wire_types: [0, 2], shape: "repeated", bits: 32, bound: 32 },
 };
 
 const OBDUCK_USB_EXECUTE_COMMAND_RESPONSE: MessageSpec = {
@@ -635,6 +642,7 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.usb.CommitProvisionRequest": OBDUCK_USB_COMMIT_PROVISION_REQUEST,
     "obduck.usb.CommitProvisionResponse": OBDUCK_USB_COMMIT_PROVISION_RESPONSE,
     "obduck.usb.DisplayObjectStatus": OBDUCK_USB_DISPLAY_OBJECT_STATUS,
+    "obduck.usb.DisplaySupport": OBDUCK_USB_DISPLAY_SUPPORT,
     "obduck.usb.ExecuteCommandResponse": OBDUCK_USB_EXECUTE_COMMAND_RESPONSE,
     "obduck.usb.GetObjectStatusRequest": OBDUCK_USB_GET_OBJECT_STATUS_REQUEST,
     "obduck.usb.GetObjectStatusResponse": OBDUCK_USB_GET_OBJECT_STATUS_RESPONSE,
