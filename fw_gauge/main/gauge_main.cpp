@@ -276,6 +276,15 @@ void update_identify() {
     }
 }
 
+// The current view's object tree, each widget in its own style record.
+esp_err_t build_current_view() {
+    const obduck::gauge_ui::GaugeStyle* styles[obduck::gauge_ui::MAX_WIDGETS_PER_VIEW] = {};
+    for (uint8_t index = 0; index < obduck::gauge_ui::MAX_WIDGETS_PER_VIEW; index++) {
+        styles[index] = g_interpreter->style_for_widget(index);
+    }
+    return obduck_gauge::display::lvgl_build_view(g_interpreter->current_view(), styles);
+}
+
 void handle_display_action() {
     obduck_gauge::display::DisplayAction action;
     if (!obduck_gauge::display::lvgl_take_action(action)) {
@@ -302,8 +311,7 @@ void handle_display_action() {
     if (!view_changed) {
         return;
     }
-    ESP_ERROR_CHECK_WITHOUT_ABORT(
-        obduck_gauge::display::lvgl_build_view(g_interpreter->current_view()));
+    ESP_ERROR_CHECK_WITHOUT_ABORT(build_current_view());
     ESP_LOGI(TAG, "local view %u/%u: %s", static_cast<unsigned>(g_interpreter->current_view_index() + 1),
              static_cast<unsigned>(g_interpreter->view_count()), g_interpreter->current_view().name);
     if (g_interpreter->follows_group()) {
@@ -408,17 +416,13 @@ void tick(uint32_t now) {
     RenderPlan plan;
     obduck_gauge::radio::evaluate(*g_interpreter, plan);
 
-    // The radio's line, then Q8's notice when the built-in layout stands in for an installed one.
+    // The radio's line, shown under a system screen; and Q8's notice, drawn as the style's
+    // BUILT-IN overlay when the built-in layout stands in for an installed one.
     char notice[64];
     obduck_gauge::radio::notice(notice, sizeof(notice));
-    if (g_built_in_notice) {
-        const std::size_t used = std::strlen(notice);
-        // Its own line: wrapped at the label's width it would break at the hyphen, and the
-        // round panel's edge hides the end of the first line.
-        std::snprintf(notice + used, sizeof(notice) - used, "\nBUILT-IN LAYOUT");
-    }
     if (g_display_ready) {
         obduck_gauge::display::lvgl_set_notice(notice);
+        obduck_gauge::display::lvgl_set_built_in(g_built_in_notice);
         obduck_gauge::display::lvgl_apply(plan, obduck_gauge::radio::screen_reason());
         update_identify();
         obduck_gauge::display::lvgl_tick();
@@ -584,8 +588,7 @@ extern "C" void app_main(void) {
              static_cast<unsigned>(g_interpreter->current_view().widget_count));
 
     if (g_display_ready) {
-        const esp_err_t view_status =
-            obduck_gauge::display::lvgl_build_view(g_interpreter->current_view());
+        const esp_err_t view_status = build_current_view();
         if (view_status != ESP_OK) {
             ESP_LOGE(TAG, "building the view failed: %s", esp_err_to_name(view_status));
             g_display_ready = false;

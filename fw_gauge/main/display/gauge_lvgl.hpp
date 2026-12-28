@@ -1,14 +1,15 @@
 #pragma once
 
-// LVGL 9 rendering of a RenderPlan.
+// LVGL 9 on the Gauge's panel, and the RenderPlan drawn by gauge_render (D-100, GV7).
 //
 // DEVICE ONLY, UNVERIFIED ON HARDWARE. Compiled by every build, but nothing here runs until
 // board_pins.hpp has been signed off (see gauge_main.cpp).
 //
 // This layer makes NO decisions. It receives an obduck::gauge_ui::RenderPlan - already
 // resolved, already checked for freshness, already blanked where invariants 1 and 2 say it
-// must be - and turns it into LVGL objects. If you find yourself wanting to ask "is this
-// value stale?" here, the answer belongs in the interpreter, where a host test can see it.
+// must be - and hands it to obduck::gauge_render::GaugeRenderer, which draws it in the compiled
+// styles and is the part the host harness tests. What stays here is the board: the panel, the
+// flush, touch, IdentifyGauge's pattern and the frame statistics.
 //
 // TWO THINGS FROM docs/03-hardware.md THAT ARE CHEAP NOW AND EXPENSIVE LATER:
 //
@@ -17,11 +18,10 @@
 //   LV_DISPLAY_RENDER_MODE_PARTIAL, not one full framebuffer in PSRAM - PSRAM bandwidth is
 //   the constraint, not memory size.
 //
-//   Dirty regions. Every widget is its own LVGL object and only the ones the RenderPlan
-//   marks dirty are touched, so a needle sweep invalidates a few thousand pixels instead of
-//   217,000. This is the part docs/10-display-ui.md says is "very hard to retrofit".
+//   Dirty regions. The renderer invalidates only what a plan changed: an arc's travelled span,
+//   a bar's stretch, a text, a trace segment. See gauge_render/renderer.hpp.
 //
-// The burn-in shift moves ONE root container rather than every widget, which is why a shift
+// The renderer owns the root object and the burn-in shift, which moves that one root, so a shift
 // costs one full repaint every few minutes and nothing in between.
 
 #include "obduck/gauge_ui/interpreter.hpp"
@@ -53,17 +53,23 @@ struct DisplayStats {
 };
 
 // Identifies the panel, brings it up, and brings up LVGL and touch, in the one order that
-// works. Returns an error, having sent nothing to the panel, for a controller it will not
-// drive. A touch failure is logged and is not an error: a Gauge with no touch still shows data.
+// works, then the renderer, in PSRAM. Returns an error, having sent nothing to the panel, for a
+// controller it will not drive. A touch failure is logged and is not an error: a Gauge with no
+// touch still shows data.
 esp_err_t lvgl_init();
 
-// Builds the LVGL object tree for one view. Called again when a new display bundle
-// activates; the previous tree is deleted whole, never patched.
-esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view);
+// Builds the object tree for one view, each widget in its style record (LayoutInterpreter's
+// style_for_widget()). Called again on a swipe and when a new display bundle activates; the
+// previous tree is deleted whole, never patched.
+esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view,
+                          const obduck::gauge_ui::GaugeStyle* const (&widget_styles)[obduck::gauge_ui::MAX_WIDGETS_PER_VIEW]);
 
-// One line of text at the foot of the screen: the provisioned dictionary's hash, or that the
-// Gauge waits for provisioning. Repainted only when the text changes. Decides nothing.
+// The bring-up line: the provisioned dictionary's hash, or that the Gauge waits for provisioning.
+// Shown under a system screen's text, never over a layout. Decides nothing.
 void lvgl_set_notice(const char* text);
+
+// The built-in layout's notice (D-094 Q8), drawn above the degraded badge.
+void lvgl_set_built_in(bool built_in);
 
 // IdentifyGauge's pattern (D-094, docs/17 § IdentifyGauge): a ring, the word IDENTIFY and
 // `code` over the whole screen, opaque, so no signal value shows while it is up. It lives on
@@ -72,11 +78,13 @@ void lvgl_set_notice(const char* text);
 void lvgl_show_identify(const char* code);
 void lvgl_hide_identify();
 
-// Applies a plan. Only widgets whose `dirty` flag is set are touched. While the whole screen has
-// one status (nothing renderable, waiting for the vehicle, no data), the widgets are hidden and
-// that status is the one large label in the centre. `reason`, when not null, replaces the
-// generic word for a screen with nothing renderable: why it is not (RADIO OFF, OUT OF SYNC).
+// Applies a plan. `reason`, when not null, replaces the generic words of the dictionary-updating
+// screen: why nothing is renderable (RADIO OFF, OUT OF SYNC).
 void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = nullptr);
+
+// The brightness the panel may use, in percent: capped while the view has a light-face palette
+// (docs/18 "Panel rules"). The panel code calls this; nothing applies it yet.
+uint8_t lvgl_brightness_cap_percent();
 
 // Touch callbacks only queue an action. The application consumes it after lv_timer_handler()
 // returns, so rebuilding a view can never delete the object currently dispatching its event.

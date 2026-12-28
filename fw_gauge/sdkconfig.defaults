@@ -44,10 +44,13 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_DEF_REFR_PERIOD=20
 
-# The demo's value labels. See display/gauge_lvgl.cpp for why the default size is not enough.
-CONFIG_LV_FONT_MONTSERRAT_24=y
-# The one screen-wide status label (display/gauge_lvgl.cpp).
-CONFIG_LV_FONT_MONTSERRAT_40=y
+# gauge_render (GV7). Sub-pixel coordinates for arcs, lines and triangles, so the compiled styles'
+# ratios are drawn where the golden images put them; and the compressed (RLE) bitmap fonts GV6
+# recommends, generated into lib_firmware/components/gauge_render/fonts/. Every text the Gauge
+# draws is in those fonts, so LVGL's own Montserrat sizes beyond the default 14 px are not built.
+# The host build's lv_conf.h (gauge_render/host) sets the same two options.
+CONFIG_LV_USE_FLOAT=y
+CONFIG_LV_USE_FONT_COMPRESSED=y
 
 # LVGL's own pool, in internal RAM. Measured on the board (2026-12-26): a 15.6 KB peak with the
 # built-in four-widget layout and 17.0 KB with an installed six-widget one, so about 1 KB per

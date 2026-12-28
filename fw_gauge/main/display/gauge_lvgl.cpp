@@ -1,10 +1,13 @@
-// LVGL 9 rendering. DEVICE ONLY, UNVERIFIED ON HARDWARE - see the header.
+// LVGL 9 on the Gauge's panel. DEVICE ONLY, UNVERIFIED ON HARDWARE - see the header.
 
 #include "display/gauge_lvgl.hpp"
 
 #include "display/board_pins.hpp"
 #include "display/panel.hpp"
 #include "display/touch_ft3168.hpp"
+
+#include "obduck/gauge_render/fonts.hpp"
+#include "obduck/gauge_render/renderer.hpp"
 
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -18,6 +21,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace obduck_gauge {
 namespace display {
@@ -25,14 +29,8 @@ namespace {
 
 const char* TAG = "gauge.lvgl";
 
-using obduck::gauge_ui::Channel;
-using obduck::gauge_ui::MAX_WIDGETS_PER_VIEW;
-using obduck::gauge_ui::GaugeColors;
 using obduck::gauge_ui::RenderPlan;
-using obduck::gauge_ui::ScreenState;
 using obduck::gauge_ui::View;
-using obduck::gauge_ui::WidgetKind;
-using obduck::gauge_ui::WidgetState;
 
 // docs/03-hardware.md, in preference order: "two partial buffers of ~1/10 screen in
 // INTERNAL SRAM, double-buffered, DMA to the panel. Beats a full framebuffer in PSRAM for a
@@ -46,8 +44,8 @@ static_assert(board::PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + board
 // lines is about 2 ms; this only exists so a lost completion cannot hang the application.
 constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 
-// What a widget of a kind this drawing does not have shows, beside its label. GV7 draws them.
-const char* const NOT_YET_TEXT = "NOT YET";
+// IdentifyGauge's text, in the compiled label face.
+constexpr uint16_t IDENTIFY_FONT_PX = 24;
 
 lv_display_t* g_display = nullptr;
 lv_indev_t* g_indev = nullptr;
@@ -55,22 +53,11 @@ uint8_t* g_buffer_a = nullptr;
 uint8_t* g_buffer_b = nullptr;
 SemaphoreHandle_t g_flush_done = nullptr;
 
-// One container per view. The burn-in shift moves this, not the widgets.
-lv_obj_t* g_root = nullptr;
-lv_obj_t* g_status_label = nullptr;
-const char* g_shown_status = nullptr;
-// Whether the widgets are hidden behind a screen-wide status.
-bool g_widgets_hidden = false;
-// The 466 px round panel: a label this wide fits its centre band, and the notice's width fits
-// the chord NOTICE_LABEL_INSET above the bottom edge.
-constexpr int32_t STATUS_LABEL_WIDTH = 360;
-constexpr int32_t NOTICE_LABEL_WIDTH = 240;
-constexpr int32_t NOTICE_LABEL_INSET = 36;
-// One line at the foot of the screen: the provisioned dictionary's hash, or why there is none.
-lv_obj_t* g_notice_label = nullptr;
+// The renderer: about 75 KB of scenes and primitive lists, placed in PSRAM once at boot. Nothing
+// in it is DMA'd; LVGL reads it from the draw callbacks.
+obduck::gauge_render::GaugeRenderer* g_renderer = nullptr;
 char g_notice_text[64] = {};
-int8_t g_shown_shift_x = 0;
-int8_t g_shown_shift_y = 0;
+bool g_built_in = false;
 // IdentifyGauge's pattern, made the first time it is shown and then only hidden and shown.
 lv_obj_t* g_identify = nullptr;
 lv_obj_t* g_identify_code = nullptr;
@@ -83,28 +70,6 @@ uint32_t g_window_worst_us = 0;
 uint32_t g_window_flush_timeouts = 0;
 uint64_t g_window_pixels = 0;
 
-struct WidgetObjects {
-    lv_obj_t* container = nullptr;
-    // DIAL, BAR and LAMP draw through this; NUMBER and the placeholders leave it null.
-    lv_obj_t* indicator = nullptr;
-    lv_obj_t* value_label = nullptr;
-    lv_obj_t* unit_label = nullptr;
-    lv_obj_t* name_label = nullptr;
-    WidgetKind kind = WidgetKind::NUMBER;
-    float range_min = 0.0f;
-    float range_max = 1.0f;
-    uint8_t decimals = 0;
-    // dual, columns, gforce, strip and xy: their label and NOT_YET_TEXT until GV7 draws them.
-    bool placeholder = false;
-    bool palette_applied = false;
-    // The indicator opacity last set, or -1 before the first. See set_indicator_opa().
-    int16_t indicator_opa = -1;
-    WidgetState palette_state = WidgetState::BLOCKED;
-    GaugeColors palette_colors;
-};
-
-WidgetObjects g_widgets[MAX_WIDGETS_PER_VIEW];
-uint8_t g_widget_count = 0;
 DisplayAction g_pending_action = DisplayAction::NONE;
 
 // Runs in the SPI ISR. It touches nothing but a semaphore, deliberately: LVGL's own code is in
@@ -225,113 +190,10 @@ void on_long_press(lv_event_t* event) {
     (void)event;
 }
 
-void set_widget_text(lv_obj_t* label, const char* text) {
-    // Setting a label invalidates it even when the text is the same, which would repaint every
-    // label of a dirty widget on every tick.
+void set_text(lv_obj_t* label, const char* text) {
+    // Setting a label invalidates it even when the text is the same.
     if (label != nullptr && std::strcmp(lv_label_get_text(label), text) != 0) {
         lv_label_set_text(label, text);
-    }
-}
-
-// Setting a style invalidates the whole object, so the indicator's opacity is set only when
-// it changes. Setting it on every value repainted a dial's entire square each frame, about
-// half the screen, where the needle's few degrees were all that had moved.
-void set_indicator_opa(WidgetObjects& objects, lv_opa_t opa) {
-    if (objects.indicator == nullptr || objects.indicator_opa == static_cast<int16_t>(opa)) {
-        return;
-    }
-    objects.indicator_opa = static_cast<int16_t>(opa);
-    lv_obj_set_style_opa(objects.indicator, opa, LV_PART_INDICATOR);
-}
-
-void render_no_value(WidgetObjects& objects, const char* text) {
-    // Never a frozen last reading. The indicator is driven to its floor and the number is
-    // replaced outright, so nothing on screen can be mistaken for a live value.
-    if (objects.indicator != nullptr) {
-        if (objects.kind == WidgetKind::DIAL) {
-            lv_arc_set_value(objects.indicator, 0);
-        } else {
-            lv_bar_set_value(objects.indicator, 0, LV_ANIM_OFF);
-        }
-    }
-    set_indicator_opa(objects, LV_OPA_30);
-    set_widget_text(objects.value_label, text);
-}
-
-int32_t scale_to_indicator(const WidgetObjects& objects, float value) {
-    const float span = objects.range_max - objects.range_min;
-    if (span <= 0.0f) {
-        return 0;
-    }
-    float fraction = (value - objects.range_min) / span;
-    fraction = fraction < 0.0f ? 0.0f : (fraction > 1.0f ? 1.0f : fraction);
-    return static_cast<int32_t>(fraction * 1000.0f);
-}
-
-lv_color_t rgb_color(uint32_t rgb) {
-    return lv_color_hex(rgb & 0xFFFFFFu);
-}
-
-lv_color_t widget_state_color(const GaugeColors& colors, WidgetState state) {
-    switch (state) {
-        case WidgetState::VALUE:
-            return rgb_color(colors.accent_rgb);
-        case WidgetState::NO_DATA:
-            return rgb_color(colors.warning_rgb);
-        case WidgetState::UNAVAILABLE:
-        case WidgetState::BLOCKED:
-            return rgb_color(colors.muted_rgb);
-    }
-    return rgb_color(colors.muted_rgb);
-}
-
-bool same_colors(const GaugeColors& a, const GaugeColors& b) {
-    return a.background_rgb == b.background_rgb && a.foreground_rgb == b.foreground_rgb &&
-           a.accent_rgb == b.accent_rgb && a.warning_rgb == b.warning_rgb &&
-           a.muted_rgb == b.muted_rgb && a.track_rgb == b.track_rgb &&
-           a.accent2_rgb == b.accent2_rgb;
-}
-
-// The kinds this simple drawing has. The other five are GV7's, from the plan's channels.
-bool drawn_kind(WidgetKind kind) {
-    return kind == WidgetKind::DIAL || kind == WidgetKind::NUMBER || kind == WidgetKind::BAR ||
-           kind == WidgetKind::LAMP;
-}
-
-void apply_palette(WidgetObjects& objects, const obduck::gauge_ui::WidgetRender& render) {
-    // Setting a style invalidates the whole object. A dial marked dirty by its needle must
-    // repaint the needle, not the 350 px square around it, so this runs only when the colours
-    // or the state actually changed.
-    if (objects.palette_applied && objects.palette_state == render.state &&
-        same_colors(objects.palette_colors, render.colors)) {
-        return;
-    }
-    objects.palette_applied = true;
-    objects.palette_state = render.state;
-    objects.palette_colors = render.colors;
-
-    // Format 2's seven colour roles onto this simple drawing, until the compiled styles draw
-    // them (GV7): background behind the widget, foreground for the value, muted for the label
-    // and unit, accent for a live indicator and warning for NO DATA, track behind the
-    // indicator. accent2 has nothing to colour here yet.
-    const GaugeColors& colors = render.colors;
-    lv_obj_set_style_bg_color(objects.container, rgb_color(colors.background_rgb), LV_PART_MAIN);
-    lv_obj_set_style_bg_opa(objects.container, LV_OPA_COVER, LV_PART_MAIN);
-    lv_obj_set_style_text_color(objects.value_label, rgb_color(colors.foreground_rgb), LV_PART_MAIN);
-    lv_obj_set_style_text_color(objects.unit_label, rgb_color(colors.muted_rgb), LV_PART_MAIN);
-    lv_obj_set_style_text_color(objects.name_label, rgb_color(colors.muted_rgb), LV_PART_MAIN);
-
-    if (objects.indicator == nullptr) {
-        return;
-    }
-    const lv_color_t state_color = widget_state_color(colors, render.state);
-    // The track is the style's own opaque colour, so repainting it needs no alpha blending.
-    if (objects.kind == WidgetKind::DIAL) {
-        lv_obj_set_style_arc_color(objects.indicator, rgb_color(colors.track_rgb), LV_PART_MAIN);
-        lv_obj_set_style_arc_color(objects.indicator, state_color, LV_PART_INDICATOR);
-    } else {
-        lv_obj_set_style_bg_color(objects.indicator, rgb_color(colors.track_rgb), LV_PART_MAIN);
-        lv_obj_set_style_bg_color(objects.indicator, state_color, LV_PART_INDICATOR);
     }
 }
 
@@ -375,6 +237,16 @@ esp_err_t lvgl_init() {
         return ESP_ERR_NO_MEM;
     }
 
+    // The renderer's scenes and lists, once, in PSRAM: internal RAM is the Gauge's scarcest
+    // resource, and the draw callbacks read them at a few KB a frame.
+    void* memory = heap_caps_malloc(sizeof(obduck::gauge_render::GaugeRenderer), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (memory == nullptr) {
+        ESP_LOGE(TAG, "no PSRAM for the renderer (%u B)",
+                 static_cast<unsigned>(sizeof(obduck::gauge_render::GaugeRenderer)));
+        return ESP_ERR_NO_MEM;
+    }
+    g_renderer = new (memory) obduck::gauge_render::GaugeRenderer();
+
     g_display = lv_display_create(board::PANEL_WIDTH_PX, board::PANEL_HEIGHT_PX);
     if (g_display == nullptr) {
         return ESP_ERR_NO_MEM;
@@ -400,181 +272,47 @@ esp_err_t lvgl_init() {
     lv_indev_set_display(g_indev, g_display);
 
     ESP_LOGI(TAG, "LVGL up: 2 x %u B partial buffers in internal SRAM (a full frame would be "
-                  "%u B)",
+                  "%u B), renderer %u B in PSRAM",
              static_cast<unsigned>(PARTIAL_BUFFER_BYTES),
-             static_cast<unsigned>(board::PANEL_WIDTH_PX) * board::PANEL_HEIGHT_PX * 2u);
+             static_cast<unsigned>(board::PANEL_WIDTH_PX) * board::PANEL_HEIGHT_PX * 2u,
+             static_cast<unsigned>(sizeof(obduck::gauge_render::GaugeRenderer)));
     return ESP_OK;
 }
 
-esp_err_t lvgl_build_view(const View& view) {
-    if (g_display == nullptr) {
+esp_err_t lvgl_build_view(const View& view,
+                          const obduck::gauge_ui::GaugeStyle* const (&widget_styles)[obduck::gauge_ui::MAX_WIDGETS_PER_VIEW]) {
+    if (g_display == nullptr || g_renderer == nullptr) {
         return ESP_ERR_INVALID_STATE;
     }
-
     lv_obj_t* screen = lv_display_get_screen_active(g_display);
-    if (g_root != nullptr) {
-        // Deleted whole, never patched: a half-replaced view is the staged-object failure
-        // invariant 14 forbids, on screen instead of in flash.
-        lv_obj_delete(g_root);
-        g_root = nullptr;
-    }
-    for (std::size_t index = 0; index < MAX_WIDGETS_PER_VIEW; index++) {
-        g_widgets[index] = WidgetObjects();
-    }
-    g_widget_count = 0;
-    g_status_label = nullptr;
-    g_shown_status = nullptr;
-    g_widgets_hidden = false;
-    g_notice_label = nullptr;
-
-    // True black background. Free on OLED, and it costs no power (docs/10-display-ui.md's
-    // burn-in list).
+    // True black behind the round panel's corners. Free on OLED, and it costs no power
+    // (docs/10-display-ui.md's burn-in list).
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_scrollable(screen, false);
 
-    g_root = lv_obj_create(screen);
-    lv_obj_remove_style_all(g_root);
-    lv_obj_set_size(g_root, board::PANEL_WIDTH_PX, board::PANEL_HEIGHT_PX);
-    lv_obj_set_pos(g_root, g_shown_shift_x, g_shown_shift_y);
+    if (!g_renderer->build_view(screen, view, widget_styles)) {
+        return ESP_FAIL;
+    }
+    lv_obj_t* root = g_renderer->root();
     // A root that could scroll would consume the drag before it became a gesture, and one
     // that bubbled gestures would hand them to the screen, where nothing is listening.
-    lv_obj_set_scrollable(g_root, false);
-    lv_obj_set_gesture_bubble(g_root, false);
-    lv_obj_add_event_cb(g_root, on_gesture, LV_EVENT_GESTURE, nullptr);
-    lv_obj_add_event_cb(g_root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
+    lv_obj_set_scrollable(root, false);
+    lv_obj_set_gesture_bubble(root, false);
+    lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, nullptr);
+    lv_obj_add_event_cb(root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
 
-    for (uint8_t index = 0; index < view.widget_count; index++) {
-        const obduck::gauge_ui::Widget& widget = view.widgets[index];
-        // This simple drawing reads each widget's channel 0. A validated view gives every widget
-        // one.
-        static const Channel NO_CHANNEL;
-        const Channel* found = view.channel(index, 0);
-        const Channel& channel = found == nullptr ? NO_CHANNEL : *found;
-        WidgetObjects& objects = g_widgets[index];
-        objects.kind = widget.kind;
-        // A lamp's channel has no scale (docs/14): off is 0 and on is 1.
-        const bool lamp = widget.kind == WidgetKind::LAMP;
-        objects.range_min = lamp ? 0.0f : channel.minimum;
-        objects.range_max = lamp ? 1.0f : channel.maximum;
-        objects.decimals = channel.decimals;
-        objects.placeholder = !drawn_kind(widget.kind);
-
-        objects.container = lv_obj_create(g_root);
-        lv_obj_remove_style_all(objects.container);
-        lv_obj_set_pos(objects.container, widget.x, widget.y);
-        lv_obj_set_size(objects.container, widget.width, widget.height);
-        // Input lands on the root, so a press anywhere is a gesture or a long press.
-        lv_obj_set_clickable(objects.container, false);
-        lv_obj_set_scrollable(objects.container, false);
-
-        switch (widget.kind) {
-            case WidgetKind::DIAL:
-                objects.indicator = lv_arc_create(objects.container);
-                lv_obj_set_size(objects.indicator, widget.width, widget.height);
-                lv_arc_set_range(objects.indicator, 0, 1000);
-                lv_arc_set_bg_angles(objects.indicator, 135, 45);
-                lv_obj_set_clickable(objects.indicator, false);
-                lv_obj_set_style_opa(objects.indicator, LV_OPA_TRANSP, LV_PART_KNOB);
-                // A tenth of the dial's width: the theme's default was too thin to read at a
-                // glance (owner, 2026-12-22).
-                lv_obj_set_style_arc_width(objects.indicator, widget.width / 10, LV_PART_MAIN);
-                lv_obj_set_style_arc_width(objects.indicator, widget.width / 10, LV_PART_INDICATOR);
-                lv_obj_set_style_arc_rounded(objects.indicator, true, LV_PART_INDICATOR);
-                break;
-            case WidgetKind::BAR:
-                objects.indicator = lv_bar_create(objects.container);
-                lv_obj_set_size(objects.indicator, widget.width, widget.height / 4);
-                lv_bar_set_range(objects.indicator, 0, 1000);
-                lv_obj_set_clickable(objects.indicator, false);
-                break;
-            case WidgetKind::LAMP:
-                objects.indicator = lv_bar_create(objects.container);
-                lv_obj_set_size(objects.indicator, widget.height / 2, widget.height / 2);
-                // Same 0..1000 indicator range as the others, so scale_to_indicator() is
-                // the only place that knows how a value becomes a position.
-                lv_bar_set_range(objects.indicator, 0, 1000);
-                lv_obj_set_clickable(objects.indicator, false);
-                break;
-            case WidgetKind::NUMBER:
-            case WidgetKind::DUAL:
-            case WidgetKind::COLUMNS:
-            case WidgetKind::GFORCE:
-            case WidgetKind::STRIP:
-            case WidgetKind::XY:
-                break;
-        }
-
-        objects.value_label = lv_label_create(objects.container);
-        lv_obj_center(objects.value_label);
-        // The default 14 px font is about 1.1 mm tall on this panel: too small to read "NO
-        // DATA" at the distance the panel will be judged from.
-        lv_obj_set_style_text_font(objects.value_label, &lv_font_montserrat_24, LV_PART_MAIN);
-        lv_label_set_text(objects.value_label, objects.placeholder ? NOT_YET_TEXT : "--");
-
-        objects.unit_label = lv_label_create(objects.container);
-        lv_obj_align(objects.unit_label, LV_ALIGN_BOTTOM_MID, 0, 0);
-        // Static chrome is dimmed by its colour, the style's muted one, and not again by
-        // opacity: the two together left the labels under 40% grey and barely readable.
-        lv_label_set_text(objects.unit_label, "");
-
-        objects.name_label = lv_label_create(objects.container);
-        lv_obj_align(objects.name_label, LV_ALIGN_TOP_MID, 0, 0);
-        lv_label_set_text(objects.name_label, channel.label);
-
-        // flags carry the user's choices and have no default: 0 shows neither value nor label
-        // (docs/14). A number has nothing else to show, so its value stays; a placeholder
-        // always says what it is.
-        const bool show_label = objects.placeholder ||
-                                (widget.flags & obduck::gauge_ui::WIDGET_FLAG_SHOW_LABEL) != 0;
-        const bool show_value = objects.placeholder || widget.kind == WidgetKind::NUMBER ||
-                                (widget.flags & obduck::gauge_ui::WIDGET_FLAG_SHOW_VALUE) != 0;
-        lv_obj_set_hidden(objects.name_label, !show_label);
-        lv_obj_set_hidden(objects.value_label, !show_value);
-        lv_obj_set_hidden(objects.unit_label, !show_value || objects.placeholder);
-
-        g_widget_count++;
-    }
-
-    // The one screen-wide status: large, centred, wrapped inside the round panel.
-    g_status_label = lv_label_create(g_root);
-    lv_obj_set_width(g_status_label, STATUS_LABEL_WIDTH);
-    lv_label_set_long_mode(g_status_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(g_status_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_center(g_status_label);
-    lv_obj_set_style_text_font(g_status_label, &lv_font_montserrat_40, LV_PART_MAIN);
-    lv_obj_set_style_text_color(g_status_label, lv_color_white(), LV_PART_MAIN);
-    lv_obj_set_clickable(g_status_label, false);
-    lv_obj_set_hidden(g_status_label, true);
-
-    // The default 14 px font, in the muted bottom band, so it reads as information and not as a
-    // value. The text survives a rebuild.
-    // Wrapped to a width the circle still has at that height, so a long notice grows upward
-    // instead of running off the panel's edge.
-    g_notice_label = lv_label_create(g_root);
-    lv_obj_set_width(g_notice_label, NOTICE_LABEL_WIDTH);
-    lv_label_set_long_mode(g_notice_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_align(g_notice_label, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN);
-    lv_obj_align(g_notice_label, LV_ALIGN_BOTTOM_MID, 0, -NOTICE_LABEL_INSET);
-    lv_obj_set_style_text_color(g_notice_label, lv_color_make(0xA0, 0xA0, 0xA0), LV_PART_MAIN);
-    lv_obj_set_clickable(g_notice_label, false);
-    lv_label_set_text(g_notice_label, g_notice_text);
-
-    ESP_LOGI(TAG, "view built: %u widgets", static_cast<unsigned>(g_widget_count));
+    ESP_LOGI(TAG, "view built: %u widgets, brightness cap %u%%", static_cast<unsigned>(view.widget_count),
+             static_cast<unsigned>(g_renderer->brightness_cap_percent()));
     return ESP_OK;
 }
 
 void lvgl_set_notice(const char* text) {
-    if (text == nullptr) {
-        text = "";
-    }
-    if (std::strncmp(text, g_notice_text, sizeof(g_notice_text)) == 0) {
-        return;
-    }
-    std::snprintf(g_notice_text, sizeof(g_notice_text), "%s", text);
-    if (g_notice_label != nullptr) {
-        lv_label_set_text(g_notice_label, g_notice_text);
-    }
+    std::snprintf(g_notice_text, sizeof(g_notice_text), "%s", text == nullptr ? "" : text);
+}
+
+void lvgl_set_built_in(bool built_in) {
+    g_built_in = built_in;
 }
 
 void lvgl_show_identify(const char* code) {
@@ -582,6 +320,7 @@ void lvgl_show_identify(const char* code) {
         return;
     }
     if (g_identify == nullptr) {
+        const lv_font_t* font = obduck::gauge_render::compiled_label_font(IDENTIFY_FONT_PX);
         // The top layer is above every screen and outlives lvgl_build_view()'s rebuilds.
         g_identify = lv_obj_create(lv_layer_top());
         lv_obj_remove_style_all(g_identify);
@@ -608,17 +347,17 @@ void lvgl_show_identify(const char* code) {
         lv_obj_set_clickable(ring, false);
 
         lv_obj_t* word = lv_label_create(g_identify);
-        lv_obj_set_style_text_font(word, &lv_font_montserrat_24, LV_PART_MAIN);
+        lv_obj_set_style_text_font(word, font, LV_PART_MAIN);
         lv_obj_set_style_text_color(word, lv_color_white(), LV_PART_MAIN);
         lv_label_set_text(word, "IDENTIFY");
         lv_obj_align(word, LV_ALIGN_CENTER, 0, -20);
 
         g_identify_code = lv_label_create(g_identify);
-        lv_obj_set_style_text_font(g_identify_code, &lv_font_montserrat_24, LV_PART_MAIN);
+        lv_obj_set_style_text_font(g_identify_code, font, LV_PART_MAIN);
         lv_obj_set_style_text_color(g_identify_code, lv_color_white(), LV_PART_MAIN);
         lv_obj_align(g_identify_code, LV_ALIGN_CENTER, 0, 20);
     }
-    set_widget_text(g_identify_code, code == nullptr ? "" : code);
+    set_text(g_identify_code, code == nullptr ? "" : code);
     lv_obj_set_hidden(g_identify, false);
     ESP_LOGI(TAG, "identify pattern shown: %s", code == nullptr ? "" : code);
 }
@@ -631,113 +370,18 @@ void lvgl_hide_identify() {
 }
 
 void lvgl_apply(const RenderPlan& plan, const char* reason) {
-    if (g_root == nullptr) {
+    if (g_renderer == nullptr) {
         return;
     }
+    obduck::gauge_render::ApplyOptions options;
+    options.reason = reason;
+    options.built_in_notice = g_built_in;
+    options.notice = g_notice_text;
+    g_renderer->apply(plan, options);
+}
 
-    // One container carries the whole burn-in offset, so a shift is one object move rather
-    // than a walk over every widget.
-    if (plan.shift_x != g_shown_shift_x || plan.shift_y != g_shown_shift_y) {
-        g_shown_shift_x = plan.shift_x;
-        g_shown_shift_y = plan.shift_y;
-        lv_obj_set_pos(g_root, plan.shift_x, plan.shift_y);
-    }
-
-    const char* status_text = nullptr;
-    switch (plan.screen) {
-        case ScreenState::OK:
-        case ScreenState::DEGRADED:
-            break;
-        case ScreenState::DICTIONARY_UPDATING:
-            status_text = reason != nullptr ? reason : "UPDATING";
-            break;
-        case ScreenState::INCOMPATIBLE:
-            status_text = "INCOMPATIBLE";
-            break;
-        case ScreenState::WAITING_FOR_VEHICLE:
-            status_text = "WAITING FOR VEHICLE";
-            break;
-        case ScreenState::NO_SIGNAL:
-            status_text = "NO DATA";
-            break;
-    }
-    const bool status_changed =
-        (status_text == nullptr) != (g_shown_status == nullptr) ||
-        (status_text != nullptr && std::strcmp(status_text, g_shown_status) != 0);
-    if (status_changed) {
-        g_shown_status = status_text;
-        if (status_text == nullptr) {
-            lv_obj_set_hidden(g_status_label, true);
-        } else {
-            lv_label_set_text(g_status_label, status_text);
-            lv_obj_set_hidden(g_status_label, false);
-            lv_obj_move_foreground(g_status_label);
-        }
-    }
-
-    // One status for the whole screen is said once, in the centre, not again by every widget.
-    // The widgets still take every plan while hidden, so nothing stale is on them when they
-    // return; returning repaints them all, since the dirty flags were spent while hidden.
-    const uint8_t count = plan.widget_count < g_widget_count ? plan.widget_count : g_widget_count;
-    const bool hide_widgets = status_text != nullptr;
-    const bool reshow = g_widgets_hidden && !hide_widgets;
-    if (hide_widgets != g_widgets_hidden) {
-        g_widgets_hidden = hide_widgets;
-        for (uint8_t index = 0; index < g_widget_count; index++) {
-            if (g_widgets[index].container != nullptr) {
-                lv_obj_set_hidden(g_widgets[index].container, hide_widgets);
-            }
-        }
-    }
-    for (uint8_t index = 0; index < count; index++) {
-        const obduck::gauge_ui::WidgetRender& render = plan.widgets[index];
-        if (!render.dirty && !reshow) {
-            // The dirty-region discipline, in one branch. Everything else on screen is
-            // already correct and is not touched.
-            continue;
-        }
-
-        WidgetObjects& objects = g_widgets[index];
-        apply_palette(objects, render);
-        if (objects.placeholder) {
-            // Not drawn until GV7: its label and NOT YET, never a value.
-            set_widget_text(objects.value_label, NOT_YET_TEXT);
-            continue;
-        }
-        set_widget_text(objects.unit_label, render.unit);
-
-        switch (render.state) {
-            case WidgetState::BLOCKED:
-                // Invariant 1. Not a value, not a unit, not a hint of one.
-                set_widget_text(objects.unit_label, "");
-                render_no_value(objects, "UPDATING");
-                break;
-            case WidgetState::UNAVAILABLE:
-                render_no_value(objects, "N/A");
-                break;
-            case WidgetState::NO_DATA:
-                // Invariant 2. docs/10-display-ui.md: explicit "no data", never a frozen
-                // last value.
-                render_no_value(objects, "NO DATA");
-                break;
-            case WidgetState::VALUE: {
-                char text[24];
-                std::snprintf(text, sizeof(text), "%.*f", static_cast<int>(render.decimals),
-                              static_cast<double>(render.value));
-                set_widget_text(objects.value_label, text);
-                if (objects.indicator != nullptr) {
-                    set_indicator_opa(objects, LV_OPA_COVER);
-                    if (objects.kind == WidgetKind::DIAL) {
-                        lv_arc_set_value(objects.indicator, scale_to_indicator(objects, render.value));
-                    } else {
-                        lv_bar_set_value(objects.indicator,
-                                         scale_to_indicator(objects, render.value), LV_ANIM_OFF);
-                    }
-                }
-                break;
-            }
-        }
-    }
+uint8_t lvgl_brightness_cap_percent() {
+    return g_renderer == nullptr ? 100 : g_renderer->brightness_cap_percent();
 }
 
 bool lvgl_take_action(DisplayAction& action_out) {

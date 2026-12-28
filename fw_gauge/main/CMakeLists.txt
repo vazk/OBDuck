@@ -30,6 +30,7 @@ idf_component_register(
     REQUIRES
         link
         gauge_ui
+        gauge_render
         gauge_link
         rt_receiver
         radio_session

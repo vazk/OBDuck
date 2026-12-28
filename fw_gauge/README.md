@@ -44,7 +44,10 @@ compiled and linked into the image.
 Everything that decides **what** to draw is in
 [`../lib_firmware/components/gauge_ui`](../lib_firmware/components/gauge_ui), host-tested: the
 runtime dictionary, the layout interpreter, per-acquisition-group freshness, the burn-in policy
-and the simulated signal source. This directory holds only the parts that need a board.
+and the simulated signal source. How a plan is **drawn** is
+[`../lib_firmware/components/gauge_render`](../lib_firmware/components/gauge_render), also
+host-built: the compiled styles in LVGL, run against the golden images on the host. This directory
+holds only the parts that need a board: the panel, the flush, touch and IdentifyGauge's pattern.
 
 `main/gauge_main.cpp` is the wiring, and `main/gauge_radio.cpp` the radio's device glue.
 The dictionary is **the provisioned one, parsed at boot from the active bundle** — never the
