@@ -13,13 +13,15 @@
 #   staging: 1 metadata sector + 3 data sectors
 #
 # The display partitions (D-094) are APPENDED after prov_stage, so nothing above moves and a
-# provisioned Gauge keeps its configuration across the reflash. Their sizes come from
-# schema/display.options, sized like the provisioning partitions (product_stack and
+# provisioned Gauge keeps its configuration across the reflash. They are the last partitions,
+# so they grow without moving provisioning (D-100). Their sizes come from display bundle format
+# 2's bound in schema/display.options, sized like the provisioning partitions (product_stack and
 # display_bundle check them at compile time, product_stack again at boot):
-#   obduck_display_DisplayBundle_size = 9414 bytes
-#   a display slot (disp_a, disp_b): 52 header + 9414 -> 3 sectors each
-#   object staging (disp_stage): 1 metadata sector + 3 data sectors
-# 40 KB in all.
+#   obduck_display_DisplayBundleV2_size = 31302 bytes
+#   a display slot (disp_a, disp_b): 52 header + 31302 -> 8 sectors each
+#   object staging (disp_stage): 2 metadata sectors + 8 data sectors. The progress bitmap
+#   counts one bit per byte, and 31302 bits do not fit one sector beside the staging record.
+# 104 KB in all.
 #
 # Name,        Type, SubType, Offset,   Size,    Flags
 nvs,           data, nvs,     0x9000,   0x6000,
@@ -28,6 +30,6 @@ factory,       app,  factory, 0x10000,  0x300000,
 prov_a,        data, 0x40,    0x310000, 0x3000,
 prov_b,        data, 0x40,    0x313000, 0x3000,
 prov_stage,    data, 0x41,    0x316000, 0x4000,
-disp_a,        data, 0x42,    0x31A000, 0x3000,
-disp_b,        data, 0x42,    0x31D000, 0x3000,
-disp_stage,    data, 0x43,    0x320000, 0x4000,
+disp_a,        data, 0x42,    0x31A000, 0x8000,
+disp_b,        data, 0x42,    0x322000, 0x8000,
+disp_stage,    data, 0x43,    0x32A000, 0xA000,

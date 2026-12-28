@@ -134,12 +134,18 @@ OBDUCK_TEST(blank_flash_holds_no_transaction_and_reports_the_object_limit_as_cap
 
 OBDUCK_TEST(capacity_never_exceeds_the_data_sectors_or_the_progress_bitmap) {
     PowerBudget power;
-    SimFlash small(FLASH_SECTOR * 2, power);
+    SimFlash small(FLASH_SECTOR * (OBJECT_STAGING_METADATA_SECTORS + 1), power);
     OBDUCK_CHECK_EQ(FlashObjectStagingStore(small, MAX_OBJECT).capacity(), FLASH_SECTOR);
-    SimFlash large(FLASH_SECTOR * 16, power);
+    SimFlash large(FLASH_SECTOR * 32, power);
     OBDUCK_CHECK_EQ(FlashObjectStagingStore(large, 1u << 20).capacity(),
-                    (FLASH_SECTOR - OBJECT_STAGING_PROGRESS_OFFSET) * 8);
-    SimFlash one(FLASH_SECTOR, power);
+                    (OBJECT_STAGING_METADATA_SECTORS * FLASH_SECTOR -
+                     OBJECT_STAGING_PROGRESS_OFFSET) *
+                        8);
+    // The bitmap holds a maximal display bundle (D-100).
+    OBDUCK_CHECK((OBJECT_STAGING_METADATA_SECTORS * FLASH_SECTOR - OBJECT_STAGING_PROGRESS_OFFSET) *
+                     8 >=
+                 MAX_OBJECT);
+    SimFlash one(FLASH_SECTOR * OBJECT_STAGING_METADATA_SECTORS, power);
     OBDUCK_CHECK_EQ(FlashObjectStagingStore(one, MAX_OBJECT).capacity(), 0u);
     FlashObjectStagingStore none(one, MAX_OBJECT);
     OBDUCK_CHECK(!none.clear());
@@ -695,7 +701,7 @@ OBDUCK_TEST(a_staged_byte_lost_in_flash_is_refused_at_commit_and_the_slot_is_era
         boot.chunk(id, 0, object, 1024);
         boot.chunk(id, 1024, object, 976);
     }
-    flash.invert_byte(FLASH_SECTOR + 100);
+    flash.invert_byte(OBJECT_STAGING_METADATA_SECTORS * FLASH_SECTOR + 100);
     GaugeBoot boot(flash, activator);
     const Answer commit = boot.commit(id, manifest);
     OBDUCK_CHECK_EQ(commit.status, static_cast<uint32_t>(StatusCode::INTEGRITY_FAILED));

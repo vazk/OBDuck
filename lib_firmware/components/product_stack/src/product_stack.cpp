@@ -41,10 +41,10 @@ static_assert(SLOT_MIN_BYTES <= 3 * SECTOR_BYTES, "partitions.csv: prov_a and pr
 static_assert(STAGING_MIN_BYTES <= 4 * SECTOR_BYTES, "partitions.csv: prov_stage is 4 sectors");
 
 // A Gauge's display partitions (D-094), sized as fw_gauge/partitions.csv sizes them.
-static_assert(DISPLAY_SLOT_MIN_BYTES <= 3 * SECTOR_BYTES,
-              "fw_gauge/partitions.csv: disp_a and disp_b are 3 sectors");
-static_assert(DISPLAY_STAGING_MIN_BYTES <= 4 * SECTOR_BYTES,
-              "fw_gauge/partitions.csv: disp_stage is 4 sectors");
+static_assert(DISPLAY_SLOT_MIN_BYTES <= 8 * SECTOR_BYTES,
+              "fw_gauge/partitions.csv: disp_a and disp_b are 8 sectors");
+static_assert(DISPLAY_STAGING_MIN_BYTES <= 10 * SECTOR_BYTES,
+              "fw_gauge/partitions.csv: disp_stage is 10 sectors");
 
 // The dispatcher has one whole-object digest, and on a Gauge it hashes display bundles too,
 // which can be larger than a provisioning bundle. A smaller buffer would make every large

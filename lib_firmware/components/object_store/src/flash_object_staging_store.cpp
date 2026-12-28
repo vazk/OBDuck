@@ -102,8 +102,9 @@ FlashObjectStagingStore::FlashObjectStagingStore(provisioning::StagingFlash& fla
     }
     data_sectors_ = total_sectors - OBJECT_STAGING_METADATA_SECTORS;
     const std::size_t data_bytes = data_sectors_ * sector;
-    // One progress bit per staged byte has to fit beside the record in the metadata sector.
-    const std::size_t bitmap_limit = (sector - OBJECT_STAGING_PROGRESS_OFFSET) * 8;
+    // One progress bit per staged byte has to fit beside the record in the metadata sectors.
+    const std::size_t bitmap_limit =
+        (OBJECT_STAGING_METADATA_SECTORS * sector - OBJECT_STAGING_PROGRESS_OFFSET) * 8;
 
     capacity_ = data_bytes;
     if (bitmap_limit < capacity_) {
@@ -133,7 +134,14 @@ bool FlashObjectStagingStore::sector_is_erased(std::size_t sector) const {
 }
 
 bool FlashObjectStagingStore::erase_metadata() {
-    return sector_is_erased(0) || flash_.erase_sector(0);
+    // The record's sector first: once it is erased no transaction can be read, whatever a cut
+    // leaves of the progress bits after it.
+    for (std::size_t sector = 0; sector < OBJECT_STAGING_METADATA_SECTORS; sector = sector + 1) {
+        if (!sector_is_erased(sector) && !flash_.erase_sector(sector)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool FlashObjectStagingStore::erase_data() {

@@ -8,10 +8,12 @@
 //
 // THE SCHEME is provisioning's FlashStagingStore (provisioning/staging_store.hpp), over the
 // same StagingFlash interface, with a record that holds the manifest in its protobuf encoding.
-// Sector 0 is metadata; everything after it is the object's bytes, at the offsets the
-// transaction names.
+// Sectors 0 and 1 are metadata; everything after them is the object's bytes, at the offsets the
+// transaction names. Two sectors, because the progress bitmap counts one bit per byte: a
+// display bundle of format 2's 31,302 bytes needs 3,913 bytes of bitmap, more than one sector
+// holds beside the record (D-100).
 //
-//   Sector 0:
+//   Sectors 0 and 1, one run:
 //     Off  Size  Field
 //     0    32    digest            SHA-256 of [32, OBJECT_STAGING_RECORD_BYTES) - written LAST
 //     32   4     magic             "OBOS"
@@ -20,7 +22,8 @@
 //     40   16    transaction_id
 //     56   2     manifest_length   at most MAX_OBJECT_MANIFEST_ENCODED
 //     58   150   manifest          obduck.ctl.ObjectManifest, encoded; zero after its length
-//     256  ...   progress          one bit per staged byte, cleared from 1 to 0 as bytes land
+//     256  ...   progress          one bit per staged byte, cleared from 1 to 0 as bytes land;
+//                                  it runs on into sector 1
 //
 // A record is believed only when its digest matches and its manifest decodes, so a cut while
 // writing it leaves either nothing or the whole record. Progress is a thermometer: data is
@@ -47,11 +50,12 @@
 namespace obduck {
 namespace object_store {
 
-constexpr std::size_t OBJECT_STAGING_METADATA_SECTORS = 1;
+constexpr std::size_t OBJECT_STAGING_METADATA_SECTORS = 2;
 constexpr std::size_t OBJECT_STAGING_RECORD_BYTES = 208;
 constexpr std::size_t OBJECT_STAGING_PROGRESS_OFFSET = 256;
 constexpr uint32_t OBJECT_STAGING_MAGIC = 0x534F424Fu;  // "OBOS" as little-endian bytes
-constexpr uint16_t OBJECT_STAGING_FORMAT = 1;
+// 2: two metadata sectors. A format 1 record, from a build with one, is scrubbed at boot.
+constexpr uint16_t OBJECT_STAGING_FORMAT = 2;
 
 class FlashObjectStagingStore : public usb_protocol::ObjectStagingStore {
 public:

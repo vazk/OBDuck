@@ -5,6 +5,7 @@
 // these tests do not link the provisioning tests' Gauge dictionary.
 
 #include "obduck/crypto/crypto.hpp"
+#include "obduck/object_store/flash_object_staging_store.hpp"
 #include "obduck/provisioning/staging_store.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 
@@ -161,9 +162,10 @@ inline usb_protocol::Sha256 sha256_of(const std::vector<uint8_t>& data) {
     return sha;
 }
 
-// Flash for a staging slot of `max_object_bytes`: one metadata sector and the data sectors.
+// Flash for a staging slot of `max_object_bytes`: the metadata sectors and the data sectors.
 inline std::size_t staging_flash_bytes(std::size_t max_object_bytes) {
-    return FLASH_SECTOR * (1 + (max_object_bytes + FLASH_SECTOR - 1) / FLASH_SECTOR);
+    return FLASH_SECTOR * (OBJECT_STAGING_METADATA_SECTORS +
+                           (max_object_bytes + FLASH_SECTOR - 1) / FLASH_SECTOR);
 }
 
 }  // namespace test_support

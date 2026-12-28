@@ -83,7 +83,7 @@ install*. `product_stack` serves it (`Config::display_bundles`) and assembles it
 
 | Step | What happens |
 |---|---|
-| Partitions | `disp_a`, `disp_b` and `disp_stage`, 40 KB, appended after `prov_stage`: a reflash with this table keeps a provisioned Gauge's configuration |
+| Partitions | `disp_a`, `disp_b` and `disp_stage`, 104 KB for display bundle format 2, appended after `prov_stage`: a reflash with this table keeps a provisioned Gauge's configuration |
 | Boot | Inside `product_stack::start()`, before the product task: the display slots are read, newest first, and the layout chosen is handed to `on_display`. A FACTORY or FAULTED Gauge considers none |
 | Shown | The installed layout from its default view; with none acceptable on a provisioned Gauge, the built-in bring-up layout and `BUILT-IN LAYOUT` at the foot of the screen (Q8). A FACTORY Gauge shows the built-in layout and `WAITING FOR PROVISIONING`, as before |
 | Panel | `set_display_profile()` once `lvgl_init()` succeeds. Until then, and on a Gauge whose display never starts or whose pins are not signed off, every bundle and `IdentifyGauge` are refused `DISPLAY_UNAVAILABLE` |
