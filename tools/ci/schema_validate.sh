@@ -46,6 +46,12 @@ python3 "${generator}" --check
 obduck_heading "check_gauge_enums.py"
 python3 "${OBDUCK_REPO_ROOT}/tools/check_gauge_enums.py"
 
+# D-100, GV5: the firmware's and the Console's style tables are generated from style.json and
+# committed, so neither build needs the generator. A style.json change without a regeneration
+# fails here.
+obduck_heading "gen_gauge_styles.py --check"
+python3 "${OBDUCK_REPO_ROOT}/tools/gen_gauge_styles.py" --check
+
 obduck_heading "vendor_nanopb.py --check"
 python3 "${OBDUCK_REPO_ROOT}/tools/vendor_nanopb.py" --check
 
