@@ -115,6 +115,8 @@ Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is
   no code, proto or vectors exist yet, and Gauges run format 1. Its rollout placement is open in
   `MVP-PLAN.md`. The design agent's style spec, catalogue and the developer's replies are
   untracked in `research_notes/gauge-*.md`. The style sources are not in the repository yet.
+  The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
+  on the branch `feat/gaugev2`.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
 D-098, D-099, D-100.

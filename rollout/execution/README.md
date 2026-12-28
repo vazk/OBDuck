@@ -14,6 +14,7 @@ These files decide nothing and change no scope:
 | [`01-ctl-transport.md`](01-ctl-transport.md) | WP1: D-077 to D-079, the ctl transport, the radio runner and receive queues, dispatch, Echo, the bench's ctl roles, and the board run. Closes the pairwise half of step 4. Revised after [`01-ctl-transport-review.md`](01-ctl-transport-review.md) |
 | [`02-mvp-remaining.md`](02-mvp-remaining.md) | WP2 to WP12: closing steps 4 and 4b, steps 5, 2, 1, 6, 7, 8 and 9, installing a layout, smaller items, parts |
 | [`03-v1-bridge-courier.md`](03-v1-bridge-courier.md) | V1-B0 to V1-B7: the Bridge as courier. Planned now and built after MVP acceptance |
+| [`04-gauge-v2.md`](04-gauge-v2.md) | GV0 to GV11: display bundle format 2 (D-100), the compiled Gauge styles, the Console's gauge designer and the 1.75 inch board. Built on `feat/gaugev2`; its rollout placement is open |
 
 ## Order
 

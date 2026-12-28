@@ -1,0 +1,220 @@
+# Gauge v2: display bundle format 2 and the Gauge styles
+
+The work breakdown for D-100: display bundle format 2, the compiled Gauge styles, the Console's
+gauge designer, and the 1.75 inch board. It is built on the branch `feat/gaugev2`. This file
+decides nothing. The design is D-100 and `14-wire-format.md` § *Display bundle format 2 —
+candidate*. Where the work falls in the rollout is an open row in
+[`../MVP-PLAN.md`](../MVP-PLAN.md). Each **Decide** task is a question for the owner, with a
+recommendation.
+
+The design source is the design agent's package: the style spec, seven style directories, the
+catalogue, and the generator that wrote them. Its last review is in
+`research_notes/gauge-rounded-ring-response.md`, which is untracked.
+
+## Order
+
+```mermaid
+flowchart TD
+    GV0["GV0 import the design package"] --> GV5["GV5 style tables generator"]
+    GV1["GV1 format 2 schema and vectors"] --> GV2["GV2 firmware decoder and store"]
+    GV1 --> GV4["GV4 Console data model"]
+    GV2 --> GV3["GV3 firmware channel logic"]
+    GV5 --> GV7["GV7 firmware renderer: rounded_ring"]
+    GV3 --> GV7
+    GV6["GV6 font spike on the board"] --> GV7
+    GV4 --> GV8["GV8 Console preview and designer: rounded_ring"]
+    GV5 --> GV8
+    GV7 --> GV9["GV9 the other six styles"]
+    GV8 --> GV9
+    GV10["GV10 the 1.75 inch board"]
+    GV9 --> GV11["GV11 freeze format 2 and merge"]
+    GV10 --> GV11
+```
+
+What blocks each package:
+
+| Package | Blocked by |
+|---|---|
+| GV0 | The review of the design package of 2026-12-27, 19:06 |
+| GV1, GV6 | Nothing |
+| GV2, GV4 | GV1 |
+| GV3 | GV2 |
+| GV5 | GV0 |
+| GV7 | GV3, GV5, GV6, and a Gauge on USB |
+| GV8 | GV4, GV5 |
+| GV9 | GV7, GV8 |
+| GV10 | The 1.75 inch board in hand |
+| GV11 | Everything above, and the owner's rollout placement |
+
+## How work lands
+
+- One commit per finished piece on `feat/gaugev2`, never on `main` until GV11.
+- Each commit runs the gates its change touches. Run one full `make ci` per batch.
+- The same commit ticks this file's boxes and updates `HANDOVER.md` and
+  `MVP-PLAN-implementation-notes.md`.
+- Each new test is seen failing before the code passes it.
+- Gauges run format 1 until GV11. A Gauge built from this branch runs format 2 only, so the
+  boards are reflashed from `main` when other work needs them.
+
+---
+
+## GV0: import the design package
+
+- [ ] Finish the review of the package: the developer's list of fixes, the catalogue against
+  the format 2 rules, the seven styles' colours and image sets, and the generator.
+- [ ] **Decide: where the golden images live.** The package has 663 PNGs, 22 MB. The firmware
+  and Console acceptance checks need them. Recommendation: commit them. Regenerations replace
+  only the images that changed. Move to Git LFS if regeneration churns the history.
+- [ ] Copy `schema/gauge_styles/`, `schema/gauge_catalogue/` and `tools/gauge_gen/` in by
+  explicit path. The spec becomes `docs/18-gauge-styles.md`, a current analysis kept accurate.
+  The designer's replies stay out of the tree.
+- [ ] Rebuild once from the pinned generator on this machine. The JSON and SVG files must be
+  byte-identical. Record how far the PNGs differ, since Chromium and the rasteriser decide that.
+- [ ] Add `schema/gauge_styles/` and `schema/gauge_catalogue/` to `CLAUDE.md`'s repo shape and
+  to `schema/README.md`.
+
+## GV1: the format 2 schema and vectors
+
+- [ ] **Decide: the enum values.**
+  - `GaugeStyle`: one value per style.
+  - `ValueFont`: one value per value font.
+  - `DisplayUnit`: one value per entry in the catalogue's unit table.
+  - The four flag bits.
+
+  Recommendation: number them in the catalogue's order, append-only, and generate the list
+  from `style.json` files and `types.json`, never by hand.
+- [ ] Rewrite `schema/display.proto` and `display.options` for format 2, as the candidate
+  sketch has it. Retire format 1's fields as `reserved`, never reused.
+  `tools/check_proto_options.py` must pass.
+- [ ] Compute the largest encoding with every bound at its limit, including a 51-point
+  reference run on every widget. **Decide** whether that size is acceptable, or whether the
+  reference run is bounded per view instead.
+- [ ] State the validator's rule order in `14-wire-format.md`, in format 1's style: the first
+  rule broken, named, with view, widget and channel indices.
+- [ ] Extend `tools/vectors/gen_display_vectors.py` to format 2, with a Python self-check.
+  Assign a new vector class for format 2, and retire class 14 once nothing reads it. Write
+  valid bundles from the catalogue's `rounded_ring` screens, and one invalid bundle per rule.
+- [ ] Size `disp_a`, `disp_b` and `disp_stage` from the new largest encoding. They are the last
+  partitions, so provisioning does not move. `product_stack` checks the sizes at compile time
+  and at boot.
+
+## GV2: the firmware decoder and store
+
+- [ ] `gauge_ui/layout.hpp`: the format 2 model. That means channels, the optional fields, the
+  style record and the reference run, all statically allocated (D-092).
+- [ ] `display_bundle/bundle.cpp`: decode and validate format 2 in the stated order. Refuse
+  format 1 as `FORMAT_UNSUPPORTED`. The vector class, the fuzz test and the exchange vectors
+  pass.
+- [ ] Install: refuse a known signal whose dictionary unit differs from `source_unit`, as format
+  1 refuses an `expected_unit` mismatch.
+- [ ] `GetObjectStatus`: report format 2, and the `GaugeStyle` and `ValueFont` values the image
+  supports. Change `usb.proto` and rewrite `17-mvp-usb-protocol.md` to match.
+- [ ] A Gauge holding a format 1 bundle boots its built-in layout with the notice (D-094's
+  fallback). Prove it on the host.
+
+## GV3: the firmware channel logic, on the host
+
+- [ ] Per channel:
+  - the conversion `gain × value + offset`;
+  - the `source_unit` check against the running dictionary, which makes the channel
+    `UNAVAILABLE`;
+  - the state: `VALUE`, `NO_DATA`, `UNAVAILABLE` or `BLOCKED`;
+  - `dirty_epsilon` in the display unit.
+- [ ] Widget state from channel state: per channel on `dual` and `columns`, and `NO_DATA` on
+  `gforce` and `xy` when either channel is.
+- [ ] Warning with 2 % hysteresis. Refuse thresholds on `lamp` and `gforce`. `columns` reads
+  channel 0's.
+- [ ] Peak hold: it survives a view change, resets on a menu action and at power-on, and is
+  never stored.
+- [ ] History, reserved at boot for every widget:
+  - `strip`: 60 samples on the Gauge's own timer, a gap for a stale sample, and the window
+    set by `param`.
+  - `gforce`: a trail of `param` samples and a 12-direction peak envelope.
+  - `xy`: 51 bins along x, each cleared when it has not been refreshed for 10 s.
+- [ ] Tests for each, including invariant 2: no stale value reaches the render model.
+
+## GV4: the Console data model
+
+- [ ] `display_studio/domain/model.ts`: `obduck/display-document/v2`, with channels, unit,
+  `source_unit`, gain, offset and the optional fields. Migrate v1 documents. A v1 widget
+  becomes one channel with gain 1, offset 0 and `source_unit` set to its dictionary unit.
+- [ ] Validation that mirrors `14-wire-format.md`'s rules and order. The firmware parity test
+  reads `display.options` and the enum lists.
+- [ ] Compile to `obduck/display-bundle-ir/v2` and encode format 2. The vector class passes in
+  TypeScript.
+- [ ] Load the catalogue: `types.json` (the units, presets and types) and `design_rules.json`.
+- [ ] Install sends format 2. A Gauge that reports format 1 only is told to update.
+
+## GV5: the style tables generator
+
+The designer's `tools/gauge_gen/` draws the reference images. This generator is the other half
+of D-100: `style.json` becomes the firmware's and the Console's tables.
+
+- [ ] `tools/gen_gauge_styles.py` reads every `schema/gauge_styles/*/style.json` and writes:
+  - a C++ header of constant tables, with the palettes' RGB565 values, the blends, geometry,
+    draw order and size steps;
+  - a TypeScript module of the same tables for the Console's preview.
+- [ ] A drift check, like `gen_schema.py`'s, fails the build when the generated files do not
+  match their sources.
+
+## GV6: the font spike, on the board
+
+- [ ] LVGL 9's TrueType renderer (`LV_USE_TINY_TTF`), with one value face cut down to 14
+  glyphs. Measure:
+  - the time to draw a 140 px and a 200 px glyph the first time, and from the cache;
+  - the cache size for three sizes;
+  - whether the cache can be reserved at boot, with no allocation in steady state (D-092);
+  - the flash cost.
+- [ ] Compare it with bitmap fonts at 140, 84 and 44 px from `lv_font_conv`: measure the real
+  flash per face, which the spec only estimates.
+- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. Bitmaps fix the size steps.
+  TrueType removes them, and the gear digit can be drawn at 200 px.
+
+## GV7: the firmware renderer, `rounded_ring`
+
+- [ ] The nine kinds in LVGL from the generated tables: arcs, lines, triangles and text, drawn
+  as small dirty regions. A value change repaints only the parts that move. A state change may
+  repaint the widget.
+- [ ] Each kind's states, the overlays (the degraded badge drawn last), and the three system
+  screens.
+- [ ] Brightness capped for light-face palettes.
+- [ ] A host render harness that runs LVGL into a buffer and compares it with the golden images
+  by the spec's acceptance rules: geometry within 2 px, the listed RGB565 colours, and states
+  that can be told apart.
+- [ ] On the board: frame time against the 20 ms budget with eight widgets, the LVGL pool peak,
+  and whether the warning edge band, 2 to 9 px from the edge, is visible on the panel.
+
+## GV8: the Console preview and gauge designer, `rounded_ring`
+
+- [ ] The preview draws from the generated tables, never from the PNGs.
+- [ ] The designer's three steps: style, type and palette; then the measurement; then the unit.
+  Predefined and custom modes.
+- [ ] The preview-state control and the state strip before install, plus the counters against
+  the limits.
+- [ ] The block and warn rules from `design_rules.json`, including the content-shape check
+  against the safe circle and the badge zone.
+- [ ] The `xy` reference run built from a recorded session.
+
+## GV9: the other six styles
+
+- [ ] Firmware indicator modes: the needle with its tick scale and numerals, segments, the tick
+  fan, the glow layers, square caps, and the fine line.
+- [ ] Each style passes the host render harness against its golden images.
+- [ ] The Console preview draws all seven.
+- [ ] The value fonts for every palette, as GV6 decided.
+
+## GV10: the 1.75 inch board
+
+- [ ] Identify the module: its panel controller, touch chip, pins and hardware string.
+- [ ] A board profile for it, as D-036 requires, and display profile value 5, named for its
+  controller.
+- [ ] Its board notes and pin table in `10-display-ui.md`.
+- [ ] One layout installs and runs on both boards.
+
+## GV11: freeze format 2 and merge
+
+- [ ] **Decide: freeze format 2.** Record it in a `D-nnn`. `14-wire-format.md`'s candidate
+  section becomes frozen, and format 1's section is removed.
+- [ ] Rewrite `10-display-ui.md` and `17-mvp-usb-protocol.md` to the built state.
+- [ ] Merge to `main` once the owner has placed the work in the rollout. Reflash every Gauge,
+  and reinstall each layout from its saved document.
