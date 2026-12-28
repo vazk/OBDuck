@@ -707,6 +707,18 @@ OBDUCK_TEST(the_refresh_cap_draws_30_frames_a_second_by_the_plans_clock_and_lose
     OBDUCK_CHECK(renderer.apply(plan));
     gauge_render::host::refresh();
     OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+
+    // A refresh that never comes is waited for 250 ms, not for ever.
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.3f, 6000);
+    fresh(renderer, view, style, plan);
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.5f, 6100);
+    OBDUCK_CHECK(renderer.apply(plan));
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.7f, 6300);
+    OBDUCK_CHECK(!renderer.apply(plan));
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.8f, 6400);
+    OBDUCK_CHECK(renderer.apply(plan));
+    gauge_render::host::refresh();
+    OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
 }
 
 OBDUCK_TEST(a_light_face_view_caps_the_brightness_and_a_dark_one_does_not) {

@@ -188,6 +188,7 @@ private:
     // Areas invalidated and not yet refreshed: cleared when LVGL draws the overlay, which covers
     // the panel and so is drawn in every refresh.
     bool outstanding_ = false;
+    uint32_t outstanding_since_ms_ = 0;
     // Widgets whose changes a deferred apply kept.
     bool pending_[gauge_ui::MAX_WIDGETS_PER_VIEW] = {};
     RenderStats stats_;

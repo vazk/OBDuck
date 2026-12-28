@@ -25,6 +25,8 @@ constexpr int32_t EXT_DRAW_PX = 24;
 // The areas one apply gathers before they are joined to what LVGL keeps: a full ring in slices is
 // about fifty.
 constexpr std::size_t MAX_QUEUED_AREAS = 192;
+// How long an apply waits for LVGL to refresh the last apply's areas before it stops waiting.
+constexpr uint32_t OUTSTANDING_GIVE_UP_MS = 250;
 // The room a diff is given at least: past this, what is queued is joined first.
 constexpr std::size_t MIN_DIFF_ROOM = 64;
 // No widget's primitives are in State::before.
@@ -403,8 +405,11 @@ bool GaugeRenderer::flush_areas() {
     join_queued();
     const std::size_t n = s.queued_count;
     uint32_t pixels = 0;
+    // Whether LVGL kept any: one outside the root's visible part (a burn-in shift moves the root)
+    // is dropped, and then there is no refresh to wait for.
+    bool kept = false;
     for (std::size_t i = 0; i < n; i++) {
-        lv_obj_invalidate_area(root_, &s.queued[i]);
+        kept = lv_obj_invalidate_area(root_, &s.queued[i]) == LV_RESULT_OK || kept;
         pixels += static_cast<uint32_t>(area_px(s.queued[i]));
     }
     stats_.last_areas = static_cast<uint32_t>(n);
@@ -412,7 +417,7 @@ bool GaugeRenderer::flush_areas() {
     stats_.areas_invalidated += static_cast<uint32_t>(n);
     stats_.pixels_invalidated += pixels;
     s.queued_count = 0;
-    return n > 0;
+    return kept;
 }
 
 void GaugeRenderer::set_shift(int8_t shift_x, int8_t shift_y) {
@@ -505,6 +510,11 @@ bool GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
         credit_us_ = credit_us_ > 2u * period_us ? 2u * period_us : credit_us_;
     }
     last_apply_ms_ = plan.now_ms;
+    // A refresh that never came (the display stopped refreshing, or covered the root whole) is not
+    // waited for past this: the worst a wrong guess costs is one whole-screen refresh.
+    if (outstanding_ && plan.now_ms - outstanding_since_ms_ > OUTSTANDING_GIVE_UP_MS) {
+        outstanding_ = false;
+    }
     if (!force_ && (credit_us_ < period_us || outstanding_)) {
         // Not yet: keep which widgets changed, and draw them with the next plan that may draw.
         const uint8_t count = plan.widget_count < widget_count_ ? plan.widget_count : widget_count_;
@@ -517,6 +527,7 @@ bool GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
     if (draw(plan, options)) {
         credit_us_ -= period_us;
         outstanding_ = true;
+        outstanding_since_ms_ = plan.now_ms;
     }
     return true;
 }
