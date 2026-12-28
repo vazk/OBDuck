@@ -87,6 +87,7 @@ import type {
     DisplayLayoutStatus,
     InstallRefusal,
     RecordingExportResponse,
+    RecordingSeriesResponse,
     RecordingListResponse,
     RecordingStatus,
     RecordingSummary,
@@ -124,6 +125,7 @@ import { read_dictionary_labels } from "../provisioning/telemetry_view";
 import type { DictionaryLabels } from "../provisioning/telemetry_view";
 import { export_recording_csv, list_recording_files, open_recording_file, recording_path_of } from "../recording/recording_files";
 import type { RecordingFileSummary } from "../recording/recording_files";
+import { read_recording_series } from "../recording/recording_series";
 import { RecordingFormatError } from "../recording/recording_format";
 import type { RecordingSourceRole, RecordingStopReason } from "../recording/recording_format";
 import { system_recording_clock } from "../recording/recording_writer";
@@ -746,6 +748,26 @@ export class ConsoleService {
                 throw new ConsoleError("RECORDING_NOT_FOUND", `the project has no recording ${recording_id}`);
             }
             throw new ConsoleError("RECORDING_STORAGE", `recording ${recording_id} could not be exported: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    /** One or two signals of a stopped recording as a time series, for an xy reference run. */
+    async recording_series(recording_id: string, signal_names: readonly string[]): Promise<RecordingSeriesResponse> {
+        const store = this.#require_store();
+        if (this.#recording?.recording_id === recording_id && this.#recording.running) {
+            throw new ConsoleError("RECORDING_ACTIVE", `recording ${recording_id} is still running; stop it, then use it`);
+        }
+        const path = recording_path_of(store.directory, recording_id);
+        try {
+            return { recording_id, ...await read_recording_series(path, signal_names) };
+        } catch (error: unknown) {
+            if (error instanceof RecordingFormatError) {
+                throw error;
+            }
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+                throw new ConsoleError("RECORDING_NOT_FOUND", `the project has no recording ${recording_id}`);
+            }
+            throw new ConsoleError("RECORDING_STORAGE", `recording ${recording_id} could not be read: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
 

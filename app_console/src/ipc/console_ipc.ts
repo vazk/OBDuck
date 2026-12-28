@@ -521,6 +521,26 @@ export interface RecordingExportResponse {
     corrupt_lines: number;
 }
 
+export interface RecordingSeriesRequest {
+    recording_id: string;
+    /** One or two dictionary signal names. */
+    signal_names: string[];
+}
+
+/** Named signals of a recording over time: what Display Studio builds an xy reference run from. */
+export interface RecordingSeriesResponse {
+    recording_id: string;
+    signal_names: string[];
+    /** Requested names no event carried. */
+    missing_signals: string[];
+    /** One per event: its `console_ms`, and each signal's value in its dictionary unit, or null
+     * where the event had none (invalid, or its group stale). */
+    samples: { t_ms: number; values: (number | null)[] }[];
+    /** The recording had more events than the Console returns; the rest were left out. */
+    truncated: boolean;
+    dictionary_sha256_hex: string;
+}
+
 // --- layouts on a Gauge (MVP step 7b, D-094) ---------------------------------------------------
 
 /** `obduck.usb.ObjectBootOutcome`, by name; "unknown" for a value this Console has no name for. */
@@ -903,6 +923,19 @@ export interface IpcMethods {
             | "RECORDING_STORAGE"
             | "INTERNAL";
     };
+    /** Reads one or two signals of a stopped recording as a time series. */
+    recording_series: {
+        request: RecordingSeriesRequest;
+        response: RecordingSeriesResponse;
+        errors:
+            | "INVALID_REQUEST"
+            | "NO_PROJECT_OPEN"
+            | "RECORDING_ACTIVE"
+            | "RECORDING_NOT_FOUND"
+            | "RECORDING_INVALID"
+            | "RECORDING_STORAGE"
+            | "INTERNAL";
+    };
 }
 
 export type IpcMethod = keyof IpcMethods;
@@ -936,6 +969,7 @@ export const IPC_METHODS = [
     "recording_mark",
     "recording_list",
     "recording_export",
+    "recording_series",
     "display_status",
     "display_identify",
     "display_install_plan",

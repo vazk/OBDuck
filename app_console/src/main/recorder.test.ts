@@ -308,6 +308,14 @@ describe("a recording of a live view", () => {
         expect(csv[1]?.split(",")[rpm]).toBe("3001");
         // Event 3's engine group was stale and its signal not valid: an empty cell.
         expect(csv[3]?.split(",")[rpm]).toBe("");
+
+        // The designer's reference run reads named signals as a series, one sample per event.
+        const series = await ok("recording_series", { recording_id: started.recording_id, signal_names: ["engine_rpm", "no_such_signal"] });
+        expect(series.samples).toHaveLength(5);
+        expect(series.samples[0]?.values).toEqual([3001, null]);
+        expect(series.samples[2]?.values).toEqual([null, null]);
+        expect(series.samples.map((sample) => sample.t_ms)).toEqual(recorded.map((record) => record.console_ms));
+        expect(series).toMatchObject({ missing_signals: ["no_such_signal"], truncated: false, dictionary_sha256_hex: recording.header.dictionary.sha256_hex });
     });
 
     it("writes a lost link as a gap, and ends when its live view stops or fails", async () => {
@@ -475,6 +483,10 @@ describe("a recording of a live view", () => {
         expect(await error_code("recording_mark", { recording_id: first.recording_id, label: "" })).toBe("INVALID_REQUEST");
         expect(await error_code("recording_export", { recording_id: "../../project" })).toBe("INVALID_REQUEST");
         expect(await error_code("recording_export", { recording_id: "20261224T153012Z-000000" })).toBe("RECORDING_NOT_FOUND");
+        expect(await error_code("recording_series", { recording_id: first.recording_id, signal_names: ["engine_rpm"] })).toBe("RECORDING_ACTIVE");
+        expect(await error_code("recording_series", { recording_id: "20261224T153012Z-000000", signal_names: ["engine_rpm"] })).toBe("RECORDING_NOT_FOUND");
+        expect(await error_code("recording_series", { recording_id: first.recording_id, signal_names: ["Engine RPM"] })).toBe("INVALID_REQUEST");
+        expect(await error_code("recording_series", { recording_id: first.recording_id, signal_names: ["a", "b", "c"] })).toBe("INVALID_REQUEST");
         expect(await error_code("recording_stop", { recording_id: "20261224T153012Z-000000" })).toBe("RECORDING_NOT_FOUND");
         await ok("recording_stop", { recording_id: first.recording_id });
         expect(await error_code("recording_mark", { recording_id: first.recording_id, label: "late" })).toBe("RECORDING_NOT_FOUND");

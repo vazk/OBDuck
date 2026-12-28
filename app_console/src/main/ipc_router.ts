@@ -10,6 +10,7 @@
 
 import { homedir } from "node:os";
 
+import { SIGNAL_NAME_PATTERN } from "../display_studio/compiler/bundle_rules";
 import { GAUGE_KINDS, WIRE_DISPLAY_UNIT, WIRE_GAUGE_STYLE, WIRE_VALUE_FONT } from "../display_studio/domain/gauge_enums";
 import { DISPLAY_DOCUMENT_FORMAT } from "../display_studio/domain/model";
 
@@ -148,6 +149,16 @@ const recording_id_of = (fields: Fields): string => {
         throw new InvalidRequest("recording_id is not a recording's ID");
     }
     return value;
+};
+
+/** One or two dictionary signal names, each held to the dictionary's grammar. */
+const signal_names_of = (fields: Fields): string[] => {
+    const names = fields["signal_names"];
+    if (!Array.isArray(names) || names.length < 1 || names.length > 2 ||
+        !names.every((name) => typeof name === "string" && name.length <= 32 && SIGNAL_NAME_PATTERN.test(name))) {
+        throw new InvalidRequest("signal_names must be one or two signal names");
+    }
+    return names as string[];
 };
 
 /** A Gauge's stable device ID: 16 bytes as 32 lowercase hex digits. */
@@ -376,6 +387,10 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
         return service.list_recordings();
     },
     recording_export: (service, raw) => service.export_recording(recording_id_of(object_of(raw))),
+    recording_series: (service, raw) => {
+        const fields = object_of(raw);
+        return service.recording_series(recording_id_of(fields), signal_names_of(fields));
+    },
     display_status: (service, raw) => service.display_status({ device_id_hex: device_id_of(object_of(raw)) }),
     display_identify: (service, raw) => {
         const fields = object_of(raw);

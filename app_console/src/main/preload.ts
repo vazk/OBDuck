@@ -46,6 +46,7 @@ const METHODS = [
     "recording_mark",
     "recording_list",
     "recording_export",
+    "recording_series",
     "display_status",
     "display_identify",
     "display_install_plan",
