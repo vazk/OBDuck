@@ -363,10 +363,11 @@ export const signal_choices = (catalogue: GaugeCatalogue, quantity: Quantity, si
 
 // --- making gauges -----------------------------------------------------------------------------
 
-/** `<prefix>-<n>`, the first `n` from 1 that no widget, group or style uses. */
+/** `<prefix>-<n>`, the first `n` from 1 that no view, widget, group or style uses. */
 export const next_free_id = (document: DisplayDocument, prefix: string): string => {
     const used = new Set([
         ...document.styles.map((style) => style.id),
+        ...document.views.map((view) => view.id),
         ...document.views.flatMap((view) => view.widgets.flatMap((widget) => [widget.id, ...widget.type_group === undefined ? [] : [widget.type_group.id]]))
     ]);
     for (let number = 1; ; number++) {

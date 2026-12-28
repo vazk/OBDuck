@@ -352,8 +352,9 @@ export class EditorSession {
         }, this.#selected_widget_ids, "style");
     }
 
-    /** Adds several widgets in one step, as a predefined gauge's recipe does, and selects them. */
-    add_widgets(widgets: readonly GaugeInstance[]): EditorEditResult {
+    /** Adds several widgets in one step, as a predefined gauge's recipe does, and selects them,
+     * with the style records they need that the document does not have yet. */
+    add_widgets(widgets: readonly GaugeInstance[], new_styles: readonly GaugeStyle[] = []): EditorEditResult {
         if (widgets.length === 0) {
             return { changed: false, reason: "no_change" };
         }
@@ -371,7 +372,10 @@ export class EditorSession {
             return { changed: false, reason: "bounds_invalid" };
         }
         const next_view: DisplayView = { ...view, widgets: [...view.widgets, ...widgets.map(clone_widget)] };
-        return this.#commit(this.#replace_view(next_view), widgets.map((widget) => widget.id), "add");
+        const document = this.#replace_view(next_view);
+        const known = new Set(document.styles.map((style) => style.id));
+        const styles = [...document.styles, ...new_styles.filter((style) => !known.has(style.id)).map((style) => ({ ...style, colors: { ...style.colors } }))];
+        return this.#commit({ ...document, styles }, widgets.map((widget) => widget.id), "add");
     }
 
     /**

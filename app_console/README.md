@@ -67,8 +67,19 @@ store's health, attached serial devices):
   is local only. Documents are `obduck/display-document/v2`, display bundle format 2's model
   (D-100): each style is a compiled Gauge style in a palette, and each widget has one to eight
   channels, each with its signal, source unit, display unit, conversion and scale. A draft or file
-  saved as v1 is migrated as it loads. The editor places single-channel dials, numbers, bars and
-  lamps; the catalogue's gauge designer is GV8's. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
+  saved as v1 is migrated as it loads. The editor is the gauge designer of
+  `schema/gauge_catalogue/EDITOR_NOTES.md` (GV8): the library's two modes (the catalogue's 14
+  gauge types, or any of the nine kinds; Customise turns a type's widgets into ordinary ones),
+  the three steps (style, type and palette; the measurement, with proposed signals under "Not in
+  this dictionary"; the unit, which loads its preset and asks before replacing edited fields),
+  counters against the limits, the block and warn list from `design_rules.json` and each style's
+  content shapes (an edit that adds a block is refused with its message), shared style records
+  with "Apply to this gauge only", the state control and the before-install state strip (Install
+  waits until the strip was shown for each view), and the xy reference run built from one of the
+  project's recordings (`recording_series`). The logic is `src/display_studio/designer/`; the
+  preview still draws placeholders, through one drawer per kind in
+  `src/renderer/preview_draw.ts`, for the styled preview to replace.
+  `scripts/capture_designer.cjs` screenshots the designer's main states. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
   the project's Gauges by its stable ID, reads what the Gauge shows (active, fell back, built-in
   or refused, with the reason), identifies it, compiles the current layout for it and shows the
   bundle's size, hash and the desk's validation, installs it with progress, cancels, resumes

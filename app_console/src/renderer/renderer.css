@@ -450,7 +450,7 @@ button:disabled {
 
 .studio-layout {
     display: grid;
-    grid-template-columns: 224px minmax(390px, 1fr) 264px;
+    grid-template-columns: 252px minmax(390px, 1fr) 304px;
     min-height: 0;
     overflow: hidden;
 }
@@ -693,8 +693,9 @@ button:disabled {
 }
 
 .workspace {
-    display: grid;
-    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    display: flex;
+    flex-direction: column;
+    --panel-reserve: 430px;
     min-width: 0;
     min-height: 0;
     background: var(--surface-base);
@@ -789,6 +790,7 @@ button:disabled {
 }
 
 .workbench {
+    flex: 1 1 0;
     display: grid;
     place-items: center;
     align-content: center;
@@ -814,8 +816,8 @@ button:disabled {
     --panel-width: 466;
     --panel-height: 466;
     position: relative;
-    width: min(calc(var(--panel-width) * 1px), calc(100cqw - 56px));
-    max-height: calc(100vh - 260px);
+    /* The round panel stays round: its width is held to the height the workspace leaves it. */
+    width: min(calc(var(--panel-width) * 1px), calc(100cqw - 56px), calc(100vh - var(--panel-reserve)));
     aspect-ratio: var(--panel-width) / var(--panel-height);
     overflow: hidden;
     background: #000;
@@ -1904,6 +1906,446 @@ button:disabled {
     overflow-wrap: anywhere;
 }
 
+/* --- the gauge designer (GV8) --------------------------------------------------------------- */
+
+.issue-list[hidden],
+.state-strip[hidden],
+.designer-note[hidden],
+.install-note[hidden] {
+    display: none;
+}
+
+.segmented {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+}
+
+.segmented button {
+    min-height: 28px;
+    padding: 4px 10px;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.segmented button[aria-pressed="true"] {
+    color: var(--ink-strong);
+    background: var(--surface-raised);
+    box-shadow: 0 1px 2px oklch(30% 0.02 60 / 0.16);
+}
+
+.designer-modes {
+    display: flex;
+    margin-bottom: var(--space-4);
+}
+
+.designer-modes button {
+    flex: 1;
+}
+
+.library-section .form-field {
+    margin-bottom: var(--space-2);
+}
+
+.designer-step {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+    color: var(--ink-strong);
+    font-size: 0.74rem;
+    font-weight: 700;
+}
+
+.step-number {
+    display: inline-grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    color: var(--surface-raised);
+    background: var(--accent);
+    border-radius: 50%;
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    font-weight: 700;
+}
+
+.inspector-group h3 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.designer-note {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.7rem;
+    line-height: 1.45;
+}
+
+.designer-intro {
+    display: grid;
+    gap: var(--space-2);
+    justify-items: start;
+}
+
+.gauge-toolbox {
+    grid-template-columns: 1fr;
+    margin-top: var(--space-3);
+}
+
+.gauge-toolbox .gauge-template {
+    grid-template-columns: 30px 1fr;
+    grid-template-rows: auto;
+    align-items: center;
+    min-height: 0;
+    padding: 8px 10px;
+}
+
+.template-flag {
+    color: oklch(52% 0.1 70);
+    font-weight: 600;
+}
+
+.kind-mark {
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--ink-muted);
+    border-radius: 5px;
+}
+
+.kind-mark.kind-dial,
+.kind-mark.kind-dual,
+.kind-mark.kind-gforce {
+    border-color: var(--ink-muted);
+    border-top-color: var(--accent);
+    border-right-color: var(--accent);
+    border-radius: 50%;
+}
+
+.kind-mark.kind-dual {
+    box-shadow: inset 0 0 0 3px var(--surface-raised), inset 0 0 0 5px var(--accent);
+}
+
+.kind-mark.kind-bar,
+.kind-mark.kind-columns {
+    height: 10px;
+    background: linear-gradient(90deg, var(--accent) 60%, transparent 60%);
+    border-radius: 2px;
+}
+
+.kind-mark.kind-columns {
+    height: 22px;
+    background: linear-gradient(0deg, var(--accent) 55%, transparent 55%) 2px 0 / 5px 100% repeat-x;
+}
+
+.kind-mark.kind-lamp {
+    width: 16px;
+    height: 16px;
+    background: var(--accent);
+    border-color: var(--accent-soft);
+    border-radius: 50%;
+}
+
+.kind-mark.kind-strip,
+.kind-mark.kind-xy {
+    border-width: 0 0 2px 2px;
+    border-radius: 0;
+    background: linear-gradient(135deg, transparent 45%, var(--accent) 45%, var(--accent) 55%, transparent 55%);
+}
+
+.counter-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: 0 0 var(--space-3);
+}
+
+.counter {
+    padding: 2px 7px;
+    color: var(--ink-muted);
+    background: var(--surface-soft);
+    border-radius: 999px;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+}
+
+.counter.at-limit {
+    color: oklch(38% 0.1 70);
+    background: oklch(90% 0.08 85);
+    font-weight: 700;
+}
+
+:root[data-theme="dark"] .counter.at-limit {
+    color: oklch(20% 0.03 70);
+    background: oklch(82% 0.12 85);
+}
+
+.validation-banner.has-warnings {
+    color: oklch(42% 0.09 70);
+    background: color-mix(in oklch, var(--surface-base) 80%, oklch(88% 0.09 85));
+}
+
+:root[data-theme="dark"] .validation-banner.has-warnings {
+    color: oklch(85% 0.1 85);
+    background: color-mix(in oklch, var(--surface-base) 85%, oklch(60% 0.09 85));
+}
+
+#validation_text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.issues-toggle {
+    min-height: 24px;
+    padding: 2px 8px;
+}
+
+.issue-list {
+    display: grid;
+    gap: 2px;
+    max-height: 168px;
+    margin: 0;
+    padding: 6px var(--space-4);
+    overflow: auto;
+    list-style: none;
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--line);
+    font-size: 0.7rem;
+}
+
+.issue-line {
+    display: grid;
+    grid-template-columns: 64px 1fr;
+    gap: var(--space-2);
+    padding: 4px 6px;
+    color: var(--ink);
+    border-radius: 4px;
+}
+
+.issue-line.is-selectable {
+    cursor: pointer;
+}
+
+.issue-line.is-selectable:hover {
+    background: var(--surface-soft);
+}
+
+.issue-severity {
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.issue-block .issue-severity {
+    color: var(--danger);
+}
+
+.issue-warn .issue-severity {
+    color: oklch(55% 0.1 70);
+}
+
+.state-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    padding: 8px var(--space-4);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--line);
+}
+
+.state-bar .toggle-field {
+    min-height: 0;
+    padding: 0;
+}
+
+.state-slider {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--ink-muted);
+    font-size: 0.64rem;
+    font-weight: 600;
+}
+
+.state-slider input {
+    width: 130px;
+    accent-color: var(--accent);
+}
+
+.state-slider output {
+    min-width: 62px;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+}
+
+.state-target {
+    color: var(--ink-muted);
+    font-size: 0.64rem;
+}
+
+.workspace.strip-open {
+    --panel-reserve: 620px;
+}
+
+.workspace.issues-open {
+    --panel-reserve: 620px;
+}
+
+.state-strip {
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface-raised);
+    border-top: 1px solid var(--line);
+}
+
+.strip-head {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+}
+
+.strip-head h2 {
+    margin: 0;
+    color: var(--ink-strong);
+    font-size: 0.8rem;
+}
+
+.strip-frames {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-3);
+}
+
+.strip-frame {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    justify-items: center;
+}
+
+.strip-frame figcaption {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
+}
+
+.strip-panel {
+    position: relative;
+    width: 100%;
+    max-width: 132px;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #000;
+    border: 3px solid oklch(20% 0.01 70);
+    border-radius: 50%;
+    container-type: inline-size;
+    pointer-events: none;
+}
+
+.strip-widget {
+    border-radius: 3px;
+}
+
+.strip-widget .widget-selection-label,
+.strip-widget .state-badge {
+    display: none;
+}
+
+.form-field.is-inactive,
+.toggle-field.is-inactive {
+    opacity: 0.55;
+}
+
+.form-field.is-inactive > span::after {
+    content: " · inactive";
+    font-weight: 500;
+}
+
+.flag-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px var(--space-2);
+}
+
+.flag-grid .toggle-field {
+    min-height: 26px;
+    padding: 0;
+}
+
+.gauge-widget.is-unavailable::after {
+    content: "";
+    position: absolute;
+    inset: 50% 12%;
+    height: 2px;
+    background: var(--gauge-muted);
+    transform: rotate(-35deg);
+}
+
+.gauge-widget.is-unavailable .gauge-value,
+.gauge-widget.is-unavailable .dial-value,
+.gauge-widget.is-unavailable .bar-readout,
+.gauge-widget.is-unavailable .bar-fill,
+.gauge-widget.is-blocked .gauge-value,
+.gauge-widget.is-blocked .dial-value,
+.gauge-widget.is-blocked .bar-readout,
+.gauge-widget.is-blocked .bar-fill,
+.gauge-widget.is-blocked .gauge-unit {
+    visibility: hidden;
+}
+
+.reference-run {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+.reference-run polyline {
+    fill: none;
+    stroke: var(--gauge-accent2, var(--gauge-accent));
+    stroke-width: 1.2;
+    stroke-dasharray: 3 2.5;
+    vector-effect: non-scaling-stroke;
+}
+
+.overlay-badge,
+.overlay-notice {
+    position: absolute;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 1;
+}
+
+.overlay-badge {
+    color: #000;
+    background: #ffd60a;
+    border-radius: 50%;
+    font-size: clamp(0.5rem, 3cqw, 1.1rem);
+}
+
+.overlay-notice {
+    color: #a0a0a6;
+    font-size: clamp(0.4rem, 2.4cqw, 0.9rem);
+    letter-spacing: 0.08em;
+}
+
 @media (max-width: 1060px) {
     .fleet-layout {
         grid-template-columns: minmax(250px, 1fr) minmax(280px, 1fr);
@@ -1920,7 +2362,7 @@ button:disabled {
     }
 
     .studio-layout {
-        grid-template-columns: 204px minmax(360px, 1fr) 236px;
+        grid-template-columns: 224px minmax(360px, 1fr) 268px;
     }
 
     .top-actions .button.quiet {

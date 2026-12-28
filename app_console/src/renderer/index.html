@@ -279,50 +279,52 @@
             </section>
 
             <main id="main_content" class="studio-layout mode-panel" tabindex="-1" hidden>
-                <aside class="library-pane" aria-label="Gauge library and layers">
+                <aside class="library-pane" aria-label="Gauge designer library and layers">
                     <section class="pane-section library-section">
                         <div class="section-heading">
                             <div>
-                                <span class="eyebrow">Library</span>
+                                <span class="eyebrow">Gauge designer</span>
                                 <h2>Add a gauge</h2>
                             </div>
-                            <span id="widget_count" class="count-pill">0 / 8</span>
                         </div>
 
-                        <div class="gauge-library" aria-label="Gauge types">
-                            <button class="gauge-template" type="button" data-gauge-kind="dial">
-                                <span class="library-preview dial-mark" aria-hidden="true"></span>
-                                <span><strong>Dial</strong><small>Radial range</small></span>
-                            </button>
-                            <button class="gauge-template" type="button" data-gauge-kind="number">
-                                <span class="library-preview number-mark" aria-hidden="true">72</span>
-                                <span><strong>Number</strong><small>Single value</small></span>
-                            </button>
-                            <button class="gauge-template" type="button" data-gauge-kind="bar">
-                                <span class="library-preview bar-mark" aria-hidden="true"></span>
-                                <span><strong>Bar</strong><small>Linear range</small></span>
-                            </button>
-                            <button class="gauge-template" type="button" data-gauge-kind="lamp">
-                                <span class="library-preview lamp-mark" aria-hidden="true"></span>
-                                <span><strong>Lamp</strong><small>Binary state</small></span>
-                            </button>
+                        <div class="segmented designer-modes" role="group" aria-label="Designer mode">
+                            <button type="button" data-designer-mode="predefined" aria-pressed="true">Gauge types</button>
+                            <button type="button" data-designer-mode="custom" aria-pressed="false">Custom</button>
                         </div>
+
+                        <p class="designer-step"><span class="step-number">1</span> Style, type and palette</p>
+                        <label class="form-field">
+                            <span>Style</span>
+                            <select id="new_style"></select>
+                        </label>
+                        <label class="form-field">
+                            <span>Palette</span>
+                            <select id="new_palette"></select>
+                        </label>
+                        <p id="new_style_note" class="designer-note tone-text-warn" hidden></p>
+                        <div id="gauge_toolbox" class="gauge-library gauge-toolbox" aria-label="Toolbox"></div>
                     </section>
 
                     <section class="pane-section">
                         <div class="section-heading compact">
                             <div>
-                                <span class="eyebrow">Views</span>
-                                <h2>Display pages</h2>
+                                <span class="eyebrow">Layout</span>
+                                <h2>Views</h2>
+                            </div>
+                            <div class="mini-actions">
+                                <button id="delete_view_button" class="mini-button" type="button" title="Delete this view">−</button>
+                                <button id="add_view_button" class="mini-button" type="button" title="Add a view">+</button>
                             </div>
                         </div>
+                        <p id="bundle_counters" class="counter-line" aria-label="Layout counters"></p>
                         <div id="view_list" class="view-list" role="tablist" aria-label="Display views"></div>
                     </section>
 
                     <section class="pane-section layers-section">
                         <div class="section-heading compact">
                             <div>
-                                <span class="eyebrow">Stack</span>
+                                <span class="eyebrow">This view</span>
                                 <h2>Layers</h2>
                             </div>
                             <div class="mini-actions">
@@ -330,6 +332,7 @@
                                 <button id="bring_front_button" class="mini-button" type="button" title="Bring selection to front">↑</button>
                             </div>
                         </div>
+                        <p id="view_counters" class="counter-line" aria-label="View counters"></p>
                         <div id="layer_list" class="layer-list" aria-live="polite"></div>
                     </section>
                 </aside>
@@ -340,18 +343,9 @@
                             <span>Target</span>
                             <select id="display_profile"></select>
                         </label>
-                        <label class="field-inline scenario-field">
-                            <span>Preview</span>
-                            <select id="preview_scenario">
-                                <option value="normal">Live values</option>
-                                <option value="warning">At limit</option>
-                                <option value="stale">Stale data</option>
-                                <option value="missing">No data</option>
-                            </select>
-                        </label>
                         <label class="toggle-field">
                             <input id="snap_toggle" type="checkbox" checked />
-                            <span>Snap 8 px</span>
+                            <span id="snap_label">Snap 2 px</span>
                         </label>
                         <span class="toolbar-spacer"></span>
                         <button id="undo_button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">↶</button>
@@ -364,6 +358,33 @@
                     <div id="validation_banner" class="validation-banner" role="status">
                         <span class="status-symbol" aria-hidden="true">✓</span>
                         <span id="validation_text">Layout valid</span>
+                        <button id="issues_toggle" class="button quiet compact-button issues-toggle" type="button" aria-controls="issue_list" aria-expanded="false" hidden>Show</button>
+                    </div>
+                    <ol id="issue_list" class="issue-list" aria-label="Blocked and warned" hidden></ol>
+
+                    <div id="state_bar" class="state-bar" aria-label="Preview state">
+                        <div class="segmented" role="group" aria-label="State">
+                            <button type="button" data-preview-mode="value" aria-pressed="true">Value</button>
+                            <button type="button" data-preview-mode="no_data" aria-pressed="false">No data</button>
+                            <button type="button" data-preview-mode="unavailable" aria-pressed="false">Unavailable</button>
+                            <button type="button" data-preview-mode="blocked" aria-pressed="false">Blocked</button>
+                        </div>
+                        <label class="state-slider">
+                            <span>Value</span>
+                            <input id="state_value" type="range" min="-0.1" max="1.1" step="0.01" value="0.5" />
+                            <output id="state_value_text" for="state_value">50 %</output>
+                        </label>
+                        <label class="toggle-field">
+                            <input id="state_badge" type="checkbox" />
+                            <span>Degraded badge</span>
+                        </label>
+                        <label class="toggle-field">
+                            <input id="state_notice" type="checkbox" />
+                            <span>Built-in notice</span>
+                        </label>
+                        <span id="state_target" class="state-target"></span>
+                        <span class="toolbar-spacer"></span>
+                        <button id="strip_button" class="button quiet compact-button" type="button" aria-pressed="false" aria-controls="state_strip">State strip</button>
                     </div>
 
                     <div class="workbench">
@@ -381,9 +402,17 @@
                         </div>
                         <div class="canvas-caption">
                             <span id="panel_dimensions">466 × 466 px</span>
-                            <span>Exact coordinate space · AMOLED black</span>
+                            <span>Exact coordinate space · placeholder drawing until the styled preview</span>
                         </div>
                     </div>
+
+                    <section id="state_strip" class="state-strip" aria-labelledby="strip_title" hidden>
+                        <div class="strip-head">
+                            <span class="eyebrow">Before install</span>
+                            <h2 id="strip_title">This view in every state</h2>
+                        </div>
+                        <div id="strip_frames" class="strip-frames"></div>
+                    </section>
 
                     <p class="keyboard-hint">
                         Select a gauge, then use arrow keys to nudge. Hold Shift for 8 px. Shift-click selects more than one.

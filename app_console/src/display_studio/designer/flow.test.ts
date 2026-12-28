@@ -73,6 +73,7 @@ describe("step 1: style, gauge type and palette", () => {
         expect(first[0]!.id).toBe("linear_bars-1-1");
         expect(second.map((widget) => widget.id)).toStrictEqual(["linear_bars-2-1", "linear_bars-2-2", "linear_bars-2-3"]);
         expect(next_free_id(document, "linear_bars")).toBe("linear_bars-2");
+        expect(next_free_id(document, "view")).toBe("view-2");
     });
 
     it("adds any of the nine kinds as an ordinary widget with no type", () => {

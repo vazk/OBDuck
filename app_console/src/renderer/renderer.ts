@@ -1,28 +1,18 @@
-import {
-    BUILT_IN_GAUGE_STYLES,
-    create_display_document,
-    DEFAULT_GAUGE_STYLE_ID,
-    default_widget_flags,
-    identity_channel
-} from "../display_studio/domain/defaults";
-import { DISPLAY_UNIT_TEXT, identity_display_unit } from "../display_studio/domain/gauge_enums";
+import { create_display_document } from "../display_studio/domain/defaults";
 import { read_display_document } from "../display_studio/domain/migrate";
 import {
     widget_label,
     type DisplayDocument,
     type DisplayView,
-    type GaugeChannel,
-    type GaugeInstance,
-    type GaugeKind,
-    type GaugeScale,
-    type SignalCatalogEntry
+    type GaugeInstance
 } from "../display_studio/domain/model";
 import {
     DISPLAY_PROFILES,
-    type DisplayProfile,
     type DisplayProfileId,
     get_display_profile
 } from "../display_studio/domain/profiles";
+import { create_gauge, default_palette_of, style_record_for } from "../display_studio/designer/flow";
+import { designer_guard } from "../display_studio/designer/guard";
 import {
     EditorSession,
     type EditorEditResult
@@ -31,7 +21,6 @@ import { InMemoryDisplayService } from "../display_studio/services/in_memory_dis
 import { SIGNAL_CATALOG, SIGNAL_CATALOG_ID } from "../display_studio/signals/catalog";
 import {
     apply_editor_edit_result,
-    next_widget_identity,
     parse_valid_local_draft,
     replace_local_draft,
     suppress_click_after_drag,
@@ -41,6 +30,9 @@ import type { ConsoleBridge } from "../ipc/console_ipc";
 import { ConsoleController } from "./console_controller";
 import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
+import { DESIGNER_CONTEXT } from "./designer_data";
+import { GaugeDesigner } from "./gauge_designer";
+import { draw_widget } from "./preview_draw";
 
 interface RendererSerialPort {
     path: string;
@@ -74,16 +66,7 @@ interface RendererBridge {
     on_event: ConsoleBridge["on_event"];
 }
 
-type PreviewScenario = "missing" | "normal" | "stale" | "warning";
 type ThemeName = "dark" | "light";
-
-interface PreviewReading {
-    text: string;
-    unit: string;
-    ratio: number;
-    is_on: boolean;
-    state_label: string | null;
-}
 
 interface DragState {
     pointer_id: number;
@@ -101,15 +84,14 @@ const DISPLAY_SERVICE = new InMemoryDisplayService({
 });
 const LOCAL_DRAFT_PREFIX = "obduck.display-draft.";
 const THEME_KEY = "obduck.theme";
-const MAX_LABEL_LENGTH = 15;
+/** The designer's snap (design_rules.json `snap_px`). */
+const SNAP_PX = DESIGNER_CONTEXT.catalogue.rules.layout.snap_px;
 
 const sessions = new Map<DisplayProfileId, EditorSession>();
 const saved_revisions = new Map<string, number>();
 let active_profile_id = Object.keys(DISPLAY_PROFILES)[0] as DisplayProfileId;
 let active_session: EditorSession;
-let preview_scenario: PreviewScenario = "normal";
 let toast_timeout: ReturnType<typeof setTimeout> | undefined;
-let validation_generation = 0;
 let drag_state: DragState | null = null;
 let suppress_next_widget_click = false;
 let save_in_flight = false;
@@ -117,6 +99,7 @@ let save_in_flight = false;
 let studio_active = false;
 /** The Console's controller, once the window is up: Display Studio's install pane is its. */
 let console_controller: ConsoleController | null = null;
+let console_view: ConsoleView | null = null;
 
 const required_element = <ElementType extends HTMLElement>(id: string): ElementType => {
     const element = document.getElementById(id);
@@ -143,125 +126,38 @@ const set_text = (element_id: string, text: string, class_name = ""): void => {
     element.className = class_name;
 };
 
-const signal_by_name = (name: string): SignalCatalogEntry | undefined =>
-    SIGNAL_CATALOG.find((signal) => signal.name === name);
+const new_session = (document: DisplayDocument): EditorSession =>
+    new EditorSession(document, { guard: designer_guard(DESIGNER_CONTEXT), grid_size_px: SNAP_PX });
 
-const default_signal_for_kind = (kind: GaugeKind): SignalCatalogEntry => {
-    const required_type = kind === "lamp" ? "bool" : "f32";
-    const signal = SIGNAL_CATALOG.find((candidate) => candidate.type === required_type);
-    if (signal === undefined) {
-        throw new Error(`signal catalog has no ${required_type} entry`);
-    }
-    return signal;
-};
-
-/** The kinds this editor places: format 1's four, each with one channel. The catalogue's other
- * kinds arrive with the gauge designer (GV8); a document holding one still loads and compiles. */
-type PlacedKind = "dial" | "number" | "bar" | "lamp";
-
-/** A widget's one channel, the only one the inspector edits. */
-const first_channel = (widget: GaugeInstance): GaugeChannel | undefined => widget.channels[0];
-
-const EMPTY_SCALE: GaugeScale = { minimum: 0, maximum: 1, decimals: 0, dirty_epsilon: 0 };
-
-const make_widget = (
-    id: string,
-    kind: GaugeKind,
-    label: string,
-    signal_name: string,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-): GaugeInstance => {
-    const signal = signal_by_name(signal_name) ?? default_signal_for_kind(kind);
-    const scales: Record<string, GaugeScale> = {
-        engine_rpm: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
-        vehicle_speed: { minimum: 0, maximum: 260, decimals: 0, dirty_epsilon: 1 },
-        throttle_pct: { minimum: 0, maximum: 100, decimals: 0, dirty_epsilon: 1 },
-        coolant_c: { minimum: 40, maximum: 130, decimals: 0, dirty_epsilon: 1 },
-        intake_air_c: { minimum: -20, maximum: 80, decimals: 0, dirty_epsilon: 1 },
-        map_kpa: { minimum: 20, maximum: 260, decimals: 0, dirty_epsilon: 1 },
-        control_module_voltage_v: { minimum: 8, maximum: 16, decimals: 1, dirty_epsilon: 0.1 },
-        mil_on: { minimum: 0, maximum: 1, decimals: 0, dirty_epsilon: 1 }
-    };
-
-    return {
-        id,
-        kind,
-        style_id: DEFAULT_GAUGE_STYLE_ID,
-        bounds: { x, y, width, height },
-        variant: 0,
-        flags: default_widget_flags(kind),
-        param: 0,
-        channels: [
-            identity_channel(kind, label, signal, scales[signal.name] ?? { minimum: 0, maximum: 100, decimals: 0, dirty_epsilon: 1 })
-        ],
-        reference_run: []
-    };
-};
-
-const sample_views = (profile: DisplayProfile): readonly DisplayView[] => {
-    if (profile.orientation === "portrait") {
-        return [
-            {
-                id: "view-1",
-                name: "Road",
-                widgets: [
-                    make_widget("speed", "number", "SPEED", "vehicle_speed", 24, 28, 232, 96),
-                    make_widget("rpm", "dial", "ENGINE RPM", "engine_rpm", 40, 140, 200, 200),
-                    make_widget("throttle", "bar", "THROTTLE", "throttle_pct", 24, 362, 164, 70),
-                    make_widget("mil", "lamp", "MIL", "mil_on", 204, 362, 52, 70)
-                ]
-            },
-            {
-                id: "view-2",
-                name: "Temperatures",
-                widgets: [
-                    make_widget("coolant", "number", "COOLANT", "coolant_c", 24, 56, 232, 120),
-                    make_widget("intake", "number", "INTAKE AIR", "intake_air_c", 24, 196, 232, 120),
-                    make_widget("voltage", "bar", "VOLTAGE", "control_module_voltage_v", 24, 352, 232, 72)
-                ]
-            }
-        ];
-    }
-
-    return [
-        {
-            id: "view-1",
-            name: "Road",
-            widgets: [
-                make_widget("rpm", "dial", "ENGINE RPM", "engine_rpm", 56, 104, 210, 210),
-                make_widget("speed", "number", "SPEED", "vehicle_speed", 274, 96, 132, 90),
-                make_widget("throttle", "bar", "THROTTLE", "throttle_pct", 280, 205, 132, 76),
-                make_widget("mil", "lamp", "MIL", "mil_on", 300, 310, 96, 76)
-            ]
-        },
-        {
-            id: "view-2",
-            name: "Temperatures",
-            widgets: [
-                make_widget("coolant", "number", "COOLANT", "coolant_c", 70, 95, 145, 100),
-                make_widget("intake", "number", "INTAKE AIR", "intake_air_c", 250, 95, 145, 100),
-                make_widget("map", "dial", "MANIFOLD", "map_kpa", 84, 220, 170, 170),
-                make_widget("voltage", "bar", "VOLTAGE", "control_module_voltage_v", 270, 230, 125, 90)
-            ]
-        }
-    ];
-};
-
+/**
+ * The layout a new draft starts from: two predefined gauges of `rounded_ring` in its dark default,
+ * on signals the dictionary carries. "Road" is the rim ring (rpm on the rim, speed in the centre);
+ * "Temperatures" the quad split (coolant, intake air, voltage, speed).
+ */
 const make_sample_document = (profile_id: DisplayProfileId): DisplayDocument => {
     const profile = get_display_profile(profile_id);
     if (profile === undefined) {
         throw new Error(`unknown display profile '${profile_id}'`);
     }
-    const document_id = `road-track-${profile.orientation}-${profile.hardware_revision.toLowerCase()}`;
     const base = create_display_document({
-        id: document_id,
+        id: `road-track-${profile.hardware_revision.toLowerCase()}`,
         name: "Road / track",
         display_profile_id: profile_id
     });
-    return { ...base, styles: BUILT_IN_GAUGE_STYLES.map((style) => ({ ...style, colors: { ...style.colors } })), views: sample_views(profile) };
+    const style = style_record_for(DESIGNER_CONTEXT.styles, "rounded_ring", default_palette_of(DESIGNER_CONTEXT.styles, "rounded_ring"), "rounded_ring-activity_rings-1");
+    const panel = { width_px: profile.width_px, height_px: profile.height_px };
+    const document = { ...base, styles: [style], views: [] as DisplayView[] };
+    const gauge = (type_id: string, within: DisplayDocument): GaugeInstance[] =>
+        create_gauge(DESIGNER_CONTEXT, within, DESIGNER_CONTEXT.catalogue.types.find((type) => type.type_id === type_id)!, style, panel);
+    const road = gauge("rim_ring_centre", document);
+    const temperatures = gauge("quad_split", { ...document, views: [{ id: "view-1", name: "Road", widgets: road }] });
+    return {
+        ...document,
+        views: [
+            { id: "view-1", name: "Road", widgets: road },
+            { id: "view-2", name: "Temperatures", widgets: temperatures }
+        ]
+    };
 };
 
 const local_draft_key = (profile_id: DisplayProfileId): string => `${LOCAL_DRAFT_PREFIX}${profile_id}`;
@@ -283,7 +179,7 @@ const session_for_profile = (profile_id: DisplayProfileId): EditorSession => {
     if (existing !== undefined) {
         return existing;
     }
-    const session = new EditorSession(load_local_document(profile_id) ?? make_sample_document(profile_id));
+    const session = new_session(load_local_document(profile_id) ?? make_sample_document(profile_id));
     sessions.set(profile_id, session);
     return session;
 };
@@ -315,7 +211,7 @@ const show_toast = (message: string): void => {
     }
     toast_timeout = setTimeout(() => {
         toast.hidden = true;
-    }, 2600);
+    }, 3600);
 };
 
 const apply_edit = (result: EditorEditResult, success_message?: string): boolean => {
@@ -326,138 +222,31 @@ const apply_edit = (result: EditorEditResult, success_message?: string): boolean
     }, success_message);
 };
 
-const normal_signal_value = (signal_name: string): number | boolean => {
-    const values: Readonly<Record<string, number | boolean>> = {
-        engine_rpm: 3250,
-        vehicle_speed: 72,
-        throttle_pct: 38,
-        coolant_c: 91,
-        intake_air_c: 34,
-        map_kpa: 118,
-        control_module_voltage_v: 14.2,
-        mil_on: false
-    };
-    return values[signal_name] ?? 0;
-};
-
-/** The unit text a channel shows: its display unit's, or nothing on a lamp. */
-const unit_text = (channel: GaugeChannel | undefined): string =>
-    channel?.unit === null || channel?.unit === undefined ? "" : DISPLAY_UNIT_TEXT[channel.unit];
-
-const preview_reading = (widget: GaugeInstance): PreviewReading => {
-    const channel = first_channel(widget);
-    const scale = channel?.scale ?? EMPTY_SCALE;
-    const span = scale.maximum - scale.minimum;
-    // The preview shows the display unit's value: the dictionary value through the channel's
-    // conversion, as the Gauge computes it.
-    const raw = normal_signal_value(channel?.signal_name ?? "");
-    let value = typeof raw === "boolean" ? raw : (channel?.gain ?? 1) * raw + (channel?.offset ?? 0);
-    let state_label: string | null = null;
-
-    if (preview_scenario === "warning") {
-        value = widget.kind === "lamp"
-            ? true
-            : scale.minimum + span * 0.94;
-        state_label = "Limit";
-    } else if (preview_scenario === "stale") {
-        state_label = "Stale";
-    } else if (preview_scenario === "missing") {
-        state_label = "No data";
-    }
-
-    if (preview_scenario === "missing") {
-        return { text: "—", unit: unit_text(channel), ratio: 0, is_on: false, state_label };
-    }
-    const numeric_value = typeof value === "boolean" ? (value ? 1 : 0) : value;
-    const ratio = span > 0 ? Math.max(0, Math.min(1, (numeric_value - scale.minimum) / span)) : 0;
-    const text = typeof value === "boolean"
-        ? (value ? "ON" : "OFF")
-        : value.toFixed(Math.max(0, Math.min(3, scale.decimals)));
-    return {
-        text,
-        unit: unit_text(channel),
-        ratio,
-        is_on: value === true,
-        state_label
-    };
-};
-
-const append_text_element = (
-    parent: HTMLElement,
-    tag_name: "span" | "strong",
-    class_name: string,
-    text: string
-): HTMLElement => {
-    const element = document.createElement(tag_name);
-    element.className = class_name;
-    element.textContent = text;
-    parent.appendChild(element);
-    return element;
-};
-
-const rgb_hex = (value: number): string => `#${value.toString(16).padStart(6, "0")}`;
-
-const render_gauge_contents = (element: HTMLButtonElement, widget: GaugeInstance): void => {
-    const reading = preview_reading(widget);
-    append_text_element(element, "span", "widget-selection-label", widget_label(widget));
-
-    // The catalogue's other kinds are drawn as a number until the gauge designer's preview
-    // (GV8) draws them as the Gauge does.
-    if (widget.kind === "number" || (widget.kind !== "dial" && widget.kind !== "bar" && widget.kind !== "lamp")) {
-        element.classList.add("gauge-number");
-        append_text_element(element, "strong", "gauge-value", reading.text);
-        append_text_element(element, "span", "gauge-unit", reading.unit);
-    } else if (widget.kind === "dial") {
-        element.classList.add("gauge-dial");
-        const face = document.createElement("span");
-        face.className = "dial-face";
-        face.style.setProperty("--needle-angle", `${String(-120 + reading.ratio * 240)}deg`);
-        append_text_element(face, "strong", "dial-value", reading.text);
-        element.appendChild(face);
-        append_text_element(element, "span", "gauge-unit", reading.unit);
-    } else if (widget.kind === "bar") {
-        element.classList.add("gauge-bar");
-        const readout = document.createElement("span");
-        readout.className = "bar-readout";
-        append_text_element(readout, "strong", "", reading.text);
-        append_text_element(readout, "span", "gauge-unit", reading.unit);
-        element.appendChild(readout);
-        const track = document.createElement("span");
-        track.className = "bar-track";
-        const fill = document.createElement("span");
-        fill.className = "bar-fill";
-        fill.style.setProperty("--fill", `${String(reading.ratio * 100)}%`);
-        track.appendChild(fill);
-        element.appendChild(track);
-    } else {
-        element.classList.add("gauge-lamp");
-        if (reading.is_on) {
-            element.classList.add("is-on");
-        }
-        const light = document.createElement("span");
-        light.className = "lamp-light";
-        element.appendChild(light);
-        append_text_element(element, "strong", "gauge-state-note", reading.text);
-    }
-
-    if (reading.state_label !== null) {
-        append_text_element(element, "span", "state-badge", reading.state_label);
-        element.classList.add(`is-${preview_scenario}`);
-    }
-};
+const designer = new GaugeDesigner({
+    session: () => active_session,
+    apply: apply_edit,
+    notify: show_toast,
+    render: () => render_editor(),
+    panel: () => {
+        const profile = get_display_profile(active_profile_id)!;
+        return { width_px: profile.width_px, height_px: profile.height_px };
+    },
+    confirm: (question) => window.confirm(question),
+    api: () => (window as unknown as { obduck_console?: RendererBridge }).obduck_console?.api ?? null,
+    strip_changed: () => console_view?.refresh_install()
+});
 
 const select_widget_from_event = (widget_id: string, event: MouseEvent): void => {
     const state = active_state();
-    const selected = new Set(state.selected_widget_ids);
+    const view = active_view();
+    const clicked = designer.expand_selection(view, [widget_id]);
     if (event.shiftKey) {
-        if (selected.has(widget_id)) {
-            selected.delete(widget_id);
-        } else {
-            selected.add(widget_id);
-        }
+        const selected = new Set(state.selected_widget_ids);
+        const remove = clicked.every((id) => selected.has(id));
+        clicked.forEach((id) => remove ? selected.delete(id) : selected.add(id));
         active_session.select_widgets([...selected]);
     } else {
-        active_session.select_widgets([widget_id]);
+        active_session.select_widgets(clicked);
     }
     render_editor();
 };
@@ -479,8 +268,9 @@ const begin_widget_drag = (widget_id: string, event: PointerEvent): void => {
     const state = active_state();
     let selected_ids = state.selected_widget_ids;
     if (!selected_ids.includes(widget_id)) {
-        active_session.select_widgets([widget_id]);
-        selected_ids = [widget_id];
+        // A predefined gauge is dragged whole.
+        selected_ids = designer.expand_selection(active_view(), [widget_id]);
+        active_session.select_widgets(selected_ids);
     }
     const panel = required_element<HTMLElement>("display_panel");
     const bounds = panel.getBoundingClientRect();
@@ -548,7 +338,9 @@ const render_canvas = (): void => {
 
     const selected = new Set(state.selected_widget_ids);
     const view = active_view();
-    const elements = view.widgets.map((widget) => {
+    // Each widget is drawn from its preview state and its style: the seam the styled preview fills.
+    const preview = designer.preview(view, state.selected_widget_ids);
+    const elements = view.widgets.map((widget, index) => {
         const element = document.createElement("button");
         element.type = "button";
         element.className = "gauge-widget";
@@ -563,14 +355,7 @@ const render_canvas = (): void => {
             element.classList.add("selected");
         }
         const style = state.document.styles.find((candidate) => candidate.id === widget.style_id);
-        if (style !== undefined) {
-            element.style.setProperty("--gauge-background", rgb_hex(style.colors.background_rgb));
-            element.style.setProperty("--gauge-foreground", rgb_hex(style.colors.foreground_rgb));
-            element.style.setProperty("--gauge-accent", rgb_hex(style.colors.accent_rgb));
-            element.style.setProperty("--gauge-muted", rgb_hex(style.colors.muted_rgb));
-            element.style.setProperty("--gauge-warning", rgb_hex(style.colors.warning_rgb));
-        }
-        render_gauge_contents(element, widget);
+        draw_widget(element, widget, preview.widgets[index]!, style);
         element.addEventListener("click", (event) => {
             if (suppress_next_widget_click) {
                 suppress_next_widget_click = false;
@@ -582,6 +367,7 @@ const render_canvas = (): void => {
         return element;
     });
     layer.replaceChildren(...elements);
+    designer.draw_overlays(layer, preview, state.document, view);
 };
 
 const render_views = (): void => {
@@ -600,6 +386,12 @@ const render_views = (): void => {
         button.append(name, count);
         button.addEventListener("click", () => {
             apply_edit(active_session.select_view(view.id));
+        });
+        button.addEventListener("dblclick", () => {
+            const name_text = window.prompt("View name", view.name)?.trim();
+            if (name_text !== undefined && name_text !== "") {
+                apply_edit(active_session.rename_view(view.id, name_text));
+            }
         });
         return button;
     });
@@ -628,175 +420,14 @@ const render_layers = (): void => {
         mark.textContent = widget.kind.slice(0, 1);
         const name = document.createElement("span");
         name.className = "layer-name";
-        name.textContent = widget_label(widget);
+        name.textContent = widget_label(widget) || widget.kind;
         const kind = document.createElement("small");
-        kind.textContent = widget.kind;
+        kind.textContent = widget.type_group === undefined ? widget.kind : `${widget.kind} · type`;
         button.append(mark, name, kind);
         button.addEventListener("click", (event) => select_widget_from_event(widget.id, event));
         return button;
     });
     list.replaceChildren(...layers);
-};
-
-const make_form_field = (
-    label: string,
-    input: HTMLInputElement | HTMLSelectElement,
-    mono = false
-): HTMLLabelElement => {
-    const container = document.createElement("label");
-    container.className = `form-field${mono ? " mono" : ""}`;
-    const label_element = document.createElement("span");
-    label_element.textContent = label;
-    container.append(label_element, input);
-    return container;
-};
-
-const make_text_input = (value: string, max_length?: number): HTMLInputElement => {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = value;
-    if (max_length !== undefined) {
-        input.maxLength = max_length;
-    }
-    return input;
-};
-
-const make_number_input = (value: number): HTMLInputElement => {
-    const input = document.createElement("input");
-    input.type = "number";
-    input.step = "1";
-    input.value = String(value);
-    return input;
-};
-
-const update_selected_widget = (widget_id: string, update: Parameters<EditorSession["update_widget"]>[1]): void => {
-    apply_edit(active_session.update_widget(widget_id, update));
-};
-
-const render_single_widget_inspector = (widget: GaugeInstance): void => {
-    const content = required_element<HTMLElement>("inspector_content");
-    const title = required_element<HTMLElement>("inspector_title");
-    const kind = required_element<HTMLElement>("selection_kind");
-    const channel = first_channel(widget);
-    title.textContent = widget_label(widget);
-    kind.textContent = widget.kind;
-    kind.hidden = false;
-
-    const identity_group = document.createElement("section");
-    identity_group.className = "inspector-group";
-    const identity_title = document.createElement("h3");
-    identity_title.textContent = "Gauge";
-    const label_input = make_text_input(widget_label(widget), MAX_LABEL_LENGTH);
-    label_input.addEventListener("change", () => update_selected_widget(widget.id, { channel: { label: label_input.value } }));
-
-    const signal_select = document.createElement("select");
-    const expected_type = widget.kind === "lamp" ? "bool" : "f32";
-    SIGNAL_CATALOG.filter((signal) => signal.type === expected_type).forEach((signal) => {
-        const option = document.createElement("option");
-        option.value = signal.name;
-        option.textContent = `${signal.name} · ${signal.unit}`;
-        option.selected = signal.name === channel?.signal_name;
-        signal_select.appendChild(option);
-    });
-    signal_select.addEventListener("change", () => {
-        // A new signal is shown in its own dictionary unit: the conversion is written for that
-        // unit, and the unit step that changes it is the gauge designer's (GV8).
-        const signal = signal_by_name(signal_select.value)!;
-        update_selected_widget(widget.id, {
-            channel: {
-                signal_name: signal.name,
-                source_unit: signal.unit,
-                unit: widget.kind === "lamp" ? null : identity_display_unit(signal.unit),
-                gain: 1,
-                offset: 0
-            }
-        });
-    });
-
-    // Any style suits any kind in format 2: a style is a drawing rule and a palette.
-    const style_select = document.createElement("select");
-    active_state().document.styles.forEach((style) => {
-        const option = document.createElement("option");
-        option.value = style.id;
-        option.textContent = style.name;
-        option.selected = style.id === widget.style_id;
-        style_select.appendChild(option);
-    });
-    style_select.addEventListener("change", () => update_selected_widget(widget.id, { style_id: style_select.value }));
-    identity_group.append(
-        identity_title,
-        make_form_field("Label", label_input),
-        make_form_field("Signal", signal_select, true),
-        make_form_field("Style", style_select)
-    );
-
-    const geometry_group = document.createElement("section");
-    geometry_group.className = "inspector-group";
-    const geometry_title = document.createElement("h3");
-    geometry_title.textContent = "Position & size";
-    const bounds_grid = document.createElement("div");
-    bounds_grid.className = "bounds-grid";
-    (["x", "y", "width", "height"] as const).forEach((field) => {
-        const input = make_number_input(widget.bounds[field]);
-        input.addEventListener("change", () => {
-            update_selected_widget(widget.id, { bounds: { [field]: Number(input.value) } });
-        });
-        const labels: Record<typeof field, string> = { x: "X", y: "Y", width: "Width", height: "Height" };
-        bounds_grid.appendChild(make_form_field(labels[field], input, true));
-    });
-    geometry_group.append(geometry_title, bounds_grid);
-
-    const scale_group = document.createElement("section");
-    scale_group.className = "inspector-group";
-    const scale_title = document.createElement("h3");
-    scale_title.textContent = "Scale";
-    const scale_grid = document.createElement("div");
-    scale_grid.className = "bounds-grid";
-    (["minimum", "maximum", "decimals", "dirty_epsilon"] as const).forEach((field) => {
-        const input = make_number_input((channel?.scale ?? EMPTY_SCALE)[field]);
-        input.step = field === "dirty_epsilon" ? "any" : "1";
-        input.addEventListener("change", () => {
-            update_selected_widget(widget.id, { channel: { scale: { [field]: Number(input.value) } } });
-        });
-        const labels: Record<typeof field, string> = {
-            minimum: "Minimum",
-            maximum: "Maximum",
-            decimals: "Decimals",
-            dirty_epsilon: "Dirty epsilon"
-        };
-        scale_grid.appendChild(make_form_field(labels[field], input, true));
-    });
-    scale_group.append(scale_title, scale_grid);
-
-    const style = active_state().document.styles.find((candidate) => candidate.id === widget.style_id)!;
-    const palette_group = document.createElement("section");
-    palette_group.className = "inspector-group";
-    const palette_title = document.createElement("h3");
-    palette_title.textContent = "Shared style colors";
-    const palette_grid = document.createElement("div");
-    palette_grid.className = "palette-grid";
-    const color_labels: Readonly<Record<keyof typeof style.colors, string>> = {
-        background_rgb: "Background",
-        foreground_rgb: "Text",
-        accent_rgb: "Accent",
-        muted_rgb: "Muted",
-        warning_rgb: "Warning",
-        track_rgb: "Track",
-        accent2_rgb: "Second accent"
-    };
-    (Object.keys(color_labels) as Array<keyof typeof style.colors>).forEach((color_name) => {
-        const input = document.createElement("input");
-        input.type = "color";
-        input.value = rgb_hex(style.colors[color_name]);
-        input.addEventListener("change", () => {
-            apply_edit(active_session.update_style(style.id, {
-                colors: { [color_name]: Number.parseInt(input.value.slice(1), 16) }
-            }));
-        });
-        palette_grid.appendChild(make_form_field(color_labels[color_name], input));
-    });
-    palette_group.append(palette_title, palette_grid);
-    content.replaceChildren(identity_group, geometry_group, scale_group, palette_group);
 };
 
 const render_inspector = (): void => {
@@ -807,8 +438,8 @@ const render_inspector = (): void => {
     const title = required_element<HTMLElement>("inspector_title");
     const kind = required_element<HTMLElement>("selection_kind");
 
-    if (widgets.length === 1) {
-        render_single_widget_inspector(widgets[0]!);
+    // One custom widget, or one predefined gauge: the designer's three steps.
+    if (designer.render_inspector(content, title, kind)) {
         return;
     }
 
@@ -864,7 +495,8 @@ const render_inspector = (): void => {
     title.textContent = "Nothing selected";
     const note = document.createElement("p");
     note.className = "inspector-empty";
-    note.textContent = "Select a gauge on the display or in the layer stack. Its signal, style, geometry, and scale will appear here.";
+    note.textContent = "Pick a style and palette, then a gauge type from the library (or a kind, in Custom). " +
+        "Select a gauge to choose its measurement and unit. The state control above the display applies to the whole view while nothing is selected.";
     const profile = get_display_profile(state.document.display_profile_id)!;
     const facts = document.createElement("dl");
     facts.className = "project-facts";
@@ -883,28 +515,6 @@ const render_inspector = (): void => {
     content.replaceChildren(note, facts);
 };
 
-const render_validation = async (): Promise<void> => {
-    const generation = ++validation_generation;
-    const result = await DISPLAY_SERVICE.validate_document(active_state().document);
-    if (!result.ok || generation !== validation_generation) {
-        return;
-    }
-    const banner = required_element<HTMLElement>("validation_banner");
-    const text = required_element<HTMLElement>("validation_text");
-    const symbol = banner.querySelector<HTMLElement>(".status-symbol")!;
-    const errors = result.value.issues.filter((issue) => issue.severity === "error");
-    const warnings = result.value.issues.filter((issue) => issue.severity === "warning");
-    banner.classList.toggle("has-errors", errors.length > 0);
-    symbol.textContent = errors.length > 0 ? "!" : "✓";
-    if (errors.length > 0) {
-        text.textContent = `${String(errors.length)} issue${errors.length === 1 ? "" : "s"}: ${errors[0]!.message}`;
-    } else if (warnings.length > 0) {
-        text.textContent = `Layout valid · ${String(warnings.length)} dictionary warning${warnings.length === 1 ? "" : "s"}`;
-    } else {
-        text.textContent = "Layout valid · compile it for a Gauge in the install pane";
-    }
-};
-
 const render_controls = (): void => {
     const state = active_state();
     const selection_exists = state.selected_widget_ids.length > 0;
@@ -916,57 +526,24 @@ const render_controls = (): void => {
     required_element<HTMLButtonElement>("send_back_button").disabled = !selection_exists;
     required_element<HTMLButtonElement>("paste_button").disabled = state.clipboard_widget_count === 0;
     required_element<HTMLButtonElement>("save_button").disabled = save_in_flight;
-    const view = active_view();
-    const profile = get_display_profile(active_profile_id)!;
-    required_element<HTMLElement>("widget_count").textContent =
-        `${String(view.widgets.length)} / ${String(profile.max_widgets_per_view)}`;
     required_element<HTMLInputElement>("project_name").value = state.document.name;
+    required_element<HTMLElement>("snap_label").textContent = `Snap ${String(SNAP_PX)} px`;
 };
 
 const render_editor = (): void => {
     // An edit makes a layout compiled for a Gauge from the earlier document stale.
     console_controller?.note_display_document(active_state().document);
     render_controls();
+    designer.render_counters();
     render_views();
     render_layers();
+    designer.render_state_bar();
     render_canvas();
+    designer.render_strip();
     render_inspector();
-    void render_validation();
-};
-
-const default_widget_bounds = (kind: GaugeKind, profile: DisplayProfile, offset: number): GaugeInstance["bounds"] => {
-    const base = profile.orientation === "portrait"
-        ? (kind === "dial" ? { width: 160, height: 160 } : { width: 176, height: 76 })
-        : (kind === "dial" ? { width: 176, height: 176 } : { width: 156, height: 86 });
-    return {
-        x: Math.min(24 + offset, profile.width_px - base.width - 16),
-        y: Math.min(40 + offset, profile.height_px - base.height - 16),
-        ...base
-    };
-};
-
-const add_gauge = (kind: PlacedKind): void => {
-    const profile = get_display_profile(active_profile_id)!;
-    const signal = default_signal_for_kind(kind);
-    const identity = next_widget_identity(active_state().document, kind);
-    const labels: Record<PlacedKind, string> = {
-        dial: "NEW DIAL",
-        number: "NEW VALUE",
-        bar: "NEW BAR",
-        lamp: "NEW LAMP"
-    };
-    const widget = make_widget(
-        identity.id,
-        kind,
-        labels[kind],
-        signal.name,
-        0,
-        0,
-        10,
-        10
-    );
-    widget.bounds = default_widget_bounds(kind, profile, (identity.number % 5) * 12);
-    apply_edit(active_session.add_widget(widget), `${labels[kind]} added`);
+    designer.render_issues();
+    // The strip may have gone stale with this edit: the install pane says so.
+    console_view?.refresh_install();
 };
 
 const save_draft = async (): Promise<void> => {
@@ -1039,7 +616,7 @@ const import_document = async (file: File): Promise<void> => {
             return;
         }
         active_profile_id = profile.id;
-        active_session = new EditorSession(candidate);
+        active_session = new_session(candidate);
         sessions.set(profile.id, active_session);
         required_element<HTMLSelectElement>("display_profile").value = profile.id;
         required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
@@ -1048,6 +625,19 @@ const import_document = async (file: File): Promise<void> => {
     } catch (error: unknown) {
         show_toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+};
+
+const append_text_element = (
+    parent: HTMLElement,
+    tag_name: "span" | "strong",
+    class_name: string,
+    text: string
+): HTMLElement => {
+    const element = document.createElement(tag_name);
+    element.className = class_name;
+    element.textContent = text;
+    parent.appendChild(element);
+    return element;
 };
 
 const describe_port = (port: RendererSerialPort): string => {
@@ -1199,13 +789,7 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
 };
 
 const bind_static_controls = (): void => {
-    document.querySelectorAll<HTMLButtonElement>("[data-gauge-kind]").forEach((button) => {
-        button.addEventListener("click", () => add_gauge(button.dataset.gaugeKind as PlacedKind));
-    });
-    required_element<HTMLSelectElement>("preview_scenario").addEventListener("change", (event) => {
-        preview_scenario = (event.currentTarget as HTMLSelectElement).value as PreviewScenario;
-        render_canvas();
-    });
+    designer.bind();
     required_element<HTMLButtonElement>("undo_button").addEventListener("click", () => apply_edit(active_session.undo()));
     required_element<HTMLButtonElement>("redo_button").addEventListener("click", () => apply_edit(active_session.redo()));
     required_element<HTMLButtonElement>("copy_button").addEventListener("click", () => {
@@ -1270,6 +854,7 @@ const initialize = (): void => {
     active_session = session_for_profile(active_profile_id);
     initialize_profile_select();
     bind_static_controls();
+    designer.render_library();
     render_editor();
     void refresh_host_status();
 
@@ -1283,8 +868,9 @@ const initialize = (): void => {
         if (studio_active) {
             render_editor();
         }
-    }, () => active_state().document);
+    }, () => active_state().document, () => designer.strip_review());
     console_controller = controller;
+    console_view = view;
     view.mount();
     view.set_mode("fleet");
     void controller.initialize();
