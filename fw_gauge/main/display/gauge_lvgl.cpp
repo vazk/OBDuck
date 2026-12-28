@@ -75,9 +75,17 @@ DisplayAction g_pending_action = DisplayAction::NONE;
 // Runs in the SPI ISR. It touches nothing but a semaphore, deliberately: LVGL's own code is in
 // flash, and the moment anything in this application writes to flash with the cache off, an
 // ISR that calls into LVGL is a crash.
+//
+// It must also yield itself. esp_lcd's SPI IO ignores this callback's return value, so without
+// the yield the task waiting in flush_wait() runs only at the next FreeRTOS tick. At 100 Hz that
+// cost 10 ms per chunk, whatever its size: a full-screen frame took about 100 ms, when the link
+// carries one in 22 ms (GV6's board run, rollout/execution/gv6-font-spike.md).
 bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void*) {
     BaseType_t woken = pdFALSE;
     xSemaphoreGiveFromISR(g_flush_done, &woken);
+    if (woken == pdTRUE) {
+        portYIELD_FROM_ISR();
+    }
     return woken == pdTRUE;
 }
 

@@ -301,6 +301,30 @@ What it shows:
   LVGL's pools returned to where they started. LVGL allocates per draw from its own pool: 8,563
   to 15,787 allocations per 300 frames, all in the PSRAM pools.
 
+### The panel link was waiting for the tick, not the bus
+
+`measure_link()` sends full-width chunks straight to the panel without LVGL. Queued back to back,
+a full screen goes at **18.6 MB/s**, close to what QSPI at 40 MHz carries. Sent one at a time, each
+chunk took about **10 ms whatever its size**: 2 lines and 40 lines alike. That is one FreeRTOS
+tick at 100 Hz.
+
+esp_lcd's SPI IO ignores the transfer-done callback's return value. So the task waiting on the
+semaphore was woken only at the next tick, not when the transfer ended. Spinning on a counter,
+or yielding from the callback with `portYIELD_FROM_ISR()`, gives 2.0 ms per 40-line chunk.
+`fw_gauge`'s callback now yields.
+
+The run with the yield:
+
+| | Before | After |
+|---|---|---|
+| Full-screen redraw, Tiny TTF | 110 ms | 29 ms |
+| Full-screen redraw, 4 bpp RLE | 100 ms | 52 ms (RLE decoding is 34 ms of it) |
+| 140 px value, Tiny TTF | 50 ms | 15 ms |
+| 200 px value, Tiny TTF | 100 ms | 26 ms |
+| 140 px value, 4 bpp raw | 10.7 ms | 10.8 ms (its cost is drawing, not the link) |
+
+The "about 4.5 MB/s" and "full-screen frame about 100 ms" above were this bug, not the panel.
+
 ## 5. Recommendation
 
 **Bitmaps, option A, 4 bpp raw.** RLE misses the frame budget on large digits, and Tiny TTF's
@@ -309,7 +333,11 @@ taller boxes double the pixels a value change sends. Raw option A with the label
 gear digit stays at 140 px unless the factory partition grows. That partition can grow, because
 the flash is 16 MB, but it would move the provisioning partitions behind it.
 
-Worth measuring next, in GV7: the panel's QSPI clock. A faster link helps every frame.
+With the link fixed, Tiny TTF is a fair alternative: 15 ms for a 140 px value, any size, and 26 ms
+at 200 px. It costs about 137 KB of PSRAM per face for three sizes, and 21 ms the first time
+each set of glyphs is rasterised. Raw bitmaps remain the faster and simpler choice. Tiny TTF is
+the way to a 200 px gear digit if one is wanted. The QSPI clock (40 MHz) is no longer the first
+limit; raise it only with a scope on the bus, as `board_pins.hpp` says.
 
 ## 6. The host recommendation, before the board run
 

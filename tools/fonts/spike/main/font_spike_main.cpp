@@ -114,10 +114,18 @@ volatile uint32_t g_flush_completed = 0;
 bool g_discard_flush = false;
 uint32_t g_flush_timeouts = 0;
 
+volatile int g_isr_core = -1;
+
 bool IRAM_ATTR on_color_trans_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void*) {
+    g_isr_core = xPortGetCoreID();
     g_flush_completed = g_flush_completed + 1;
     BaseType_t woken = pdFALSE;
     xSemaphoreGiveFromISR(g_flush_done, &woken);
+    // esp_lcd's SPI IO ignores this callback's return value, so without a yield here the woken
+    // task runs only at the next tick: 10 ms per transfer at 100 Hz.
+    if (woken == pdTRUE) {
+        portYIELD_FROM_ISR();
+    }
     return woken == pdTRUE;
 }
 
@@ -166,6 +174,77 @@ uint32_t timed_refresh() {
         }
     }
     return static_cast<uint32_t>(esp_timer_get_time() - start);
+}
+
+// The panel link alone, without LVGL: how long one draw_bitmap of N full-width lines takes from
+// the call to the transfer-done interrupt, one at a time and queued back to back, and what the
+// CPU byte swap before each flush costs. Printed as LINK lines before the result block.
+void measure_link() {
+    uint8_t* buffer = static_cast<uint8_t*>(
+        heap_caps_malloc(board::PARTIAL_BUFFER_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+    if (buffer == nullptr) {
+        ESP_LOGE(TAG, "LINK no buffer");
+        return;
+    }
+    std::memset(buffer, 0, board::PARTIAL_BUFFER_BYTES);
+    const int width = board::PANEL_WIDTH_PX;
+    const int height = board::PANEL_HEIGHT_PX;
+
+    const int64_t swap_start = esp_timer_get_time();
+    for (int i = 0; i < 20; i = i + 1) {
+        lv_draw_sw_rgb565_swap(buffer, static_cast<uint32_t>(width) * board::PARTIAL_BUFFER_LINES);
+    }
+    ESP_LOGI(TAG, "LINK swap lines=%d bytes=%u us=%u", board::PARTIAL_BUFFER_LINES,
+             static_cast<unsigned>(board::PARTIAL_BUFFER_BYTES),
+             static_cast<unsigned>((esp_timer_get_time() - swap_start) / 20));
+
+    const int line_counts[] = {2, 10, 20, 40};
+    for (const int lines : line_counts) {
+        const int chunks = height / lines;
+        const uint32_t bytes = static_cast<uint32_t>(width) * lines * 2u;
+        // One at a time: call, then wait for the interrupt.
+        int64_t start = esp_timer_get_time();
+        for (int i = 0; i < chunks; i = i + 1) {
+            xSemaphoreTake(g_flush_done, 0);
+            esp_lcd_panel_draw_bitmap(display::panel_handle(), 0, i * lines, width, i * lines + lines, buffer);
+            xSemaphoreTake(g_flush_done, pdMS_TO_TICKS(FLUSH_TIMEOUT_MS));
+        }
+        const int64_t serial_us = esp_timer_get_time() - start;
+        // One at a time again, spinning on the completion count instead of the semaphore.
+        start = esp_timer_get_time();
+        for (int i = 0; i < chunks; i = i + 1) {
+            const uint32_t before = g_flush_completed;
+            esp_lcd_panel_draw_bitmap(display::panel_handle(), 0, i * lines, width, i * lines + lines, buffer);
+            const int64_t limit = esp_timer_get_time() + 100000;
+            while (g_flush_completed == before && esp_timer_get_time() < limit) {
+            }
+        }
+        const int64_t spin_us = esp_timer_get_time() - start;
+        while (xSemaphoreTake(g_flush_done, 0) == pdTRUE) {
+        }
+        // Back to back: queue every chunk, then count the interrupts.
+        const uint32_t done_before = g_flush_completed;
+        start = esp_timer_get_time();
+        for (int i = 0; i < chunks; i = i + 1) {
+            esp_lcd_panel_draw_bitmap(display::panel_handle(), 0, i * lines, width, i * lines + lines, buffer);
+        }
+        const int64_t deadline = start + 2000000;
+        while (g_flush_completed - done_before < static_cast<uint32_t>(chunks) && esp_timer_get_time() < deadline) {
+        }
+        const int64_t queued_us = esp_timer_get_time() - start;
+        while (xSemaphoreTake(g_flush_done, 0) == pdTRUE) {
+        }
+        const double total = static_cast<double>(bytes) * chunks;
+        ESP_LOGI(TAG, "LINK lines=%d chunk_bytes=%u chunks=%d serial_us_per_chunk=%u serial_MBps=%.2f spin_us_per_chunk=%u spin_MBps=%.2f queued_us_total=%u queued_MBps=%.2f task_core=%d isr_core=%d tick_hz=%u",
+                 lines, static_cast<unsigned>(bytes), chunks, static_cast<unsigned>(serial_us / chunks),
+                 total / static_cast<double>(serial_us), static_cast<unsigned>(spin_us / chunks),
+                 total / static_cast<double>(spin_us), static_cast<unsigned>(queued_us),
+                 total / static_cast<double>(queued_us), xPortGetCoreID(), g_isr_core,
+                 static_cast<unsigned>(configTICK_RATE_HZ));
+    }
+    heap_caps_free(buffer);
+    // These transfers counted completions without starts; timed_refresh() compares the two.
+    g_flush_started = g_flush_completed;
 }
 
 esp_err_t display_init(display::PanelIdentity& identity_out) {
@@ -700,6 +779,7 @@ extern "C" void app_main() {
     }
     g_results.heap_pool = heap_now();
 
+    measure_link();
     ESP_LOGI(TAG, "measuring; the result block follows and repeats every %u ms",
              static_cast<unsigned>(PRINT_PERIOD_MS));
     run_measurements();
