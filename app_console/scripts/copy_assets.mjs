@@ -40,8 +40,10 @@ for (const face of ALL_FACES) {
         packages.add(face.package_name);
         await cp(join(FONTSOURCE, face.package_name, "LICENSE"), join(into, "LICENSE"));
     }
+    // `swap`: text shows in the fallback face while the local file loads, never invisible. The
+    // golden check (check_preview_golden.cjs) declares its own faces and waits for them.
     rules.push(`@font-face {\n    font-family: "${face.family}";\n    font-style: normal;\n    font-weight: ${String(face.weight)};\n` +
-        `    font-display: block;\n    src: url("fonts/${face.package_name}/${file}") format("woff2");\n}\n`);
+        `    font-display: swap;\n    src: url("fonts/${face.package_name}/${file}") format("woff2");\n}\n`);
 }
 await writeFile(join(RENDERER_OUT, "fonts.css"),
     "/* The gauge preview's typefaces, from @fontsource (OFL-1.1); each package's LICENSE is beside its file. */\n" + rules.join(""));

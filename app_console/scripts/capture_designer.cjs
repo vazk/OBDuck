@@ -1,11 +1,14 @@
 // Local visual-QA helper for Display Studio's gauge designer. Run after `npm run build`:
 //
-//   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark]
+//   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux]
 //
 // It opens the window hidden, switches to Display Studio, drives the designer through its main
 // states by clicking its own controls (the styled preview in each preview state, the state strip,
 // the examples in several styles, the toolbox's thumbnails, the install tab and a new layout), and
-// writes one PNG per state. It is not part of the product build or CI.
+// writes one PNG per state. `ux` runs the library's replace and add, the left panel's restyle,
+// the issue list's Copy, a predefined gauge's fixed fields and the undo and redo buttons instead.
+// Each capture waits for the page's fonts. ELECTRON_RUN_AS_NODE must be unset. It is not part of
+// the product build or CI.
 
 const { mkdir, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
@@ -14,8 +17,9 @@ const { create_console_window, register_ipc_handlers } = require("../dist/main/c
 
 const output_directory = process.argv[2];
 const theme = process.argv[3] ?? "dark";
-if (output_directory === undefined) {
-    throw new Error("usage: electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark]");
+const suite = process.argv[4] ?? "main";
+if (output_directory === undefined || !["main", "ux"].includes(suite)) {
+    throw new Error("usage: electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux]");
 }
 
 const wait_for_load = (window) => new Promise((resolve, reject) => {
@@ -133,6 +137,52 @@ const STEPS = [
     `]
 ];
 
+const escape = "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));";
+
+/** The owner's usability fixes, in order. A step's third entry crops the capture to an element. */
+const UX_STEPS = [
+    ["ux-01-gauge-selected-replace-scope", `
+        document.querySelector('[data-mode="studio"]').click();
+        document.querySelectorAll('.view-tab')[1].click();
+        document.querySelector('.gauge-widget').click();
+    `],
+    ["ux-02-type-replaces-selected", `
+        document.querySelector('[data-type-id="column_set"]').click();
+    `],
+    ["ux-03-nothing-selected-add-scope", `
+        document.getElementById('new_layout_button').click();
+        document.querySelector('[data-designer-mode="custom"]').click();
+        document.querySelector('[data-gauge-kind="number"]').click();
+        ${escape}
+    `],
+    ["ux-04-added-in-free-space", `
+        document.querySelector('[data-gauge-kind="dial"]').click();
+    `],
+    ["ux-05-left-style-restyles-view", `
+        ${escape}
+        const style = document.getElementById('new_style');
+        style.value = 'needle_dial';
+        style.dispatchEvent(new Event('change'));
+    `],
+    ["ux-06-issue-list-with-copy", `
+        document.querySelector('[data-designer-mode="predefined"]').click();
+        document.querySelector('[data-type-id="sweep_arc"]').click();
+        ${escape}
+        document.getElementById('issues_toggle').click();
+    `],
+    ["ux-07-issue-clicked-selects-gauge", `
+        document.querySelector('.issue-line.is-selectable').click();
+    `],
+    ["ux-08-predefined-fixed-fields", `
+        document.getElementById('issues_toggle').click();
+        document.querySelector('.gauge-widget[data-widget-id^="sweep_arc"]').click();
+        document.querySelector('.is-fixed-group').scrollIntoView({ block: 'start' });
+    `],
+    ["ux-09-undo-redo-icons", `
+        document.getElementById('undo_button').click();
+    `, ".editor-toolbar"]
+];
+
 app.whenReady().then(async () => {
     await mkdir(output_directory, { recursive: true });
     register_ipc_handlers();
@@ -145,14 +195,18 @@ app.whenReady().then(async () => {
     await reload_done;
     // The renderer's confirm() would block a hidden window: the steps never need one answered no.
     await window.webContents.executeJavaScript("window.confirm = () => true; window.prompt = () => null; 0;");
-    for (const [name, script] of STEPS) {
+    for (const [name, script, crop] of suite === "ux" ? UX_STEPS : STEPS) {
         try {
             await window.webContents.executeJavaScript(`(() => { ${script} })()`);
         } catch (error) {
             process.stderr.write(`${name}: ${String(error)}\n`);
         }
         await pause(250);
-        const image = await window.webContents.capturePage();
+        // The faces the step drew in have loaded (fonts.css swaps them in), and painted.
+        await window.webContents.executeJavaScript("document.fonts.ready.then(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(0)))))");
+        const rect = crop === undefined ? undefined : await window.webContents.executeJavaScript(
+            `(() => { const r = document.querySelector(${JSON.stringify(crop)}).getBoundingClientRect(); return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
+        const image = await window.webContents.capturePage(rect);
         await writeFile(join(output_directory, `${name}-${theme}.png`), image.toPNG());
     }
     window.destroy();
