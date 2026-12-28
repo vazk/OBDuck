@@ -197,15 +197,22 @@ Done by an agent in its own worktree and fast-forwarded (`dc2b681`, `a6d0ad9`, `
 
 ## GV5: the style tables generator
 
-The designer's `tools/gauge_gen/` draws the reference images. This generator is the other half
-of D-100: `style.json` becomes the firmware's and the Console's tables.
+Done with GV7's host half, by one agent in its own worktree, and cherry-picked (`a23c8e7`,
+`36dc2bd`).
 
-- [ ] `tools/gen_gauge_styles.py` reads every `schema/gauge_styles/*/style.json` and writes:
-  - a C++ header of constant tables, with the palettes' RGB565 values, the blends, geometry,
-    draw order and size steps;
-  - a TypeScript module of the same tables for the Console's preview.
-- [ ] A drift check, like `gen_schema.py`'s, fails the build when the generated files do not
-  match their sources.
+- [x] `tools/gen_gauge_styles.py` reads every `style.json` and writes
+  `schema/generated/gauge_styles_generated.hpp` and `gauge_styles.ts`:
+  - palettes as RGB565 and RGB888, with blends, light face, value font and `value_scale`;
+  - per kind, geometry, draw order (parsed into rules; an unknown phrase fails the run), size
+    steps and content shapes;
+  - overlays, blink timing, hysteresis and easing;
+  - the system screens, parsed from their SVGs;
+  - the unit-text table.
+
+  One C++ geometry type fits all seven styles: a missing field is NaN, and a block that only
+  some styles have carries `present`.
+- [x] `--check` in `schema_validate.sh`. `test_gen_gauge_styles.py` breaks a copy of a
+  `style.json` 12 ways.
 
 ## GV6: the font spike, on the board
 
@@ -237,17 +244,42 @@ The host half is done (`gv6-font-spike.md`). The board run waits for a Gauge on 
 
 ## GV7: the firmware renderer, `rounded_ring`
 
-- [ ] The nine kinds in LVGL from the generated tables: arcs, lines, triangles and text, drawn
-  as small dirty regions. A value change repaints only the parts that move. A state change may
-  repaint the widget.
-- [ ] Each kind's states, the overlays (the degraded badge drawn last), and the three system
-  screens.
-- [ ] Brightness capped for light-face palettes.
-- [ ] A host render harness that runs LVGL into a buffer and compares it with the golden images
-  by the spec's acceptance rules: geometry within 2 px, the listed RGB565 colours, and states
-  that can be told apart.
-- [ ] On the board: frame time against the 20 ms budget with eight widgets, the LVGL pool peak,
-  and whether the warning edge band, 2 to 9 px from the edge, is visible on the panel.
+The host half is done (`fff0f47`, `e0b01bb`, `6689b6d`, `4e4d9b6`). The board half waits for a
+Gauge on USB.
+
+- [x] `lib_firmware/components/gauge_render`, built on the host with LVGL 9.6:
+  - a painter ports `gen.py` kind by kind into primitives, in the table's draw order;
+  - one LVGL object per widget;
+  - each apply diffs the primitive lists, so only what moved is invalidated, in at most 24
+    areas;
+  - state, the edge band's blink, the overlays (badge last) and the system screens.
+
+  Its 74 KB of state is reserved at construction, in PSRAM. `fw_gauge` draws with it, and the
+  image is 1.50 MB, 47.5 % of the app partition.
+- [x] Bitmap fonts at 4 bpp RLE from `tools/fonts/gen_gauge_fonts.py`: `rounded_ring`'s four
+  value faces at 140, 84 and 44 px, and Montserrat at 34, 28, 24 and 14 px with the degree
+  sign. The sources are committed, with a `--check`. Montserrat's kerning is flattened into a
+  kern table, because lv_font_conv dropped it.
+- [x] Light-face brightness capped through a hook, at 60 % (the level is unspecified).
+- [x] `gauge_render_golden`, a ctest of about 3 s:
+  - it renders every `rounded_ring` golden case and the three system screens into an RGB565
+    buffer;
+  - it compares exact colour masks, after a 2 px dilation, for every listed role and blend;
+  - it checks that every pair of a kind's states differs.
+
+  **103 of 107 pass.** The 4 listed failures are a golden defect in a 180° SVG arc, two cases
+  where the firmware's g-force envelope is a real record while `gen.py`'s is a constant, and an
+  anti-aliased edge that equals a role's colour. CI now fetches `rounded_ring`'s and the system
+  screens' PNGs from LFS, about 4 MB, so it compares them too.
+- [ ] On the board:
+  - frame time with eight widgets (a dial value change repaints about 34k px, the edge band
+    about 58k px);
+  - the main stack and the LVGL pool peak (15.5 KB on the host);
+  - RLE decode speed for 140 px digits;
+  - PSRAM reads in the draw callbacks;
+  - gestures on the new root, and the edge band at the panel's edge.
+- [ ] The 120 ms indicator easing.
+- [ ] The long-press menu calls `reset_peaks()`.
 
 ## GV8: the Console preview and gauge designer, `rounded_ring`
 
@@ -273,6 +305,13 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   screen 02, but its minimum is 48 × 48, so the designer flags screen 02's lamp.
 
 ## GV9: the other six styles
+
+**Exit criterion: the image draws everything it reports.** `SUPPORTED_GAUGE_STYLES` and
+`SUPPORTED_VALUE_FONTS` in `display_bundle/bundle.hpp` still list all 7 styles and 19 fonts,
+because step 6 and `GetObjectStatus` read them. Today the renderer draws `rounded_ring` only and
+compiles its four fonts: another style draws as fill arcs, and another font falls back to
+`nunito_800`. Either GV9 fills the gap, or the lists become the image's real set, passed into
+the validator, with the vectors passing their fixture's full set.
 
 - [ ] Firmware indicator modes: the needle with its tick scale and numerals, segments, the tick
   fan, the glow layers, square caps, and the fine line.

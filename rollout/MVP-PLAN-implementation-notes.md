@@ -2845,6 +2845,25 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV5 and GV7's host half: rounded_ring drawn by LVGL on the host — 2026-12-28
+
+One agent built the style tables generator, the bitmap fonts, the `gauge_render` component and a
+golden-image harness in about 80 minutes. After the merge: host ctest 70/70, the golden harness
+103/107 with 4 listed failures, `run_tests.py` 442, `schema_validate.sh`, and Console vitest
+2,149.
+
+- **What surprised.**
+  - lv_font_conv dropped Montserrat's kerning, so labels were wider than the golden images.
+    Flattening it into a kern table fixed it.
+  - `index.json` does not carry the channels and histories a golden case was drawn with, so the
+    harness records `gen.py`'s own calls to recover them.
+  - Two golden g-force images use `gen.py`'s fixed envelope, while the firmware's envelope is a
+    real record that grows to the reading. The firmware is right; the images are listed.
+- **A gap left open.** The Gauge reports all 7 styles and 19 fonts, but draws one style and
+  four fonts. It is GV9's exit criterion.
+- **Not proved.** Frame time, stack, pool and RLE speed on the panel. Before this change, CI did
+  not fetch LFS, so it compared no golden image. It now fetches `rounded_ring`'s.
+
 ## GV8, the designer without its styled preview — 2026-12-28
 
 An agent rebuilt Display Studio into the gauge designer of `EDITOR_NOTES.md` in about 45 minutes:

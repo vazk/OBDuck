@@ -33,6 +33,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # gauge_render_golden compares the renderer with the golden images, which live in Git
+      # LFS (GV0). Fetch only the styles the renderer draws, about 4 MB, not all 22 MB; the
+      # harness skips, loudly, any image left as a pointer.
+      - name: Fetch the golden images the renderer is compared with
+        run: git lfs pull --include="schema/gauge_styles/rounded_ring/renders/*.png,schema/gauge_styles/_system/*.png"
+
       # The only firmware code path that is genuinely verifiable without hardware:
       # lib_firmware built with the host compiler and exercised against link_loopback.
       - name: make host-test
