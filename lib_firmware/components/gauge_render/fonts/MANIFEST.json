@@ -1,0 +1,180 @@
+{
+ "generator": "tools/fonts/gen_gauge_fonts.py",
+ "bpp": 4,
+ "compressed": true,
+ "drawn_styles": [
+  "rounded_ring"
+ ],
+ "lv_font_conv": "1.5.3",
+ "fonttools": "4.62.1",
+ "packages": {
+  "@fontsource/inter": "6.0.1",
+  "@fontsource/manrope": "6.0.0",
+  "@fontsource/montserrat": "6.0.1",
+  "@fontsource/nunito": "6.0.1",
+  "@fontsource/outfit": "6.0.0"
+ },
+ "registry": {
+  "file": "gauge_fonts_generated.cpp",
+  "sha256": "9cb4dcccf92c9a56e44f536c2a991d341f9b380d5cb2e091b0d79c33fd1fbe83"
+ },
+ "fonts": [
+  {
+   "file": "obduck_value_nunito_800_140.c",
+   "font_id": "nunito_800",
+   "size_px": 140,
+   "value_font": 1,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "5a593edea35a54d6869d149e15d515c61c7dab2d84abc30eb8dd72f59ad147c9"
+  },
+  {
+   "file": "obduck_value_nunito_800_84.c",
+   "font_id": "nunito_800",
+   "size_px": 84,
+   "value_font": 1,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "4cfb98ed6d044d282449f8f1883e009b3187250fc81836a433f2f133ecd8cfe1"
+  },
+  {
+   "file": "obduck_value_nunito_800_44.c",
+   "font_id": "nunito_800",
+   "size_px": 44,
+   "value_font": 1,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "97465a0be2a95c3b5d2649758c9ae85134749a7be904c7fc8c5aa01d56bc0e94"
+  },
+  {
+   "file": "obduck_value_outfit_500_140.c",
+   "font_id": "outfit_500",
+   "size_px": 140,
+   "value_font": 2,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "39f84a4830bf0327b348afe66ad6117b0bed70967f57c786369eb8a0d7a102a8"
+  },
+  {
+   "file": "obduck_value_outfit_500_84.c",
+   "font_id": "outfit_500",
+   "size_px": 84,
+   "value_font": 2,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "fed4ad49a212f2917cf6f2de056856e6eec3991eecf74113901bb423f8346c43"
+  },
+  {
+   "file": "obduck_value_outfit_500_44.c",
+   "font_id": "outfit_500",
+   "size_px": 44,
+   "value_font": 2,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "a0079cdb1538d714ba85723e54377e5410974baff34098e308cf319c402636ed"
+  },
+  {
+   "file": "obduck_value_inter_600_140.c",
+   "font_id": "inter_600",
+   "size_px": 140,
+   "value_font": 3,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "43957141cda10a90b97459eb3a598f564d135cb20c29ee2f9c529f9f20374d13"
+  },
+  {
+   "file": "obduck_value_inter_600_84.c",
+   "font_id": "inter_600",
+   "size_px": 84,
+   "value_font": 3,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "24bb2b36cbb822fd22fa54ce64558b235380ee1064a1f8e2e718ab9348e0454d"
+  },
+  {
+   "file": "obduck_value_inter_600_44.c",
+   "font_id": "inter_600",
+   "size_px": 44,
+   "value_font": 3,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "cc78b7974cc6b19a3ab05e588bf38ff106322e655a029ced944280d23e32eb59"
+  },
+  {
+   "file": "obduck_value_manrope_700_140.c",
+   "font_id": "manrope_700",
+   "size_px": 140,
+   "value_font": 4,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "4afa460d4e97c35296fdac1291bcf2fcd9e8f951f29539ae39e83bbb09438568"
+  },
+  {
+   "file": "obduck_value_manrope_700_84.c",
+   "font_id": "manrope_700",
+   "size_px": 84,
+   "value_font": 4,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "30d595fd0ca50a258161d7c773861d35d96da62c2ba5428ad0953703ee71b052"
+  },
+  {
+   "file": "obduck_value_manrope_700_44.c",
+   "font_id": "manrope_700",
+   "size_px": 44,
+   "value_font": 4,
+   "glyphs": "0123456789.-+:",
+   "ranges": [],
+   "sha256": "6f12c3bb28c9fd0870b64aa14c47fdad3f0477ebfc86b357c29523d8e7b53166"
+  },
+  {
+   "file": "obduck_label_montserrat_500_34.c",
+   "font_id": "montserrat_500",
+   "size_px": 34,
+   "value_font": 0,
+   "glyphs": null,
+   "ranges": [
+    "0x20-0x7E",
+    "0xB0"
+   ],
+   "sha256": "1cacccb7dd15e9ac0812af284b9457fdef298229457cfa7538790464f140a747"
+  },
+  {
+   "file": "obduck_label_montserrat_500_28.c",
+   "font_id": "montserrat_500",
+   "size_px": 28,
+   "value_font": 0,
+   "glyphs": null,
+   "ranges": [
+    "0x20-0x7E",
+    "0xB0"
+   ],
+   "sha256": "04b8c100374b0dead65beb458b9187a63d93fb3bd8931852e1ba93505a65a6eb"
+  },
+  {
+   "file": "obduck_label_montserrat_500_24.c",
+   "font_id": "montserrat_500",
+   "size_px": 24,
+   "value_font": 0,
+   "glyphs": null,
+   "ranges": [
+    "0x20-0x7E",
+    "0xB0"
+   ],
+   "sha256": "979238ce5f3eb11ee8d4b12dc921bb3edd1995f1d71d4f061f2191882f0c9faa"
+  },
+  {
+   "file": "obduck_label_montserrat_500_14.c",
+   "font_id": "montserrat_500",
+   "size_px": 14,
+   "value_font": 0,
+   "glyphs": null,
+   "ranges": [
+    "0x20-0x7E",
+    "0xB0"
+   ],
+   "sha256": "ee88cd9422329a3750930976f94be17ce7f7ee8b2b87acb3c184cba0fb8cbfaa"
+  }
+ ],
+ "licence": "Every face is under the SIL Open Font License 1.1; each converted font is a Modified Version. The licence texts are in the @fontsource packages (rollout/execution/gv6-font-spike.md, section 2)."
+}

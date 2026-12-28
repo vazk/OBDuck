@@ -52,6 +52,12 @@ python3 "${OBDUCK_REPO_ROOT}/tools/check_gauge_enums.py"
 obduck_heading "gen_gauge_styles.py --check"
 python3 "${OBDUCK_REPO_ROOT}/tools/gen_gauge_styles.py" --check
 
+# GV7: the Gauge's bitmap fonts are generated from the pinned faces and committed, so the firmware
+# builds offline. Without Node the check compares them with style.json and their manifest only,
+# and says so; with lv_font_conv and the faces installed it converts them again.
+obduck_heading "gen_gauge_fonts.py --check"
+python3 "${OBDUCK_REPO_ROOT}/tools/fonts/gen_gauge_fonts.py" --check
+
 obduck_heading "vendor_nanopb.py --check"
 python3 "${OBDUCK_REPO_ROOT}/tools/vendor_nanopb.py" --check
 
