@@ -30,6 +30,7 @@ import { createHash } from "node:crypto";
 
 import { encode_record, make_header, RecordReader } from "../protocol/framing";
 import { DisplayBundleV2 } from "../protocol/generated/display";
+import { WIRE_DISPLAY_UNIT, WIRE_GAUGE_STYLE, WIRE_VALUE_FONT } from "../display_studio/domain/gauge_enums";
 import * as pb from "../protocol/generated/usb";
 import { encode_get_status_response } from "../protocol/messages";
 import type { ResponseStatus } from "../protocol/messages";
@@ -421,7 +422,14 @@ export class SimulatedGauge implements DeviceLink {
                     display: {
                         display_profile: this.panel as pb.DisplayObjectStatus["display_profile"],
                         dictionary_current: active_dictionary !== null && same(active_dictionary, this.#dictionary_sha256()),
-                        built_in_layout: configured && active === null
+                        built_in_layout: configured && active === null,
+                        // A simulated image draws every style, font and unit format 2 names,
+                        // and the lamp's unspecified unit (D-100).
+                        supported: {
+                            gauge_styles: Object.values(WIRE_GAUGE_STYLE) as pb.DisplaySupport["gauge_styles"],
+                            value_fonts: Object.values(WIRE_VALUE_FONT) as pb.DisplaySupport["value_fonts"],
+                            display_units: [0, ...Object.values(WIRE_DISPLAY_UNIT)] as pb.DisplaySupport["display_units"]
+                        }
                     },
                     pending_transaction_id: this.staging?.transaction_id ?? new Uint8Array(0)
                 });

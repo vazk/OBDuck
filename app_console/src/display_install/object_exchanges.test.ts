@@ -365,6 +365,7 @@ const plan_for = (bundle: string, transaction: string): InstallPlan => {
     const message = DisplayBundleV2.decode(found.bytes);
     const plan: InstallPlan = {
         bundle: found.bytes,
+        needs: null,
         manifest: {
             object_id: found.sha256,
             object_type: OBJECT_TYPE.DISPLAY_BUNDLE,
