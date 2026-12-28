@@ -69,6 +69,9 @@ struct GaugeRenderer::State {
     WidgetScene next;
     PrimList before;
     PrimList after;
+    // One diff's rectangles, here and not on the caller's stack: the Gauge applies plans on its
+    // 10 KB main task.
+    lv_area_t diff_areas[MAX_DIRTY_AREAS];
     lv_area_t queued[MAX_QUEUED_AREAS];
     std::size_t queued_count = 0;
 
@@ -433,10 +436,9 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
         paint_system(screen, plan.now_ms, texts, shift_x_, shift_y_, s.after);
         s.system_now_ms = plan.now_ms;
         s.system_texts = texts;
-        lv_area_t areas[MAX_DIRTY_AREAS];
-        const std::size_t n = diff(s.before, s.after, areas, MAX_DIRTY_AREAS);
+        const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
         for (std::size_t i = 0; i < n; i++) {
-            queue_area(areas[i]);
+            queue_area(s.diff_areas[i]);
         }
         flush_areas();
         return;
@@ -468,10 +470,9 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
             if (s.before.overflowed() || s.after.overflowed()) {
                 stats_.list_overflows++;
             }
-            lv_area_t areas[MAX_DIRTY_AREAS];
-            const std::size_t n = diff(s.before, s.after, areas, MAX_DIRTY_AREAS);
+            const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
             for (std::size_t a = 0; a < n; a++) {
-                queue_area(areas[a]);
+                queue_area(s.diff_areas[a]);
             }
         }
         current = s.next;
@@ -497,10 +498,9 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
         s.badge = badge;
         s.built_in = options.built_in_notice;
         if (!full) {
-            lv_area_t areas[MAX_DIRTY_AREAS];
-            const std::size_t n = diff(s.before, s.after, areas, MAX_DIRTY_AREAS);
+            const std::size_t n = diff(s.before, s.after, s.diff_areas, MAX_DIRTY_AREAS);
             for (std::size_t a = 0; a < n; a++) {
-                queue_area(areas[a]);
+                queue_area(s.diff_areas[a]);
             }
         }
     }
