@@ -197,6 +197,17 @@ describe("the install pane's view model", () => {
         expect(install_display(chosen({ plan: plan(), install: run(), cancelling: true }), context).can_cancel).toBe(false);
     });
 
+    it("holds Install until the state strip was shown for each view, but not a resume", () => {
+        const waiting = { ...context, strip: { ready: false, missing: ["Road", "Track"] } };
+        expect(install_display(chosen({ plan: plan() }), waiting)).toMatchObject({
+            can_install: false,
+            strip_note: "Show the state strip for \"Road\", \"Track\" before installing: it shows each view in every state the Gauge draws."
+        });
+        expect(install_display(chosen({ plan: plan() }), { ...context, strip: { ready: true, missing: [] } }))
+            .toMatchObject({ can_install: true, strip_note: "" });
+        expect(install_display(chosen({ install: failed_with("LINK_LOST") }), waiting)).toMatchObject({ can_install: true, install_label: "Resume install" });
+    });
+
     it("judges a plan stale after an edit, and only then", () => {
         const planned = chosen({ plan: plan(), planned_document: "{\"a\":1}" });
         expect(document_noted(planned, "{\"a\":1}")).toBe(planned);

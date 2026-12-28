@@ -11,6 +11,9 @@
 //     chosen.
 //   - Install is offered only for a plan the desk accepted, compiled for the chosen Gauge, from
 //     the document as it is now. An edit after compiling makes the plan stale.
+//   - And only once the designer's state strip was shown for each view as it is now (EDITOR_NOTES,
+//     "Preview states"), when the window says so. Resuming a transfer already begun is not held
+//     back by it.
 //   - One request at a time on the pane, except Cancel, which is offered while an install runs.
 //   - A failed or cancelled install whose transfer the Gauge may still stage offers Resume, which
 //     installs the same bundle again: the main process resumes from the Gauge's own staging, and
@@ -242,6 +245,8 @@ export interface InstallDisplay {
     can_plan: boolean;
     can_install: boolean;
     install_label: string;
+    /** Why Install waits for the state strip, or empty. */
+    strip_note: string;
     can_cancel: boolean;
     can_reinstall_previous: boolean;
     reinstall_label: string;
@@ -261,6 +266,8 @@ export interface InstallContext {
     devices: readonly DiscoveredDevice[];
     /** A project or discovery operation is running. */
     operation: string | null;
+    /** Whether Display Studio's state strip was shown for each view, and the views it was not. */
+    strip?: { ready: boolean; missing: readonly string[] };
 }
 
 const status_facts = (status: DisplayLayoutStatus): DisplayFact[] => {
@@ -348,6 +355,7 @@ export const install_display = (state: DisplayPanelState, context: InstallContex
 
     const resumable = resumable_run(state) !== null;
     const target = install_target(state);
+    const strip_ok = context.strip === undefined || context.strip.ready || target?.resume === true;
     const previous = state.status !== null && state.status.device_id_hex === state.device_id_hex ? state.status.reinstall_previous : null;
 
     const status = state.status !== null && state.status.device_id_hex === state.device_id_hex ? state.status : null;
@@ -381,8 +389,11 @@ export const install_display = (state: DisplayPanelState, context: InstallContex
         can_read_status: idle && reachable,
         can_identify: idle && reachable,
         can_plan: idle && selected !== null && context.project !== null,
-        can_install: idle && reachable && target !== null,
+        can_install: idle && reachable && target !== null && strip_ok,
         install_label: target?.resume === true ? "Resume install" : "Install",
+        strip_note: strip_ok || context.strip === undefined
+            ? ""
+            : `Show the state strip for ${context.strip.missing.map((name) => `"${name}"`).join(", ")} before installing: it shows each view in every state the Gauge draws.`,
         can_cancel: running && !state.cancelling,
         can_reinstall_previous: idle && reachable && previous !== null,
         reinstall_label: previous === null

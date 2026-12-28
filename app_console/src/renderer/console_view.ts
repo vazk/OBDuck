@@ -123,15 +123,28 @@ export class ConsoleView {
     #live_expiry: ReturnType<typeof setTimeout> | null = null;
     /** Display Studio's document as the editor holds it now. */
     #current_document: () => DisplayDocument;
+    /** Whether Display Studio's state strip was shown for each view as it is now. */
+    #strip_review: (() => { ready: boolean; missing: readonly string[] }) | undefined;
     /** Whether the operator expanded "Other serial ports", kept across redraws. */
     #other_ports_open = false;
     /** The card drawn for each notice showing, by notice ID. */
     #notice_cards = new Map<number, HTMLElement>();
 
-    constructor(controller: ConsoleController, on_mode: (mode: ConsoleMode) => void, current_document: () => DisplayDocument) {
+    constructor(
+        controller: ConsoleController,
+        on_mode: (mode: ConsoleMode) => void,
+        current_document: () => DisplayDocument,
+        strip_review?: () => { ready: boolean; missing: readonly string[] }
+    ) {
         this.#controller = controller;
         this.#on_mode = on_mode;
         this.#current_document = current_document;
+        this.#strip_review = strip_review;
+    }
+
+    /** Draws the install pane again: Display Studio's state strip was shown, or went stale. */
+    refresh_install(): void {
+        this.#draw_display(this.#controller.state);
     }
 
     mount(): void {
@@ -804,11 +817,16 @@ export class ConsoleView {
     }
 
     #draw_display(state: ConsoleState): void {
+        const strip = this.#strip_review?.();
         const display = install_display(state.display, {
             project: state.project,
             devices: state.discovery.devices,
-            operation: state.operation
+            operation: state.operation,
+            ...(strip === undefined ? {} : { strip })
         });
+        const strip_note = by_id("install_strip_note");
+        strip_note.textContent = display.strip_note;
+        strip_note.hidden = display.strip_note === "";
         const select = by_id<HTMLSelectElement>("install_gauge");
         const placeholder = element("option", null, display.gauges.length === 0 ? "No Gauge in the project" : "Choose a Gauge");
         placeholder.value = "";
