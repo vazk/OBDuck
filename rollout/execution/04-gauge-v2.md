@@ -251,7 +251,8 @@ Gauge on USB.
   - a painter ports `gen.py` kind by kind into primitives, in the table's draw order;
   - one LVGL object per widget;
   - each apply diffs the primitive lists, so only what moved is invalidated, in at most 24
-    areas;
+    areas: the glyph cells of a value that changed, and an arc, a ring or a long line as thin
+    slices of itself;
   - state, the edge band's blink, the overlays (badge last) and the system screens.
 
   Its 74 KB of state is reserved at construction, in PSRAM. `fw_gauge` draws with it, and the
@@ -271,9 +272,37 @@ Gauge on USB.
   where the firmware's g-force envelope is a real record while `gen.py`'s is a constant, and an
   anti-aliased edge that equals a role's colour. CI now fetches `rounded_ring`'s and the system
   screens' PNGs from LFS, about 4 MB, so it compares them too.
+- [x] Fewer pixels a frame, because the panel link (about 5 MB/s) is the budget. On the host,
+  `gauge_render_budget` prints what each common case invalidates:
+
+  | Case | Before | After |
+  |---|---|---|
+  | Dial value step | 33,996 px | 11,616 px |
+  | Number 3456 to 3457, Nunito | 36,828 px | 9,116 px |
+  | Bar step | 4,679 px | 2,320 px |
+  | Strip sample | 87,174 px | 24,808 px |
+  | G-force dot move | 42,200 px | 9,552 px |
+  | Edge band toggle | 58,198 px | 43,796 px |
+  | Full-face dial entering warning | 133,259 px | 105,852 px |
+
+  - A value's glyphs are compared where LVGL places them, and only the cells that changed are
+    repainted. Nunito's digits share one advance, so its value steps are one cell. Outfit, Inter
+    and Manrope are proportional; a digit of another width moves the centred text, which is
+    then repainted whole. Fixed-advance cells would move their glyphs up to 18 px and fail 17
+    golden cases, so the layout stays as the images draw it.
+  - An arc, a ring or a disc is invalidated as 4 px row and column slices of itself, a long
+    slanted line as slices across it, and an outline as four strips. Areas are joined while a
+    join costs fewer pixels than an area (`AREA_COST_PX`, 384, an estimate). At LVGL's 32-area
+    buffer the edge band is 24 areas; at 64 it would be 35,456 px.
+  - The renderer draws at most 30 frames a second (`DEFAULT_REFRESH_HZ`), by the plans' clock,
+    and coalesces the plans in between. It also waits for LVGL to refresh the last apply's
+    areas. Eight widgets changing every 20 ms for 2 s sent 1.46 Mpx a second at `0a81269`,
+    0.53 Mpx uncapped now, and 0.36 Mpx at 30 Hz: 144 ms of link a second.
 - [ ] On the board:
-  - frame time with eight widgets (a dial value change repaints about 34k px, the edge band
-    about 58k px);
+  - frame time with eight widgets (a dial value change invalidates about 11.6k px, the edge
+    band about 43.8k px);
+  - what one invalidated area costs, against `AREA_COST_PX`'s 384 px, and whether a larger
+    `LV_INV_BUF_SIZE` pays;
   - the main stack and the LVGL pool peak (15.5 KB on the host);
   - RLE decode speed for 140 px digits;
   - PSRAM reads in the draw callbacks;

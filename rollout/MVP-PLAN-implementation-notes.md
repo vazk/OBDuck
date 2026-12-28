@@ -2845,6 +2845,22 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV7: fewer pixels a frame, on the host — 2026-12-28
+
+An agent cut what the renderer invalidates in its own worktree, with no board attached.
+`gauge_render_budget` measures it: eight widgets changing every 20 ms for 2 s sent 1.46 Mpx a
+second before, and 0.36 Mpx after, at a 30 Hz refresh cap.
+
+- **What it chose.**
+  - Glyph cells, not fixed-advance digits. Only Nunito's digits are tabular. Fixed advance would
+    move Outfit's narrow 1 by up to 18 px and fail 17 golden cases.
+  - The refresh cap is in the renderer, not in LVGL's refresh period, because coalescing needs
+    to know what changed. An apply also waits until LVGL has refreshed the last one, so two
+    applies' areas never overflow LVGL's 32-area buffer.
+- **What the board must measure.** What one area costs. `AREA_COST_PX` (384 px) is an estimate,
+  and it decides how finely a ring is sliced. A ring costs about 2.5 times its own pixels at 24
+  areas; a 64-area LVGL buffer would save about 8k px on the edge band.
+
 ## GV5 and GV7's host half: rounded_ring drawn by LVGL on the host — 2026-12-28
 
 One agent built the style tables generator, the bitmap fonts, the `gauge_render` component and a

@@ -102,6 +102,9 @@ observed.
 
 Design gauges as **small dirty regions** from day one. A needle sweep dirties a few
 thousand pixels; a naive full-screen redraw dirties 217,000. This is very hard to retrofit.
+On the 1.43 inch Gauge the panel link moves about 5 MB/s, so a full frame takes about 100 ms.
+The pixels a frame sends are its budget. The renderer repaints only the glyph cells of a value
+that changed. It cuts a ring into thin slices of itself, and it draws at most 30 frames a second.
 
 **Burn-in mitigation, before you accumulate 100 hours on a panel:** global pixel-shift of a
 few pixels every few minutes, dimmed static chrome, true-black backgrounds (free on OLED,
