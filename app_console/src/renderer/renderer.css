@@ -820,7 +820,7 @@ button:disabled {
     width: min(calc(var(--panel-width) * 1px), calc(100cqw - 56px), calc(100vh - var(--panel-reserve)));
     aspect-ratio: var(--panel-width) / var(--panel-height);
     overflow: hidden;
-    background: #000;
+    background: var(--panel-face, #000);
     border: 7px solid oklch(20% 0.01 70);
     box-shadow: var(--shadow-panel), 0 0 0 1px oklch(8% 0.005 70);
     touch-action: none;
@@ -857,197 +857,92 @@ button:disabled {
 }
 
 .gauge-widget {
-    --gauge-background: #000000;
-    --gauge-foreground: #f0eee8;
-    --gauge-accent: #e8a52b;
-    --gauge-muted: #70736f;
-    --gauge-warning: #ef5b3f;
     position: absolute;
-    display: grid;
+    display: block;
     min-width: 12px;
     min-height: 12px;
-    overflow: hidden;
-    color: var(--gauge-foreground);
-    background: var(--gauge-background);
-    border: 1px solid color-mix(in oklch, var(--gauge-muted) 42%, var(--gauge-background));
-    border-radius: 8px;
-    font-variant-numeric: tabular-nums;
+    padding: 0;
+    overflow: visible;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 6px;
+    outline: 1px dashed transparent;
+    outline-offset: 0;
+    cursor: grab;
     transform: translate(0, 0);
-    transition: border-color 120ms ease-out, box-shadow 120ms ease-out, opacity 120ms ease-out;
+    transition: outline-color 120ms ease-out, opacity 120ms ease-out;
 }
 
 .gauge-widget:hover {
-    border-color: var(--gauge-muted);
+    outline-color: oklch(78% 0.015 75 / 0.55);
 }
 
 .gauge-widget.selected {
     z-index: 10;
-    border-color: #e4a04b;
-    box-shadow: 0 0 0 2px #e4a04b;
+    outline: 2px solid #e4a04b;
+    outline-offset: 1px;
+}
+
+.gauge-widget:focus-visible {
+    outline: 2px solid var(--accent);
 }
 
 .gauge-widget.drag-preview {
     opacity: 0.78;
+    cursor: grabbing;
 }
 
+/* The widget's drawing: an SVG whose viewBox is the widget's bounds in panel pixels. */
+.gauge-drawing {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.overlay-layer {
+    position: absolute;
+    z-index: 20;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+
+/* A name tag on the selected or hovered widget; the drawing itself carries no editor chrome. */
 .widget-selection-label {
     position: absolute;
     z-index: 4;
-    top: 4px;
-    left: 6px;
-    color: var(--gauge-muted);
-    font-family: var(--font-mono);
-    font-size: clamp(0.42rem, 1.6cqw, 0.6rem);
-    letter-spacing: 0.05em;
-    line-height: 1;
-    text-transform: uppercase;
-}
-
-.gauge-number {
-    place-content: center;
-    text-align: center;
-}
-
-.gauge-value {
-    color: var(--gauge-foreground);
-    font-family: var(--font-display);
-    font-size: clamp(0.9rem, 7cqw, 2.7rem);
-    font-weight: 650;
-    letter-spacing: -0.06em;
-    line-height: 0.95;
-}
-
-.gauge-unit,
-.gauge-state-note {
-    margin-top: 4px;
-    color: var(--gauge-muted);
-    font-family: var(--font-mono);
-    font-size: clamp(0.4rem, 1.8cqw, 0.66rem);
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-}
-
-.gauge-dial {
-    place-items: center;
-}
-
-.dial-face {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 76%;
-    aspect-ratio: 1;
-    border: clamp(2px, 1.2cqw, 5px) solid var(--gauge-muted);
-    border-top-color: var(--gauge-accent);
-    border-right-color: var(--gauge-accent);
-    border-radius: 50%;
-}
-
-.dial-face::before {
-    content: "";
-    position: absolute;
-    width: 2px;
-    height: 34%;
-    background: var(--gauge-accent);
-    transform: rotate(var(--needle-angle, 25deg)) translateY(-26%);
-    transform-origin: 50% 100%;
-}
-
-.dial-value {
-    align-self: end;
-    margin-bottom: 18%;
-    font-family: var(--font-display);
-    font-size: clamp(0.7rem, 4.5cqw, 1.8rem);
-    font-weight: 650;
-    letter-spacing: -0.045em;
-}
-
-.gauge-bar {
-    align-content: center;
-    gap: 7px;
-    padding: 13% 10%;
-}
-
-.bar-readout {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 6px;
-}
-
-.bar-readout strong {
-    font-family: var(--font-display);
-    font-size: clamp(0.72rem, 4.4cqw, 1.45rem);
-    line-height: 1;
-}
-
-.bar-track {
-    height: clamp(4px, 2cqw, 9px);
+    top: -1px;
+    left: -1px;
+    display: none;
+    max-width: 100%;
+    padding: 2px 5px;
     overflow: hidden;
-    background: color-mix(in oklch, var(--gauge-muted) 42%, var(--gauge-background));
-    border-radius: 2px;
-}
-
-.bar-fill {
-    width: var(--fill, 50%);
-    height: 100%;
-    background: var(--gauge-accent);
-}
-
-.gauge-lamp {
-    place-items: center;
-    align-content: center;
-    gap: 6px;
-    text-align: center;
-}
-
-.lamp-light {
-    width: min(34%, 36px);
-    aspect-ratio: 1;
-    background: var(--gauge-muted);
-    border: clamp(3px, 1.4cqw, 6px) solid color-mix(in oklch, var(--gauge-muted) 32%, var(--gauge-background));
-    border-radius: 50%;
-}
-
-.gauge-lamp.is-on .lamp-light,
-.gauge-widget.is-warning .lamp-light {
-    background: var(--gauge-accent);
-    border-color: color-mix(in oklch, var(--gauge-accent) 40%, var(--gauge-background));
-}
-
-.gauge-widget.is-warning {
-    border-color: var(--gauge-warning);
-}
-
-.gauge-widget.is-stale {
-    filter: saturate(0.25);
-}
-
-.gauge-widget.is-missing .gauge-value,
-.gauge-widget.is-missing .dial-value,
-.gauge-widget.is-missing .bar-readout strong {
-    color: var(--gauge-muted);
-}
-
-.state-badge {
-    position: absolute;
-    z-index: 3;
-    right: 5px;
-    bottom: 5px;
-    padding: 2px 4px;
-    color: #f4f1ea;
-    background: #3a3c38;
-    border-radius: 2px;
+    color: #1d1a14;
+    background: #e4a04b;
+    border-radius: 0 0 4px 0;
     font-family: var(--font-mono);
-    font-size: clamp(0.35rem, 1.3cqw, 0.52rem);
-    letter-spacing: 0.06em;
+    font-size: 0.56rem;
+    letter-spacing: 0.05em;
     line-height: 1.2;
+    text-overflow: ellipsis;
     text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
 }
 
-.is-warning .state-badge {
-    color: var(--gauge-background);
-    background: var(--gauge-warning);
+.gauge-widget.selected .widget-selection-label {
+    display: block;
+}
+
+.gauge-widget:hover:not(.selected) .widget-selection-label {
+    display: block;
+    color: #f4f1ea;
+    background: oklch(30% 0.01 70 / 0.85);
 }
 
 .canvas-caption {
@@ -2001,7 +1896,7 @@ button:disabled {
 }
 
 .gauge-toolbox .gauge-template {
-    grid-template-columns: 30px 1fr;
+    grid-template-columns: 52px 1fr;
     grid-template-rows: auto;
     align-items: center;
     min-height: 0;
@@ -2247,20 +2142,17 @@ button:disabled {
     max-width: 132px;
     aspect-ratio: 1;
     overflow: hidden;
-    background: #000;
+    background: transparent;
     border: 3px solid oklch(20% 0.01 70);
     border-radius: 50%;
     container-type: inline-size;
     pointer-events: none;
 }
 
-.strip-widget {
-    border-radius: 3px;
-}
-
-.strip-widget .widget-selection-label,
-.strip-widget .state-badge {
-    display: none;
+.strip-face {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .form-field.is-inactive,
@@ -2284,66 +2176,28 @@ button:disabled {
     padding: 0;
 }
 
-.gauge-widget.is-unavailable::after {
-    content: "";
-    position: absolute;
-    inset: 50% 12%;
-    height: 2px;
-    background: var(--gauge-muted);
-    transform: rotate(-35deg);
-}
-
-.gauge-widget.is-unavailable .gauge-value,
-.gauge-widget.is-unavailable .dial-value,
-.gauge-widget.is-unavailable .bar-readout,
-.gauge-widget.is-unavailable .bar-fill,
-.gauge-widget.is-blocked .gauge-value,
-.gauge-widget.is-blocked .dial-value,
-.gauge-widget.is-blocked .bar-readout,
-.gauge-widget.is-blocked .bar-fill,
-.gauge-widget.is-blocked .gauge-unit {
-    visibility: hidden;
-}
-
-.reference-run {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-}
-
-.reference-run polyline {
-    fill: none;
-    stroke: var(--gauge-accent2, var(--gauge-accent));
-    stroke-width: 1.2;
-    stroke-dasharray: 3 2.5;
-    vector-effect: non-scaling-stroke;
-}
-
-.overlay-badge,
-.overlay-notice {
-    position: absolute;
-    z-index: 20;
+/* The toolbox's thumbnails: each entry drawn by the preview's own drawers. */
+.library-thumb {
     display: grid;
     place-items: center;
-    pointer-events: none;
-    font-family: var(--font-display);
-    font-weight: 700;
-    line-height: 1;
+    width: 52px;
+    height: 52px;
 }
 
-.overlay-badge {
-    color: #000;
-    background: #ffd60a;
+.library-face {
+    display: block;
+    width: 52px;
+    height: 52px;
     border-radius: 50%;
-    font-size: clamp(0.5rem, 3cqw, 1.1rem);
+    box-shadow: 0 0 0 1px var(--line);
 }
 
-.overlay-notice {
-    color: #a0a0a6;
-    font-size: clamp(0.4rem, 2.4cqw, 0.9rem);
-    letter-spacing: 0.08em;
+.library-face.is-square {
+    border-radius: 8px;
+}
+
+.gauge-template:hover .library-face {
+    box-shadow: 0 0 0 1px var(--line-strong), 0 2px 8px oklch(25% 0.02 60 / 0.18);
 }
 
 @media (max-width: 1060px) {

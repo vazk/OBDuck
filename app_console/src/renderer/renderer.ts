@@ -32,7 +32,7 @@ import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
 import { DESIGNER_CONTEXT } from "./designer_data";
 import { GaugeDesigner } from "./gauge_designer";
-import { draw_widget } from "./preview_draw";
+import { draw_widget, face_color } from "./preview_draw";
 
 interface RendererSerialPort {
     path: string;
@@ -338,8 +338,10 @@ const render_canvas = (): void => {
 
     const selected = new Set(state.selected_widget_ids);
     const view = active_view();
-    // Each widget is drawn from its preview state and its style: the seam the styled preview fills.
+    // Each widget is drawn from its preview state and its style, by GV5's tables.
     const preview = designer.preview(view, state.selected_widget_ids);
+    panel.style.setProperty("--panel-face", face_color(view.widgets, (widget) =>
+        state.document.styles.find((candidate) => candidate.id === widget.style_id)));
     const elements = view.widgets.map((widget, index) => {
         const element = document.createElement("button");
         element.type = "button";

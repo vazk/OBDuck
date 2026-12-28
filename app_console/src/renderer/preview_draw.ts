@@ -1,212 +1,166 @@
-// The preview's drawing: one function per widget draw, and one for the overlays.
+// The preview's drawing: one drawer per widget kind, the overlays, and whole faces for the state
+// strip and the toolbox's thumbnails.
 //
-// This is the seam GV8's second half fills. Each drawer takes the element to draw into, the
-// widget, its state as `designer/preview_state.ts` resolved it (every channel's state, display
-// value, warning, over-range and text) and its style record, and draws nothing else. Today the
-// drawers are placeholders, the shapes the editor drew before the designer: a number for most
-// kinds, a ring and needle for a dial, a track for a bar, a disc for a lamp, and an xy reference
-// run as a dashed line. The styled drawers replace `PLACEHOLDER_DRAWERS` one kind at a time, from
-// GV5's generated tables, without touching the editor: the state, the style and the widget are
-// all they are given.
+// Each drawer takes the element to draw into (already placed at the widget's bounds), the widget,
+// its state as `designer/preview_state.ts` resolved it, and its style record. It builds the
+// widget's scene (`display_studio/preview/scene.ts`), paints it with the style's tables
+// (`painter.ts`, GV5's generated tables, never the golden PNGs) and puts the SVG into an `<svg>`
+// whose viewBox is the widget's bounds in panel pixels, so the drawing scales with the panel and
+// a drag moves it without a redraw. Parts drawn past the bounds (the over-range chevron, the
+// glow, the edge band) show; the panel's own edge clips them, as the Gauge's does.
 
 import { DISPLAY_UNIT_TEXT, type GaugeKind } from "../display_studio/domain/gauge_enums";
-import { widget_label, type GaugeChannel, type GaugeInstance, type GaugeStyle } from "../display_studio/domain/model";
+import { widget_label, type GaugeInstance, type GaugeStyle } from "../display_studio/domain/model";
 import type { ViewPreview, WidgetPreview } from "../display_studio/designer/preview_state";
+import { palette_of_tables } from "../display_studio/preview/geometry";
+import { paint, paint_overlays } from "../display_studio/preview/painter";
+import { palette_of_record, scene_of, tables_for_record } from "../display_studio/preview/scene";
+import { prims_markup } from "../display_studio/preview/svg";
 
 /** Draws one widget into `target`, an element already placed at the widget's bounds. */
 export type WidgetDrawer = (target: HTMLElement, widget: GaugeInstance, state: WidgetPreview, style: GaugeStyle | undefined) => void;
 
-const rgb_hex = (value: number): string => `#${value.toString(16).padStart(6, "0")}`;
+const SVG_NS = "http://www.w3.org/2000/svg";
 
-const append_text = (parent: HTMLElement, tag_name: "span" | "strong", class_name: string, text: string): HTMLElement => {
-    const element = document.createElement(tag_name);
-    element.className = class_name;
-    element.textContent = text;
-    parent.appendChild(element);
-    return element;
+/** A widget's SVG markup, in panel pixels. */
+export const widget_markup = (widget: GaugeInstance, state: WidgetPreview, style: GaugeStyle | undefined): string => {
+    const scene = scene_of(widget, state, style);
+    return prims_markup(paint(scene), scene.palette.font_id);
 };
 
-const unit_text = (channel: GaugeChannel | undefined): string =>
-    channel?.unit === null || channel?.unit === undefined ? "" : DISPLAY_UNIT_TEXT[channel.unit];
+const svg_element = (view_box: string, class_name: string, markup: string): SVGSVGElement => {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", view_box);
+    svg.setAttribute("class", class_name);
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("overflow", "visible");
+    // The markup is the painter's own, its text escaped (svg.ts).
+    svg.innerHTML = markup;
+    return svg;
+};
 
-/** Where the first channel's value sits on its scale, 0 to 1, held at the ends. */
-const ratio_of = (widget: GaugeInstance, state: WidgetPreview): number => {
-    const channel = widget.channels[0];
-    const value = state.channels[0]?.value ?? null;
-    if (channel === undefined || value === null) {
-        return 0;
+/** Every kind draws with the styled painter; the table keeps the seam of one drawer per kind. */
+const draw_styled: WidgetDrawer = (target, widget, state, style) => {
+    const { x, y, width, height } = widget.bounds;
+    target.appendChild(svg_element(`${String(x)} ${String(y)} ${String(width)} ${String(height)}`, "gauge-drawing", widget_markup(widget, state, style)));
+};
+
+export const STYLED_DRAWERS: Readonly<Record<GaugeKind, WidgetDrawer>> = {
+    dial: draw_styled,
+    number: draw_styled,
+    bar: draw_styled,
+    lamp: draw_styled,
+    dual: draw_styled,
+    columns: draw_styled,
+    gforce: draw_styled,
+    strip: draw_styled,
+    xy: draw_styled
+};
+
+/** What a screen reader hears of a widget's state; the drawing shows it. */
+const state_words = (state: WidgetPreview): string => {
+    if (state.state === "no_data") {
+        return "no data";
     }
-    const span = channel.scale.maximum - channel.scale.minimum;
-    return span > 0 ? Math.max(0, Math.min(1, (value - channel.scale.minimum) / span)) : 0;
-};
-
-/** The first channel's text, as the placeholders show one number. */
-const text_of = (state: WidgetPreview): string => state.channels[0]?.text ?? "";
-
-const draw_number_placeholder: WidgetDrawer = (target, widget, state) => {
-    target.classList.add("gauge-number");
-    append_text(target, "strong", "gauge-value", text_of(state));
-    append_text(target, "span", "gauge-unit", unit_text(widget.channels[0]));
-};
-
-const draw_dial_placeholder: WidgetDrawer = (target, widget, state) => {
-    target.classList.add("gauge-dial");
-    const face = document.createElement("span");
-    face.className = "dial-face";
-    face.style.setProperty("--needle-angle", `${String(-120 + ratio_of(widget, state) * 240)}deg`);
-    append_text(face, "strong", "dial-value", text_of(state));
-    target.appendChild(face);
-    append_text(target, "span", "gauge-unit", unit_text(widget.channels[0]));
-};
-
-const draw_bar_placeholder: WidgetDrawer = (target, widget, state) => {
-    target.classList.add("gauge-bar");
-    const readout = document.createElement("span");
-    readout.className = "bar-readout";
-    append_text(readout, "strong", "", text_of(state));
-    append_text(readout, "span", "gauge-unit", unit_text(widget.channels[0]));
-    target.appendChild(readout);
-    const track = document.createElement("span");
-    track.className = "bar-track";
-    const fill = document.createElement("span");
-    fill.className = "bar-fill";
-    fill.style.setProperty("--fill", `${String(ratio_of(widget, state) * 100)}%`);
-    track.appendChild(fill);
-    target.appendChild(track);
-};
-
-const draw_lamp_placeholder: WidgetDrawer = (target, _widget, state) => {
-    target.classList.add("gauge-lamp");
-    if (state.channels[0]?.value === 1) {
-        target.classList.add("is-on");
+    if (state.state !== "value") {
+        return state.state;
     }
-    const light = document.createElement("span");
-    light.className = "lamp-light";
-    target.appendChild(light);
-    append_text(target, "strong", "gauge-state-note", text_of(state));
-};
-
-const SVG = "http://www.w3.org/2000/svg";
-
-/** A number, and the reference run as a dashed line over the plot area, when there is one. */
-const draw_xy_placeholder: WidgetDrawer = (target, widget, state, style) => {
-    draw_number_placeholder(target, widget, state, style);
-    const [x_channel, y_channel] = widget.channels;
-    if (widget.reference_run.length < 2 || x_channel === undefined || y_channel === undefined) {
-        return;
-    }
-    const x_span = x_channel.scale.maximum - x_channel.scale.minimum;
-    const y_span = y_channel.scale.maximum - y_channel.scale.minimum;
-    const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("class", "reference-run");
-    svg.setAttribute("viewBox", "0 0 100 100");
-    svg.setAttribute("preserveAspectRatio", "none");
-    const line = document.createElementNS(SVG, "polyline");
-    // The plot area of xy's geometry, as ratios of the bounds: 0.16 to 0.86 across, 0.40 to 0.735 down.
-    line.setAttribute("points", widget.reference_run.map((point) => {
-        const x = 16 + 70 * ((point.x - x_channel.scale.minimum) / (x_span || 1));
-        const y = 73.5 - 33.5 * ((point.y - y_channel.scale.minimum) / (y_span || 1));
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-    }).join(" "));
-    svg.appendChild(line);
-    target.appendChild(svg);
-};
-
-/** The drawers by kind. The kinds the editor drew no shape for before are drawn as a number. */
-export const PLACEHOLDER_DRAWERS: Readonly<Record<GaugeKind, WidgetDrawer>> = {
-    dial: draw_dial_placeholder,
-    number: draw_number_placeholder,
-    bar: draw_bar_placeholder,
-    lamp: draw_lamp_placeholder,
-    dual: draw_number_placeholder,
-    columns: draw_number_placeholder,
-    gforce: draw_number_placeholder,
-    strip: draw_number_placeholder,
-    xy: draw_xy_placeholder
-};
-
-const STATE_WORDS: Readonly<Record<WidgetPreview["state"], string | null>> = {
-    value: null,
-    no_data: "No data",
-    unavailable: "Unavailable",
-    blocked: "Blocked"
+    const over = state.channels.some((channel) => channel.over_range !== null);
+    const text = state.channels.map((channel) => channel.text).filter((value) => value !== "").join(", ");
+    return `${text}${over ? ", over range" : state.warning ? ", warning" : ""}`;
 };
 
 /**
- * Draws a widget: its style's colours as the element's custom properties, its state as classes and
- * a small badge, then the kind's drawer. The drawer table is the one to replace.
+ * Draws a widget: its kind's drawer, a name tag shown when it is selected or hovered, and its state
+ * as classes and words for assistive technology.
  */
 export const draw_widget = (
     target: HTMLElement,
     widget: GaugeInstance,
     state: WidgetPreview,
     style: GaugeStyle | undefined,
-    drawers: Readonly<Record<GaugeKind, WidgetDrawer>> = PLACEHOLDER_DRAWERS
+    drawers: Readonly<Record<GaugeKind, WidgetDrawer>> = STYLED_DRAWERS
 ): void => {
-    if (style !== undefined) {
-        target.style.setProperty("--gauge-background", rgb_hex(style.colors.background_rgb));
-        target.style.setProperty("--gauge-foreground", rgb_hex(style.colors.foreground_rgb));
-        target.style.setProperty("--gauge-accent", rgb_hex(style.colors.accent_rgb));
-        target.style.setProperty("--gauge-muted", rgb_hex(style.colors.muted_rgb));
-        target.style.setProperty("--gauge-warning", rgb_hex(style.colors.warning_rgb));
-        target.style.setProperty("--gauge-track", rgb_hex(style.colors.track_rgb));
-        target.style.setProperty("--gauge-accent2", rgb_hex(style.colors.accent2_rgb));
-    }
-    append_text(target, "span", "widget-selection-label", widget_label(widget));
     drawers[widget.kind](target, widget, state, style);
-    const over_range = state.channels.some((channel) => channel.over_range !== null);
+    const tag = document.createElement("span");
+    tag.className = "widget-selection-label";
+    const unit = widget.channels[0]?.unit;
+    tag.textContent = `${widget_label(widget) || widget.kind}${unit === null || unit === undefined || DISPLAY_UNIT_TEXT[unit] === "" ? "" : ` · ${DISPLAY_UNIT_TEXT[unit]}`}`;
+    target.appendChild(tag);
+    target.dataset.previewState = state_words(state);
     target.classList.toggle("is-warning", state.warning);
     target.classList.toggle("is-missing", state.state === "no_data");
     target.classList.toggle("is-unavailable", state.state === "unavailable");
     target.classList.toggle("is-blocked", state.state === "blocked");
-    const words = STATE_WORDS[state.state] ?? (over_range ? "Over range" : state.warning ? "Warning" : null);
-    if (words !== null) {
-        append_text(target, "span", "state-badge", words);
-    }
 };
 
-/** The overlays, drawn last: the degraded badge on any layout, the notice on the built-in one. */
-/** Where the overlays sit, from design_rules.json's reserved zones. */
-export interface OverlayZones {
-    badge: { cx: number; cy: number; r: number };
-    notice: readonly [number, number, number, number];
-}
+/** The face's colour: the first widget's palette background, or black for an empty view. */
+export const face_color = (widgets: readonly GaugeInstance[], style_of: (widget: GaugeInstance) => GaugeStyle | undefined): string => {
+    const first = widgets[0];
+    const style = first === undefined ? undefined : style_of(first);
+    if (style === undefined) {
+        return "#000000";
+    }
+    return palette_of_record(tables_for_record(style), style).roles.background;
+};
 
+/** The overlays' markup, in panel pixels: the degraded badge on any layout, the notice on the
+ * built-in one, where the style's tables put them (design_rules.json reserves the same zones) and
+ * in `style`'s palette. */
+export const overlays_markup = (preview: ViewPreview, style: GaugeStyle | undefined): string => {
+    if (!preview.degraded_badge && !preview.built_in_notice) {
+        return "";
+    }
+    const tables = tables_for_record(style);
+    const palette = style === undefined ? palette_of_tables(tables, tables.palettes[0]!) : palette_of_record(tables, style);
+    return prims_markup(paint_overlays(tables, palette, { badge: preview.degraded_badge, notice: preview.built_in_notice }), palette.font_id);
+};
+
+/** The overlays, drawn last over the canvas's widgets. */
 export const draw_overlays = (
     layer: HTMLElement,
     preview: ViewPreview,
     style: GaugeStyle | undefined,
-    panel: { width_px: number; height_px: number },
-    zones: OverlayZones
+    panel: { width_px: number; height_px: number }
 ): void => {
-    const percent = (value: number, of: number): string => `${String((value / of) * 100)}%`;
-    if (preview.built_in_notice) {
-        const notice = document.createElement("span");
-        notice.className = "overlay-notice";
-        notice.textContent = "BUILT-IN";
-        const [x, y, width, height] = zones.notice;
-        notice.style.left = percent(x, panel.width_px);
-        notice.style.top = percent(y, panel.height_px);
-        notice.style.width = percent(width, panel.width_px);
-        notice.style.height = percent(height, panel.height_px);
-        if (style !== undefined) {
-            notice.style.color = rgb_hex(style.colors.muted_rgb);
-        }
-        layer.appendChild(notice);
+    const markup = overlays_markup(preview, style);
+    if (markup !== "") {
+        layer.appendChild(svg_element(`0 0 ${String(panel.width_px)} ${String(panel.height_px)}`, "overlay-layer", markup));
     }
-    if (preview.degraded_badge) {
-        const badge = document.createElement("span");
-        badge.className = "overlay-badge";
-        badge.textContent = "!";
-        const { cx, cy, r } = zones.badge;
-        badge.style.left = percent(cx - r, panel.width_px);
-        badge.style.top = percent(cy - r, panel.height_px);
-        badge.style.width = percent(2 * r, panel.width_px);
-        badge.style.height = percent(2 * r, panel.height_px);
-        if (style !== undefined) {
-            badge.style.background = rgb_hex(style.colors.warning_rgb);
-            badge.style.color = rgb_hex(style.colors.background_rgb);
-        }
-        layer.appendChild(badge);
-    }
+};
+
+/** The part of the panel a face drawing shows, and whether its background is the round face or
+ * a rounded square of the frame. */
+export interface FaceFrame {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    round: boolean;
+}
+
+/** A whole face as one SVG: its background, each widget in its state, and the overlays. For the
+ * state strip and the toolbox's thumbnails, which are not edited. */
+export const face_svg = (
+    widgets: readonly GaugeInstance[],
+    preview: ViewPreview,
+    style_of: (widget: GaugeInstance) => GaugeStyle | undefined,
+    panel: { width_px: number; height_px: number },
+    class_name: string,
+    frame: FaceFrame = { x: 0, y: 0, width: panel.width_px, height: panel.height_px, round: true }
+): SVGSVGElement => {
+    const { x, y, width: w, height: h } = frame;
+    const fill = face_color(widgets, style_of);
+    const background = frame.round
+        ? `<circle cx="${String(x + w / 2)}" cy="${String(y + h / 2)}" r="${String(Math.min(w, h) / 2)}" fill="${fill}"/>`
+        : `<rect x="${String(x)}" y="${String(y)}" width="${String(w)}" height="${String(h)}" rx="${String(Math.min(w, h) * 0.12)}" fill="${fill}"/>`;
+    const body = widgets.map((widget, index) => {
+        const state = preview.widgets[index];
+        return state === undefined ? "" : widget_markup(widget, state, style_of(widget));
+    }).join("");
+    const first = widgets[0];
+    const overlays = overlays_markup(preview, first === undefined ? undefined : style_of(first));
+    const svg = svg_element(`${String(x)} ${String(y)} ${String(w)} ${String(h)}`, class_name, `${background}${body}${overlays}`);
+    svg.setAttribute("overflow", "hidden");
+    return svg;
 };

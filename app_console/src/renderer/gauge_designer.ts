@@ -67,7 +67,7 @@ import { validate_display_document } from "../display_studio/domain/validation";
 import type { EditorEditResult, EditorSession } from "../display_studio/editor/editor_session";
 import type { ConsoleApi, RecordingSummary } from "../ipc/console_ipc";
 import { DESIGNER_CONTEXT } from "./designer_data";
-import { draw_overlays, draw_widget, type OverlayZones } from "./preview_draw";
+import { draw_overlays, face_svg, type FaceFrame } from "./preview_draw";
 
 /** What the designer needs of the window around it. */
 export interface DesignerHost {
@@ -183,13 +183,6 @@ interface RunDraft {
     proposed: TimeRange | null;
 }
 
-const OVERLAY_ZONES = ((): OverlayZones => {
-    const badge = RULES.layout.reserved_zones.find((zone) => zone["for"] === "degraded_badge") as { cx?: number; cy?: number; r?: number } | undefined;
-    const notice = RULES.layout.reserved_zones.find((zone) => zone["for"] === "built_in_layout_notice") as { bounds?: number[] } | undefined;
-    const [x = 165, y = 396, width = 136, height = 24] = notice?.bounds ?? [];
-    return { badge: { cx: badge?.cx ?? 233, cy: badge?.cy ?? 439, r: badge?.r ?? 16 }, notice: [x, y, width, height] };
-})();
-
 /** The preview's sample reading of a signal in its dictionary unit, as the old preview showed. */
 const SAMPLE_VALUES: Readonly<Record<string, number>> = {
     engine_rpm: 3250,
@@ -272,7 +265,7 @@ export class GaugeDesigner {
     draw_overlays(layer: HTMLElement, preview: ViewPreview, document: DisplayDocument, view: DisplayView): void {
         const first = view.widgets[0];
         const style = first === undefined ? document.styles[0] : this.#style_of(document, first);
-        draw_overlays(layer, preview, style, this.#host.panel(), OVERLAY_ZONES);
+        draw_overlays(layer, preview, style, this.#host.panel());
     }
 
     /** For the install pane: whether the strip was shown for each view as it is now. */
@@ -431,6 +424,9 @@ export class GaugeDesigner {
         note.hidden = notes.length === 0;
 
         const toolbox = by_id("gauge_toolbox");
+        // Each entry shows what it builds: drawn by the preview's own drawers, in the chosen style
+        // and palette, at the sample readings.
+        const thumbnail_style = style_record_for(CONTEXT.styles, this.#new_style, this.#new_palette, "library-thumbnail");
         if (this.#mode === "predefined") {
             const types = RULES.toolbox.order
                 .map((type_id) => CATALOGUE.types.find((type) => type.type_id === type_id))
@@ -444,7 +440,7 @@ export class GaugeDesigner {
                 if (!type.runs_on_current_dictionary) {
                     text.append(element("small", "template-flag", "Needs signals this dictionary lacks"));
                 }
-                button.append(element("span", `library-preview kind-mark kind-${type.recipe[0]?.kind ?? "number"}`), text);
+                button.append(this.#type_thumbnail(type, thumbnail_style), text);
                 button.addEventListener("click", () => this.#add_type(type));
                 return button;
             }));
@@ -455,11 +451,46 @@ export class GaugeDesigner {
                 button.dataset.gaugeKind = kind;
                 const text = element("span", null);
                 text.append(element("strong", null, KIND_NAMES[kind][0]), element("small", null, KIND_NAMES[kind][1]));
-                button.append(element("span", `library-preview kind-mark kind-${kind}`), text);
+                button.append(this.#kind_thumbnail(kind, thumbnail_style), text);
                 button.addEventListener("click", () => this.#add_kind(kind));
                 return button;
             }));
         }
+    }
+
+    /** `widgets` at rest (the preview's sample readings), drawn whole: a thumbnail. */
+    thumbnail(widgets: readonly GaugeInstance[], style_of: (widget: GaugeInstance) => GaugeStyle | undefined, class_name: string, frame?: FaceFrame): SVGSVGElement {
+        const preview = view_preview({ id: "thumbnail", name: "", widgets: [...widgets] }, DEFAULT_PREVIEW_CONTROL, [], baseline);
+        return face_svg(widgets, preview, style_of, this.#host.panel(), class_name, frame);
+    }
+
+    /** A gauge type as the toolbox builds it, on the whole face. */
+    #type_thumbnail(type: GaugeType, style: GaugeStyle): HTMLElement {
+        const holder = element("span", "library-thumb");
+        try {
+            holder.appendChild(this.thumbnail(create_gauge(CONTEXT, this.#state().document, type, style, this.#host.panel()), () => style, "library-face"));
+        } catch {
+            holder.classList.add("kind-mark", `kind-${type.recipe[0]?.kind ?? "number"}`);
+        }
+        return holder;
+    }
+
+    /** One custom widget of `kind`, framed close: radial kinds on a round face, the others on a
+     * rounded square. */
+    #kind_thumbnail(kind: GaugeKind, style: GaugeStyle): HTMLElement {
+        const holder = element("span", "library-thumb");
+        const widget = create_custom_widget(CONTEXT, this.#state().document, kind, style, this.#host.panel());
+        const { x, y, width, height } = widget.bounds;
+        const side = Math.max(width, height) * 1.12;
+        const frame: FaceFrame = {
+            x: x + width / 2 - side / 2,
+            y: y + height / 2 - side / 2,
+            width: side,
+            height: side,
+            round: kind === "dial" || kind === "dual" || kind === "gforce"
+        };
+        holder.appendChild(this.thumbnail([widget], () => style, frame.round ? "library-face" : "library-face is-square", frame));
+        return holder;
     }
 
     /** A style's own palettes, then every other style's under "From other styles". */
@@ -584,15 +615,8 @@ export class GaugeDesigner {
         by_id("strip_frames").replaceChildren(...strip_frames(view).map(({ state: strip_state, preview }) => {
             const frame = element("figure", "strip-frame");
             const face = element("div", "strip-panel circle");
-            view.widgets.forEach((widget, index) => {
-                const target = element("div", "gauge-widget strip-widget");
-                target.style.left = `${String(widget.bounds.x / panel.width_px * 100)}%`;
-                target.style.top = `${String(widget.bounds.y / panel.height_px * 100)}%`;
-                target.style.width = `${String(widget.bounds.width / panel.width_px * 100)}%`;
-                target.style.height = `${String(widget.bounds.height / panel.height_px * 100)}%`;
-                draw_widget(target, widget, preview.widgets[index]!, this.#style_of(state.document, widget));
-                face.appendChild(target);
-            });
+            // The same drawers as the canvas, the whole face as one drawing.
+            face.appendChild(face_svg(view.widgets, preview, (widget) => this.#style_of(state.document, widget), panel, "strip-face"));
             frame.append(face, element("figcaption", null, strip_state.label));
             return frame;
         }));
