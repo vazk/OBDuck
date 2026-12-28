@@ -40,9 +40,35 @@
                 </div>
 
                 <div class="top-actions">
+                    <button id="new_layout_button" class="button quiet studio-only" type="button" title="Start an empty layout">New</button>
+                    <div class="examples-picker studio-only">
+                        <button
+                            id="examples_button"
+                            class="button quiet"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded="false"
+                            aria-controls="examples_menu"
+                        >Examples</button>
+                        <div id="examples_menu" class="examples-menu" role="dialog" aria-label="Example layouts" hidden>
+                            <div class="examples-head">
+                                <div>
+                                    <span class="eyebrow">Catalogue</span>
+                                    <h2>Example layouts</h2>
+                                </div>
+                                <label class="form-field examples-style">
+                                    <span>Style</span>
+                                    <select id="examples_style"></select>
+                                </label>
+                            </div>
+                            <div id="examples_list" class="examples-list"></div>
+                            <p class="examples-note">Loading replaces the layout on screen. Undo does not bring it back; Export keeps a copy.</p>
+                        </div>
+                    </div>
                     <button id="import_button" class="button quiet studio-only" type="button">Import</button>
                     <button id="export_button" class="button quiet studio-only" type="button">Export</button>
-                    <button id="save_button" class="button primary studio-only" type="button">Save draft</button>
+                    <button id="save_button" class="button quiet studio-only" type="button">Save draft</button>
+                    <button id="install_open_button" class="button primary studio-only" type="button" aria-controls="install_pane" title="Compile this layout for a Gauge and install it">Install on Gauge</button>
                     <button id="theme_toggle" class="icon-button" type="button" aria-label="Switch to dark theme">
                         <span aria-hidden="true">◐</span>
                     </button>
@@ -399,6 +425,11 @@
                             >
                                 <div class="safe-area" aria-hidden="true"></div>
                                 <div id="widget_layer" class="widget-layer"></div>
+                                <div id="empty_canvas" class="empty-canvas" hidden>
+                                    <p>This view is empty.</p>
+                                    <p>Add a gauge from the library, or start from an example.</p>
+                                    <button id="empty_examples_button" class="button quiet compact-button" type="button">Load example</button>
+                                </div>
                             </div>
                         </div>
                         <div class="canvas-caption">
@@ -420,17 +451,23 @@
                     </p>
                 </section>
 
-                <aside class="inspector-pane" aria-label="Properties inspector">
-                    <div class="section-heading inspector-heading">
-                        <div>
-                            <span class="eyebrow">Inspector</span>
-                            <h2 id="inspector_title">Nothing selected</h2>
-                        </div>
-                        <span id="selection_kind" class="kind-chip" hidden></span>
+                <aside class="inspector-pane" aria-label="Properties and install">
+                    <div class="pane-tabs segmented" role="tablist" aria-label="Right panel">
+                        <button id="properties_tab" type="button" role="tab" aria-selected="true" aria-pressed="true" aria-controls="inspector_panel">Properties</button>
+                        <button id="install_tab" type="button" role="tab" aria-selected="false" aria-pressed="false" aria-controls="install_pane">Install on a Gauge</button>
                     </div>
-                    <div id="inspector_content" class="inspector-content"></div>
+                    <div id="inspector_panel" class="inspector-panel" role="tabpanel" aria-labelledby="properties_tab">
+                        <div class="section-heading inspector-heading">
+                            <div>
+                                <span class="eyebrow">Inspector</span>
+                                <h2 id="inspector_title">Nothing selected</h2>
+                            </div>
+                            <span id="selection_kind" class="kind-chip" hidden></span>
+                        </div>
+                        <div id="inspector_content" class="inspector-content"></div>
+                    </div>
 
-                    <section id="install_pane" class="install-pane" aria-labelledby="install_heading">
+                    <section id="install_pane" class="install-pane" role="tabpanel" aria-labelledby="install_heading" hidden>
                         <div class="section-heading compact">
                             <div>
                                 <span class="eyebrow">Gauge</span>

@@ -546,7 +546,7 @@ export class GaugeDesigner {
         } else if (warnings.length > 0) {
             text.textContent = `Layout valid · ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
         } else {
-            text.textContent = "Layout valid · compile it for a Gauge in the install pane";
+            text.textContent = "Layout valid · Install on Gauge compiles it for a Gauge";
         }
         const toggle = by_id<HTMLButtonElement>("issues_toggle");
         const count = blocks.length + errors.length + warnings.length;

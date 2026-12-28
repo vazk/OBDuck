@@ -11,7 +11,15 @@ import {
     type DisplayProfileId,
     get_display_profile
 } from "../display_studio/domain/profiles";
+import {
+    empty_layout,
+    example_document,
+    layout_fingerprint,
+    replacing_loses_work,
+    type ExampleScreen
+} from "../display_studio/designer/examples";
 import { create_gauge, default_palette_of, style_record_for } from "../display_studio/designer/flow";
+import type { GaugeStyleId } from "../display_studio/domain/gauge_enums";
 import { designer_guard } from "../display_studio/designer/guard";
 import {
     EditorSession,
@@ -30,7 +38,7 @@ import type { ConsoleBridge } from "../ipc/console_ipc";
 import { ConsoleController } from "./console_controller";
 import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
-import { DESIGNER_CONTEXT } from "./designer_data";
+import { DESIGNER_CONTEXT, EXAMPLE_SCREENS } from "./designer_data";
 import { GaugeDesigner } from "./gauge_designer";
 import { draw_widget, face_color } from "./preview_draw";
 
@@ -88,6 +96,13 @@ const THEME_KEY = "obduck.theme";
 const SNAP_PX = DESIGNER_CONTEXT.catalogue.rules.layout.snap_px;
 
 const sessions = new Map<DisplayProfileId, EditorSession>();
+/** Each profile's layout as it was last saved, exported, imported, loaded or started this session;
+ * null for an autosaved draft from before. Replacing a layout that differs from it asks first. */
+const baselines = new Map<DisplayProfileId, string | null>();
+/** The style the examples load in. */
+let example_style: GaugeStyleId = "rounded_ring";
+/** The right column's tab. */
+let right_tab: "properties" | "install" = "properties";
 const saved_revisions = new Map<string, number>();
 let active_profile_id = Object.keys(DISPLAY_PROFILES)[0] as DisplayProfileId;
 let active_session: EditorSession;
@@ -179,9 +194,17 @@ const session_for_profile = (profile_id: DisplayProfileId): EditorSession => {
     if (existing !== undefined) {
         return existing;
     }
-    const session = new_session(load_local_document(profile_id) ?? make_sample_document(profile_id));
+    const draft = load_local_document(profile_id);
+    const document = draft ?? make_sample_document(profile_id);
+    const session = new_session(document);
     sessions.set(profile_id, session);
+    // A sample the Console just made is no one's work; an autosaved draft may be.
+    baselines.set(profile_id, draft === null ? layout_fingerprint(document) : null);
     return session;
+};
+
+const mark_baseline = (): void => {
+    baselines.set(active_profile_id, layout_fingerprint(active_state().document));
 };
 
 const active_state = () => active_session.state();
@@ -236,7 +259,25 @@ const designer = new GaugeDesigner({
     strip_changed: () => console_view?.refresh_install()
 });
 
+const show_right_tab = (tab: "properties" | "install"): void => {
+    right_tab = tab;
+    const install = tab === "install";
+    required_element<HTMLElement>("inspector_panel").hidden = install;
+    required_element<HTMLElement>("install_pane").hidden = !install;
+    for (const [id, selected] of [["properties_tab", !install], ["install_tab", install]] as const) {
+        const button = required_element<HTMLButtonElement>(id);
+        button.setAttribute("aria-selected", selected ? "true" : "false");
+        button.setAttribute("aria-pressed", selected ? "true" : "false");
+        button.tabIndex = selected ? 0 : -1;
+    }
+    required_element<HTMLButtonElement>("install_open_button").setAttribute("aria-pressed", install ? "true" : "false");
+};
+
 const select_widget_from_event = (widget_id: string, event: MouseEvent): void => {
+    // A gauge picked on the canvas is to be edited: its properties come forward.
+    if (right_tab !== "properties") {
+        show_right_tab("properties");
+    }
     const state = active_state();
     const view = active_view();
     const clicked = designer.expand_selection(view, [widget_id]);
@@ -369,6 +410,7 @@ const render_canvas = (): void => {
         return element;
     });
     layer.replaceChildren(...elements);
+    required_element<HTMLElement>("empty_canvas").hidden = view.widgets.length > 0;
     designer.draw_overlays(layer, preview, state.document, view);
 };
 
@@ -568,6 +610,7 @@ const save_draft = async (): Promise<void> => {
         saved_revisions.set(document_state.id, result.value.revision);
         required_element<HTMLElement>("draft_status").textContent =
             `Saved revision ${String(result.value.revision)} · mock service`;
+        baselines.set(active_profile_id, layout_fingerprint(document_state));
         show_toast("Draft saved in this Console session");
     } finally {
         save_in_flight = false;
@@ -584,6 +627,7 @@ const export_document = (): void => {
     anchor.download = `${document_state.id}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
+    mark_baseline();
     show_toast("Editable project exported");
 };
 
@@ -620,6 +664,7 @@ const import_document = async (file: File): Promise<void> => {
         active_profile_id = profile.id;
         active_session = new_session(candidate);
         sessions.set(profile.id, active_session);
+        mark_baseline();
         required_element<HTMLSelectElement>("display_profile").value = profile.id;
         required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
         render_editor();
@@ -627,6 +672,86 @@ const import_document = async (file: File): Promise<void> => {
     } catch (error: unknown) {
         show_toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
     }
+};
+
+/**
+ * Puts `document` on screen in place of the active layout, asking first when that loses work
+ * (`replacing_loses_work`). The draft is autosaved; undo starts afresh.
+ */
+const replace_layout = (document: DisplayDocument, message: string): boolean => {
+    const current = active_state().document;
+    if (replacing_loses_work(current, baselines.get(active_profile_id) ?? null) && !window.confirm(
+        `Replace "${current.name}"? Its changes since it was last saved or exported are lost; undo does not bring them back.`
+    )) {
+        show_toast("Kept the layout on screen");
+        return false;
+    }
+    active_session = new_session(document);
+    sessions.set(active_profile_id, active_session);
+    persist_local_draft();
+    mark_baseline();
+    render_editor();
+    show_toast(message);
+    return true;
+};
+
+const new_layout = (): void => {
+    replace_layout(empty_layout(active_profile_id, `layout-${Date.now().toString(36)}`), "New layout · add a gauge from the library");
+};
+
+const close_examples = (): void => {
+    required_element<HTMLElement>("examples_menu").hidden = true;
+    required_element<HTMLButtonElement>("examples_button").setAttribute("aria-expanded", "false");
+};
+
+const load_example = (example: ExampleScreen): void => {
+    close_examples();
+    replace_layout(example_document(example, active_profile_id, DESIGNER_CONTEXT.styles, example_style), `Example "${example.name}" loaded`);
+};
+
+/** The examples menu: a style, and each example drawn in it with its note. */
+const render_examples = (): void => {
+    const style_select = required_element<HTMLSelectElement>("examples_style");
+    style_select.replaceChildren(...DESIGNER_CONTEXT.styles.styles.map((sheet) => {
+        const option = document.createElement("option");
+        option.value = sheet.style_id;
+        option.textContent = sheet.style_id === "rounded_ring" ? `${sheet.name} (as drawn)` : sheet.name;
+        option.selected = sheet.style_id === example_style;
+        return option;
+    }));
+    required_element<HTMLElement>("examples_list").replaceChildren(...EXAMPLE_SCREENS.map((example) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "example-entry";
+        button.dataset.example = example.key;
+        const face = document.createElement("span");
+        face.className = "example-face";
+        try {
+            const sample = example_document(example, active_profile_id, DESIGNER_CONTEXT.styles, example_style);
+            const view = sample.views[0];
+            if (view !== undefined) {
+                face.appendChild(designer.thumbnail(view.widgets, (widget) => sample.styles.find((style) => style.id === widget.style_id), "example-drawing"));
+            }
+        } catch {
+            face.classList.add("is-missing");
+        }
+        const text = document.createElement("span");
+        const name = document.createElement("strong");
+        name.textContent = example.name;
+        const note = document.createElement("small");
+        note.textContent = example.note;
+        text.append(name, note);
+        button.append(face, text);
+        button.addEventListener("click", () => load_example(example));
+        return button;
+    }));
+};
+
+const open_examples = (): void => {
+    render_examples();
+    required_element<HTMLElement>("examples_menu").hidden = false;
+    required_element<HTMLButtonElement>("examples_button").setAttribute("aria-expanded", "true");
+    required_element<HTMLElement>("examples_list").querySelector<HTMLButtonElement>("button")?.focus();
 };
 
 const append_text_element = (
@@ -821,6 +946,41 @@ const bind_static_controls = (): void => {
         apply_edit(active_session.rename_document(name));
     });
     required_element<HTMLButtonElement>("save_button").addEventListener("click", () => void save_draft());
+    required_element<HTMLButtonElement>("new_layout_button").addEventListener("click", new_layout);
+    required_element<HTMLButtonElement>("examples_button").addEventListener("click", () => {
+        if (required_element<HTMLElement>("examples_menu").hidden) {
+            open_examples();
+        } else {
+            close_examples();
+        }
+    });
+    required_element<HTMLButtonElement>("empty_examples_button").addEventListener("click", (event) => {
+        event.stopPropagation();
+        open_examples();
+    });
+    required_element<HTMLSelectElement>("examples_style").addEventListener("change", (event) => {
+        example_style = (event.currentTarget as HTMLSelectElement).value as GaugeStyleId;
+        render_examples();
+    });
+    document.addEventListener("click", (event) => {
+        const picker = document.querySelector(".examples-picker");
+        const target = event.target as Node | null;
+        if (!required_element<HTMLElement>("examples_menu").hidden && picker !== null && target !== null && !picker.contains(target)) {
+            close_examples();
+        }
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !required_element<HTMLElement>("examples_menu").hidden) {
+            close_examples();
+            required_element<HTMLButtonElement>("examples_button").focus();
+        }
+    });
+    required_element<HTMLButtonElement>("properties_tab").addEventListener("click", () => show_right_tab("properties"));
+    required_element<HTMLButtonElement>("install_tab").addEventListener("click", () => show_right_tab("install"));
+    required_element<HTMLButtonElement>("install_open_button").addEventListener("click", () => {
+        show_right_tab("install");
+        required_element<HTMLElement>("install_pane").querySelector<HTMLElement>("select, button:not(:disabled)")?.focus();
+    });
     required_element<HTMLButtonElement>("export_button").addEventListener("click", export_document);
     required_element<HTMLButtonElement>("import_button").addEventListener("click", () => {
         required_element<HTMLInputElement>("import_file").click();
