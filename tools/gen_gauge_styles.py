@@ -359,7 +359,7 @@ def ts_value(node, value):
     if t == "bool":
         return "true" if value is True else "false"
     if t == "string":
-        return "null" if value is MISSING or value is None else json.dumps(value, ensure_ascii=False)
+        return "null" if value is MISSING or value is None else json.dumps(value)
     if t == "enum":
         return json.dumps(value if value is not MISSING else ENUM_FIELDS_BY_ENUM[node["enum"]][1][0])
     raise AssertionError(t)
@@ -1352,7 +1352,7 @@ def emit_ts(model):
     w("/** schema/gauge_catalogue/types.json's unit text, by display.proto's DisplayUnit. */")
     w("export const UNIT_TEXTS: readonly UnitText[] = [")
     for u in model["units"]:
-        w("    { display_unit: %d, unit_id: %s, text: %s }," % (u["number"], json.dumps(u["id"]), json.dumps(u["text"], ensure_ascii=False)))
+        w("    { display_unit: %d, unit_id: %s, text: %s }," % (u["number"], json.dumps(u["id"]), json.dumps(u["text"])))
     w("];")
     w("")
     w("export function unitText(displayUnit: number): string {")
