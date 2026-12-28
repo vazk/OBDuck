@@ -316,8 +316,25 @@ The designer is done, by an agent in its own worktree, and cherry-picked (`d4c6d
 `6c0ebd8`, `161ec56`). Gates: Console build, `tsc`, `eslint`, and vitest with 2,149 tests. The
 screenshots are in `build/gv8-screens/`, which is not committed.
 
-- [ ] The preview draws from GV5's generated tables, never from the PNGs. The seam is
-  `renderer/preview_draw.ts`: one drawer per kind takes `(target, widget, state, style)`.
+- [x] The preview draws from GV5's generated tables, never from the PNGs (`c767c71`,
+  `3c48800`, `c6b6f4d`, `75ec734`). `display_studio/preview/painter.ts` ports the firmware's
+  painter, and also draws what the firmware does not yet: segments, the tick fan, the needle
+  with its scale, glow layers and square caps. It draws all seven styles in every state, as SVG,
+  one per widget. The state strip and the toolbox thumbnails use the same drawers. The Console
+  ships the 19 value faces and Montserrat, with their licences.
+
+  Compared with the golden images by the firmware harness's rule, in `scripts/
+  check_preview_golden.cjs`, which runs locally only because it needs Electron and LFS:
+  - `rounded_ring` passes 101 of 104;
+  - the other styles pass 63 to 91 cases each;
+  - the failures are the g-force envelope record, anti-aliasing that equals a role's colour,
+    strip resampling, and about 20 `fine_line` cases where the tables and the golden images
+    disagree on size steps.
+- [x] The owner's four reports:
+  - the off-centre preview is fixed;
+  - New layout, and Load example (the six catalogue screens), are in the top bar;
+  - Install is a tab, with an "Install on Gauge" button in the top bar;
+  - the toolbox draws each type.
 - [x] The designer's three steps: style, type and palette; then the measurement; then the unit.
   Predefined and custom modes. A predefined gauge is tied together by a widget's `type_group`.
   Customise removes it and keeps `type_ref`.
@@ -330,6 +347,13 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   `reference_source` is stored, so a unit or scale change rebuilds it.
 - [ ] The 1.43 and 1.75 inch physical-size toggle in the preview.
 - [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.
+- [ ] `gen_gauge_styles.py` should write the Console's copy of the tables
+  (`display_studio/preview/gauge_styles_generated.ts`) itself. Today a test holds it equal to
+  `schema/generated/gauge_styles.ts`.
+- [ ] **Design questions for the designer agent:**
+  - `fine_line`'s size steps are 1.25 times the others in the tables, but `gen.py` hard-codes
+    `S >= 380`, so its golden images show labels that the tables drop.
+  - `needle_dial`'s numerals stay in `blocked`, where the doc says "no text".
 - [ ] **Catalogue conflict for the designer.** `status_lamp` is 100 × 44 in the toolbox and in
   screen 02, but its minimum is 48 × 48, so the designer flags screen 02's lamp.
 

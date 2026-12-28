@@ -2845,6 +2845,21 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV8's styled preview, and the owner's four reports — 2026-12-28
+
+An agent ported the firmware painter to the Console for all seven styles, in about 85 minutes.
+The preview now matches the golden images by the firmware harness's rule: 101 of 104 for
+`rounded_ring`.
+
+- **What surprised.**
+  - Blends must round half to even, as Python does: JavaScript's rounding gave `#3F0414` where
+    the tables have `#3E0414`.
+  - The merge needed `npm ci`, for the new `@fontsource` packages.
+  - The first screenshot of a session shows no text, because `font-display: block` hides it
+    while the local fonts load.
+- **For the designer agent:** `fine_line`'s size steps disagree between the tables and `gen.py`.
+  `needle_dial` keeps its numerals in `blocked`.
+
 ## The panel link was waiting a tick per chunk — 2026-12-28
 
 On the board, the spike's new `measure_link()` showed the panel link carries 18.6 MB/s. But every
