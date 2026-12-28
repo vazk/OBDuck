@@ -119,7 +119,27 @@ describe("gauge_refusal_for_plan", () => {
         expect(gauge_refusal_for_plan({ supported_formats: [2] }, { ...plan(), needs: null }, { ...full, gauge_styles: [] })).toBeNull();
     });
 
-    it("reads no image from GetObjectStatus until it carries one: every value display.proto lists is assumed", () => {
+    it("reads the image a Gauge reports in display.supported", () => {
+        expect(gauge_image_of({
+            status: { status: 0, detail_code: 0, human_detail: "" },
+            object_type: OBJECT_TYPE.DISPLAY_BUNDLE,
+            supported_formats: [2],
+            max_encoded_bytes: 31302,
+            active: null,
+            previous: null,
+            boot_outcome: 0,
+            boot_detail: "",
+            display: {
+                display_profile: 2,
+                dictionary_current: true,
+                built_in_layout: false,
+                supported: { gauge_styles: [1, 2], value_fonts: [1], display_units: [0, 1, 8] }
+            },
+            pending_transaction_id: new Uint8Array(0)
+        })).toStrictEqual({ gauge_styles: [1, 2], value_fonts: [1], display_units: [0, 1, 8] });
+    });
+
+    it("reads no image from a Gauge that reports none: every value display.proto lists is assumed", () => {
         expect(gauge_image_of({
             status: { code: 0, detail_code: 0, human_detail: "" },
             object_type: OBJECT_TYPE.DISPLAY_BUNDLE,

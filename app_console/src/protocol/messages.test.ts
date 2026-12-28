@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 
 import {
     as_array,
-    as_object,
     field_of,
     find_case,
     hex_field,
@@ -272,18 +271,6 @@ describe("every payload vector", () => {
     );
 });
 
-/** DisplayObjectStatus.supported, the display values a Gauge's image draws (D-100), which the
- * corpus lists since GV2. The Console reads it from GV4 on; until then it is not compared. */
-const without_display_support = (fields: JsonValue): JsonValue => {
-    const copy: { [key: string]: JsonValue } = { ...as_object(fields) };
-    const display = copy.display;
-    if (display !== undefined && display !== null && typeof display === "object" && !Array.isArray(display)) {
-        const rest: { [key: string]: JsonValue } = { ...display };
-        delete rest.supported;
-        copy.display = rest;
-    }
-    return copy;
-};
 
 /** What differs between an object-transfer message as the Console reads it and the case's
  * fields, the preamble included; empty when nothing does. */
@@ -293,7 +280,7 @@ const object_mismatches = (entry: JsonValue): string[] => {
     if (message === null) {
         return ["the Console's decoder refused the bytes"];
     }
-    const fields = without_display_support(field_of(entry, "fields"));
+    const fields = field_of(entry, "fields");
     const out = object_field_mismatches(message, fields);
     if ("status" in message) {
         const status = message.status as ResponseStatus;

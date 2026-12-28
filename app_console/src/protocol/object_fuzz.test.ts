@@ -129,6 +129,14 @@ const LENGTH_BOUNDS: Readonly<Record<string, number>> = {
 
 const WIDE = new Set(["declared_size", "encoded_size"]);
 
+/** Repeated fields' counts: usb.options' max_count, which the wire guard enforces. */
+const COUNT_BOUNDS: Readonly<Record<string, number>> = {
+    supported_formats: BOUNDS.SUPPORTED_FORMATS,
+    gauge_styles: 16,
+    value_fonts: 32,
+    display_units: 32
+};
+
 /** The first bound a decoded message breaks, or null. A field these tables do not name fails. */
 const bound_broken = (value: unknown, path: string, key: string): string | null => {
     if (value === null || typeof value === "boolean") {
@@ -146,7 +154,8 @@ const bound_broken = (value: unknown, path: string, key: string): string | null 
         return value.length <= bound ? null : `${path} is ${String(value.length)} long`;
     }
     if (Array.isArray(value)) {
-        if (key !== "supported_formats" || value.length > BOUNDS.SUPPORTED_FORMATS) {
+        const count = COUNT_BOUNDS[key];
+        if (count === undefined || value.length > count) {
             return `${path} holds ${String(value.length)}`;
         }
         return value.every((element) => typeof element === "number" && is_uint32(element)) ? null : `${path} holds a non-uint32`;

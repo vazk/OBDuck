@@ -99,11 +99,21 @@ export interface StoredObject {
     format_version: number;
 }
 
+/** The GaugeStyle, ValueFont and DisplayUnit values a Gauge's image draws (D-100). */
+export interface DisplaySupport {
+    gauge_styles: number[];
+    value_fonts: number[];
+    /** Includes 0, a lamp channel's unit. */
+    display_units: number[];
+}
+
 export interface DisplayObjectStatus {
     /** 0 when the panel is not running. */
     display_profile: number;
     dictionary_current: boolean;
     built_in_layout: boolean;
+    /** null from an image that does not say what it draws. */
+    supported: DisplaySupport | null;
 }
 
 export interface GetObjectStatusRequest {
@@ -226,10 +236,17 @@ const stored_from_pb = (message: pb.StoredObject): StoredObject => ({
     format_version: message.format_version
 });
 
+const support_from_pb = (message: pb.DisplaySupport): DisplaySupport => ({
+    gauge_styles: message.gauge_styles.map(wire_uint32),
+    value_fonts: message.value_fonts.map(wire_uint32),
+    display_units: message.display_units.map(wire_uint32)
+});
+
 const display_from_pb = (message: pb.DisplayObjectStatus): DisplayObjectStatus => ({
     display_profile: wire_uint32(message.display_profile),
     dictionary_current: message.dictionary_current,
-    built_in_layout: message.built_in_layout
+    built_in_layout: message.built_in_layout,
+    supported: from_optional(message.supported, support_from_pb)
 });
 
 // --- 0x0060 BeginObjectTransfer ----------------------------------------------

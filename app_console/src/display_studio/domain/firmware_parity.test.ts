@@ -211,8 +211,7 @@ describe("Console/firmware layout parity", () => {
         const layout = repository_file("lib_firmware/components/gauge_ui/include/obduck/gauge_ui/layout.hpp");
         const dictionary = repository_file("lib_firmware/components/gauge_ui/include/obduck/gauge_ui/dictionary.hpp");
 
-        // The bounds format 2 shares with format 1. The decimals limit is format 2's rule (3,
-        // where format 1's model took 6), which the class 17 vectors hold both endpoints to.
+        // Format 2's bounds and rules (D-100), against the firmware's own constants.
         const L = FORMAT_2_LIMITS;
         expect(L.views).toBe(constant(layout, "MAX_VIEWS_PER_LAYOUT"));
         expect(L.styles).toBe(constant(layout, "MAX_STYLES_PER_LAYOUT"));
@@ -220,6 +219,14 @@ describe("Console/firmware layout parity", () => {
         expect(L.label_bytes + 1).toBe(constant(layout, "MAX_LABEL_BYTES"));
         expect(L.signal_name_bytes + 1).toBe(constant(dictionary, "MAX_SIGNAL_NAME_BYTES"));
         expect(L.source_unit_bytes + 1).toBe(constant(dictionary, "MAX_UNIT_BYTES"));
+        expect(L.widgets_per_view).toBe(constant(layout, "MAX_WIDGETS_PER_VIEW"));
+        expect(L.channels_per_view).toBe(constant(layout, "MAX_CHANNELS_PER_VIEW"));
+        expect(L.reference_points_per_view).toBe(constant(layout, "MAX_REFERENCE_POINTS_PER_VIEW"));
+        const R = FORMAT_2_RULES;
+        expect(R.channels_per_widget).toBe(constant(layout, "MAX_CHANNELS_PER_WIDGET"));
+        expect(R.reference_points_per_widget).toBe(constant(layout, "MAX_REFERENCE_POINTS_PER_WIDGET"));
+        expect(R.max_decimals).toBe(constant(layout, "MAX_DECIMALS"));
+        expect(R.max_value_chars).toBe(constant(layout, "MAX_VALUE_CHARS"));
 
         const firmware_widget_limit = constant(layout, "MAX_WIDGETS_PER_VIEW");
         expect(Object.values(DISPLAY_PROFILES).every(

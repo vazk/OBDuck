@@ -48,8 +48,7 @@ import type { ObjectRequestStep, ObjectScenario, ObjectStep } from "../protocol/
 import { DeviceRefusedError } from "../provisioning/provision_session";
 import type { DeviceLink, LinkHandlers } from "../provisioning/provision_session";
 import { DETAIL_CODE, FLAG_RESPONSE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, OBJECT_TYPE, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
-import { as_array, as_object, field_of, has_field, hex_from_bytes, string_field } from "../protocol/vector_corpus";
-import type { JsonValue } from "../protocol/vector_corpus";
+import { as_array, field_of, has_field, hex_from_bytes, string_field } from "../protocol/vector_corpus";
 import { sha256_of } from "./install_plan";
 import type { InstallPlan } from "./install_plan";
 import { DisplayInstallSession, InstallRefusedError, ObjectCommitRefusedError } from "./install_session";
@@ -346,19 +345,6 @@ const session_on = (device: PlayedGauge): DisplayInstallSession =>
 // The corpus's bundles are display bundle format 2 (D-100). A plan is built here as
 // build_install_plan builds one, from the bundle's own envelope: the corpus's BAD bundle is
 // refused where a bundle is compiled (compile_display_bundle), so it never reaches a plan.
-/** DisplayObjectStatus.supported, the display values a Gauge's image draws (D-100). The
- * Console does not read it yet (gauge_image_of() in install_plan.ts is the hook), so it is not
- * compared. */
-const without_display_support = (fields: JsonValue): JsonValue => {
-    const copy: { [key: string]: JsonValue } = { ...as_object(fields) };
-    const display = copy.display;
-    if (display !== undefined && display !== null && typeof display === "object" && !Array.isArray(display)) {
-        const rest: { [key: string]: JsonValue } = { ...display };
-        delete rest.supported;
-        copy.display = rest;
-    }
-    return copy;
-};
 
 const plan_for = (bundle: string, transaction: string): InstallPlan => {
     const found = corpus_bundle(bundle);
@@ -471,7 +457,7 @@ describe("the object corpus, driven through the session's calls", () => {
             }
             if (step.expect.status === STATUS_CODE.OK) {
                 expect(error, name).toBeNull();
-                expect(object_field_mismatches(result, without_display_support(step.expect.fields)), name).toStrictEqual([]);
+                expect(object_field_mismatches(result, step.expect.fields), name).toStrictEqual([]);
             } else {
                 expect(error, name).toBeInstanceOf(DeviceRefusedError);
                 const refusal = error as DeviceRefusedError;

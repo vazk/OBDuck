@@ -38,21 +38,8 @@ import type { ResponseStatus } from "./messages";
 import { object_field_mismatches, object_request_steps, OBJECT_SCENARIOS } from "./object_corpus";
 import type { ObjectRequestStep } from "./object_corpus";
 import { BOUNDS, MESSAGE_TYPE, STATUS_CODE } from "./usb_constants";
-import { as_object, hex_from_bytes } from "./vector_corpus";
-import type { JsonValue } from "./vector_corpus";
+import { hex_from_bytes } from "./vector_corpus";
 
-/** DisplayObjectStatus.supported, the display values a Gauge's image draws (D-100), which the
- * corpus lists since GV2. The Console reads it from GV4 on; until then it is not compared. */
-const without_display_support = (fields: JsonValue): JsonValue => {
-    const copy: { [key: string]: JsonValue } = { ...as_object(fields) };
-    const display = copy.display;
-    if (display !== undefined && display !== null && typeof display === "object" && !Array.isArray(display)) {
-        const rest: { [key: string]: JsonValue } = { ...display };
-        delete rest.supported;
-        copy.display = rest;
-    }
-    return copy;
-};
 
 interface TypeCodec {
     request: string;
@@ -181,7 +168,7 @@ describe("the object transfer's answers, as the corpus encodes them", () => {
         }
         // A refusal is the preamble alone, so every other field is default; an OK answer is the
         // listed fields exactly.
-        const fields = step.expect.status === STATUS_CODE.OK ? without_display_support(step.expect.fields) : {};
+        const fields = step.expect.status === STATUS_CODE.OK ? step.expect.fields : {};
         expect(object_field_mismatches(decoded, fields)).toStrictEqual([]);
     });
 

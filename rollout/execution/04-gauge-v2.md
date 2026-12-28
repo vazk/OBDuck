@@ -191,9 +191,10 @@ Done by an agent in its own worktree and fast-forwarded (`dc2b681`, `a6d0ad9`, `
 - [x] Install refuses a Gauge whose `GetObjectStatus` does not list format 2.
   `gauge_image_of()` in `install_plan.ts` is the hook for GV2's style and font lists.
   `simulated_gauge.ts` decodes format 2.
-- [ ] Wire `gauge_image_of()` to GV2's `GetObjectStatus` fields once GV2 is merged.
-- [ ] Restore a decimals check in the firmware parity test against GV2's constants. Format 1's
-  6 against format 2's 3 was dropped.
+- [x] Wire `gauge_image_of()` to `GetObjectStatus`'s `display.supported`. The reader maps it, and the
+  three vector tests compare it instead of stripping it.
+- [x] The firmware parity test compares decimals, value width, and channels and reference points
+  per view and per widget against `layout.hpp`.
 
 ## GV5: the style tables generator
 

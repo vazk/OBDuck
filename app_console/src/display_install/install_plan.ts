@@ -59,17 +59,22 @@ const is_format_2_model = (source: InstallPlanSource | DisplayBundleModel): sour
     source.format_version === DISPLAY_BUNDLE_FORMAT_VERSION && "styles" in source && "views" in source;
 
 /**
- * HOOK: the `GaugeStyle`, `ValueFont` and `DisplayUnit` values a Gauge's image has, as its
- * `GetObjectStatus` reports them (D-100: "A Gauge reports which styles and fonts it has"). The
- * fields join `usb.proto` with the Gauge's format 2 decoder (GV2); until this Console's generated
- * code has them, a Gauge says nothing and this is null. Then the Console assumes every value
+ * The `GaugeStyle`, `ValueFont` and `DisplayUnit` values a Gauge's image draws, as its
+ * `GetObjectStatus` reports them in `display.supported` (D-100: "A Gauge reports which styles and
+ * fonts it has"). null when the Gauge says nothing: then the Console assumes every value
  * `display.proto` lists, and a Gauge whose image lacks one refuses the bundle at its step 6 with
- * STYLE_UNSUPPORTED, VALUE_FONT_UNSUPPORTED or DISPLAY_UNIT_INVALID. Read the new fields here,
- * and nothing else changes: the plan and the desk already check what this returns.
+ * STYLE_UNSUPPORTED, VALUE_FONT_UNSUPPORTED or DISPLAY_UNIT_INVALID.
  */
 export const gauge_image_of = (status: GetObjectStatusResponse): BundleImage | null => {
-    void status;
-    return null;
+    const supported = status.display?.supported ?? null;
+    if (supported === null) {
+        return null;
+    }
+    return {
+        gauge_styles: [...supported.gauge_styles],
+        value_fonts: [...supported.value_fonts],
+        display_units: [...supported.display_units]
+    };
 };
 
 /** Why a Gauge, by its own `GetObjectStatus`, cannot take a plan. */

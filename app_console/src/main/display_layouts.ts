@@ -79,8 +79,9 @@ export interface KnownGauge {
     active_sha256_hex: string | null;
     /** `GetObjectStatus.supported_formats`: the bundle formats its firmware decodes. */
     supported_formats: readonly number[];
-    /** The styles, fonts and units its image has, once `GetObjectStatus` says
-     * (`gauge_image_of()`); null until then, when every value display.proto lists is assumed. */
+    /** The styles, fonts and units its image draws, from `GetObjectStatus`'s `display.supported`
+     * (`gauge_image_of()`); null when it reports none, and then every value display.proto lists
+     * is assumed. */
     image: BundleImage | null;
 }
 
