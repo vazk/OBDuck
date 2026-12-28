@@ -46,6 +46,17 @@ void flush(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     lv_display_flush_ready(display);
 }
 
+// As fw_gauge/main/display/gauge_lvgl.cpp does: both of the Gauge's panel controllers take column
+// and row addresses on even boundaries, so every invalidated area is widened to start even and end
+// odd before LVGL keeps it. The pixels flushed here are then the pixels the Gauge sends.
+void on_invalidate_area(lv_event_t* event) {
+    lv_area_t* area = static_cast<lv_area_t*>(lv_event_get_param(event));
+    area->x1 &= ~static_cast<int32_t>(1);
+    area->y1 &= ~static_cast<int32_t>(1);
+    area->x2 |= 1;
+    area->y2 |= 1;
+}
+
 }  // namespace
 
 lv_display_t* start() {
@@ -58,6 +69,7 @@ lv_display_t* start() {
     lv_display_set_color_format(g_display, LV_COLOR_FORMAT_RGB565);
     lv_display_set_flush_cb(g_display, flush);
     lv_display_set_buffers(g_display, g_buffer_a, g_buffer_b, PARTIAL_BYTES, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_add_event_cb(g_display, on_invalidate_area, LV_EVENT_INVALIDATE_AREA, nullptr);
     lv_obj_t* screen = lv_display_get_screen_active(g_display);
     lv_obj_set_style_bg_color(screen, lv_color_black(), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);

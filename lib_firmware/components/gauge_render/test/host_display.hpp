@@ -2,7 +2,8 @@
 
 // LVGL on the host, drawing into a 466 x 466 RGB565 framebuffer through two partial buffers of
 // 466 x 40 lines, the Gauge's own arrangement (fw_gauge/main/display/gauge_lvgl.hpp), so a
-// refresh is split into the same bands it is on the board. The clock is the caller's.
+// refresh is split into the same bands it is on the board, and every invalidated area is rounded to
+// even boundaries as the Gauge's panels need. The clock is the caller's.
 
 #include "lvgl.h"
 

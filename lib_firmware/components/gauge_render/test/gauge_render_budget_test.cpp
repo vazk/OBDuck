@@ -1,0 +1,446 @@
+// gauge_render_budget: how many pixels the renderer asks the panel to send.
+//
+// The Gauge's panel link moves about 4.5 to 6 MB/s (rollout/execution/gv6-font-spike.md section 4),
+// so the pixels a frame sends are its budget. This test drives the renderer through the common
+// cases on the host and prints, for each, what it invalidated (the areas it handed LVGL) and what
+// LVGL then flushed (after its own joins, and after the panel's even-boundary rounding, which the
+// host display does as the Gauge does). It ends with a scripted run: eight widgets whose values
+// change every 20 ms for 2 s, as pixels per second and as the link time those pixels cost.
+//
+// Each case also checks that the frame it ends on is exactly what a whole repaint draws, so a
+// smaller invalidation can never leave a stale pixel.
+
+#include "host_display.hpp"
+#include "obduck_test.hpp"
+
+#include "obduck/gauge_render/renderer.hpp"
+#include "obduck/gauge_ui/interpreter.hpp"
+#include "obduck/gauge_ui/layout.hpp"
+#include "obduck/gauge_ui/records.hpp"
+
+#include "gauge_styles_generated.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace obduck;
+using gauge_render::host::PANEL_PX;
+using gauge_ui::WidgetKind;
+using gauge_ui::WidgetState;
+
+namespace {
+
+constexpr double LINK_BYTES_PER_S = 5.0e6;
+constexpr uint64_t PANEL_PIXELS = static_cast<uint64_t>(PANEL_PX) * PANEL_PX;
+
+const gauge_styles::StyleTables& rounded_ring() {
+    return *gauge_styles::style_tables(1);
+}
+
+gauge_ui::GaugeStyle style_for(uint8_t palette) {
+    const gauge_styles::Palette& p = rounded_ring().palettes[palette];
+    gauge_ui::GaugeStyle style;
+    style.style = gauge_ui::StyleId::ROUNDED_RING;
+    style.value_font = static_cast<gauge_ui::ValueFont>(p.value_font);
+    style.light_face = p.light_face;
+    style.colors.background_rgb = p.roles[0].rgb888;
+    style.colors.foreground_rgb = p.roles[1].rgb888;
+    style.colors.accent_rgb = p.roles[2].rgb888;
+    style.colors.muted_rgb = p.roles[3].rgb888;
+    style.colors.warning_rgb = p.roles[4].rgb888;
+    style.colors.track_rgb = p.roles[5].rgb888;
+    style.colors.accent2_rgb = p.roles[6].rgb888;
+    return style;
+}
+
+gauge_ui::Channel channel(const char* label, float minimum, float maximum, uint8_t decimals) {
+    gauge_ui::Channel ch;
+    std::snprintf(ch.label, sizeof(ch.label), "%s", label);
+    std::snprintf(ch.signal_name, sizeof(ch.signal_name), "%s", label);
+    ch.unit = gauge_ui::DisplayUnit::BAR;
+    ch.minimum = minimum;
+    ch.maximum = maximum;
+    ch.decimals = decimals;
+    ch.dirty_epsilon = 0.0f;
+    return ch;
+}
+
+gauge_ui::Channel boost() {
+    gauge_ui::Channel ch = channel("BOOST", -1.0f, 2.0f, 2);
+    ch.has_warn_hi = true;
+    ch.warn_hi = 1.8f;
+    ch.has_origin = true;
+    ch.origin = 0.0f;
+    return ch;
+}
+
+uint8_t channels_of(WidgetKind kind) {
+    switch (kind) {
+        case WidgetKind::DUAL:
+        case WidgetKind::GFORCE:
+        case WidgetKind::XY: return 2;
+        case WidgetKind::COLUMNS: return 4;
+        default: return 1;
+    }
+}
+
+// A view, its plan, and the records the plan points to.
+struct Rig {
+    gauge_ui::View view;
+    gauge_ui::RenderPlan plan;
+    gauge_ui::StripHistory strip[gauge_ui::MAX_WIDGETS_PER_VIEW];
+    gauge_ui::GforceHistory gforce[gauge_ui::MAX_WIDGETS_PER_VIEW];
+    gauge_ui::XyTrace xy[gauge_ui::MAX_WIDGETS_PER_VIEW];
+    gauge_ui::Channel specs[gauge_ui::MAX_CHANNELS_PER_VIEW];
+
+    void clear() {
+        view = gauge_ui::View();
+        std::snprintf(view.name, sizeof(view.name), "budget");
+        plan = gauge_ui::RenderPlan();
+        plan.screen = gauge_ui::ScreenState::OK;
+    }
+
+    // Adds a widget whose channels are all `spec`.
+    void add(WidgetKind kind, int x, int y, int w, int h, const gauge_ui::Channel& spec) {
+        gauge_ui::Widget widget;
+        widget.kind = kind;
+        widget.x = static_cast<int16_t>(x);
+        widget.y = static_cast<int16_t>(y);
+        widget.width = static_cast<uint16_t>(w);
+        widget.height = static_cast<uint16_t>(h);
+        widget.flags = gauge_ui::WIDGET_FLAG_SHOW_VALUE | gauge_ui::WIDGET_FLAG_SHOW_LABEL | gauge_ui::WIDGET_FLAG_SHOW_PEAK;
+        gauge_ui::Channel channels[gauge_ui::MAX_CHANNELS_PER_WIDGET];
+        const uint8_t n = channels_of(kind);
+        for (uint8_t i = 0; i < n; i++) {
+            channels[i] = spec;
+        }
+        const uint8_t index = view.widget_count;
+        view.add(widget, channels, n);
+        gauge_ui::WidgetRender& r = plan.widgets[index];
+        r.kind = kind;
+        r.state = WidgetState::VALUE;
+        r.first_channel = plan.channel_count;
+        r.channel_count = n;
+        for (uint8_t i = 0; i < n; i++) {
+            specs[plan.channel_count] = spec;
+            gauge_ui::ChannelRender& c = plan.channels[plan.channel_count++];
+            c.state = WidgetState::VALUE;
+            c.value = spec.minimum;
+            c.unit = "bar";
+            c.label = view.channel(index, i)->label;
+            c.decimals = spec.decimals;
+        }
+        plan.widget_count = view.widget_count;
+        strip[index].reset(30000);
+        gforce[index].reset(gauge_ui::GFORCE_TRAIL_DEFAULT);
+        xy[index].reset();
+        if (kind == WidgetKind::STRIP) {
+            r.strip = &strip[index];
+        } else if (kind == WidgetKind::GFORCE) {
+            r.gforce = &gforce[index];
+        } else if (kind == WidgetKind::XY) {
+            r.xy = &xy[index];
+        }
+    }
+
+    // Sets widget `index`'s channels to `values` at `now_ms`, feeding its record, and marks it
+    // dirty. A warning is the channel's high threshold, started at `warning_since_ms`.
+    void set(uint8_t index, const float* values, uint32_t now_ms, uint32_t warning_since_ms = 0) {
+        gauge_ui::WidgetRender& r = plan.widgets[index];
+        for (uint8_t i = 0; i < r.channel_count; i++) {
+            const uint8_t at = static_cast<uint8_t>(r.first_channel + i);
+            gauge_ui::ChannelRender& c = plan.channels[at];
+            c.value = values[i];
+            c.dirty = true;
+            c.warning = specs[at].has_warn_hi && values[i] >= specs[at].warn_hi;
+            c.warning_since_ms = warning_since_ms;
+            c.beyond = values[i] > specs[at].maximum ? gauge_ui::ScaleEnd::ABOVE
+                                                     : (values[i] < specs[at].minimum ? gauge_ui::ScaleEnd::BELOW
+                                                                                      : gauge_ui::ScaleEnd::INSIDE);
+        }
+        r.value = values[0];
+        r.dirty = true;
+        if (r.kind == WidgetKind::STRIP) {
+            strip[index].advance(now_ms, true, values[0]);
+        } else if (r.kind == WidgetKind::GFORCE) {
+            gforce[index].offer(values[0], values[1], 0.001f, 0.001f);
+        } else if (r.kind == WidgetKind::XY) {
+            const gauge_ui::Channel* x_channel = view.channel(index, 0);
+            xy[index].offer(*x_channel, values[0], values[1], 0.0001f, now_ms);
+        }
+    }
+
+    // Marks every widget clean, as the next plan of an unchanged view would.
+    void settle() {
+        for (uint8_t i = 0; i < plan.widget_count; i++) {
+            plan.widgets[i].dirty = false;
+        }
+        for (uint8_t c = 0; c < plan.channel_count; c++) {
+            plan.channels[c].dirty = false;
+        }
+    }
+};
+
+lv_obj_t* screen() {
+    return lv_display_get_screen_active(lv_display_get_default());
+}
+
+std::vector<uint16_t> frame() {
+    const uint16_t* fb = gauge_render::host::framebuffer();
+    return std::vector<uint16_t>(fb, fb + PANEL_PX * PANEL_PX);
+}
+
+struct Step {
+    uint32_t areas = 0;
+    uint32_t invalidated = 0;
+    uint64_t sent = 0;
+    uint32_t flushes = 0;
+};
+
+// Applies the rig's plan and refreshes, measuring what that one frame cost.
+Step step(gauge_render::GaugeRenderer& renderer, Rig& rig, uint32_t now_ms) {
+    rig.plan.now_ms = now_ms;
+    gauge_render::host::set_time(now_ms);
+    gauge_render::host::reset_flush_stats();
+    const uint64_t before = renderer.stats().pixels_invalidated;
+    const uint32_t areas_before = renderer.stats().areas_invalidated;
+    renderer.apply(rig.plan);
+    gauge_render::host::refresh();
+    Step s;
+    s.areas = renderer.stats().areas_invalidated - areas_before;
+    s.invalidated = static_cast<uint32_t>(renderer.stats().pixels_invalidated - before);
+    s.sent = gauge_render::host::flush_stats().pixels;
+    s.flushes = gauge_render::host::flush_stats().flushes;
+    return s;
+}
+
+// Builds the rig's view and draws its plan whole at `now_ms`.
+void build(gauge_render::GaugeRenderer& renderer, Rig& rig, uint8_t palette, uint32_t now_ms) {
+    const gauge_ui::GaugeStyle style = style_for(palette);
+    renderer.build_view(screen(), rig.view, &style, 1);
+    step(renderer, rig, now_ms);
+}
+
+// The frame a freshly built tree draws for the rig's plan now.
+std::vector<uint16_t> whole(gauge_render::GaugeRenderer& renderer, Rig& rig, uint8_t palette) {
+    build(renderer, rig, palette, rig.plan.now_ms);
+    return frame();
+}
+
+std::size_t differing(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b) {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < a.size(); i++) {
+        n += a[i] != b[i];
+    }
+    return n;
+}
+
+void report(const char* name, const Step& s) {
+    std::printf("    %-44s %3u areas %7u px invalidated %7u px sent (%4.1f %% of the panel)\n", name,
+                static_cast<unsigned>(s.areas), static_cast<unsigned>(s.invalidated), static_cast<unsigned>(s.sent),
+                100.0 * static_cast<double>(s.sent) / static_cast<double>(PANEL_PIXELS));
+}
+
+gauge_render::GaugeRenderer& the_renderer() {
+    static gauge_render::GaugeRenderer renderer;
+    return renderer;
+}
+
+Rig& the_rig() {
+    static Rig rig;
+    return rig;
+}
+
+// One measured step of a one-widget view: `first` drawn whole, then `next` applied. Checks the
+// result against a whole repaint.
+void one_widget_step(const char* name, WidgetKind kind, int x, int y, int w, int h, const gauge_ui::Channel& spec,
+                     uint8_t palette, const float* first, const float* next, uint32_t warning_since = 0,
+                     uint32_t t0 = 1000, uint32_t t1 = 1040) {
+    gauge_render::GaugeRenderer& renderer = the_renderer();
+    Rig& rig = the_rig();
+    rig.clear();
+    rig.add(kind, x, y, w, h, spec);
+    rig.set(0, first, t0, warning_since);
+    build(renderer, rig, palette, t0);
+    rig.settle();
+    rig.set(0, next, t1, warning_since);
+    const Step s = step(renderer, rig, t1);
+    report(name, s);
+    const std::vector<uint16_t> incremental = frame();
+    OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, palette)), 0u);
+}
+
+}  // namespace
+
+OBDUCK_TEST(the_common_cases_invalidate_what_they_change) {
+    gauge_render::host::start();
+    std::printf("    %-44s (of %u px)\n", "case", static_cast<unsigned>(PANEL_PIXELS));
+    {
+        const float a[1] = {0.85f}, b[1] = {0.86f};
+        one_widget_step("dial value step 0.85 -> 0.86", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b);
+    }
+    {
+        const gauge_ui::Channel rpm = channel("RPM", 0.0f, 8000.0f, 0);
+        const float a[1] = {3456.0f}, b[1] = {3457.0f};
+        for (uint8_t palette = 0; palette < rounded_ring().palette_count; palette++) {
+            char name[64];
+            const gauge_styles::Palette& p = rounded_ring().palettes[palette];
+            const gauge_styles::ValueFontInfo* font = gauge_styles::value_font_info(p.value_font);
+            std::snprintf(name, sizeof(name), "number 3456 -> 3457, %s", font == nullptr ? "?" : font->font_id);
+            one_widget_step(name, WidgetKind::NUMBER, 0, 0, 466, 466, rpm, palette, a, b);
+        }
+    }
+    {
+        const float a[1] = {0.50f}, b[1] = {0.52f};
+        one_widget_step("bar step 0.50 -> 0.52", WidgetKind::BAR, 80, 183, 306, 100, boost(), 0, a, b);
+    }
+    {
+        // A full strip, then the sample that scrolls it by one.
+        gauge_render::GaugeRenderer& renderer = the_renderer();
+        Rig& rig = the_rig();
+        rig.clear();
+        rig.add(WidgetKind::STRIP, 0, 0, 466, 466, boost());
+        uint32_t t = 0;
+        for (int i = 0; i < 70; i++, t += 500) {
+            const float v[1] = {0.6f + 0.5f * std::sin(static_cast<float>(i) * 0.25f)};
+            rig.set(0, v, t);
+        }
+        build(renderer, rig, 0, t);
+        rig.settle();
+        const float v[1] = {0.6f + 0.5f * std::sin(70.0f * 0.25f)};
+        rig.set(0, v, t + 500);
+        const Step s = step(renderer, rig, t + 500);
+        report("strip sample (the plot scrolls one sample)", s);
+        const std::vector<uint16_t> incremental = frame();
+        OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
+    }
+    {
+        gauge_render::GaugeRenderer& renderer = the_renderer();
+        Rig& rig = the_rig();
+        rig.clear();
+        rig.add(WidgetKind::GFORCE, 0, 0, 466, 466, channel("G", -2.0f, 2.0f, 2));
+        uint32_t t = 0;
+        for (int i = 0; i < 12; i++, t += 40) {
+            const float v[2] = {0.3f + 0.04f * static_cast<float>(i), 0.2f - 0.03f * static_cast<float>(i)};
+            rig.set(0, v, t);
+        }
+        build(renderer, rig, 0, t);
+        rig.settle();
+        const float v[2] = {0.3f + 0.04f * 12.0f, 0.2f - 0.03f * 12.0f};
+        rig.set(0, v, t + 40);
+        const Step s = step(renderer, rig, t + 40);
+        report("gforce dot move (trail of 8)", s);
+        const std::vector<uint16_t> incremental = frame();
+        OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
+    }
+    {
+        // In warning since 10 s: the band is blinking 250 ms on, 250 ms off. 10 010 is on, 10 260 off.
+        gauge_render::GaugeRenderer& renderer = the_renderer();
+        Rig& rig = the_rig();
+        rig.clear();
+        rig.add(WidgetKind::DIAL, 0, 0, 466, 466, boost());
+        const float v[1] = {1.9f};
+        rig.set(0, v, 10010, 10000);
+        build(renderer, rig, 0, 10010);
+        rig.settle();
+        const Step s = step(renderer, rig, 10260);
+        report("edge band toggle (dial, blinking off)", s);
+        const std::vector<uint16_t> incremental = frame();
+        OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
+    }
+    {
+        const float a[1] = {1.70f}, b[1] = {1.90f};
+        one_widget_step("full-face dial entering warning 1.70 -> 1.90", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a,
+                        b, 1040);
+    }
+}
+
+namespace {
+
+// Eight widgets on one face, the most a view holds.
+void eight_widgets(Rig& rig) {
+    rig.clear();
+    const gauge_ui::Channel rpm = channel("RPM", 0.0f, 8000.0f, 0);
+    const gauge_ui::Channel temp = channel("OIL", 40.0f, 140.0f, 0);
+    const gauge_ui::Channel g = channel("G", -2.0f, 2.0f, 2);
+    rig.add(WidgetKind::DIAL, 133, 15, 200, 200, boost());
+    rig.add(WidgetKind::NUMBER, 25, 140, 105, 70, rpm);
+    rig.add(WidgetKind::NUMBER, 336, 140, 105, 70, temp);
+    rig.add(WidgetKind::BAR, 110, 222, 246, 56, boost());
+    rig.add(WidgetKind::DUAL, 25, 220, 80, 80, boost());
+    rig.add(WidgetKind::LAMP, 361, 240, 80, 40, channel("SHIFT", 0.0f, 1.0f, 0));
+    rig.add(WidgetKind::STRIP, 60, 300, 170, 110, boost());
+    rig.add(WidgetKind::GFORCE, 240, 290, 140, 140, g);
+}
+
+// Every widget's values at `t_ms`: slow sweeps, as a car's readings move.
+void values_at(Rig& rig, uint32_t t_ms) {
+    const float t = static_cast<float>(t_ms) / 1000.0f;
+    for (uint8_t i = 0; i < rig.plan.widget_count; i++) {
+        const gauge_ui::WidgetRender& r = rig.plan.widgets[i];
+        const gauge_ui::Channel& spec = rig.specs[r.first_channel];
+        const float mid = (spec.minimum + spec.maximum) / 2.0f;
+        const float amp = (spec.maximum - spec.minimum) * 0.3f;
+        float v[gauge_ui::MAX_CHANNELS_PER_WIDGET] = {};
+        for (uint8_t c = 0; c < r.channel_count; c++) {
+            const float phase = static_cast<float>(i) * 0.7f + static_cast<float>(c) * 1.3f;
+            v[c] = mid + amp * std::sin(t * (0.8f + 0.15f * static_cast<float>(i)) + phase);
+        }
+        if (r.kind == WidgetKind::LAMP) {
+            v[0] = std::fmod(t, 1.0f) < 0.5f ? 1.0f : 0.0f;
+        }
+        rig.set(i, v, t_ms);
+    }
+}
+
+struct Run {
+    uint32_t frames = 0;
+    uint64_t invalidated = 0;
+    uint64_t sent = 0;
+};
+
+// The scripted run: a value every 20 ms for 2 s, each one applied, and a refresh after each.
+void scripted_run(gauge_render::GaugeRenderer& renderer, Rig& rig, Run& run) {
+    eight_widgets(rig);
+    values_at(rig, 0);
+    build(renderer, rig, 0, 0);
+    run = Run();
+    for (uint32_t t = 20; t <= 2000; t += 20) {
+        values_at(rig, t);
+        const Step s = step(renderer, rig, t);
+        run.frames += s.flushes > 0 ? 1u : 0u;
+        run.invalidated += s.invalidated;
+        run.sent += s.sent;
+    }
+    // Nothing that arrived is left undrawn.
+    rig.settle();
+    const Step s = step(renderer, rig, 2040);
+    run.frames += s.flushes > 0 ? 1u : 0u;
+    run.invalidated += s.invalidated;
+    run.sent += s.sent;
+    const std::vector<uint16_t> incremental = frame();
+    OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
+}
+
+void report_run(const char* name, const Run& run) {
+    const double seconds = 2.04;
+    const double sent_per_s = static_cast<double>(run.sent) / seconds;
+    std::printf("    %-30s %3u frames, %8.0f px/s invalidated, %8.0f px/s sent: %5.1f ms of link a second at 5 MB/s "
+                "(%4.1f ms a frame)\n",
+                name, static_cast<unsigned>(run.frames), static_cast<double>(run.invalidated) / seconds, sent_per_s,
+                1000.0 * sent_per_s * 2.0 / LINK_BYTES_PER_S,
+                run.frames == 0 ? 0.0 : 1000.0 * static_cast<double>(run.sent) * 2.0 / LINK_BYTES_PER_S / run.frames);
+}
+
+}  // namespace
+
+OBDUCK_TEST(eight_widgets_changing_every_20_ms_for_2_s) {
+    gauge_render::host::start();
+    gauge_render::GaugeRenderer& renderer = the_renderer();
+    Rig& rig = the_rig();
+    Run run;
+    scripted_run(renderer, rig, run);
+    report_run("every value applied", run);
+}

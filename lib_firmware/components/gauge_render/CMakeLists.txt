@@ -65,6 +65,13 @@ obduck_add_host_test(gauge_render_test
 target_include_directories(gauge_render_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_include_directories(gauge_render_test SYSTEM PRIVATE "${OBDUCK_GAUGE_STYLES_DIR}")
 
+# What the renderer asks the panel to send, for the common cases and a scripted run (GV7).
+obduck_add_host_test(gauge_render_budget
+    SOURCES test/gauge_render_budget_test.cpp
+    LIBRARIES obduck_gauge_render obduck_gauge_render_host_display
+)
+target_include_directories(gauge_render_budget SYSTEM PRIVATE "${OBDUCK_GAUGE_STYLES_DIR}")
+
 # The golden render harness: every case of rounded_ring's renders/index.json, drawn here and
 # compared with its golden PNG by docs/18's acceptance rules (test/golden_harness.cpp says how).
 # The cases are built from index.json and the generator's own sample channels and histories by
