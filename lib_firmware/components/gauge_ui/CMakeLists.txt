@@ -20,6 +20,7 @@ if(ESP_PLATFORM)
             "src/layout.cpp"
             "src/snapshot.cpp"
             "src/interpreter.cpp"
+            "src/records.cpp"
             "src/sim_source.cpp"
             "src/burn_in.cpp"
             "src/identify.cpp"
@@ -34,6 +35,7 @@ obduck_host_library(obduck_gauge_ui
     src/layout.cpp
     src/snapshot.cpp
     src/interpreter.cpp
+    src/records.cpp
     src/sim_source.cpp
     src/burn_in.cpp
     src/identify.cpp
@@ -97,5 +99,12 @@ obduck_add_host_test(gauge_burn_in_test
 # IdentifyGauge's pattern (D-094): its deadline, clamp and code. The drawing is fw_gauge's.
 obduck_add_host_test(gauge_identify_test
     SOURCES test/gauge_identify_test.cpp
+    LIBRARIES obduck_gauge_ui
+)
+
+# Format 2's records (D-100): warning, peak hold and the strip, gforce and xy histories, each
+# on its own and on an injected clock.
+obduck_add_host_test(gauge_records_test
+    SOURCES test/gauge_records_test.cpp
     LIBRARIES obduck_gauge_ui
 )
