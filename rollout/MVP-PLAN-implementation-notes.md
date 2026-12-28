@@ -2845,6 +2845,23 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV8, the designer without its styled preview — 2026-12-28
+
+An agent rebuilt Display Studio into the gauge designer of `EDITOR_NOTES.md` in about 45 minutes:
+4 commits, and vitest grew from 2,067 to 2,149 tests. The screenshots show it working in dark
+and light themes.
+
+- **Readings it chose:**
+  - a recipe widget's minimum size is its slot's share of the type's;
+  - `tick_scale` counts as single-hue because its style exception says so, though its palette
+    flags do not;
+  - "between size steps" warns below a kind's largest step;
+  - the longest rising stretch for a reference run is measured by time.
+- **New fields in the document:** `type_group`, on a widget, and `reference_source`, on an `xy`
+  widget. Neither reaches the bundle.
+- **For the designer agent:** the lamp's toolbox size (100 × 44) is below its own minimum
+  (48 × 48).
+
 ## GV3: every channel, warnings, peaks and histories — 2026-12-28
 
 An agent built GV3 on the host in about 40 minutes.

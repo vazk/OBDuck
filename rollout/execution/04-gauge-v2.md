@@ -251,14 +251,26 @@ The host half is done (`gv6-font-spike.md`). The board run waits for a Gauge on 
 
 ## GV8: the Console preview and gauge designer, `rounded_ring`
 
-- [ ] The preview draws from the generated tables, never from the PNGs.
-- [ ] The designer's three steps: style, type and palette; then the measurement; then the unit.
-  Predefined and custom modes.
-- [ ] The preview-state control and the state strip before install, plus the counters against
-  the limits.
-- [ ] The block and warn rules from `design_rules.json`, including the content-shape check
-  against the safe circle and the badge zone.
-- [ ] The `xy` reference run built from a recorded session.
+The designer is done, by an agent in its own worktree, and cherry-picked (`d4c6d34`, `582ae7b`,
+`6c0ebd8`, `161ec56`). Gates: Console build, `tsc`, `eslint`, and vitest with 2,149 tests. The
+screenshots are in `build/gv8-screens/`, which is not committed.
+
+- [ ] The preview draws from GV5's generated tables, never from the PNGs. The seam is
+  `renderer/preview_draw.ts`: one drawer per kind takes `(target, widget, state, style)`.
+- [x] The designer's three steps: style, type and palette; then the measurement; then the unit.
+  Predefined and custom modes. A predefined gauge is tied together by a widget's `type_group`.
+  Customise removes it and keeps `type_ref`.
+- [x] The preview-state control (value slider, `no_data`, `unavailable`, `blocked`, badge and
+  notice) and the before-install state strip. Install waits until the strip has been shown for
+  each view. The counters show against the limits.
+- [x] The block and warn rules, from each style's content shapes, size steps and palettes.
+  `EditorSession` refuses an edit that adds a block.
+- [x] The `xy` reference run from a recorded session, through a new `recording_series` IPC.
+  `reference_source` is stored, so a unit or scale change rebuilds it.
+- [ ] The 1.43 and 1.75 inch physical-size toggle in the preview.
+- [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.
+- [ ] **Catalogue conflict for the designer.** `status_lamp` is 100 × 44 in the toolbox and in
+  screen 02, but its minimum is 48 × 48, so the designer flags screen 02's lamp.
 
 ## GV9: the other six styles
 
