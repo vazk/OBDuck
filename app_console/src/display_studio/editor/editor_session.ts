@@ -6,6 +6,7 @@ import {
     type GaugeChannel,
     type GaugeInstance,
     type GaugeScale,
+    type GaugeStyle,
     type PixelBounds,
     type WidgetFlags
 } from "../domain/model";
@@ -22,10 +23,19 @@ export interface EditorSessionState {
     can_redo: boolean;
 }
 
+/**
+ * Asked before every edit is committed, with the document before and after it and what kind of
+ * edit it is ("edit", "add", "style", "add_view", "delete_view"): null lets it through, a message
+ * blocks it (the designer's block rules and limits). Undo and redo are not asked: they only return
+ * to a document the session held.
+ */
+export type EditorGuard = (before: DisplayDocument, after: DisplayDocument, action: string) => string | null;
+
 export interface EditorSessionOptions {
     grid_size_px?: number;
     paste_offset_px?: number;
     history_limit?: number;
+    guard?: EditorGuard;
 }
 
 /** A change to one channel. A field left out keeps its value; an optional field set to null is
@@ -62,11 +72,17 @@ export type EditorDistributionAxis = "horizontal" | "vertical";
 
 export interface EditorStyleUpdate {
     name?: string;
+    gauge_style?: GaugeStyle["gauge_style"];
+    palette_id?: string;
+    font_id?: GaugeStyle["font_id"];
+    light_face?: boolean;
     colors?: Partial<DisplayDocument["styles"][number]["colors"]>;
 }
 
 export type EditorEditResult =
     | { changed: true }
+    /** The guard refused the edit; `message` names the rule or the limit. */
+    | { changed: false; reason: "blocked"; message: string }
     | {
           changed: false;
           reason:
@@ -74,7 +90,9 @@ export type EditorEditResult =
               | "channel_not_found"
               | "clipboard_empty"
               | "color_invalid"
+              | "duplicate_view_id"
               | "duplicate_widget_id"
+              | "last_view"
               | "no_change"
               | "no_selection"
               | "nothing_to_redo"
@@ -171,8 +189,10 @@ export class EditorSession {
     readonly #grid_size_px: number;
     readonly #paste_offset_px: number;
     readonly #history_limit: number;
+    readonly #guard: EditorGuard | undefined;
 
     constructor(document: DisplayDocument, options: EditorSessionOptions = {}) {
+        this.#guard = options.guard;
         this.#document = clone_display_document(document);
         this.#selected_view_id = document.default_view_id;
         this.#grid_size_px = positive_integer(options.grid_size_px ?? 8, "grid_size_px");
@@ -222,8 +242,7 @@ export class EditorSession {
         if (name === this.#document.name) {
             return { changed: false, reason: "no_change" };
         }
-        this.#commit({ ...this.#document, name }, this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit({ ...this.#document, name }, this.#selected_widget_ids);
     }
 
     add_widget(widget: GaugeInstance): EditorEditResult {
@@ -237,8 +256,7 @@ export class EditorSession {
         }
 
         const next_view: DisplayView = { ...view, widgets: [...view.widgets, clone_widget(widget)] };
-        this.#commit(this.#replace_view(next_view), [widget.id]);
-        return { changed: true };
+        return this.#commit(this.#replace_view(next_view), [widget.id], "add");
     }
 
     update_widget(widget_id: string, update: EditorWidgetUpdate): EditorEditResult {
@@ -277,8 +295,7 @@ export class EditorSession {
             ...view,
             widgets: view.widgets.map((widget) => widget.id === widget_id ? next : clone_widget(widget))
         };
-        this.#commit(this.#replace_view(next_view), this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit(this.#replace_view(next_view), this.#selected_widget_ids);
     }
 
     update_style(style_id: string, update: EditorStyleUpdate): EditorEditResult {
@@ -290,15 +307,136 @@ export class EditorSession {
         if (Object.values(colors).some((color) => !Number.isInteger(color) || color < 0 || color > 0xffffff)) {
             return { changed: false, reason: "color_invalid" };
         }
-        const next = { ...current, ...(update.name === undefined ? {} : { name: update.name }), colors };
+        const next: GaugeStyle = {
+            ...current,
+            ...(update.name === undefined ? {} : { name: update.name }),
+            ...(update.gauge_style === undefined ? {} : { gauge_style: update.gauge_style }),
+            ...(update.palette_id === undefined ? {} : { palette_id: update.palette_id }),
+            ...(update.font_id === undefined ? {} : { font_id: update.font_id }),
+            ...(update.light_face === undefined ? {} : { light_face: update.light_face }),
+            colors
+        };
         if (JSON.stringify(next) === JSON.stringify(current)) {
             return { changed: false, reason: "no_change" };
         }
-        this.#commit({
+        // A style record is shared: every widget that names it is redrawn (EDITOR_NOTES).
+        return this.#commit({
             ...this.#document,
             styles: this.#document.styles.map((style) => style.id === style_id ? next : style)
+        }, this.#selected_widget_ids, "style");
+    }
+
+    /**
+     * Points widgets of the current view at `record`, adding it when the document has no record of
+     * its ID: "Apply to this gauge only" (EDITOR_NOTES). No other widget field changes.
+     */
+    assign_style(record: GaugeStyle, widget_ids: readonly string[]): EditorEditResult {
+        const view = this.#required_view();
+        const targets = new Set(widget_ids);
+        if (!view.widgets.some((widget) => targets.has(widget.id))) {
+            return { changed: false, reason: "widget_not_found" };
+        }
+        const existing = this.#document.styles.find((style) => style.id === record.id);
+        if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(record)) {
+            return { changed: false, reason: "style_not_found" };
+        }
+        const widgets = view.widgets.map((widget) =>
+            targets.has(widget.id) ? { ...clone_widget(widget), style_id: record.id } : clone_widget(widget));
+        if (existing !== undefined && widgets.every((widget, index) => widget.style_id === view.widgets[index]?.style_id)) {
+            return { changed: false, reason: "no_change" };
+        }
+        const document = this.#replace_view({ ...view, widgets });
+        return this.#commit({
+            ...document,
+            styles: existing === undefined ? [...document.styles, { ...record, colors: { ...record.colors } }] : document.styles
+        }, this.#selected_widget_ids, "style");
+    }
+
+    /** Adds several widgets in one step, as a predefined gauge's recipe does, and selects them. */
+    add_widgets(widgets: readonly GaugeInstance[]): EditorEditResult {
+        if (widgets.length === 0) {
+            return { changed: false, reason: "no_change" };
+        }
+        const view = this.#required_view();
+        const existing = new Set(this.#document.views.flatMap((candidate) => candidate.widgets.map((item) => item.id)));
+        const fresh = new Set<string>();
+        for (const widget of widgets) {
+            if (existing.has(widget.id) || fresh.has(widget.id)) {
+                return { changed: false, reason: "duplicate_widget_id" };
+            }
+            fresh.add(widget.id);
+        }
+        const profile = this.#required_profile();
+        if (widgets.some((widget) => !bounds_fit_panel(widget.bounds, profile.width_px, profile.height_px))) {
+            return { changed: false, reason: "bounds_invalid" };
+        }
+        const next_view: DisplayView = { ...view, widgets: [...view.widgets, ...widgets.map(clone_widget)] };
+        return this.#commit(this.#replace_view(next_view), widgets.map((widget) => widget.id), "add");
+    }
+
+    /**
+     * Replaces widgets of the current view by ID, in one step: what the designer's flow computes
+     * (a unit written to every channel that shows a type channel, Customise, a reference run).
+     */
+    replace_widgets(replacements: readonly GaugeInstance[], action = "edit"): EditorEditResult {
+        const view = this.#required_view();
+        const by_id = new Map(replacements.map((widget) => [widget.id, widget] as const));
+        if ([...by_id.keys()].some((id) => !view.widgets.some((widget) => widget.id === id))) {
+            return { changed: false, reason: "widget_not_found" };
+        }
+        const profile = this.#required_profile();
+        if (replacements.some((widget) => !bounds_fit_panel(widget.bounds, profile.width_px, profile.height_px))) {
+            return { changed: false, reason: "bounds_invalid" };
+        }
+        const widgets = view.widgets.map((widget) => clone_widget(by_id.get(widget.id) ?? widget));
+        if (JSON.stringify(widgets) === JSON.stringify(view.widgets)) {
+            return { changed: false, reason: "no_change" };
+        }
+        return this.#commit(this.#replace_view({ ...view, widgets }), this.#selected_widget_ids, action);
+    }
+
+    /** Adds an empty view after the others and selects it. */
+    add_view(view_id: string, name: string): EditorEditResult {
+        if (this.#view(view_id) !== undefined) {
+            return { changed: false, reason: "duplicate_view_id" };
+        }
+        const document = { ...this.#document, views: [...this.#document.views, { id: view_id, name, widgets: [] }] };
+        const result = this.#commit(document, [], "add_view");
+        if (result.changed) {
+            this.#selected_view_id = view_id;
+        }
+        return result;
+    }
+
+    /** Removes a view; the layout keeps at least one, and the default moves to the first. */
+    delete_view(view_id: string): EditorEditResult {
+        if (this.#view(view_id) === undefined) {
+            return { changed: false, reason: "view_not_found" };
+        }
+        if (this.#document.views.length === 1) {
+            return { changed: false, reason: "last_view" };
+        }
+        const views = this.#document.views.filter((view) => view.id !== view_id);
+        const default_view_id = this.#document.default_view_id === view_id ? views[0]!.id : this.#document.default_view_id;
+        const result = this.#commit({ ...this.#document, views, default_view_id }, [], "delete_view");
+        if (result.changed && this.#selected_view_id === view_id) {
+            this.#selected_view_id = default_view_id;
+        }
+        return result;
+    }
+
+    rename_view(view_id: string, name: string): EditorEditResult {
+        const view = this.#view(view_id);
+        if (view === undefined) {
+            return { changed: false, reason: "view_not_found" };
+        }
+        if (view.name === name) {
+            return { changed: false, reason: "no_change" };
+        }
+        return this.#commit({
+            ...this.#document,
+            views: this.#document.views.map((candidate) => candidate.id === view_id ? { ...candidate, name } : candidate)
         }, this.#selected_widget_ids);
-        return { changed: true };
     }
 
     align_selection(alignment: EditorAlignment): EditorEditResult {
@@ -337,8 +475,7 @@ export class EditorSession {
         if (next_widgets.every((widget, index) => JSON.stringify(widget.bounds) === JSON.stringify(view.widgets[index]?.bounds))) {
             return { changed: false, reason: "no_change" };
         }
-        this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
     }
 
     distribute_selection(axis: EditorDistributionAxis): EditorEditResult {
@@ -373,8 +510,7 @@ export class EditorSession {
         if (next_widgets.every((widget, index) => JSON.stringify(widget.bounds) === JSON.stringify(view.widgets[index]?.bounds))) {
             return { changed: false, reason: "no_change" };
         }
-        this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit(this.#replace_view({ ...view, widgets: next_widgets }), this.#selected_widget_ids);
     }
 
     reorder_selection(target: EditorLayerTarget): EditorEditResult {
@@ -390,8 +526,7 @@ export class EditorSession {
             return { changed: false, reason: "no_change" };
         }
 
-        this.#commit(this.#replace_view({ ...view, widgets }), this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit(this.#replace_view({ ...view, widgets }), this.#selected_widget_ids);
     }
 
     move_selection(delta_x: number, delta_y: number, snap_to_grid = true): EditorEditResult {
@@ -431,8 +566,7 @@ export class EditorSession {
                     : clone_widget(widget)
             )
         };
-        this.#commit(this.#replace_view(next_view), this.#selected_widget_ids);
-        return { changed: true };
+        return this.#commit(this.#replace_view(next_view), this.#selected_widget_ids);
     }
 
     delete_selection(): EditorEditResult {
@@ -445,8 +579,7 @@ export class EditorSession {
             ...view,
             widgets: view.widgets.filter((widget) => !selected.has(widget.id)).map(clone_widget)
         };
-        this.#commit(this.#replace_view(next_view), []);
-        return { changed: true };
+        return this.#commit(this.#replace_view(next_view), []);
     }
 
     copy_selection(): number {
@@ -467,14 +600,22 @@ export class EditorSession {
             profile.width_px,
             profile.height_px
         );
-        const pasted = this.#clipboard.map((widget) => ({
-            ...clone_widget(widget),
-            id: this.#next_copy_id(widget.id),
-            bounds: translate_bounds(widget.bounds, movement.delta_x, movement.delta_y)
-        }));
+        // A pasted predefined gauge is a gauge of its own: its widgets share a new group ID.
+        const group_ids = new Map<string, string>();
+        const pasted = this.#clipboard.map((widget) => {
+            const group = widget.type_group;
+            if (group !== undefined && !group_ids.has(group.id)) {
+                group_ids.set(group.id, this.#next_copy_id(group.id));
+            }
+            return {
+                ...clone_widget(widget),
+                id: this.#next_copy_id(widget.id),
+                bounds: translate_bounds(widget.bounds, movement.delta_x, movement.delta_y),
+                ...(group === undefined ? {} : { type_group: { id: group_ids.get(group.id)!, type_channels: [...group.type_channels] } })
+            };
+        });
         const next_view: DisplayView = { ...view, widgets: [...view.widgets.map(clone_widget), ...pasted] };
-        this.#commit(this.#replace_view(next_view), pasted.map((widget) => widget.id));
-        return { changed: true };
+        return this.#commit(this.#replace_view(next_view), pasted.map((widget) => widget.id));
     }
 
     undo(): EditorEditResult {
@@ -520,7 +661,11 @@ export class EditorSession {
         };
     }
 
-    #commit(document: DisplayDocument, selected_widget_ids: readonly string[]): void {
+    #commit(document: DisplayDocument, selected_widget_ids: readonly string[], action = "edit"): EditorEditResult {
+        const blocked = this.#guard?.(this.#document, document, action) ?? null;
+        if (blocked !== null) {
+            return { changed: false, reason: "blocked", message: blocked };
+        }
         this.#undo.push(this.#snapshot());
         if (this.#undo.length > this.#history_limit) {
             this.#undo.shift();
@@ -528,6 +673,7 @@ export class EditorSession {
         this.#redo = [];
         this.#document = clone_display_document(document);
         this.#selected_widget_ids = [...selected_widget_ids];
+        return { changed: true };
     }
 
     #snapshot(): HistorySnapshot {

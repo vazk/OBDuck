@@ -104,6 +104,29 @@ export interface ReferencePoint {
     y: number;
 }
 
+/**
+ * The predefined gauge a widget belongs to while it is one (EDITOR_NOTES, "Two modes"). The
+ * widgets one catalogue type built share its `id`; `type_channels` maps each of the widget's
+ * channels to the type channel it shows, so a measurement or unit chosen for a type channel is
+ * written to every widget that shows it (the rim-ring recipe shows its rim channel twice).
+ * "Customise" removes it and keeps `type_ref`. Authoring metadata: it never reaches a Gauge.
+ */
+export interface TypeGroup {
+    id: string;
+    type_channels: readonly number[];
+}
+
+/**
+ * Where an `xy` widget's reference run came from, so the Console rebuilds it from the session
+ * when a unit or a scale changes (EDITOR_NOTES, "The xy reference run"). Times are the
+ * recording's `console_ms`. Authoring metadata: it never reaches a Gauge.
+ */
+export interface ReferenceRunSource {
+    recording_id: string;
+    start_ms: number;
+    end_ms: number;
+}
+
 export interface GaugeInstance {
     id: string;
     kind: GaugeKind;
@@ -121,6 +144,10 @@ export interface GaugeInstance {
     reference_run: readonly ReferencePoint[];
     /** The catalogue type the widget was made from, when it was. Authoring metadata. */
     type_ref?: string;
+    /** Present while the widget is part of a predefined gauge; see `TypeGroup`. */
+    type_group?: TypeGroup;
+    /** `xy` only: the session its reference run was built from. */
+    reference_source?: ReferenceRunSource;
 }
 
 export interface DisplayView {
@@ -161,7 +188,9 @@ export const clone_widget = (widget: GaugeInstance): GaugeInstance => ({
     bounds: { ...widget.bounds },
     flags: { ...widget.flags },
     channels: widget.channels.map(clone_channel),
-    reference_run: widget.reference_run.map((point) => ({ ...point }))
+    reference_run: widget.reference_run.map((point) => ({ ...point })),
+    ...(widget.type_group === undefined ? {} : { type_group: { ...widget.type_group, type_channels: [...widget.type_group.type_channels] } }),
+    ...(widget.reference_source === undefined ? {} : { reference_source: { ...widget.reference_source } })
 });
 
 /** A deep copy: no array or object of the result is shared with `document`. */

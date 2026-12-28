@@ -26,7 +26,10 @@ export const apply_editor_edit_result = (
     if (!result.changed) {
         // A rejected form edit must be replaced by the accepted document value immediately.
         effects.render();
-        if (result.reason !== "no_change") {
+        if (result.reason === "blocked") {
+            // The designer's block rules and limits name what blocked the edit.
+            effects.notify(result.message);
+        } else if (result.reason !== "no_change") {
             effects.notify(result.reason.replaceAll("_", " "));
         }
         return false;
