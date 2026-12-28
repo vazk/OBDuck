@@ -22,7 +22,10 @@ dictionary.hpp   the RUNTIME signal dictionary: parses obduck/sigdict-canonical/
 layout.hpp       declarative layout data, display bundle format 2's model. A Channel is scalars
                  plus one signal NAME
 snapshot.hpp     latest values, and the per-acquisition-group clock
-interpreter.hpp  layout + dictionary + snapshot -> RenderPlan
+interpreter.hpp  layout + dictionary + snapshot -> RenderPlan: per widget and per channel,
+                 each channel's own state, value, warning and scale end
+records.hpp      what a Gauge remembers between plans: warning with hysteresis, peak hold,
+                 and the strip, gforce and xy histories, reserved for every widget at boot
 sim_source.hpp   a simulated signal source, so none of the above needs a radio
 burn_in.hpp      pixel-shift policy
 identify.hpp     IdentifyGauge's window (deadline, clamp, 0 ends it) and the code it shows;
@@ -101,15 +104,19 @@ D-066 selected the fixed layout, and D-055's 16-slot bound is part of it.
 make host-test
 ```
 
-Five executables, 79 cases:
+Nine executables, 153 cases:
 
 | Executable | Cases | What it covers |
 |---|---|---|
-| `gauge_dictionary_test` | 31 | canonical parsing, the committed identity vector, every refusal, binding |
+| `gauge_dictionary_test` | 32 | canonical parsing, the committed identity vector, every refusal, binding |
 | `gauge_layout_test` | 24 | invariant 8 including the signal-added-after-build case, invariant 1, dirty regions, and format 2's channel: gain × value + offset in the display unit, and a source unit the dictionary no longer carries |
-| `gauge_freshness_test` | 15 | invariant 2, including one group held stale while the others keep updating |
-| `gauge_sim_source_test` | 9 | cadence from the dictionary, determinism, the real RT encode/decode round trip |
+| `gauge_layout_validation_test` | 13 | the format 2 model's structure, and the interpreter's views |
+| `gauge_freshness_test` | 20 | invariant 2, including one group held stale while the others keep updating |
+| `gauge_channels_test` | 16 | every channel on its own: state, `dirty_epsilon`, warning, scale ends; `dual` and `columns` per channel, `gforce` and `xy` as one; peak hold, strip, gforce and xy history across a swipe; invariants 1 and 2 for every kind and every channel |
+| `gauge_records_test` | 16 | warning hysteresis, peak hold, the strip's clock and gaps, the gforce trail and envelope, the xy bins and their expiry |
+| `gauge_sim_source_test` | 12 | cadence from the dictionary, determinism, the real RT encode/decode round trip |
 | `gauge_burn_in_test` | 9 | bounded offsets, the ring closes, no repaint claimed for a shift that did not move |
+| `gauge_identify_test` | 11 | IdentifyGauge's deadline, clamp and code |
 
 The dictionary tests read `schema/generated/sigdict_canonical_v1.txt` and
 `schema/testvectors/sigdict_identity_v1.json` rather than carrying a copy, so a generator

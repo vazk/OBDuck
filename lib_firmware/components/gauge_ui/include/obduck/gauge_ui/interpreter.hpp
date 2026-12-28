@@ -27,17 +27,32 @@
 //                describes. The resolved slot lives in the interpreter, never in the
 //                layout, so there is no way for a slot index to be authored by hand.
 //
-// Values only ever leave through WidgetRender::value, and every path that is not
-// WidgetState::VALUE writes NaN there. A rendering bug downstream therefore draws a blank
-// rather than a frozen number - the failure mode is the safe one by construction and not by
-// remembering to check state first.
+// Values only ever leave through WidgetRender::value and ChannelRender::value, and every path
+// that is not WidgetState::VALUE writes NaN there. A rendering bug downstream therefore draws a
+// blank rather than a frozen number - the failure mode is the safe one by construction and not
+// by remembering to check state first.
+//
+// FORMAT 2's CHANNELS (D-100). Every channel of every widget resolves, converts and goes stale
+// on its own. `dual` and `columns` draw each channel's own state; `gforce` and `xy` are one
+// reading of two channels, so either channel short of VALUE takes both down with it. The
+// widget's own state is the most severe of its channels', for the screen badge and for a kind
+// drawn whole.
+//
+// RECORDS (records.hpp). Warning, peak hold and the strip, gforce and xy histories are kept for
+// every widget of every view of the layout, in storage reserved with the interpreter, and are
+// updated on every plan whichever view is shown. So a swipe away and back shows a strip that
+// kept scrolling and a peak that was not missed. A new layout starts them again; a view change
+// and a dictionary change do not. Peaks reset on reset_peaks(), and at power-on because nothing
+// stores them.
 
 #include "obduck/gauge_ui/dictionary.hpp"
 #include "obduck/gauge_ui/layout.hpp"
+#include "obduck/gauge_ui/records.hpp"
 #include "obduck/gauge_ui/snapshot.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace obduck {
 namespace gauge_ui {
@@ -90,14 +105,50 @@ enum class ScreenState : uint8_t {
 
 const char* screen_state_name(ScreenState state);
 
+// What a render carries where it has no number. A render nobody filled in is not a reading
+// either, so this is the default as well.
+constexpr float NOT_A_VALUE = std::numeric_limits<float>::quiet_NaN();
+
+// One channel of a widget in the current view, as the renderer draws it.
+struct ChannelRender {
+    // For gforce and xy, the widget's state: either channel short of VALUE takes both down.
+    WidgetState state = WidgetState::BLOCKED;
+    // The converted value, NaN unless state == VALUE. The true number even past a scale end,
+    // for the text; `beyond` says where the indicator stops.
+    float value = NOT_A_VALUE;
+    // The highest value held since power-on or reset_peaks(). NaN unless the widget keeps a
+    // peak (dial, number and strip with WIDGET_FLAG_SHOW_PEAK), one is held, and the state is
+    // VALUE or NO_DATA: a peak is a record and stays during NO_DATA, but nothing is drawn from
+    // a signal that is UNAVAILABLE or BLOCKED.
+    float peak = NOT_A_VALUE;
+    // When the current warning began, on the interpreter's clock. Meaningless unless
+    // `warning`; the edge band blinks until warning_since_ms + WARNING_BLINK_MS.
+    uint32_t warning_since_ms = 0;
+    // The display unit's compiled text, shown only once the dictionary confirmed source_unit.
+    const char* unit = "";
+    const char* label = "";
+    uint16_t age_ms = AGE_MS_STALE_UNKNOWN;
+    uint8_t decimals = 0;
+    // VALUE only: past a scale end, where the renderer draws the chevron.
+    ScaleEnd beyond = ScaleEnd::INSIDE;
+    // VALUE only: past warn_lo or warn_hi, with hysteresis. columns judges every channel by
+    // channel 0's thresholds; lamp and gforce have none.
+    bool warning = false;
+    // This channel's state, value (by dirty_epsilon, against the value last marked for
+    // repaint), scale end, warning or peak changed since the plan that last marked it.
+    bool dirty = true;
+};
+
 struct WidgetRender {
+    // The most severe of the channels' states (BLOCKED, then UNAVAILABLE, then NO_DATA).
     WidgetState state = WidgetState::BLOCKED;
     WidgetKind kind = WidgetKind::NUMBER;
-    // NaN unless state == VALUE.
-    float value = 0.0f;
-    // The display unit's compiled text (display_unit_text()). It is shown only for a channel
-    // whose source_unit the dictionary confirmed, so the conversion that produced `value` was
-    // written for the unit the signal is in.
+    // Channel 0's value, NaN unless state == VALUE.
+    float value = NOT_A_VALUE;
+    // Channel 0's unit text, label and decimals. The display unit's compiled text
+    // (display_unit_text()) is shown only for a channel whose source_unit the dictionary
+    // confirmed, so the conversion that produced `value` was written for the unit the signal
+    // is in.
     const char* unit = "";
     const char* label = "";
     uint8_t decimals = 0;
@@ -105,10 +156,30 @@ struct WidgetRender {
     // plan without reaching back into interpreter state, and a future atomic layout swap
     // cannot leave the plan holding a dangling palette reference.
     GaugeColors colors;
-    // Effective age of this widget's acquisition group when the plan was evaluated.
+    // The oldest effective age of the widget's channels' acquisition groups when the plan was
+    // evaluated.
     uint16_t age_ms = AGE_MS_STALE_UNKNOWN;
-    // True when this widget differs from the previous plan by more than the layout's
-    // declared dirty_epsilon, or changed state. The device layer repaints exactly these.
+
+    // The widget's channels in RenderPlan::channels: first_channel up to, not including,
+    // first_channel + channel_count.
+    uint8_t first_channel = 0;
+    uint8_t channel_count = 0;
+
+    // The widget's records, by kind. Each points into the interpreter and is valid until the
+    // interpreter's next call. Null for another kind, and null unless state is VALUE or
+    // NO_DATA. A trail and a live trace are already empty during NO_DATA; strip samples and
+    // the gforce envelope are records and stay.
+    const StripHistory* strip = nullptr;
+    const GforceHistory* gforce = nullptr;
+    const XyTrace* xy = nullptr;
+    // An xy widget's reference run from the bundle, in its channels' display units. Layout
+    // data, not a reading, so it is set in every state. Valid as the pointers above are.
+    const ReferencePoint* reference_points = nullptr;
+    uint8_t reference_point_count = 0;
+
+    // True when this widget differs from the previous plan: a channel is dirty, the widget's
+    // state changed, its record changed (a strip sample, a trail point, the envelope, a trace
+    // bin), or the burn-in shift moved. The device layer repaints exactly these.
     bool dirty = true;
 };
 
@@ -116,12 +187,20 @@ struct RenderPlan {
     ScreenState screen = ScreenState::DICTIONARY_UPDATING;
     uint8_t widget_count = 0;
     WidgetRender widgets[MAX_WIDGETS_PER_VIEW];
+    // The current view's channels, in the view's order.
+    uint8_t channel_count = 0;
+    ChannelRender channels[MAX_CHANNELS_PER_VIEW];
     // Burn-in pixel shift to apply to the whole view, from PixelShift. A change here makes
     // every widget dirty, because everything moved.
     int8_t shift_x = 0;
     int8_t shift_y = 0;
+    // The clock the plan was evaluated at, so the renderer can time a warning's blink.
+    uint32_t now_ms = 0;
 
     std::size_t dirty_count() const;
+
+    // Widget `widget_index`'s channel `channel_index`, or nullptr outside the widget.
+    const ChannelRender* channel(uint8_t widget_index, uint8_t channel_index) const;
 };
 
 class LayoutInterpreter {
@@ -176,30 +255,73 @@ public:
     // and a test should be able to name it.
     void resolve();
 
-    // How many of the view's widgets resolved to an active slot in a compatible unit.
+    // How many of the view's widgets resolved every channel to an active slot in a compatible
+    // unit.
     std::size_t resolved_widget_count() const;
 
+    // Builds the plan for the current view at `now_ms`, the Gauge's own clock, and advances
+    // the records of every view: warnings, peaks, and the strip samples that fall due.
     void evaluate(const SignalSnapshot& snapshot, uint32_t now_ms, RenderPlan& plan_out);
 
     // Forgets the previous plan, so the next evaluate() reports everything dirty. The
     // device layer calls this after a full repaint for any other reason.
     void invalidate();
 
+    // "Reset peaks", from the long-press menu: forgets every peak and every gforce peak
+    // envelope, in every view. Histories and warnings are not peaks and stay.
+    void reset_peaks();
+
 private:
+    // A channel's records, for every channel of every view.
+    struct ChannelRecord {
+        Warning warning;
+        PeakHold peak;
+    };
+
+    // A widget's history. Only its kind's member is ever used; reset_records() makes it the
+    // active one before the first plan. One union per widget of a layout at its bounds is what
+    // reserving history at boot costs: the largest member, xy's, 64 times.
+    union WidgetHistory {
+        StripHistory strip;
+        GforceHistory gforce;
+        XyTrace xy;
+    };
+
+    // What the device was last told to paint for a channel of the current view.
+    struct PaintedChannel {
+        WidgetState state = WidgetState::BLOCKED;
+        float value = 0.0f;
+        float peak = 0.0f;
+        ScaleEnd beyond = ScaleEnd::INSIDE;
+        bool warning = false;
+    };
+
+    uint8_t tracked_view_count() const;
+    const View& tracked_view(uint8_t view_index) const;
+    void reset_records();
+    uint32_t history_revision(uint8_t view_index, uint8_t widget_index) const;
+    void evaluate_widget(uint8_t view_index, uint8_t widget_index, const SignalSnapshot& snapshot,
+                         uint32_t now_ms, bool renderable, bool shift_moved,
+                         RenderPlan* plan_out);
+
     const SignalDictionary* dictionary_ = nullptr;
     DisplayLayout layout_;
     bool has_layout_ = false;
     uint8_t current_view_index_ = 0;
     View view_;
-    uint8_t resolved_slot_[MAX_WIDGETS_PER_VIEW] = {};
+    // Per view, in the view's channel order. A legacy set_view() view is view 0.
+    uint8_t resolved_slot_[MAX_VIEWS_PER_LAYOUT][MAX_CHANNELS_PER_VIEW] = {};
+    ChannelRecord channel_records_[MAX_VIEWS_PER_LAYOUT][MAX_CHANNELS_PER_VIEW];
+    WidgetHistory histories_[MAX_VIEWS_PER_LAYOUT][MAX_WIDGETS_PER_VIEW] = {};
     uint32_t frame_timeout_ms_ = DEFAULT_FRAME_TIMEOUT_MS;
     int8_t shift_x_ = 0;
     int8_t shift_y_ = 0;
     bool incompatible_ = false;
 
     bool have_previous_ = false;
-    WidgetState previous_state_[MAX_WIDGETS_PER_VIEW] = {};
-    float previous_value_[MAX_WIDGETS_PER_VIEW] = {};
+    WidgetState painted_state_[MAX_WIDGETS_PER_VIEW] = {};
+    uint32_t painted_revision_[MAX_WIDGETS_PER_VIEW] = {};
+    PaintedChannel painted_channel_[MAX_CHANNELS_PER_VIEW];
     int8_t previous_shift_x_ = 0;
     int8_t previous_shift_y_ = 0;
 };

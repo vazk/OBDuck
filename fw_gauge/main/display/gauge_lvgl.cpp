@@ -46,7 +46,7 @@ static_assert(board::PARTIAL_BUFFER_LINES * 10 <= board::PANEL_HEIGHT_PX + board
 // lines is about 2 ms; this only exists so a lost completion cannot hang the application.
 constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 
-// What a widget of a kind GV3 has not built yet shows, beside its label.
+// What a widget of a kind this drawing does not have shows, beside its label. GV7 draws them.
 const char* const NOT_YET_TEXT = "NOT YET";
 
 lv_display_t* g_display = nullptr;
@@ -94,7 +94,7 @@ struct WidgetObjects {
     float range_min = 0.0f;
     float range_max = 1.0f;
     uint8_t decimals = 0;
-    // dual, columns, gforce, strip and xy: their label and NOT_YET_TEXT until GV3 draws them.
+    // dual, columns, gforce, strip and xy: their label and NOT_YET_TEXT until GV7 draws them.
     bool placeholder = false;
     bool palette_applied = false;
     // The indicator opacity last set, or -1 before the first. See set_indicator_opa().
@@ -292,7 +292,7 @@ bool same_colors(const GaugeColors& a, const GaugeColors& b) {
            a.accent2_rgb == b.accent2_rgb;
 }
 
-// The kinds this simple drawing has. The other five are GV3's and GV7's.
+// The kinds this simple drawing has. The other five are GV7's, from the plan's channels.
 bool drawn_kind(WidgetKind kind) {
     return kind == WidgetKind::DIAL || kind == WidgetKind::NUMBER || kind == WidgetKind::BAR ||
            kind == WidgetKind::LAMP;
@@ -446,7 +446,8 @@ esp_err_t lvgl_build_view(const View& view) {
 
     for (uint8_t index = 0; index < view.widget_count; index++) {
         const obduck::gauge_ui::Widget& widget = view.widgets[index];
-        // Channel 0 drives every kind until GV3. A validated view gives every widget one.
+        // This simple drawing reads each widget's channel 0. A validated view gives every widget
+        // one.
         static const Channel NO_CHANNEL;
         const Channel* found = view.channel(index, 0);
         const Channel& channel = found == nullptr ? NO_CHANNEL : *found;
@@ -699,7 +700,7 @@ void lvgl_apply(const RenderPlan& plan, const char* reason) {
         WidgetObjects& objects = g_widgets[index];
         apply_palette(objects, render);
         if (objects.placeholder) {
-            // Not drawn until GV3: its label and NOT YET, never a value.
+            // Not drawn until GV7: its label and NOT YET, never a value.
             set_widget_text(objects.value_label, NOT_YET_TEXT);
             continue;
         }

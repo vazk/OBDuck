@@ -108,3 +108,10 @@ obduck_add_host_test(gauge_records_test
     SOURCES test/gauge_records_test.cpp
     LIBRARIES obduck_gauge_ui
 )
+
+# Format 2's channel logic through the interpreter, and invariants 1 and 2 for every kind and
+# every channel.
+obduck_add_host_test(gauge_channels_test
+    SOURCES test/gauge_channels_test.cpp
+    LIBRARIES obduck_gauge_ui obduck_vectors obduck_gauge_ui_test_paths
+)

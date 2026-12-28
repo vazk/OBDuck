@@ -373,14 +373,14 @@ std::set<Triple> unavailable_channels(const DisplayLayout& layout) {
     return out;
 }
 
-// The [view, widget] pairs the real interpreter shows UNAVAILABLE: it draws channel 0.
-std::set<std::pair<unsigned, unsigned>> unavailable_widgets(const DisplayLayout& layout) {
-    std::set<std::pair<unsigned, unsigned>> out;
+// The [view, widget, channel] triples the real interpreter's plan shows UNAVAILABLE.
+std::set<Triple> interpreter_unavailable_channels(const DisplayLayout& layout) {
+    std::set<Triple> out;
     std::unique_ptr<obduck::gauge_ui::LayoutInterpreter> interpreter(
         new obduck::gauge_ui::LayoutInterpreter());
     interpreter->set_dictionary(&bound_dictionary());
     if (!interpreter->set_layout(layout).ok()) {
-        out.insert({999u, 999u});
+        out.insert(Triple(999u, 999u, 999u));
         return out;
     }
     obduck::gauge_ui::SignalSnapshot snapshot;
@@ -389,8 +389,29 @@ std::set<std::pair<unsigned, unsigned>> unavailable_widgets(const DisplayLayout&
         obduck::gauge_ui::RenderPlan plan;
         interpreter->evaluate(snapshot, 0, plan);
         for (uint8_t widget = 0; widget < plan.widget_count; widget++) {
-            if (plan.widgets[widget].state == obduck::gauge_ui::WidgetState::UNAVAILABLE) {
-                out.insert({view, widget});
+            for (uint8_t c = 0; c < plan.widgets[widget].channel_count; c++) {
+                const obduck::gauge_ui::ChannelRender* channel = plan.channel(widget, c);
+                if (channel != nullptr &&
+                    channel->state == obduck::gauge_ui::WidgetState::UNAVAILABLE) {
+                    out.insert(Triple(view, widget, c));
+                }
+            }
+        }
+    }
+    return out;
+}
+
+// What the plan shows for `want`, the channels that resolve UNAVAILABLE: those channels, and
+// every channel of a gforce or xy widget that has one, since the two read as one (D-100).
+std::set<Triple> shown_unavailable(const DisplayLayout& layout, const std::set<Triple>& want) {
+    std::set<Triple> out = want;
+    for (const Triple& triple : want) {
+        const obduck::gauge_ui::Widget& widget =
+            layout.views[std::get<0>(triple)].widgets[std::get<1>(triple)];
+        if (widget.kind == obduck::gauge_ui::WidgetKind::GFORCE ||
+            widget.kind == obduck::gauge_ui::WidgetKind::XY) {
+            for (unsigned c = 0; c < widget.channel_count; c++) {
+                out.insert(Triple(std::get<0>(triple), std::get<1>(triple), c));
             }
         }
     }
@@ -414,14 +435,6 @@ std::string triples_text(const std::set<Triple>& triples) {
         out += "[" + std::to_string(std::get<0>(triple)) + "," +
                std::to_string(std::get<1>(triple)) + "," + std::to_string(std::get<2>(triple)) +
                "]";
-    }
-    return out + "]";
-}
-
-std::string pairs_text(const std::set<std::pair<unsigned, unsigned>>& pairs) {
-    std::string out = "[";
-    for (const auto& pair : pairs) {
-        out += "[" + std::to_string(pair.first) + "," + std::to_string(pair.second) + "]";
     }
     return out + "]";
 }
@@ -516,16 +529,10 @@ Report run_case(const JsonValue& vector_case, bool want_model) {
                 const std::set<Triple> want =
                     expected_unavailable(boot.at("unavailable_channels"));
                 report.expect_eq("unavailable channels", triples_text(got), triples_text(want));
-                // The interpreter draws each widget's channel 0 until GV3: it must agree there.
-                std::set<std::pair<unsigned, unsigned>> channel_0;
-                for (const Triple& triple : want) {
-                    if (std::get<2>(triple) == 0) {
-                        channel_0.insert({std::get<0>(triple), std::get<1>(triple)});
-                    }
-                }
-                report.expect_eq("interpreter's unavailable widgets",
-                                 pairs_text(unavailable_widgets(rig.layout())),
-                                 pairs_text(channel_0));
+                // The interpreter's plan must agree, channel by channel.
+                report.expect_eq("interpreter's unavailable channels",
+                                 triples_text(interpreter_unavailable_channels(rig.layout())),
+                                 triples_text(shown_unavailable(rig.layout(), want)));
             }
         } else {
             const BundleVerdict& boot_verdict = rig.store().record(0).verdict;

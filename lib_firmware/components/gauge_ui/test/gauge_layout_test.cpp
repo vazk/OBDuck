@@ -719,9 +719,10 @@ OBDUCK_TEST(a_conversion_that_overflows_is_no_data_not_infinity) {
     OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
 }
 
-OBDUCK_TEST(a_widget_of_a_new_kind_reads_its_channel_0_until_gv3) {
-    // dual, columns, gforce, strip and xy draw a placeholder for now. Their channel 0 still
-    // resolves and blanks exactly as any channel does, so nothing stale reaches the plan.
+OBDUCK_TEST(an_unresolved_second_channel_is_unavailable_on_its_own) {
+    // Every channel resolves by name on its own (D-100). dual draws each channel's state, so
+    // the channel that resolved is NO_DATA and the one that did not is UNAVAILABLE; the widget
+    // carries the more severe of the two. gauge_channels_test has the rest.
     SignalDictionary dictionary;
     load_and_bind(dictionary, committed_canonical_text(), DICT_ID);
 
@@ -746,6 +747,12 @@ OBDUCK_TEST(a_widget_of_a_new_kind_reads_its_channel_0_until_gv3) {
     RenderPlan plan;
     interpreter.evaluate(snapshot, 0, plan);
     OBDUCK_CHECK(plan.widgets[0].kind == WidgetKind::DUAL);
-    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::NO_DATA);
+    OBDUCK_CHECK(plan.widgets[0].state == WidgetState::UNAVAILABLE);
     OBDUCK_CHECK(std::isnan(plan.widgets[0].value));
+    OBDUCK_CHECK_EQ(interpreter.resolved_widget_count(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK(plan.channel(0, 0)->state == WidgetState::NO_DATA);
+    OBDUCK_CHECK_EQ(std::string(plan.channel(0, 0)->unit), std::string("rpm"));
+    OBDUCK_CHECK(plan.channel(0, 1)->state == WidgetState::UNAVAILABLE);
+    OBDUCK_CHECK_EQ(std::string(plan.channel(0, 1)->unit), std::string(""));
+    OBDUCK_CHECK(plan.channel(0, 2) == nullptr);
 }

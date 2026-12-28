@@ -434,7 +434,7 @@ void tick(uint32_t now) {
                      static_cast<unsigned>(plan.widget_count));
             for (std::size_t index = 0; index < plan.widget_count; index++) {
                 const WidgetRender& render = plan.widgets[index];
-                // The interpreter draws each widget's channel 0 until GV3.
+                // Each widget's channel 0, as the widget's own fields are.
                 const Channel* channel =
                     g_interpreter->current_view().channel(static_cast<uint8_t>(index), 0);
                 const char* name = channel == nullptr ? "" : channel->signal_name;
