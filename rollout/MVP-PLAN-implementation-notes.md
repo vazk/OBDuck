@@ -2845,6 +2845,24 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV1, second half: format 2's rule order and vector class 17 — 2026-12-27
+
+`docs/14` states format 2's eleven-step rule order. An agent wrote class 17 from that text alone:
+134 cases, and a replay test with its own decoder.
+
+- **What it found.** Fifteen places where the text allowed two readings. Some examples:
+  - lamp channels would fail `CONVERSION_INVALID` on their required zero gain;
+  - a threshold on a lamp can never be its first rule;
+  - `HARDWARE_INVALID` is unreachable after step 3, in format 1 too;
+  - which widget owns a channel before the counts are checked;
+  - whether "within the scale" includes its ends.
+
+  `docs/14` now states each reading, so the vectors and the text agree. The coverage test reads
+  the rule list from the doc. Mentioning a rule name in backticks inside the list makes it a
+  rule, which is why the "no `HARDWARE_INVALID`" sentence had to lose its backticks.
+- **Not proved.** A value wider than 32 bits (`DECODE_FAILED`) cannot be written in protoc text,
+  the same gap as class 14. No endpoint runs class 17 yet: GV2 and GV4 do.
+
 ## GV1, first half: format 2 in display.proto — 2026-12-27
 
 Format 2's messages sit beside format 1's in `schema/display.proto`, named `...V2`, `Channel` and

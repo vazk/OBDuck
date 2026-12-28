@@ -1039,6 +1039,97 @@ a format 1 widget does. `columns` and `dual` show each channel's state. `gforce`
 `NO_DATA` when either channel is. No state shows a stale value. A peak marker, a `gforce` peak
 envelope and an `xy` reference run are records and stay during `NO_DATA`.
 
+**What makes a format 2 bundle invalid.** The firmware reports the first rule broken, in this
+order. The Console's validator reports every issue.
+- **Order within a step:** each step runs over the styles, then the views in order, each view's
+  widgets in order, and each widget's channels in order. For each element it applies the
+  step's rules in the order listed. Step 7 checks a view's two count sums after its widgets.
+- **Indices:** a result names the view, widget, channel and style indices the rule concerns. A
+  channel's index counts within its widget.
+- **Channels before step 7:** widget *k* owns the channels from the running sum of the earlier
+  widgets' `channel_count`, up to its own, cut at the end of the list. A channel that no widget
+  owns is not judged until step 7 refuses the counts.
+- **Rule names:** rules shared with format 1 keep format 1's names.
+
+1. It does not decode within `display.options`: truncation, a known field of the wrong wire
+   type, a value wider than 32 bits, or a string, bytes or count over its bound. `DECODE_FAILED`
+2. `format_version` is not 2, or differs from the manifest's. `FORMAT_UNSUPPORTED`
+3. Its identity, as in format 1: `ID_INVALID`, `DEVICE_MISMATCH`, `HARDWARE_MISMATCH`, then
+   `PROFILE_UNKNOWN` for a profile that is not 1, 2 or 5 (the portrait 3 and 4 included), and
+   at install only `DISPLAY_PROFILE_MISMATCH`.
+4. At install only, another dictionary. `DICTIONARY_MISMATCH`
+5. A required submessage is absent: a style's `colors`, or a widget's `bounds`. `FIELD_MISSING`
+6. A value out of range before narrowing:
+   - a style or value font that is 0 or the image lacks: `STYLE_UNSUPPORTED`,
+     `VALUE_FONT_UNSUPPORTED`;
+   - a colour above `0xFFFFFF`: `STYLE_COLOR_INVALID`;
+   - a widget kind that is not 1 to 9: `WIDGET_KIND_INVALID`;
+   - a display unit the image's unit table lacks: `DISPLAY_UNIT_INVALID`;
+   - a flag bit that is not defined: `FLAGS_INVALID`;
+   - a default view above 255, a style index above 255, decimals above 255, or bounds
+     wider than format 1 allows: format 1's names.
+7. The structure:
+   - no view: `VIEW_REQUIRED`;
+   - a default view at or past the number of views: `DEFAULT_VIEW_OUT_OF_RANGE`;
+   - an empty view name: `VIEW_NAME_REQUIRED`;
+   - a style index at or past the number of styles: `STYLE_REFERENCE_OUT_OF_RANGE`;
+   - a `channel_count` the kind does not take: `CHANNEL_COUNT_INVALID`;
+   - channel counts that do not add up to the view's channel list: `CHANNELS_MISMATCH`;
+   - a `reference_point_count` on a kind other than `xy`, or above 51:
+     `REFERENCE_COUNT_INVALID`;
+   - reference point counts that do not add up to the view's point list:
+     `REFERENCE_POINTS_MISMATCH`;
+   - a zero width or height: `BOUNDS_INVALID`;
+   - bounds outside the panel: `BOUNDS_OUTSIDE_PANEL`.
+8. Each channel:
+   - no signal name: `SIGNAL_NAME_REQUIRED`;
+   - no source unit: `SOURCE_UNIT_REQUIRED`;
+   - a `lamp` channel whose source unit is not `bool`, or that sets a unit or any numeric
+     field: `LAMP_CHANNEL_INVALID`. A float is set when its bits are not +0.0, or, for an
+     optional field, when it is present. The rules below do not run on a `lamp` channel;
+   - any other channel with no unit: `DISPLAY_UNIT_REQUIRED`;
+   - a gain that is zero or not finite, or an offset that is not finite: `CONVERSION_INVALID`;
+   - format 1's `SCALE_INVALID`, then `DECIMALS_INVALID` for more than 3 decimals;
+   - a scale whose widest value needs more than 5 characters: `VALUE_TOO_WIDE`. The width is the
+     longer of the minimum and the maximum, each written as C's `printf("%.*f")` writes it,
+     with exactly `decimals` digits after the point. A negative value keeps its `-` even
+     when it rounds to zero: −0.0004 at 3 decimals is `-0.000`, 6 characters. −0.0 is not
+     negative;
+   - format 1's `DIRTY_EPSILON_INVALID`;
+   - a threshold that is not finite, outside the scale, not below the other threshold, on a
+     `gforce`, or on a `columns` channel other than the widget's channel 0:
+     `THRESHOLD_INVALID`;
+   - a target or origin that is not finite, outside the scale, or on a kind other than
+     `dial`, `bar` and `dual`: `TARGET_INVALID`, `ORIGIN_INVALID`;
+   - a `columns` channel whose source unit, unit, gain, offset, minimum, maximum, decimals or
+     `dirty_epsilon` differs from the widget's channel 0: `COLUMNS_MISMATCH`.
+
+   "Within the scale" includes both ends.
+9. Each widget:
+   - a variant the kind does not take: `VARIANT_INVALID`;
+   - a `param` outside its kind's range: `PARAM_INVALID`;
+   - a reference point that is not finite, whose x is outside channel 0's scale or y outside
+     channel 1's, or whose x is below the previous point's: `REFERENCE_RUN_INVALID`.
+10. A text grammar, on the channels and then the view name: `SIGNAL_NAME_INVALID`,
+    `SOURCE_UNIT_INVALID`, `LABEL_INVALID`, `VIEW_NAME_INVALID`. Step 3 has already
+    required the device's own hardware string, so format 2 has no rule for its grammar.
+11. At install only, a known active signal has the wrong type for its kind
+    (`SIGNAL_TYPE_MISMATCH`), or a unit other than the channel's `source_unit`
+    (`SOURCE_UNIT_MISMATCH`).
+
+A refused commit's `human_detail` begins with the rule's name. `docs/17`'s mapping of rules to
+statuses and details applies, and every new rule is `INVALID_ARGUMENT` /
+`BUNDLE_CONTENT_INVALID`. At boot, steps 1 to 3 without the panel check, and steps 5 to 10,
+apply. Steps 4 and 11 do not. A bundle compiled against another dictionary is kept, with
+`dictionary_current = false`, as in format 1. A channel that step 11 would refuse is
+`UNAVAILABLE` instead.
+
+**Producer rules** are format 1's, plus three:
+- Write each view's channels and reference points in widget order.
+- Compute `flags` from the user's choices. It has no default: 0, which the wire omits, shows
+  neither value nor label.
+- Leave every numeric field of a `lamp` channel unset.
+
 ECU packages add a target ECU identity and an ECU-image-key signature over the canonical
 manifest and content hash. B transports the object but cannot authorize it. A accepts an ECU
 package only in `MAINTENANCE_RX`; successful staging does not change A's CAN mode.
@@ -1826,6 +1917,14 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     `PEER_CONFIRMED` byte for byte; A's promotion and B's confirmation with every refusal,
     the idempotent repeat and a reboot; and C's verdict on each answer (D-097).
     [`../schema/testvectors/join_proof_v1.json`](../schema/testvectors/join_proof_v1.json).
+17. **Display bundle format 2** — byte-exact bundles an encoder must produce from their model,
+    one of each of the nine widget kinds, per-view channel and reference-point lists at their
+    bounds and a maximal bundle; decode-only bundles (an unknown field, -0.0, fields out of
+    order); refused bundles with the first rule, its step, its view, widget, channel and style
+    indices and the commit's answer at install and at boot; and the dictionary verdicts per
+    channel at both stages, against a fixture dictionary and Gauge image the file carries
+    (D-100). Written by `tools/vectors/gen_display_v2_vectors.py`.
+    [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP
 radio classes 1–8 and 13, the endpoints are Hub/Gauge firmware: run the host-built firmware
@@ -1833,6 +1932,8 @@ tests and the two-board bench; do not add an otherwise unused Console radio impl
 class 9 and the separate MVP USB corpus, both firmware C/C++ and Console TypeScript must pass
 because they are the actual command/USB endpoints. Class 14 is run by the Gauge firmware's
 decoder and validator and by the Console's encoder and validator, the bundle's two endpoints.
+Class 17 is run by the Gauge firmware's decoder and validator and by the Console's encoder
+and validator once GV2 and GV4 build them.
 V1 classes 10–12 run in Console TypeScript and in the firmware that terminates them: the Hub for
 class 10, the Gauge for classes 11 and 12. Class 16 runs in Hub, Gauge and Bridge firmware; the
 Console is not its endpoint. Each endpoint runs the cases for its role, and the Bridge relays

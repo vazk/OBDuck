@@ -100,11 +100,19 @@ What blocks each package:
   64 KB message limit without `PB_FIELD_32BIT`. Now a view owns up to 16 channels and 102
   reference points, and each widget takes the next `channel_count` and
   `reference_point_count` of them. The largest encoding is 31,302 bytes.
-- [ ] State the validator's rule order in `14-wire-format.md`, in format 1's style: the first
-  rule broken, named, with view, widget and channel indices.
-- [ ] Extend `tools/vectors/gen_display_vectors.py` to format 2, with a Python self-check.
-  Assign a new vector class for format 2, and retire class 14 once nothing reads it. Write
-  valid bundles from the catalogue's `rounded_ring` screens, and one invalid bundle per rule.
+- [x] State the validator's rule order in `14-wire-format.md`, in format 1's style: eleven
+  steps, the first rule broken, named, with view, widget, channel and style indices. Writing
+  the vectors found fifteen ambiguities. `docs/14` now states each reading: channels owned by a
+  running count before step 7, lamp channels skipping the numeric rules, inclusive scales,
+  `printf` widths, and no `HARDWARE_INVALID`, which step 3 always reached first.
+- [x] Vector class 17, `display_bundle_v2.json`, from `tools/vectors/gen_display_v2_vectors.py`
+  and `display_v2_fixture.py`. It has 134 cases: 19 encode, 3 decode-only, 109 refused (every
+  rule, in order, with install and boot verdicts) and 3 dictionary verdicts. The maximal case is
+  27,674 bytes. `tools/tests/test_display_v2_vector.py` replays every case through its own
+  decoder and validator, written from `docs/14`, and reads the rule list from the doc's text.
+  Class 14 retires at GV11.
+- [ ] Build the catalogue's `rounded_ring` screens into class 17 encode cases, once GV4's
+  compiler exists.
 
 ## GV2: the firmware decoder and store
 
