@@ -168,6 +168,8 @@ void GaugeRenderer::on_system_draw(lv_event_t* event) {
 void GaugeRenderer::on_overlay_draw(lv_event_t* event) {
     GaugeRenderer* owner = static_cast<GaugeRenderer*>(lv_event_get_user_data(event));
     State& s = owner->state();
+    // LVGL is refreshing: whatever was invalidated is being drawn now.
+    owner->outstanding_ = false;
     if (s.system_shown) {
         return;
     }
@@ -287,6 +289,11 @@ bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view,
     s.badge = false;
     s.built_in = false;
     force_ = true;
+    clock_started_ = false;
+    outstanding_ = false;
+    for (bool& pending : pending_) {
+        pending = false;
+    }
     return true;
 }
 
@@ -391,7 +398,7 @@ void GaugeRenderer::join_queued() {
     s.queued_count = n;
 }
 
-void GaugeRenderer::flush_areas() {
+bool GaugeRenderer::flush_areas() {
     State& s = state();
     join_queued();
     const std::size_t n = s.queued_count;
@@ -405,6 +412,7 @@ void GaugeRenderer::flush_areas() {
     stats_.areas_invalidated += static_cast<uint32_t>(n);
     stats_.pixels_invalidated += pixels;
     s.queued_count = 0;
+    return n > 0;
 }
 
 void GaugeRenderer::set_shift(int8_t shift_x, int8_t shift_y) {
@@ -478,12 +486,43 @@ void copy_text(char* out, std::size_t size, const char* text) {
 
 }  // namespace
 
-void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
+bool GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
     if (root_ == nullptr) {
-        return;
+        return true;
     }
-    State& s = state();
     stats_.applies++;
+    stats_.last_areas = 0;
+    stats_.last_pixels = 0;
+    // The refresh cap, by the plans' clock. The first apply after a build draws at once.
+    const uint32_t period_us = refresh_hz_ == 0 ? 0u : 1000000u / refresh_hz_;
+    if (force_ || !clock_started_) {
+        credit_us_ = period_us;
+        clock_started_ = true;
+    } else {
+        uint32_t elapsed_ms = plan.now_ms - last_apply_ms_;
+        elapsed_ms = elapsed_ms > 1000u ? 1000u : elapsed_ms;
+        credit_us_ += elapsed_ms * 1000u;
+        credit_us_ = credit_us_ > 2u * period_us ? 2u * period_us : credit_us_;
+    }
+    last_apply_ms_ = plan.now_ms;
+    if (!force_ && (credit_us_ < period_us || outstanding_)) {
+        // Not yet: keep which widgets changed, and draw them with the next plan that may draw.
+        const uint8_t count = plan.widget_count < widget_count_ ? plan.widget_count : widget_count_;
+        for (uint8_t i = 0; i < count; i++) {
+            pending_[i] = pending_[i] || plan.widgets[i].dirty;
+        }
+        stats_.deferred++;
+        return false;
+    }
+    if (draw(plan, options)) {
+        credit_us_ -= period_us;
+        outstanding_ = true;
+    }
+    return true;
+}
+
+bool GaugeRenderer::draw(const RenderPlan& plan, const ApplyOptions& options) {
+    State& s = state();
     s.painted = NOT_PAINTED;
     if (plan.shift_x != shift_x_ || plan.shift_y != shift_y_) {
         set_shift(plan.shift_x, plan.shift_y);
@@ -513,15 +552,15 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
             lv_obj_invalidate(root_);
             lv_obj_move_foreground(system_);
             force_ = false;
-            return;
+            count_whole_screen();
+            return true;
         }
         paint_system(s.system_screen, s.system_now_ms, s.system_texts, shift_x_, shift_y_, s.before);
         paint_system(screen, plan.now_ms, texts, shift_x_, shift_y_, s.after);
         s.system_now_ms = plan.now_ms;
         s.system_texts = texts;
         queue_diff(s.before, s.after);
-        flush_areas();
-        return;
+        return flush_areas();
     }
     if (s.system_shown) {
         s.system_shown = false;
@@ -537,9 +576,10 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
     for (uint8_t i = 0; i < count; i++) {
         WidgetScene& current = s.scenes[i];
         const bool band = band_lit(current, plan, i);
-        if (!full && !plan.widgets[i].dirty && band == current.band_on) {
+        if (!full && !plan.widgets[i].dirty && !pending_[i] && band == current.band_on) {
             continue;
         }
+        pending_[i] = false;
         s.next = current;
         scene_from_plan(plan, i, s.next);
         s.next.band_on = band;
@@ -578,16 +618,22 @@ void GaugeRenderer::apply(const RenderPlan& plan, const ApplyOptions& options) {
             queue_diff(s.before, s.after);
         }
     }
+    bool invalidated = true;
     if (full) {
         s.queued_count = 0;
-        stats_.last_areas = 1;
-        stats_.last_pixels = static_cast<uint32_t>(PANEL_PX * PANEL_PX);
-        stats_.areas_invalidated++;
-        stats_.pixels_invalidated += stats_.last_pixels;
+        count_whole_screen();
     } else {
-        flush_areas();
+        invalidated = flush_areas();
     }
     force_ = false;
+    return invalidated;
+}
+
+void GaugeRenderer::count_whole_screen() {
+    stats_.last_areas = 1;
+    stats_.last_pixels = static_cast<uint32_t>(PANEL_PX * PANEL_PX);
+    stats_.areas_invalidated++;
+    stats_.pixels_invalidated += stats_.last_pixels;
 }
 
 }  // namespace gauge_render

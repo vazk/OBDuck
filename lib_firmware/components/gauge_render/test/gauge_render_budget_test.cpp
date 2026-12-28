@@ -445,7 +445,8 @@ struct Run {
     uint64_t sent = 0;
 };
 
-// The scripted run: a value every 20 ms for 2 s, each one applied, and a refresh after each.
+// The scripted run: a value every 20 ms for 2 s, each one applied, and a refresh after each, as
+// fw_gauge's tick does. A deferred apply flushes nothing, so it is not a frame.
 void scripted_run(gauge_render::GaugeRenderer& renderer, Rig& rig, Run& run) {
     eight_widgets(rig);
     values_at(rig, 0);
@@ -485,6 +486,16 @@ OBDUCK_TEST(eight_widgets_changing_every_20_ms_for_2_s) {
     gauge_render::GaugeRenderer& renderer = the_renderer();
     Rig& rig = the_rig();
     Run run;
+    renderer.set_refresh_cap_hz(0);
     scripted_run(renderer, rig, run);
-    report_run("every value applied", run);
+    report_run("uncapped, every value a frame", run);
+    const Run uncapped = run;
+    renderer.set_refresh_cap_hz(gauge_render::DEFAULT_REFRESH_HZ);
+    scripted_run(renderer, rig, run);
+    report_run("capped at 30 Hz", run);
+    // 2 s at 30 Hz, and the frame after.
+    OBDUCK_CHECK(run.frames >= 59u && run.frames <= 62u);
+    // Coalesced: fewer frames, and fewer pixels than the frames saved, since a frame repaints
+    // the union of what changed in between.
+    OBDUCK_CHECK(run.sent * 10u < uncapped.sent * 8u);
 }

@@ -502,7 +502,8 @@ OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_
         const bool lamp = kind == WidgetKind::LAMP;
         make_plan(plan, kind, WidgetState::VALUE, lamp ? 0.0f : 0.85f, 1000);
         fresh(renderer, view, style, plan);
-        make_plan(plan, kind, WidgetState::VALUE, lamp ? 1.0f : 0.95f, 1020);
+        // 40 ms on: past the 30 Hz refresh cap's 33 ms.
+        make_plan(plan, kind, WidgetState::VALUE, lamp ? 1.0f : 0.95f, 1040);
         gauge_render::host::reset_flush_stats();
         renderer.apply(plan);
         gauge_render::host::refresh();
@@ -530,7 +531,7 @@ OBDUCK_TEST(a_dial_value_change_repaints_a_few_percent_of_the_face) {
     make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.85f, 1000);
     fresh(renderer, view, style, plan);
     // 0.85 to 0.86: the arc end moves about one degree and the text changes.
-    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.86f, 1020);
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.86f, 1040);
     gauge_render::host::reset_flush_stats();
     renderer.apply(plan);
     gauge_render::host::refresh();
@@ -554,8 +555,10 @@ OBDUCK_TEST(a_state_change_repaints_the_widget_and_ends_as_a_whole_repaint_would
         make_view(view, kind);
         make_plan(plan, kind, WidgetState::VALUE, 0.85f, 1000);
         fresh(renderer, view, style, plan);
+        uint32_t now = 2000;
         for (WidgetState state : sequence) {
-            make_plan(plan, kind, state, 1.2f, 2000);
+            now += 100;
+            make_plan(plan, kind, state, 1.2f, now);
             renderer.apply(plan);
             gauge_render::host::refresh();
             const std::vector<uint16_t> incremental = frame();
@@ -638,6 +641,74 @@ OBDUCK_TEST(steady_state_value_changes_allocate_nothing_here_and_hand_back_lvgls
     }
 }
 
+OBDUCK_TEST(the_refresh_cap_draws_30_frames_a_second_by_the_plans_clock_and_loses_no_change) {
+    start();
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    const gauge_ui::GaugeStyle style = style_for(0);
+    OBDUCK_CHECK_EQ(static_cast<int>(renderer.refresh_cap_hz()), static_cast<int>(gauge_render::DEFAULT_REFRESH_HZ));
+    OBDUCK_CHECK_EQ(static_cast<int>(gauge_render::DEFAULT_REFRESH_HZ), 30);
+    make_view(view, WidgetKind::DIAL);
+    // A new value every 20 ms for 1 s, as the Gauge's tick applies them, each refreshed.
+    const auto run = [&](uint32_t& frames, uint32_t& deferred) {
+        make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.0f, 0);
+        fresh(renderer, view, style, plan);
+        frames = 0;
+        deferred = renderer.stats().deferred;
+        for (uint32_t t = 20; t <= 1000; t += 20) {
+            make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.01f * static_cast<float>(t / 20u), t);
+            gauge_render::host::set_time(t);
+            gauge_render::host::reset_flush_stats();
+            renderer.apply(plan);
+            gauge_render::host::refresh();
+            frames += gauge_render::host::flush_stats().flushes > 0 ? 1u : 0u;
+        }
+        deferred = renderer.stats().deferred - deferred;
+    };
+    uint32_t frames = 0;
+    uint32_t deferred = 0;
+    run(frames, deferred);
+    std::printf("    30 Hz cap: %u frames from 50 plans in 1 s, %u deferred\n", static_cast<unsigned>(frames),
+                static_cast<unsigned>(deferred));
+    OBDUCK_CHECK(frames >= 29u && frames <= 31u);
+    OBDUCK_CHECK_EQ(frames + deferred, 50u);
+    // A value 20 ms after a frame waits. The next plan marks nothing dirty, and the value is drawn.
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.9f, 1020);
+    OBDUCK_CHECK(!renderer.apply(plan));
+    gauge_render::host::refresh();
+    plan.widgets[0].dirty = false;
+    plan.channels[0].dirty = false;
+    plan.now_ms = 1060;
+    OBDUCK_CHECK(renderer.apply(plan));
+    gauge_render::host::refresh();
+    const std::vector<uint16_t> incremental = frame();
+    OBDUCK_CHECK_EQ(differing(incremental, fresh(renderer, view, style, plan)), 0u);
+
+    // Uncapped, every plan is a frame.
+    renderer.set_refresh_cap_hz(0);
+    run(frames, deferred);
+    OBDUCK_CHECK_EQ(frames, 50u);
+    OBDUCK_CHECK_EQ(deferred, 0u);
+    renderer.set_refresh_cap_hz(gauge_render::DEFAULT_REFRESH_HZ);
+
+    // Nor does an apply invalidate before LVGL has refreshed the last one's areas, however late it
+    // comes: two applies' areas would overflow LVGL's buffer into a whole-screen refresh.
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.2f, 5000);
+    fresh(renderer, view, style, plan);
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.4f, 5100);
+    OBDUCK_CHECK(renderer.apply(plan));
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 0.6f, 5200);
+    OBDUCK_CHECK(!renderer.apply(plan));
+    gauge_render::host::refresh();
+    plan.widgets[0].dirty = false;
+    plan.channels[0].dirty = false;
+    plan.now_ms = 5300;
+    OBDUCK_CHECK(renderer.apply(plan));
+    gauge_render::host::refresh();
+    OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+}
+
 OBDUCK_TEST(a_light_face_view_caps_the_brightness_and_a_dark_one_does_not) {
     start();
     static gauge_render::GaugeRenderer renderer;
@@ -693,6 +764,7 @@ OBDUCK_TEST(the_degraded_badge_comes_without_repainting_the_face) {
     fresh(renderer, view, style, plan);
     plan.screen = gauge_ui::ScreenState::DEGRADED;
     plan.widgets[0].dirty = false;
+    plan.now_ms = 140;
     gauge_render::host::reset_flush_stats();
     renderer.apply(plan);
     gauge_render::host::refresh();
@@ -713,6 +785,7 @@ OBDUCK_TEST(a_burn_in_shift_moves_the_whole_view) {
     const std::vector<uint16_t> unshifted = fresh(renderer, view, style, plan);
     plan.shift_x = 3;
     plan.shift_y = -2;
+    plan.now_ms = 140;
     renderer.apply(plan);
     gauge_render::host::refresh();
     const std::vector<uint16_t> shifted = frame();

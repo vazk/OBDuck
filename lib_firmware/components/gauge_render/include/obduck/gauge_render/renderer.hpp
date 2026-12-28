@@ -24,6 +24,14 @@
 // pixels than an area does (AREA_COST_PX) or there are more than LVGL's invalidation buffer holds,
 // so they never overflow into a whole-screen refresh.
 //
+// REFRESH CAP. Plans come with every 20 ms tick, but a frame is the panel link's time, so the
+// renderer invalidates at most DEFAULT_REFRESH_HZ times a second, by the plans' own clock. An apply
+// that comes sooner draws nothing and keeps which widgets changed; the next one that may draw
+// draws the newest plan, everything that changed since included, as one frame. Nor does an apply
+// invalidate while LVGL has not yet refreshed what the last one did, so two applies' areas never
+// meet in one refresh and overflow LVGL's buffer. The cap is the renderer's and not LVGL's refresh
+// period, so the 20 ms tick and LVGL's timer stay as they are (fw_gauge/main/display).
+//
 // MEMORY. Everything the renderer keeps is inside this object, reserved when it is constructed:
 // one scene per widget, one more to build the next, two primitive lists and the areas of one apply
 // (D-092). It allocates nothing after that. LVGL's own allocations, its objects at a view build and
@@ -54,6 +62,9 @@ constexpr uint8_t LIGHT_FACE_BRIGHTNESS_CAP_PERCENT = 60;
 // Raising LVGL's buffer is worth it only if the Gauge measures an area as cheap as AREA_COST_PX.
 constexpr std::size_t MAX_AREAS_PER_APPLY = 24;
 
+// The display refresh's cap, in frames a second; set_refresh_cap_hz() changes it.
+constexpr uint8_t DEFAULT_REFRESH_HZ = 30;
+
 struct ApplyOptions {
     // DICTIONARY_UPDATING's reason, when not null: why nothing is renderable.
     const char* reason = nullptr;
@@ -75,6 +86,9 @@ struct RenderStats {
     uint64_t pixels_invalidated = 0;
     // Times a primitive list was full. Each is a painter bug, never an allocation.
     uint32_t list_overflows = 0;
+    // Applies that drew nothing yet, for the refresh cap or because LVGL had not refreshed the
+    // last one's areas; what they carried is drawn by the next apply that may draw.
+    uint32_t deferred = 0;
     // The last apply alone.
     uint32_t last_areas = 0;
     uint32_t last_pixels = 0;
@@ -98,8 +112,20 @@ public:
     bool build_view(lv_obj_t* parent, const gauge_ui::View& view,
                     const gauge_ui::GaugeStyle* const (&widget_styles)[gauge_ui::MAX_WIDGETS_PER_VIEW]);
 
-    // Applies a plan. The first apply after a build repaints everything.
-    void apply(const gauge_ui::RenderPlan& plan, const ApplyOptions& options = ApplyOptions());
+    // Applies a plan. The first apply after a build repaints everything, at once. After that, an
+    // apply that comes sooner than the refresh cap allows, by plan.now_ms, or before LVGL has
+    // refreshed the last apply's areas, draws nothing and returns false; the next apply that may
+    // draw draws its own plan and every widget that changed in between. So the caller keeps
+    // applying a plan every tick, as fw_gauge does, changed or not.
+    bool apply(const gauge_ui::RenderPlan& plan, const ApplyOptions& options = ApplyOptions());
+
+    // At most `hz` frames a second; 0 draws every apply. DEFAULT_REFRESH_HZ until changed.
+    void set_refresh_cap_hz(uint8_t hz) {
+        refresh_hz_ = hz;
+    }
+    uint8_t refresh_cap_hz() const {
+        return refresh_hz_;
+    }
 
     // The root object, for input handlers. Null before the first build.
     lv_obj_t* root() const {
@@ -132,9 +158,11 @@ private:
     static void on_overlay_draw(lv_event_t* event);
     static void on_ext_draw_size(lv_event_t* event);
 
+    bool draw(const gauge_ui::RenderPlan& plan, const ApplyOptions& options);
+    void count_whole_screen();
     void queue_diff(const PrimList& before, const PrimList& after);
     void join_queued();
-    void flush_areas();
+    bool flush_areas();
     void set_shift(int8_t shift_x, int8_t shift_y);
 
     State& state();
@@ -151,6 +179,17 @@ private:
     int8_t shift_x_ = 0;
     int8_t shift_y_ = 0;
     uint8_t brightness_cap_ = 100;
+    // The refresh cap: how much of a frame period has passed, by the plans' clock, since the
+    // last frame, at most two periods, so a 20 ms tick still averages the cap.
+    uint8_t refresh_hz_ = DEFAULT_REFRESH_HZ;
+    bool clock_started_ = false;
+    uint32_t last_apply_ms_ = 0;
+    uint32_t credit_us_ = 0;
+    // Areas invalidated and not yet refreshed: cleared when LVGL draws the overlay, which covers
+    // the panel and so is drawn in every refresh.
+    bool outstanding_ = false;
+    // Widgets whose changes a deferred apply kept.
+    bool pending_[gauge_ui::MAX_WIDGETS_PER_VIEW] = {};
     RenderStats stats_;
 };
 
