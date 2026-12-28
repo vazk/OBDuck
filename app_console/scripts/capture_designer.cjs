@@ -3,8 +3,9 @@
 //   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark]
 //
 // It opens the window hidden, switches to Display Studio, drives the designer through its main
-// states by clicking its own controls, and writes one PNG per state. It is not part of the
-// product build or CI.
+// states by clicking its own controls (the styled preview in each preview state, the state strip,
+// the examples in several styles, the toolbox's thumbnails, the install tab and a new layout), and
+// writes one PNG per state. It is not part of the product build or CI.
 
 const { mkdir, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
@@ -27,54 +28,108 @@ const wait_for_load = (window) => new Promise((resolve, reject) => {
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Each step runs in the window, then the page is captured as `<name>.png`. */
+const pick_example = (key, style) => `
+    document.getElementById('examples_button').click();
+    const style = document.getElementById('examples_style');
+    style.value = '${style}';
+    style.dispatchEvent(new Event('change'));
+    document.querySelector('[data-example="${key}"]').click();
+`;
+
 const STEPS = [
-    ["01-predefined-overview", `
+    ["01-styled-overview", `
         document.querySelector('[data-mode="studio"]').click();
     `],
-    ["02-predefined-gauge-selected", `
+    ["02-gauge-selected", `
         document.querySelector('.gauge-widget[data-widget-id$="-2"]').click();
     `],
-    ["03-preview-warning-badge-notice", `
+    ["03-warning-badge-notice", `
         const slider = document.getElementById('state_value');
         slider.value = '0.97';
         slider.dispatchEvent(new Event('input'));
         document.getElementById('state_badge').click();
         document.getElementById('state_notice').click();
     `],
-    ["04-preview-no-data-whole-view", `
+    ["04-over-range", `
         document.getElementById('state_badge').click();
         document.getElementById('state_notice').click();
-        document.querySelector('.view-tab:nth-child(2)').click();
+        const slider = document.getElementById('state_value');
+        slider.value = '1.1';
+        slider.dispatchEvent(new Event('input'));
+    `],
+    ["05-no-data", `
         document.querySelector('[data-preview-mode="no_data"]').click();
     `],
-    ["05-state-strip", `
+    ["06-unavailable", `
+        document.querySelector('[data-preview-mode="unavailable"]').click();
+    `],
+    ["07-blocked", `
+        document.querySelector('[data-preview-mode="blocked"]').click();
+    `],
+    ["08-state-strip", `
         document.querySelector('[data-preview-mode="value"]').click();
+        const slider = document.getElementById('state_value');
+        slider.value = '0.5';
+        slider.dispatchEvent(new Event('input'));
         document.getElementById('strip_button').click();
     `],
-    ["06-custom-toolbox-xy-reference-run", `
+    ["09-examples-menu", `
         document.getElementById('strip_button').click();
-        document.getElementById('add_view_button').click();
-        document.querySelector('[data-designer-mode="custom"]').click();
-        document.querySelector('[data-gauge-kind="xy"]').click();
-        [...document.querySelectorAll('.inspector-group button')].find((button) => button.textContent.startsWith('Build from a session')).click();
-        setTimeout(() => { document.querySelector('.inspector-pane').scrollTop = 100000; }, 120);
+        document.getElementById('examples_button').click();
     `],
-    ["07-warnings-light-borrowed-palette", `
+    ["10-example-history-mix", `
+        document.querySelector('[data-example="05_history_mix"]').click();
+    `],
+    ["11-example-xy-pull", pick_example("06_xy_pull", "rounded_ring")],
+    ["12-examples-menu-needle-dial", `
+        document.getElementById('examples_button').click();
+        const style = document.getElementById('examples_style');
+        style.value = 'needle_dial';
+        style.dispatchEvent(new Event('change'));
+    `],
+    ["13-example-two-up-needle-dial", `
+        document.querySelector('[data-example="02_two_up"]').click();
+    `],
+    ["14-example-quad-split-led-segments", pick_example("03_quad_split", "led_segments")],
+    ["15-example-big-dial-glow-arc-warning", `
+        ${pick_example("01_big_dial", "glow_arc")}
+        const slider = document.getElementById('state_value');
+        slider.value = '0.97';
+        slider.dispatchEvent(new Event('input'));
+    `],
+    ["16-example-rim-ring-tick-scale", `
+        const slider = document.getElementById('state_value');
+        slider.value = '0.6';
+        slider.dispatchEvent(new Event('input'));
+        ${pick_example("04_rim_ring", "tick_scale")}
+    `],
+    ["17-example-history-mix-flat-block", pick_example("05_history_mix", "flat_block")],
+    ["18-example-two-up-fine-line", pick_example("02_two_up", "fine_line")],
+    ["19-toolbox-types-light-palette", `
         const style = document.getElementById('new_style');
-        style.value = 'flat_block';
+        style.value = 'rounded_ring';
         style.dispatchEvent(new Event('change'));
         const palette = document.getElementById('new_palette');
-        palette.value = 'e_paper';
+        palette.value = 'ice';
         palette.dispatchEvent(new Event('change'));
-        document.querySelector('[data-gauge-kind="dual"]').click();
-        document.querySelector('.inspector-pane').scrollTop = 0;
-        document.getElementById('issues_toggle').click();
+        document.querySelector('.library-pane').scrollTop = 0;
     `],
-    ["08-blocked-and-counters-at-limit", `
-        for (const kind of ['lamp', 'lamp', 'lamp', 'lamp', 'lamp', 'lamp', 'lamp']) {
-            document.querySelector('[data-gauge-kind="' + kind + '"]').click();
-        }
-        document.querySelector('.library-pane').scrollTop = 100000;
+    ["20-toolbox-custom-kinds-needle-dial", `
+        document.querySelector('[data-designer-mode="custom"]').click();
+        const style = document.getElementById('new_style');
+        style.value = 'needle_dial';
+        style.dispatchEvent(new Event('change'));
+    `],
+    ["21-install-tab", `
+        document.getElementById('install_open_button').click();
+    `],
+    ["22-new-layout-empty", `
+        document.getElementById('new_layout_button').click();
+        document.querySelector('[data-designer-mode="predefined"]').click();
+    `],
+    ["23-custom-dial-added", `
+        document.querySelector('[data-designer-mode="custom"]').click();
+        document.querySelector('[data-gauge-kind="dial"]').click();
     `]
 ];
 
