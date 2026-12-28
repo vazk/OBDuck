@@ -3063,3 +3063,110 @@ matched, examined nothing. A build that cannot hash the bytes examined nothing.*
 them, so they are renumbered K1 to K18: the new row is K7, and the read after the SHA-256 matched
 is K12, kept. § *Transaction sequence* step 5 and § *`CommitObjectTransfer` outcomes*, which
 gains the read-after-match row, are rewritten to match.
+
+## D-100 — Display bundle format 2: compiled Gauge styles, nine widget kinds, and channels with a unit conversion
+
+Format 1 (D-067, D-094) gives a style one widget kind and five colours, offers four kinds, and
+binds one signal to a widget. The owner approved a Gauge visual design that format 1 cannot
+carry. It was worked out with a design agent on 2026-12-27. It has seven drawing styles, each
+with several palettes, and fourteen gauge types. Five of those types read two or more signals,
+or keep a history. The owner settled four points: format 2 replaces format 1; a style's source
+is a `style.json` that a generator turns into the firmware's tables and the Console's; the
+Gauge displays are two round panels; and the user chooses the unit a gauge shows.
+
+**A Gauge style is a compiled drawing rule. Its source is
+`schema/gauge_styles/<style_id>/style.json`, and a generator turns it into tables for the
+firmware and for the Console. A display bundle names a style and carries its palette: seven
+colour roles, a value font and whether the face is light. Format 2 has nine widget kinds:
+`dial`, `number`, `bar`, `lamp`, `dual`, `columns`, `gforce`, `strip` and `xy`. A widget has 1
+to 8 channels. Each channel binds a signal by name and asserts the dictionary unit it expects.
+It converts the value to a display unit by one gain and one offset, and carries its own scale
+and thresholds. Format 2 replaces format 1, and a Gauge decodes one format only. Until format 2
+is frozen and built, Gauges run format 1. The Gauge displays are two round 466 × 466 panels,
+1.43 inch and 1.75 inch. The portrait 1.64 inch panels are no longer a target.**
+
+- **Styles are compiled, not carried.** If a style's geometry travelled in the bundle, every
+  geometry parameter would become a wire field that can never change. The value fonts must be
+  compiled into the firmware anyway. One generator keeps the firmware and the Console in step.
+  The cost is that a new style needs a firmware release. A new layout still does not
+  (`MVP.md`). Any style draws any kind in any of its palettes. The firmware implements nine
+  kinds and a few indicator modes (fill arc, segments, tick fan, needle), not one routine per
+  style.
+- **The bundle carries what the user chooses, and nothing else.** That is the kind, style,
+  palette, bounds and channels, and four optional widget fields: `variant`, `flags`, `param`
+  and an `xy` reference run. Each channel also has four optional fields: `warn_lo`, `warn_hi`,
+  `target` and `origin`. They sit on the channel because they differ per signal: `dual` sets a
+  boost limit on one arc and a lean limit on the other. A palette
+  is carried inline, as format 1's colours are. Palette, style and type names are authoring
+  metadata and never reach a Gauge. A widget may be drawn in another style only by adding a
+  style record. There is no per-widget colour.
+- **The unit conversion is bound to the unit it converts from.** The Gauge computes
+  `display = gain × value + offset` for each channel, then applies the scale, thresholds,
+  target and origin, all in the display unit. Every channel carries `source_unit`, the
+  dictionary unit it expects, and it is required. At install, a known signal in another unit
+  refuses the bundle, as format 1's `expected_unit` does. After a later dictionary change, that
+  channel is `UNAVAILABLE`. The gain is never applied to a unit it was not written for. Without
+  this check, a dictionary that moved a signal to another unit would turn a gauge into a
+  confident wrong number, which invariant 1 forbids. The Console owns the unit table and writes
+  the two numbers. The display unit selects its text from a compiled table.
+- **The Gauge never combines two signals.** Boost in bar is `0.01 × map_kpa − 1.013`, which
+  assumes a fixed 101.3 kPa atmosphere and reads about 0.16 bar low at 1,500 m. It is accepted
+  as a preset. A true gauge-pressure signal is calculated on the Hub from a barometric signal
+  added to the dictionary. The Gauge does not do that subtraction.
+- **States are the Gauge's own.** Invariant 2 is unchanged: no widget shows a last value once
+  its group is stale, in any colour. The styles draw the four existing states, `VALUE`,
+  `NO_DATA`, `UNAVAILABLE` and `BLOCKED`, and each must be recognisable without reading its
+  text. `columns` and `dual` keep a state for each channel. `gforce` and `xy` are `NO_DATA` if
+  either channel is. A record stays during `NO_DATA`: the peak marker, the `gforce` peak
+  envelope and the `xy` reference run. Anything that shows a current reading is removed: an
+  indicator, a dot, a trail, a live trace. `strip` keeps the samples it plotted, stops the line
+  where data stopped, and samples taken while the channel is stale are gaps.
+- **Warning is per channel.** A channel warns when its value passes `warn_lo` or `warn_hi`,
+  and clears when the value is back inside by 2 % of the scale span. `lamp` and `gforce` have no
+  thresholds. On entering warning, a
+  band at the widget's edge blinks for 3 s. That repaint may cover the whole widget, because a
+  state change is rare and must be seen in peripheral vision. A value change still repaints
+  only the parts that move.
+- **Peak hold is local.** It survives a view change. It resets from the long-press menu and at
+  power-on, and it is never stored. A long press stays the menu (`10-display-ui.md`).
+- **Nothing configuration-shaped happens on the Gauge.** The `xy` reference run, up to 51
+  points, is built by the Console from a session it recorded, and it travels in the bundle.
+- **Light faces are allowed.** Each style's first palette is dark. The firmware caps the
+  brightness of a light-face palette. There is no light sensor, so there is no automatic night
+  palette.
+- **Bounds:** 8 channels per widget and 16 per view, counting a signal bound twice as two. A
+  bundle holds 16 style records, each one a style with one palette, plus 8 widgets per view and
+  8 views. Labels are 15 bytes of printable ASCII. Values take decimals from 0 to 3 and are
+  formatted in at most 5 characters, sign included. The largest encoding, and therefore the
+  sizes of the display partitions, is computed when the format is frozen. Those partitions are
+  the last in the Gauge's table, so they can grow without moving provisioning.
+- **Profiles.** Values 1 and 2, the 1.43 inch board's two controllers (D-071), carry over.
+  Values 3 and 4, the portrait profiles, are reserved and refused in format 2. Format 1 is
+  frozen, so it still decodes them. Value 5 is the 1.75 inch board. It is named for its panel
+  controller once the board is identified, as D-071 named the first two. Because its geometry
+  matches the 1.43 inch board's, it may join either format, and a layout carries over between
+  the two unchanged. The 1.75 inch board is a second Gauge hardware variant with its own board
+  profile, as D-036 requires of any other module.
+- **A Gauge reports which styles and fonts it has.** A bundle that names a style or font the
+  image lacks is refused as an unknown enum value. So that the Console finds out before a
+  transfer, `GetObjectStatus` reports the style and font values the image supports. The field
+  is defined when the format freezes.
+
+**Candidate until frozen.** `14-wire-format.md` § *Display bundle format 2 — candidate* states
+the model, a sketch of the message and the rules. It freezes when four things exist:
+`display.proto` and `display.options` for format 2; the validator's rule order; a vector class
+written by a generator with a Python self-check; and the style generator in `tools/` producing
+`rounded_ring`'s tables and golden images. Format 1 stays frozen and built until then. Where
+format 2 falls in the rollout is `MVP-PLAN.md`'s to schedule.
+
+- **Rejected:** the Hub broadcasting each measurement once per unit, which would multiply the
+  dictionary for no gain; a Gauge deriving one signal from two; and a Gauge loading both
+  formats, since nothing is deployed and the Console recompiles every layout from its saved
+  document.
+- **Deferred, not rejected:** images and backgrounds in the bundle, styles carried as bundle
+  data, per-widget colours, an automatic night palette, and run-time font scaling, which a
+  spike on the board decides (`10-display-ui.md`).
+
+`14-wire-format.md` (the object-manifest table and the new candidate section),
+`10-display-ui.md`, `12-system-overview.md` and `PROJECT.md`'s vocabulary are rewritten to
+match. The catalogue of gauge types and the editor's rules live in `schema/gauge_catalogue/`.

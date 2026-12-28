@@ -119,6 +119,10 @@ the way they're defined:
 | **`capabilities`** | What a device *says* it can do. Self-declared. For feature negotiation. **Not trustworthy.** |
 | **`permissions`** | What a provisioned device is allowed to do. Stored in A's authenticated roster and **enforced by device A**. |
 | **ROM definition** | Phase 3. A *sibling* of the signal dictionary, not the same artifact. |
+| **Gauge style** | A compiled way of drawing a Gauge widget, generated from `schema/gauge_styles/`. A display bundle names one; it never carries a style's geometry. |
+| **Palette** | A style's colour set and value font, carried inline in the display bundle. A style has several. |
+| **Widget kind** vs **gauge type** | A kind (`dial`, `number`, `columns`, …) is what the firmware draws. A gauge type is a Console preset: one kind with settings, or a recipe of several widgets. |
+| **Display profile** | A panel's identity and geometry, such as the 1.43 inch board with a CO5300. Not the vehicle profile. |
 
 ---
 

@@ -2845,6 +2845,24 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## Gauge styles and D-100, display bundle format 2 — 2026-12-27
+
+No code. A design agent turned the owner's approved gauge renderings into a style spec and a
+gauge catalogue in three rounds. The developer's replies are in `research_notes/` (untracked).
+The result is D-100 and a format 2 candidate section in docs/14.
+
+- **What the review caught.** The first spec showed a stale value dimmed under a `STALE` label
+  after a fixed 2 s. That breaks invariant 2, and it ignores per-group `max_age_ms`. It reset
+  peaks on a long press, which is the menu. It recorded the `xy` reference run on the Gauge.
+  Its first unit model would have applied a gain to whatever unit the dictionary carried. The
+  required `source_unit` closes that. The designer's own catch was that the safe-circle check
+  must use each kind's drawn shape, not its bounds, because a full-face dial's bounds never fit
+  inside the circle.
+- **What it does not prove.** Nothing is drawn on a board. The font budget (about 1.5 MB of
+  bitmaps) and LVGL's TrueType renderer are estimates until a spike runs. The largest format 2
+  encoding, and so the display partition sizes, is not computed. The 1.75 inch board is not in
+  hand, so its controller, touch chip and pins are unknown.
+
 ## The Console on the boards: layouts, the device strip, D-099 — 2026-12-27
 
 - **The Console with the bench project.** Opening it migrated its keys into the OS store

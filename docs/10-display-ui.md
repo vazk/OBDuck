@@ -5,6 +5,12 @@ AMOLED, QSPI, 16 MB flash, 8 MB PSRAM, touch, IMU, RTC, and SD slot. The UI/data
 the end-system concern; this exact vendor module is a release implementation and may be
 replaced by a compatible later C revision.
 
+A second board with a **1.75 inch round 466 × 466** panel joins as a separate Gauge hardware
+variant (D-100). Its geometry matches, so a layout carries over unchanged. Its pixels are
+larger, about 10.5 px per mm against 12.7, so the 1.43 inch panel sets the legibility floor.
+Its board notes and pin table are added once the board is identified. Neither Gauge board is
+portrait.
+
 ## Board notes
 
 | | |
@@ -103,19 +109,22 @@ and it costs no power), and an idle timeout.
 
 ## Views and touch
 
-Each display holds a **set of views**, not a single layout: a typed display bundle, whose
-format 1 is `obduck.display.DisplayBundle`, frozen in
-[`14-wire-format.md`](14-wire-format.md) § *Display bundle format 1 — frozen* (D-094). It
-carries the views, a default view and `follow_group` (switch views in lockstep with other
-displays), and it targets one Gauge's stable ID, hardware and exact display profile.
+Each display holds a **set of views**, not a single layout: a typed display bundle,
+`obduck.display.DisplayBundle`. Format 1 is frozen in
+[`14-wire-format.md`](14-wire-format.md) § *Display bundle format 1 — frozen* (D-094), and it
+is what Gauges run. Format 2, § *Display bundle format 2 — candidate* (D-100), replaces it once
+frozen and built; a Gauge decodes one format only. A bundle carries the views, a default view
+and `follow_group` (switch views in lockstep with other displays), and it targets one Gauge's
+stable ID, hardware and exact display profile.
 
 In MVP the bundle is installed over the Gauge's own USB port by the typed object transfer of
 [`17-mvp-usb-protocol.md`](17-mvp-usb-protocol.md) § *Object transfer and layout install*; V1
 also pushes it from B over encrypted `ctl`, with the same manifest and format. It is kept in two
 flash slots, `disp_a` and `disp_b`, staged in `disp_stage`, so a display comes up correct with no
 network and falls back to the previous layout if the newest is refused. Small scalar settings may
-remain in NVS. A later format may also carry backgrounds, fonts and other assets, which SD may
-hold; format 1 carries layouts only, with each style's palette inline. C stages a bundle in an
+remain in NVS. A later format may also carry backgrounds and other assets, which SD may hold.
+Formats 1 and 2 carry layouts only, with each style's palette inline. Fonts are compiled into the
+firmware, never carried. C stages a bundle in an
 inactive slot, checks compatibility, encoded/decoded size limits and SHA-256, then activates it
 atomically, by a restart in MVP. It contains declarative data only—no scripts or executable
 extensions.
@@ -124,8 +133,8 @@ extensions.
 
 The host-tested in-memory model is D-067's. It accepts up to eight views, sixteen used/distinct
 styles, and eight widgets per view. It supports dial, number, bar and lamp widgets, zero through
-six decimal places, 24-bit RGB palettes, and rectangles contained by either the 466 × 466
-round-panel extent or the 280 × 456 portrait-panel extent. Fixed C++ string storage permits 39
+six decimal places, 24-bit RGB palettes, and rectangles contained by the panel extent:
+466 × 466 round, or 280 × 456 portrait for the frozen portrait profiles. Fixed C++ string storage permits 39
 bytes for a signal name, 11 for an expected unit, 15 for a label and 23 for a view name, plus
 each terminating NUL; format 1 restricts labels and view names to printable ASCII, which the
 built-in fonts cover.
@@ -134,8 +143,9 @@ Display bundle format 1 decodes into this model (D-094), and
 [`../schema/display.options`](../schema/display.options) is now the single source of these
 bounds; the firmware constants and the Console's copies must equal it. The largest encoded bundle
 is 9,414 bytes. The bundle has no renderer ABI. The Console's intermediate representation
-remains a compiler form, not the wire. MVP's supported geometry is the 466 × 466 round panel; the
-portrait profiles are valid data that no MVP firmware reports.
+remains a compiler form, not the wire. Both Gauge boards are 466 × 466 round. Format 1 still
+decodes the portrait profiles because it is frozen, but no board reports them, and format 2
+refuses them (D-100).
 
 Switching between already-installed views is local and instant—**never round-trip a local
 view change through device A.**
@@ -147,8 +157,8 @@ technical limit:
 
 - **Horizontal swipe = next/previous view.** That's the primary interaction, and it needs
   no aiming.
-- **Long-press = menu** (brightness, view selection, device info). Long-press rather than
-  tap, because a tap is what happens when you brush the screen over a bump.
+- **Long-press = menu** (brightness, view selection, reset peaks, device info). Long-press
+  rather than tap, because a tap is what happens when you brush the screen over a bump.
 - **No nested menus. No small targets.** Minimum ~15 mm touch targets.
 - Anything configuration-shaped belongs in the desktop app, not on a 1.43" round screen at
   70 mph.
@@ -194,6 +204,65 @@ callback is running and does not allocate one full-screen tree per installed vie
 profile that cut on hardware before adding animation: a full-screen slide is exactly the
 whole-framebuffer redraw the partial-buffer strategy is trying to avoid.
 
+## Gauge styles and widget kinds
+
+This section describes display bundle format 2 (D-100). Gauges run format 1 until format 2 is
+frozen and built.
+
+**A style is a compiled drawing rule.** Its source is
+`schema/gauge_styles/<style_id>/style.json`. A generator turns
+it into the firmware's tables and the Console's, together with an SVG per kind and golden images
+for every state. A bundle names a style and carries its palette: seven colour roles
+(`background`, `foreground`, `accent`, `muted`, `warning`, `track`, `accent2`), a value font, and
+whether the face is light. Any style draws any kind in any of its palettes. The firmware
+implements the kinds and a few indicator modes: fill arc, segments, tick fan, needle. It has no
+code for any one style. Geometry is given as ratios of the widget's bounds. Radial kinds use
+`min(width, height)`, centred. Each kind's `size_steps` say which parts are dropped as the widget
+shrinks.
+
+**The nine kinds:**
+
+| Kind | Channels | State the firmware keeps |
+|---|---|---|
+| `dial` | 1 | Peak hold |
+| `number` | 1 | Peak hold |
+| `bar` | 1 | None |
+| `lamp` | 1, boolean | None |
+| `dual` | 2, on concentric arcs | None |
+| `columns` | 2 to 8, one per cylinder, sharing a scale | None |
+| `gforce` | 2, lateral and longitudinal | A short trail and a peak envelope |
+| `strip` | 1 | A history over the window that `param` sets |
+| `xy` | 2 | A live trace binned along x, and the reference run from the bundle |
+
+The catalogue of gauge types (for example "boost, centre-zero arc" or "quad split") and the
+editor's rules are in `schema/gauge_catalogue/`. A gauge type
+is a preset of one kind, or a recipe of several widgets. It has no firmware code of its own.
+
+**History is reserved at boot** for every widget in the bundle, so it survives a swipe and the
+firmware never allocates for it later. **Peak hold** also survives a swipe. It resets from the
+long-press menu and at power-on, and it is never stored.
+
+**Warning.** A channel warns when its value passes its `warn_lo` or `warn_hi`, and it clears
+once the value is back inside by 2 % of the scale span. On entering warning, a band at the
+widget's edge blinks for 3 s and then stays lit. That repaint may cover the whole widget, because
+a state change is rare. A value change still repaints only the parts that move.
+
+**Degraded states without text.** In `NO_DATA` the track stays, the indicator goes and the value
+shows `---`. In `UNAVAILABLE` the track goes too, and one diagonal line in `muted` crosses the
+widget. In `BLOCKED` only the static chrome remains. A peak marker, a peak envelope and a
+reference run stay during `NO_DATA`, because they are records, not readings.
+
+**Light faces.** Some palettes have a light face. Every style's first palette is dark. The
+firmware caps the brightness of a light-face palette. There is no light sensor and no automatic
+night palette.
+
+**Fonts.** Each palette has a value font, compiled with digits and `.-+:` only. Labels and units
+use Montserrat in printable ASCII, plus the degree sign for unit text. Value fonts are bitmaps
+at 140, 84 and 44 px unless a spike on the board shows that LVGL 9's TrueType renderer can draw
+a 140 to 200 px glyph quickly enough. That renderer would also need a fixed-size glyph cache in
+PSRAM, because nothing allocates in steady state (D-092). One bitmap face per palette, at three
+sizes, is about 1.5 MB for the first set, which fits the 3 MB app partition.
+
 ## Degraded states
 
 These are the screens you'll spend all your bench time looking at, so design them first:
@@ -202,7 +271,7 @@ These are the screens you'll spend all your bench time looking at, so design the
 |---|---|
 | No data for >500 ms | Explicit "no data" — **never a frozen last value** |
 | Unknown schema | "Updating…" while fetching the dictionary over `ctl` |
-| Unresolved signal in a view | That widget shows unavailable; the rest of the view still works |
+| Unresolved signal in a view, or one in a unit other than the widget asserts | That widget, or in format 2 that channel, shows unavailable; the rest of the view still works |
 | No installed layout, or none acceptable | The built-in layout, with a "built-in layout" notice (D-094) |
 | Layout compiled for another dictionary | Kept and resolved by name; each widget that does not resolve shows unavailable, and the screen shows the degraded badge |
 | Incompatible protocol | Full-screen: which device, both versions, what to update |

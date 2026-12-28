@@ -753,7 +753,7 @@ the dash configuration works in the car, and that is worth keeping.
 
 [`README.md`](README.md) lists five and
 [`../docs/08-open-questions.md`](../docs/08-open-questions.md) lists six. Those two files
-state the questions; this table owns the schedule. Five entries remain open and close on
+state the questions; this table owns the schedule. Six entries remain open and close on
 evidence a work package produces; the rest are settled in
 [`../docs/00-decisions.md`](../docs/00-decisions.md) and are listed here with the decision
 that settled them.
@@ -785,6 +785,7 @@ that settled them.
 | `TelemetryEvent.signals` bound | Step 6 entry | A `D-nnn` stating whether the bound is one topic, which is 16, or a sum across topics. The current 32 in `schema/usb.options` cites pre-D-055 reasoning |
 | Per-device provisioning bundle contents | **closed; R3 implements** | D-068 — identity, keys, the roster, the channel and the canonical dictionary. The vehicle profile, telemetry plan, display layout and permissions are deferred to later bundle formats, not rejected |
 | How the nanopb generator is obtained | **closed** | D-065 — the `generator/` directory of a fetched checkout of the pinned tag; there is no pip route and `versions.json` no longer claims one |
+| Where display bundle format 2 and the Gauge styles fall in the rollout | Owner | D-100 decides the design and leaves the schedule here. Until it is placed, step 7b's format 1 is what Gauges run |
 | Secure Boot v2 and flash encryption flow | **not MVP** | See below |
 
 **Secure Boot and flash encryption are V1, and MVP prototypes are explicitly unsecured

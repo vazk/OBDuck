@@ -55,8 +55,8 @@ measured RF failure, not a parallel implementation requirement.
 
 | Hardware | Software |
 |---|---|
-| Waveshare ESP32-S3-Touch-AMOLED-1.43 *(prototype module)* | `ui/` — LVGL 9 gauges, view set, asset cache |
-| 466×466 AMOLED, **SH8601 or CO5300**, QSPI | `sigdict/` — dictionary + RT frame decoder |
+| Waveshare ESP32-S3-Touch-AMOLED-1.43 *(prototype module)*; a 1.75 inch board as a second variant (D-100) | `ui/` — LVGL 9 gauges in compiled styles, view set, asset cache |
+| 466×466 round AMOLED, **SH8601 or CO5300** on the 1.43, QSPI | `sigdict/` — dictionary + RT frame decoder |
 | **FT3168** touch (I2C) | `link_espnow/` — subscriber |
 | QMI8658 IMU, PCF85063 RTC, SD slot | |
 | Recessed provision button + concealed recovery pads *(V1 product)* | `provision/` — displayed-code PAKE + atomic config slots |

@@ -108,10 +108,18 @@ Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is
 - **D-099:** staging is dropped only when its bytes were judged: a staging read after the SHA-256
   matched (docs/17 K12) and a provisioning commit with nothing to hash with (K7) keep it.
 
-The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099.
+- **D-100 (2026-12-27):** display bundle format 2. Gauge styles are compiled from
+  `schema/gauge_styles/<style_id>/style.json`. There are nine widget kinds, and channels with a
+  per-channel gain and offset bound to a required `source_unit`. Format 2 replaces format 1, and
+  the Gauge displays are two round 466 × 466 panels, 1.43 and 1.75 inch. It is a **candidate**:
+  no code, proto or vectors exist yet, and Gauges run format 1. Its rollout placement is open in
+  `MVP-PLAN.md`. The design agent's style spec, catalogue and the developer's replies are
+  untracked in `research_notes/gauge-*.md`. The style sources are not in the repository yet.
 
-**The next decision is D-100.**
+The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
+D-098, D-099, D-100.
+
+**The next decision is D-101.**
 
 ## Nothing is in flight
 
