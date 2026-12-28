@@ -11,16 +11,6 @@ record the need here and stop.
 
 ---
 
-## The panel link was waiting a tick per chunk — 2026-12-28
-
-On the board, the spike's new `measure_link()` showed the panel link carries 18.6 MB/s. But every
-chunk sent and waited for took about 10 ms, one FreeRTOS tick. esp_lcd's SPI IO ignores the
-transfer-done callback's return value, so `flush_wait()` woke only at the tick. `fw_gauge` now
-yields from the callback (`e2979a9`). A full-screen frame fell from about 100 ms to 29 ms on the
-spike. The renderer agent's budget figures assume 5 MB/s, so on the board they are about 3.5
-times pessimistic: the capped eight-widget scene needs about 40 ms of link time a second, not
-144 ms.
-
 ## Environment — verified 2026-09-20
 
 | Tool | State | Consequence |
@@ -2854,6 +2844,16 @@ options: those bytes travel in a plain `DATA` at `frag_total − 2`, and an empt
 follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so the frame check can
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
+
+## The panel link was waiting a tick per chunk — 2026-12-28
+
+On the board, the spike's new `measure_link()` showed the panel link carries 18.6 MB/s. But every
+chunk sent and waited for took about 10 ms, one FreeRTOS tick. esp_lcd's SPI IO ignores the
+transfer-done callback's return value, so `flush_wait()` woke only at the tick. `fw_gauge` now
+yields from the callback (`e2979a9`). A full-screen frame fell from about 100 ms to 29 ms on the
+spike. The renderer agent's budget figures assume 5 MB/s, so on the board they are about 3.5
+times pessimistic: the capped eight-widget scene needs about 40 ms of link time a second, not
+144 ms.
 
 ## GV7: fewer pixels a frame, on the host — 2026-12-28
 
