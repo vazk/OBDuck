@@ -949,53 +949,58 @@ How a style draws each kind is the firmware's, generated from that source. A Gau
 the named style or font refuses the bundle as an unknown enum value. `GetObjectStatus` reports
 the style and font values an image supports.
 
-**Sketch of the message**, candidate:
+**The message**, candidate. It is in [`../schema/display.proto`](../schema/display.proto) beside
+format 1. Format 2's messages there have their own names (`DisplayBundleV2`, `ViewV2`,
+`WidgetV2`, `StyleV2`, `ColorsV2`, `Channel`, `Point`), so format 1's generated code is unchanged
+until format 1 is removed. The wire carries field numbers, not names. The two formats share
+`DisplayProfile`, `WidgetKind` and `Bounds`. In outline:
 
 ```proto
-enum DisplayProfile {               // values are permanent; an unknown value is refused
-    DISPLAY_PROFILE_UNSPECIFIED = 0;
-    DISPLAY_PROFILE_WAVESHARE_143_SH8601 = 1;   // 466 x 466, round
-    DISPLAY_PROFILE_WAVESHARE_143_CO5300 = 2;   // 466 x 466, round
-    // 3 and 4, the portrait profiles, are reserved and refused in format 2.
-    // 5 is the 1.75 inch board, 466 x 466, round, named for its panel controller (D-100).
-}
-enum WidgetKind { WIDGET_KIND_UNSPECIFIED = 0; WIDGET_KIND_DIAL = 1; WIDGET_KIND_NUMBER = 2;
-                  WIDGET_KIND_BAR = 3; WIDGET_KIND_LAMP = 4; WIDGET_KIND_DUAL = 5;
-                  WIDGET_KIND_COLUMNS = 6; WIDGET_KIND_GFORCE = 7; WIDGET_KIND_STRIP = 8;
-                  WIDGET_KIND_XY = 9; }
-enum GaugeStyle  { GAUGE_STYLE_UNSPECIFIED = 0; /* one value per compiled style */ }
-enum ValueFont   { VALUE_FONT_UNSPECIFIED = 0;  /* one value per compiled value font */ }
-enum DisplayUnit { DISPLAY_UNIT_UNSPECIFIED = 0; /* one value per entry in the unit-text table */ }
-message Colors  { uint32 background_rgb = 1; uint32 foreground_rgb = 2; uint32 accent_rgb = 3;
-                  uint32 muted_rgb = 4; uint32 warning_rgb = 5; uint32 track_rgb = 6;
-                  uint32 accent2_rgb = 7; }
-message Style   { reserved 1; Colors colors = 2; GaugeStyle style = 3; ValueFont value_font = 4;
-                  bool light_face = 5; }
-message Channel { string label = 1; string signal_name = 2; string source_unit = 3;
-                  DisplayUnit unit = 4; float gain = 5; float offset = 6;
-                  float minimum = 7; float maximum = 8; uint32 decimals = 9;
-                  float dirty_epsilon = 10; optional float warn_lo = 11;
-                  optional float warn_hi = 12; optional float target = 13;
-                  optional float origin = 14; }
-message Point   { float x = 1; float y = 2; }
-message Bounds  { uint32 x = 1; uint32 y = 2; uint32 width = 3; uint32 height = 4; }
-message Widget  { WidgetKind kind = 1; uint32 style_index = 2; reserved 3, 4, 5;
-                  Bounds bounds = 6; repeated Channel channels = 7; uint32 variant = 8;
-                  uint32 flags = 9; uint32 param = 10; repeated Point reference_run = 11; }
-message View    { string name = 1; repeated Widget widgets = 2; }
-message DisplayBundle {             // fields 1 to 9 as in format 1; format_version is 2
-    ...
-}
+enum WidgetKind  { ...; WIDGET_KIND_DUAL = 5; WIDGET_KIND_COLUMNS = 6; WIDGET_KIND_GFORCE = 7;
+                   WIDGET_KIND_STRIP = 8; WIDGET_KIND_XY = 9; }     // 5 to 9: format 2 only
+enum GaugeStyle  { GAUGE_STYLE_UNSPECIFIED = 0; GAUGE_STYLE_ROUNDED_RING = 1; ... }    // 7 styles
+enum ValueFont   { VALUE_FONT_UNSPECIFIED = 0; VALUE_FONT_NUNITO_800 = 1; ... }        // 19 faces
+enum DisplayUnit { DISPLAY_UNIT_UNSPECIFIED = 0; DISPLAY_UNIT_BAR = 1; ... }           // 14 units
+enum WidgetFlag  { WIDGET_FLAG_NONE = 0; SHOW_VALUE = 1; SHOW_LABEL = 2; SHOW_PEAK = 4;
+                   SHOW_LEVEL_BAR = 8; }
+message ColorsV2 { uint32 background_rgb = 1; ... uint32 warning_rgb = 5; uint32 track_rgb = 6;
+                   uint32 accent2_rgb = 7; }
+message StyleV2  { reserved 1; ColorsV2 colors = 2; GaugeStyle style = 3;
+                   ValueFont value_font = 4; bool light_face = 5; }
+message Channel  { string label = 1; string signal_name = 2; string source_unit = 3;
+                   DisplayUnit unit = 4; float gain = 5; float offset = 6; float minimum = 7;
+                   float maximum = 8; uint32 decimals = 9; float dirty_epsilon = 10;
+                   optional float warn_lo = 11; optional float warn_hi = 12;
+                   optional float target = 13; optional float origin = 14; }
+message Point    { float x = 1; float y = 2; }
+message WidgetV2 { WidgetKind kind = 1; uint32 style_index = 2; reserved 3, 4, 5;
+                   Bounds bounds = 6; uint32 channel_count = 7; uint32 variant = 8;
+                   uint32 flags = 9; uint32 param = 10; uint32 reference_point_count = 11; }
+message ViewV2   { string name = 1; repeated WidgetV2 widgets = 2;
+                   repeated Channel channels = 3; repeated Point reference_points = 4; }
+message DisplayBundleV2 { /* fields 1 to 7 as format 1's, format_version 2 */
+                   repeated StyleV2 styles = 8; repeated ViewV2 views = 9; }
 ```
+
+**A view owns its channels and reference points.** Widget *k*'s channels are the
+`channel_count` entries that follow widget *k − 1*'s in the view's `channels`, and its reference
+points follow the same rule in `reference_points`. The counts must add up to each list's length.
+This makes the limit of 16 channels per view a bound that nanopb enforces, not only a rule. Nested
+channels would make nanopb reserve 8 channels and a reference run for every one of 64 widgets:
+108 KB, past its 64 KB message limit.
+
+`GaugeStyle`, `ValueFont` and `DisplayUnit` list exactly the styles in
+`schema/gauge_styles/index.json`, their palettes' value fonts, and the unit options in
+`schema/gauge_catalogue/types.json`. `tools/check_gauge_enums.py` fails when they drift. Values
+are appended and permanent.
 
 Fields that format 1 used for something else are reserved, never reused. A format 1 decoder
 therefore meets only unknown fields and refuses the bundle at its format check.
 
-**Bounds.** Labels are 15 bytes, signal names 39 and source units 11, as in format 1. A widget
-has 1 to 8 channels, and a view has at most 16 in total, counting a signal bound twice as two.
-A bundle has 16 style records, 8 views and 8 widgets per view. A reference run has at most 51
-points. The largest encoding, and the sizes of the display partitions, are computed when the
-format freezes.
+**Bounds.** Labels are 15 bytes, signal names 39 and source units 11, as in format 1. A view has
+8 widgets, 16 channels and 102 reference points (two runs of 51). A widget has 1 to 8 channels and
+at most 51 reference points. A bundle has 16 style records and 8 views. With every bound at its
+limit, the largest encoding is `obduck_display_DisplayBundleV2_size`, 31,302 bytes.
 
 **Field rules** beyond format 1's, which still apply where the field is unchanged:
 
@@ -1003,8 +1008,9 @@ format freezes.
 |---|---|
 | `Style.style`, `Style.value_font` | A value the image supports. 0 or an unknown value is refused |
 | `Style.colors` | Present, all seven roles at most `0xFFFFFF` |
-| `Widget.kind` | 1 to 9. A widget may reference any style: a style is no longer tied to a kind |
-| `Widget.channels` | `dial`, `number`, `bar` and `strip`: 1, `f32`. `lamp`: 1, `bool`. `dual`, `gforce` and `xy`: 2, `f32`. `columns`: 2 to 8, `f32`, all with the same `source_unit`, display unit, gain, offset, scale and `dirty_epsilon` |
+| `WidgetV2.kind` | 1 to 9. A widget may reference any style: a style is no longer tied to a kind |
+| `WidgetV2.channel_count` | `dial`, `number`, `bar` and `strip`: 1, `f32`. `lamp`: 1, `bool`. `dual`, `gforce` and `xy`: 2, `f32`. `columns`: 2 to 8, `f32`, all with the same `source_unit`, display unit, gain, offset, scale and `dirty_epsilon` |
+| `ViewV2.channels`, `reference_points` | Their lengths equal the sums of the widgets' `channel_count` and `reference_point_count` |
 | `Channel.signal_name` | As format 1's `signal_name` |
 | `Channel.source_unit` | Required: 1 to 11 bytes of `<unit>`. It is the dictionary unit the conversion was written for |
 | `Channel.unit` | A value the image's unit-text table has |
@@ -1015,10 +1021,10 @@ format freezes.
 | `Channel.dirty_epsilon` | Finite and at least 0, in the display unit |
 | `Channel.warn_lo`, `warn_hi` | Optional. Within the scale, and `warn_lo` below `warn_hi` when both are set. Refused on `lamp` and `gforce`. `columns` reads channel 0's and refuses them on the others |
 | `Channel.target`, `origin` | Optional. On `dial`, `bar` and `dual` only, within the channel's scale |
-| `Widget.variant` | `dial`: 0 for a 270° sweep, 1 for a 180° sweep. `bar`: 0 horizontal, 1 vertical. Every other kind: 0 |
-| `Widget.flags` | Bits `show_value`, `show_label`, `show_peak` and `show_level_bar`. An unknown bit is refused |
-| `Widget.param` | `strip`: the window in seconds. `gforce`: the trail length in samples. Every other kind: 0 |
-| `Widget.reference_run` | `xy` only. Up to 51 points, x not decreasing, both coordinates within the channels' scales |
+| `WidgetV2.variant` | `dial`: 0 for a 270° sweep, 1 for a 180° sweep. `bar`: 0 horizontal, 1 vertical. Every other kind: 0 |
+| `WidgetV2.flags` | `WidgetFlag` bits. An unknown bit is refused. There is no default: 0 shows neither value nor label |
+| `WidgetV2.param` | `strip`: 0 for the default 30 s, or a window of 10 to 300 s. `gforce`: 0 for the default 8 samples, or a trail of 4 to 16. Every other kind: 0 |
+| `WidgetV2.reference_point_count` | `xy` only, 0 to 51. Its points have x not decreasing, and both coordinates within the widget's channels' scales |
 | `display_profile` | 1, 2 or 5 |
 
 Bounds may overlap, and the widget list is the paint order, as in format 1.

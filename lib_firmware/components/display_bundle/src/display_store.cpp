@@ -65,7 +65,9 @@ static_assert(obduck_display_DisplayProfile_DISPLAY_PROFILE_UNSPECIFIED ==
 static_assert(_obduck_display_DisplayProfile_MAX ==
                   obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2,
               "a new DisplayProfile needs its row in model_profile() and panel_extent()");
-static_assert(_obduck_display_WidgetKind_MAX == obduck_display_WidgetKind_WIDGET_KIND_LAMP,
+// Format 1 maps DIAL..LAMP in model_kind() and refuses DUAL..XY, which only format 2 carries
+// (D-100).
+static_assert(_obduck_display_WidgetKind_MAX == obduck_display_WidgetKind_WIDGET_KIND_XY,
               "a new WidgetKind needs its row in model_kind() and in gauge_ui");
 
 static_assert(DISPLAY_SLOT_PAYLOAD_OFFSET + usb_protocol::MAX_DISPLAY_BUNDLE_BYTES <= 0x3000,

@@ -1,7 +1,12 @@
-// OBDuck display bundle, format 1.
+// OBDuck display bundle, formats 1 and 2.
 //
-// D-094 is normative, and docs/14-wire-format.md section "Display bundle format 1 - frozen" is
-// the current-state description. This is the object a Gauge installs as its layout: the
+// Format 1: D-094 is normative, and docs/14-wire-format.md section "Display bundle format 1 -
+// frozen" is the current-state description. Format 2 (D-100) is the messages named ...V2 at the
+// end of this file, a candidate in docs/14-wire-format.md section "Display bundle format 2 -
+// candidate". It replaces format 1; a Gauge decodes one format. The two share DisplayProfile,
+// WidgetKind and Bounds. Format 2's other messages have their own names, so format 1's generated
+// code is unchanged until it is removed. The wire carries field numbers, not names, so the
+// names change nothing on the wire. This is the object a Gauge installs as its layout: the
 // Console compiles a Display Studio document into it, the typed object transfer of
 // docs/17-mvp-usb-protocol.md carries it, and the Gauge validates, persists and activates it on
 // CommitObjectTransfer. It is what the Gauge reads back from its active display slot after every
@@ -45,6 +50,12 @@ enum WidgetKind {
     WIDGET_KIND_NUMBER = 2;
     WIDGET_KIND_BAR = 3;
     WIDGET_KIND_LAMP = 4;       // the only kind that takes a bool signal
+    // Format 2 only (D-100). Format 1's decoders map 1 to 4 explicitly and refuse these.
+    WIDGET_KIND_DUAL = 5;
+    WIDGET_KIND_COLUMNS = 6;
+    WIDGET_KIND_GFORCE = 7;
+    WIDGET_KIND_STRIP = 8;
+    WIDGET_KIND_XY = 9;
 }
 
 // Fixed colour roles, each 24-bit RGB (at most 0xFFFFFF). How a kind draws them is the
@@ -111,4 +122,162 @@ message DisplayBundle {
     uint32 default_view_index = 7;      // below the number of views
     repeated Style styles = 8;          // 0 to 16
     repeated View views = 9;            // 1 to 8; order is swipe order
+}
+
+// ---------------------------------------------------------------------------------------------
+// Format 2 (D-100), candidate.
+//
+// A style is compiled into the firmware from schema/gauge_styles/<style_id>/style.json. The bundle
+// names one and carries its palette. GaugeStyle, ValueFont and DisplayUnit list exactly the
+// styles in schema/gauge_styles/index.json, the value fonts of their palettes, and the unit options
+// in schema/gauge_catalogue/types.json; tools/check_gauge_enums.py fails when they drift. Values
+// are permanent and appended, never renumbered. An unknown value is refused, never mapped.
+//
+// Field numbers that format 1 used for something else are reserved here and never reused, so a
+// format 1 decoder meets only unknown fields and refuses the bundle at its format check.
+
+enum GaugeStyle {
+    GAUGE_STYLE_UNSPECIFIED = 0;
+    GAUGE_STYLE_ROUNDED_RING = 1;
+    GAUGE_STYLE_NEEDLE_DIAL = 2;
+    GAUGE_STYLE_GLOW_ARC = 3;
+    GAUGE_STYLE_FLAT_BLOCK = 4;
+    GAUGE_STYLE_LED_SEGMENTS = 5;
+    GAUGE_STYLE_TICK_SCALE = 6;
+    GAUGE_STYLE_FINE_LINE = 7;
+}
+
+// A palette's value typeface: digits and ".-+:" only, compiled into the firmware.
+enum ValueFont {
+    VALUE_FONT_UNSPECIFIED = 0;
+    VALUE_FONT_NUNITO_800 = 1;
+    VALUE_FONT_OUTFIT_500 = 2;
+    VALUE_FONT_INTER_600 = 3;
+    VALUE_FONT_MANROPE_700 = 4;
+    VALUE_FONT_BARLOW_CONDENSED_600 = 5;
+    VALUE_FONT_OSWALD_500 = 6;
+    VALUE_FONT_JOST_500 = 7;
+    VALUE_FONT_RUSSO_ONE_400 = 8;
+    VALUE_FONT_ORBITRON_600 = 9;
+    VALUE_FONT_AUDIOWIDE_400 = 10;
+    VALUE_FONT_BEBAS_NEUE_400 = 11;
+    VALUE_FONT_SPACE_GROTESK_600 = 12;
+    VALUE_FONT_TEKO_600 = 13;
+    VALUE_FONT_SAIRA_CONDENSED_700 = 14;
+    VALUE_FONT_SHARE_TECH_MONO_400 = 15;
+    VALUE_FONT_SAIRA_CONDENSED_600 = 16;
+    VALUE_FONT_CHAKRA_PETCH_600 = 17;
+    VALUE_FONT_INTER_300 = 18;
+    VALUE_FONT_JETBRAINS_MONO_500 = 19;
+}
+
+// The display unit. It selects the unit text from the firmware's compiled table (for example
+// DEG_C is "\u00b0C"); it never converts anything. The conversion is the channel's gain and offset.
+enum DisplayUnit {
+    DISPLAY_UNIT_UNSPECIFIED = 0;   // a lamp channel only
+    DISPLAY_UNIT_BAR = 1;
+    DISPLAY_UNIT_PSI = 2;
+    DISPLAY_UNIT_KPA = 3;
+    DISPLAY_UNIT_DEGC = 4;
+    DISPLAY_UNIT_DEGF = 5;
+    DISPLAY_UNIT_KPH = 6;
+    DISPLAY_UNIT_MPH = 7;
+    DISPLAY_UNIT_RPM = 8;
+    DISPLAY_UNIT_PCT = 9;
+    DISPLAY_UNIT_V = 10;
+    DISPLAY_UNIT_AFR = 11;
+    DISPLAY_UNIT_LAMBDA = 12;
+    DISPLAY_UNIT_G = 13;
+    DISPLAY_UNIT_COUNT = 14;        // no unit text
+}
+
+// Bits of WidgetV2.flags. An unknown bit is refused. The wire has no defaults: the Console
+// writes every bit it means, and 0 shows neither value nor label.
+enum WidgetFlag {
+    WIDGET_FLAG_NONE = 0;
+    WIDGET_FLAG_SHOW_VALUE = 1;
+    WIDGET_FLAG_SHOW_LABEL = 2;
+    WIDGET_FLAG_SHOW_PEAK = 4;
+    WIDGET_FLAG_SHOW_LEVEL_BAR = 8;
+}
+
+// Seven colour roles, each 24-bit RGB (at most 0xFFFFFF).
+message ColorsV2 {
+    uint32 background_rgb = 1;
+    uint32 foreground_rgb = 2;
+    uint32 accent_rgb = 3;
+    uint32 muted_rgb = 4;
+    uint32 warning_rgb = 5;
+    uint32 track_rgb = 6;
+    uint32 accent2_rgb = 7;
+}
+
+// A compiled style with one palette. Any widget kind may reference any style.
+message StyleV2 {
+    reserved 1;                 // format 1's kind
+    ColorsV2 colors = 2;        // required
+    GaugeStyle style = 3;
+    ValueFont value_font = 4;
+    bool light_face = 5;        // the firmware caps brightness for a light face
+}
+
+// One signal on a widget. display = gain x value + offset. The scale, thresholds, target, origin
+// and dirty_epsilon are in the display unit. A lamp channel has source_unit "bool", no unit, and
+// every numeric field unset.
+message Channel {
+    string label = 1;               // 0 to 15 bytes of printable ASCII
+    string signal_name = 2;         // 1 to 39 bytes, [a-z][a-z0-9_]*
+    string source_unit = 3;         // required: the dictionary unit the conversion was written for
+    DisplayUnit unit = 4;
+    float gain = 5;                 // finite and not zero
+    float offset = 6;
+    float minimum = 7;              // finite, and below maximum
+    float maximum = 8;
+    uint32 decimals = 9;            // 0 to 3
+    float dirty_epsilon = 10;       // finite and at least 0
+    optional float warn_lo = 11;
+    optional float warn_hi = 12;
+    optional float target = 13;     // dial, bar and dual only
+    optional float origin = 14;     // dial, bar and dual only
+}
+
+// A point of an xy reference run, in the display units of its widget's two channels.
+message Point {
+    float x = 1;
+    float y = 2;
+}
+
+message WidgetV2 {
+    WidgetKind kind = 1;
+    uint32 style_index = 2;
+    reserved 3, 4, 5;                       // format 1's label, signal and scale
+    Bounds bounds = 6;                      // required
+    uint32 channel_count = 7;               // 1 to 8, by kind: this widget's share of its view's channels
+    uint32 variant = 8;                     // dial: 0 is 270 degrees, 1 is 180; bar: 0 horizontal, 1 vertical
+    uint32 flags = 9;                       // WidgetFlag bits
+    uint32 param = 10;                      // strip: window in seconds; gforce: trail in samples; 0 is the default
+    uint32 reference_point_count = 11;      // xy only, 0 to 51: its share of its view's reference points
+}
+
+// A view owns its channels and reference points. Widget k's channels are the channel_count entries
+// that follow widget k-1's in `channels`, and the same for reference points, so the counts add up
+// to each list's length. This makes the limit of 16 channels per view a bound nanopb enforces.
+message ViewV2 {
+    string name = 1;                        // 1 to 23 bytes of printable ASCII
+    repeated WidgetV2 widgets = 2;          // 0 to 8; order is paint order
+    repeated Channel channels = 3;          // 0 to 16, in widget order
+    repeated Point reference_points = 4;    // 0 to 102, in widget order; at most 51 per widget
+}
+
+// Fields 1 to 7 mean what they mean in format 1. format_version is 2.
+message DisplayBundleV2 {
+    uint32 format_version = 1;
+    bytes target_device_id = 2;
+    string target_hardware = 3;
+    DisplayProfile display_profile = 4; // the portrait values 3 and 4 are refused
+    bytes dictionary_sha256 = 5;
+    bool follow_group = 6;
+    uint32 default_view_index = 7;
+    repeated StyleV2 styles = 8;        // 0 to 16, each a style with one palette
+    repeated ViewV2 views = 9;          // 1 to 8; order is swipe order
 }

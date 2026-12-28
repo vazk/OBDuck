@@ -41,6 +41,11 @@ python3 "${generator}" --check
 # committed .pb.c/.pb.h must not be stale. The vendor check is offline and always runs; the
 # generation check needs a nanopb generator and skips loudly without one, because a green
 # tick that checked nothing is worse than a red one.
+# D-100: display.proto's GaugeStyle, ValueFont and DisplayUnit must name exactly the styles,
+# value fonts and units in schema/gauge_styles/ and schema/gauge_catalogue/.
+obduck_heading "check_gauge_enums.py"
+python3 "${OBDUCK_REPO_ROOT}/tools/check_gauge_enums.py"
+
 obduck_heading "vendor_nanopb.py --check"
 python3 "${OBDUCK_REPO_ROOT}/tools/vendor_nanopb.py" --check
 

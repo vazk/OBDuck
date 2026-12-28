@@ -40,6 +40,83 @@ export enum WidgetKind {
   WIDGET_KIND_BAR = 3,
   /** WIDGET_KIND_LAMP - the only kind that takes a bool signal */
   WIDGET_KIND_LAMP = 4,
+  /** WIDGET_KIND_DUAL - Format 2 only (D-100). Format 1's decoders map 1 to 4 explicitly and refuse these. */
+  WIDGET_KIND_DUAL = 5,
+  WIDGET_KIND_COLUMNS = 6,
+  WIDGET_KIND_GFORCE = 7,
+  WIDGET_KIND_STRIP = 8,
+  WIDGET_KIND_XY = 9,
+}
+
+export enum GaugeStyle {
+  GAUGE_STYLE_UNSPECIFIED = 0,
+  GAUGE_STYLE_ROUNDED_RING = 1,
+  GAUGE_STYLE_NEEDLE_DIAL = 2,
+  GAUGE_STYLE_GLOW_ARC = 3,
+  GAUGE_STYLE_FLAT_BLOCK = 4,
+  GAUGE_STYLE_LED_SEGMENTS = 5,
+  GAUGE_STYLE_TICK_SCALE = 6,
+  GAUGE_STYLE_FINE_LINE = 7,
+}
+
+/** A palette's value typeface: digits and ".-+:" only, compiled into the firmware. */
+export enum ValueFont {
+  VALUE_FONT_UNSPECIFIED = 0,
+  VALUE_FONT_NUNITO_800 = 1,
+  VALUE_FONT_OUTFIT_500 = 2,
+  VALUE_FONT_INTER_600 = 3,
+  VALUE_FONT_MANROPE_700 = 4,
+  VALUE_FONT_BARLOW_CONDENSED_600 = 5,
+  VALUE_FONT_OSWALD_500 = 6,
+  VALUE_FONT_JOST_500 = 7,
+  VALUE_FONT_RUSSO_ONE_400 = 8,
+  VALUE_FONT_ORBITRON_600 = 9,
+  VALUE_FONT_AUDIOWIDE_400 = 10,
+  VALUE_FONT_BEBAS_NEUE_400 = 11,
+  VALUE_FONT_SPACE_GROTESK_600 = 12,
+  VALUE_FONT_TEKO_600 = 13,
+  VALUE_FONT_SAIRA_CONDENSED_700 = 14,
+  VALUE_FONT_SHARE_TECH_MONO_400 = 15,
+  VALUE_FONT_SAIRA_CONDENSED_600 = 16,
+  VALUE_FONT_CHAKRA_PETCH_600 = 17,
+  VALUE_FONT_INTER_300 = 18,
+  VALUE_FONT_JETBRAINS_MONO_500 = 19,
+}
+
+/**
+ * The display unit. It selects the unit text from the firmware's compiled table (for example
+ * DEG_C is "\u00b0C"); it never converts anything. The conversion is the channel's gain and offset.
+ */
+export enum DisplayUnit {
+  /** DISPLAY_UNIT_UNSPECIFIED - a lamp channel only */
+  DISPLAY_UNIT_UNSPECIFIED = 0,
+  DISPLAY_UNIT_BAR = 1,
+  DISPLAY_UNIT_PSI = 2,
+  DISPLAY_UNIT_KPA = 3,
+  DISPLAY_UNIT_DEGC = 4,
+  DISPLAY_UNIT_DEGF = 5,
+  DISPLAY_UNIT_KPH = 6,
+  DISPLAY_UNIT_MPH = 7,
+  DISPLAY_UNIT_RPM = 8,
+  DISPLAY_UNIT_PCT = 9,
+  DISPLAY_UNIT_V = 10,
+  DISPLAY_UNIT_AFR = 11,
+  DISPLAY_UNIT_LAMBDA = 12,
+  DISPLAY_UNIT_G = 13,
+  /** DISPLAY_UNIT_COUNT - no unit text */
+  DISPLAY_UNIT_COUNT = 14,
+}
+
+/**
+ * Bits of WidgetV2.flags. An unknown bit is refused. The wire has no defaults: the Console
+ * writes every bit it means, and 0 shows neither value nor label.
+ */
+export enum WidgetFlag {
+  WIDGET_FLAG_NONE = 0,
+  WIDGET_FLAG_SHOW_VALUE = 1,
+  WIDGET_FLAG_SHOW_LABEL = 2,
+  WIDGET_FLAG_SHOW_PEAK = 4,
+  WIDGET_FLAG_SHOW_LEVEL_BAR = 8,
 }
 
 /**
@@ -139,6 +216,119 @@ export interface DisplayBundle {
   styles: Style[];
   /** 1 to 8; order is swipe order */
   views: View[];
+}
+
+/** Seven colour roles, each 24-bit RGB (at most 0xFFFFFF). */
+export interface ColorsV2 {
+  background_rgb: number;
+  foreground_rgb: number;
+  accent_rgb: number;
+  muted_rgb: number;
+  warning_rgb: number;
+  track_rgb: number;
+  accent2_rgb: number;
+}
+
+/** A compiled style with one palette. Any widget kind may reference any style. */
+export interface StyleV2 {
+  /** required */
+  colors: ColorsV2 | undefined;
+  style: GaugeStyle;
+  value_font: ValueFont;
+  /** the firmware caps brightness for a light face */
+  light_face: boolean;
+}
+
+/**
+ * One signal on a widget. display = gain x value + offset. The scale, thresholds, target, origin
+ * and dirty_epsilon are in the display unit. A lamp channel has source_unit "bool", no unit, and
+ * every numeric field unset.
+ */
+export interface Channel {
+  /** 0 to 15 bytes of printable ASCII */
+  label: string;
+  /** 1 to 39 bytes, [a-z][a-z0-9_]* */
+  signal_name: string;
+  /** required: the dictionary unit the conversion was written for */
+  source_unit: string;
+  unit: DisplayUnit;
+  /** finite and not zero */
+  gain: number;
+  offset: number;
+  /** finite, and below maximum */
+  minimum: number;
+  maximum: number;
+  /** 0 to 3 */
+  decimals: number;
+  /** finite and at least 0 */
+  dirty_epsilon: number;
+  warn_lo?: number | undefined;
+  warn_hi?:
+    | number
+    | undefined;
+  /** dial, bar and dual only */
+  target?:
+    | number
+    | undefined;
+  /** dial, bar and dual only */
+  origin?: number | undefined;
+}
+
+/** A point of an xy reference run, in the display units of its widget's two channels. */
+export interface Point {
+  x: number;
+  y: number;
+}
+
+export interface WidgetV2 {
+  kind: WidgetKind;
+  style_index: number;
+  /** required */
+  bounds:
+    | Bounds
+    | undefined;
+  /** 1 to 8, by kind: this widget's share of its view's channels */
+  channel_count: number;
+  /** dial: 0 is 270 degrees, 1 is 180; bar: 0 horizontal, 1 vertical */
+  variant: number;
+  /** WidgetFlag bits */
+  flags: number;
+  /** strip: window in seconds; gforce: trail in samples; 0 is the default */
+  param: number;
+  /** xy only, 0 to 51: its share of its view's reference points */
+  reference_point_count: number;
+}
+
+/**
+ * A view owns its channels and reference points. Widget k's channels are the channel_count entries
+ * that follow widget k-1's in `channels`, and the same for reference points, so the counts add up
+ * to each list's length. This makes the limit of 16 channels per view a bound nanopb enforces.
+ */
+export interface ViewV2 {
+  /** 1 to 23 bytes of printable ASCII */
+  name: string;
+  /** 0 to 8; order is paint order */
+  widgets: WidgetV2[];
+  /** 0 to 16, in widget order */
+  channels: Channel[];
+  /** 0 to 102, in widget order; at most 51 per widget */
+  reference_points: Point[];
+}
+
+/** Fields 1 to 7 mean what they mean in format 1. format_version is 2. */
+export interface DisplayBundleV2 {
+  format_version: number;
+  target_device_id: Uint8Array;
+  target_hardware: string;
+  /** the portrait values 3 and 4 are refused */
+  display_profile: DisplayProfile;
+  dictionary_sha256: Uint8Array;
+  follow_group: boolean;
+  default_view_index: number;
+  /** 0 to 16, each a style with one palette */
+  styles: StyleV2[];
+  /** 1 to 8; order is swipe order */
+  views: ViewV2[];
 }
 
 function createBaseColors(): Colors {
@@ -790,6 +980,817 @@ export const DisplayBundle: MessageFns<DisplayBundle> = {
             }
 
             message.views.push(View.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseColorsV2(): ColorsV2 {
+  return {
+    background_rgb: 0,
+    foreground_rgb: 0,
+    accent_rgb: 0,
+    muted_rgb: 0,
+    warning_rgb: 0,
+    track_rgb: 0,
+    accent2_rgb: 0,
+  };
+}
+
+export const ColorsV2: MessageFns<ColorsV2> = {
+  encode(message: ColorsV2, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.background_rgb !== 0) {
+      writer.uint32(8).uint32(message.background_rgb);
+    }
+    if (message.foreground_rgb !== 0) {
+      writer.uint32(16).uint32(message.foreground_rgb);
+    }
+    if (message.accent_rgb !== 0) {
+      writer.uint32(24).uint32(message.accent_rgb);
+    }
+    if (message.muted_rgb !== 0) {
+      writer.uint32(32).uint32(message.muted_rgb);
+    }
+    if (message.warning_rgb !== 0) {
+      writer.uint32(40).uint32(message.warning_rgb);
+    }
+    if (message.track_rgb !== 0) {
+      writer.uint32(48).uint32(message.track_rgb);
+    }
+    if (message.accent2_rgb !== 0) {
+      writer.uint32(56).uint32(message.accent2_rgb);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ColorsV2 {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseColorsV2();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.background_rgb = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.foreground_rgb = reader.uint32();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.accent_rgb = reader.uint32();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.muted_rgb = reader.uint32();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.warning_rgb = reader.uint32();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.track_rgb = reader.uint32();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.accent2_rgb = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseStyleV2(): StyleV2 {
+  return { colors: undefined, style: 0, value_font: 0, light_face: false };
+}
+
+export const StyleV2: MessageFns<StyleV2> = {
+  encode(message: StyleV2, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.colors !== undefined) {
+      ColorsV2.encode(message.colors, writer.uint32(18).fork()).join();
+    }
+    if (message.style !== 0) {
+      writer.uint32(24).int32(message.style);
+    }
+    if (message.value_font !== 0) {
+      writer.uint32(32).int32(message.value_font);
+    }
+    if (message.light_face !== false) {
+      writer.uint32(40).bool(message.light_face);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StyleV2 {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStyleV2();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.colors = ColorsV2.decode(reader, reader.uint32());
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.style = reader.int32() as any;
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.value_font = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.light_face = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseChannel(): Channel {
+  return {
+    label: "",
+    signal_name: "",
+    source_unit: "",
+    unit: 0,
+    gain: 0,
+    offset: 0,
+    minimum: 0,
+    maximum: 0,
+    decimals: 0,
+    dirty_epsilon: 0,
+  };
+}
+
+export const Channel: MessageFns<Channel> = {
+  encode(message: Channel, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.label !== "") {
+      writer.uint32(10).string(message.label);
+    }
+    if (message.signal_name !== "") {
+      writer.uint32(18).string(message.signal_name);
+    }
+    if (message.source_unit !== "") {
+      writer.uint32(26).string(message.source_unit);
+    }
+    if (message.unit !== 0) {
+      writer.uint32(32).int32(message.unit);
+    }
+    if (message.gain !== 0) {
+      writer.uint32(45).float(message.gain);
+    }
+    if (message.offset !== 0) {
+      writer.uint32(53).float(message.offset);
+    }
+    if (message.minimum !== 0) {
+      writer.uint32(61).float(message.minimum);
+    }
+    if (message.maximum !== 0) {
+      writer.uint32(69).float(message.maximum);
+    }
+    if (message.decimals !== 0) {
+      writer.uint32(72).uint32(message.decimals);
+    }
+    if (message.dirty_epsilon !== 0) {
+      writer.uint32(85).float(message.dirty_epsilon);
+    }
+    if (message.warn_lo !== undefined) {
+      writer.uint32(93).float(message.warn_lo);
+    }
+    if (message.warn_hi !== undefined) {
+      writer.uint32(101).float(message.warn_hi);
+    }
+    if (message.target !== undefined) {
+      writer.uint32(109).float(message.target);
+    }
+    if (message.origin !== undefined) {
+      writer.uint32(117).float(message.origin);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): Channel {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseChannel();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.label = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.signal_name = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.source_unit = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.unit = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 45) {
+              break;
+            }
+
+            message.gain = reader.float();
+            continue;
+          }
+          case 6: {
+            if (tag !== 53) {
+              break;
+            }
+
+            message.offset = reader.float();
+            continue;
+          }
+          case 7: {
+            if (tag !== 61) {
+              break;
+            }
+
+            message.minimum = reader.float();
+            continue;
+          }
+          case 8: {
+            if (tag !== 69) {
+              break;
+            }
+
+            message.maximum = reader.float();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.decimals = reader.uint32();
+            continue;
+          }
+          case 10: {
+            if (tag !== 85) {
+              break;
+            }
+
+            message.dirty_epsilon = reader.float();
+            continue;
+          }
+          case 11: {
+            if (tag !== 93) {
+              break;
+            }
+
+            message.warn_lo = reader.float();
+            continue;
+          }
+          case 12: {
+            if (tag !== 101) {
+              break;
+            }
+
+            message.warn_hi = reader.float();
+            continue;
+          }
+          case 13: {
+            if (tag !== 109) {
+              break;
+            }
+
+            message.target = reader.float();
+            continue;
+          }
+          case 14: {
+            if (tag !== 117) {
+              break;
+            }
+
+            message.origin = reader.float();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBasePoint(): Point {
+  return { x: 0, y: 0 };
+}
+
+export const Point: MessageFns<Point> = {
+  encode(message: Point, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.x !== 0) {
+      writer.uint32(13).float(message.x);
+    }
+    if (message.y !== 0) {
+      writer.uint32(21).float(message.y);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): Point {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBasePoint();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 13) {
+              break;
+            }
+
+            message.x = reader.float();
+            continue;
+          }
+          case 2: {
+            if (tag !== 21) {
+              break;
+            }
+
+            message.y = reader.float();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseWidgetV2(): WidgetV2 {
+  return {
+    kind: 0,
+    style_index: 0,
+    bounds: undefined,
+    channel_count: 0,
+    variant: 0,
+    flags: 0,
+    param: 0,
+    reference_point_count: 0,
+  };
+}
+
+export const WidgetV2: MessageFns<WidgetV2> = {
+  encode(message: WidgetV2, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.kind !== 0) {
+      writer.uint32(8).int32(message.kind);
+    }
+    if (message.style_index !== 0) {
+      writer.uint32(16).uint32(message.style_index);
+    }
+    if (message.bounds !== undefined) {
+      Bounds.encode(message.bounds, writer.uint32(50).fork()).join();
+    }
+    if (message.channel_count !== 0) {
+      writer.uint32(56).uint32(message.channel_count);
+    }
+    if (message.variant !== 0) {
+      writer.uint32(64).uint32(message.variant);
+    }
+    if (message.flags !== 0) {
+      writer.uint32(72).uint32(message.flags);
+    }
+    if (message.param !== 0) {
+      writer.uint32(80).uint32(message.param);
+    }
+    if (message.reference_point_count !== 0) {
+      writer.uint32(88).uint32(message.reference_point_count);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): WidgetV2 {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseWidgetV2();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.kind = reader.int32() as any;
+            continue;
+          }
+          case 2: {
+            if (tag !== 16) {
+              break;
+            }
+
+            message.style_index = reader.uint32();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.bounds = Bounds.decode(reader, reader.uint32());
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.channel_count = reader.uint32();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.variant = reader.uint32();
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.flags = reader.uint32();
+            continue;
+          }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.param = reader.uint32();
+            continue;
+          }
+          case 11: {
+            if (tag !== 88) {
+              break;
+            }
+
+            message.reference_point_count = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseViewV2(): ViewV2 {
+  return { name: "", widgets: [], channels: [], reference_points: [] };
+}
+
+export const ViewV2: MessageFns<ViewV2> = {
+  encode(message: ViewV2, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.name !== "") {
+      writer.uint32(10).string(message.name);
+    }
+    for (const v of message.widgets) {
+      WidgetV2.encode(v!, writer.uint32(18).fork()).join();
+    }
+    for (const v of message.channels) {
+      Channel.encode(v!, writer.uint32(26).fork()).join();
+    }
+    for (const v of message.reference_points) {
+      Point.encode(v!, writer.uint32(34).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ViewV2 {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseViewV2();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.widgets.push(WidgetV2.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.channels.push(Channel.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.reference_points.push(Point.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+};
+
+function createBaseDisplayBundleV2(): DisplayBundleV2 {
+  return {
+    format_version: 0,
+    target_device_id: new Uint8Array(0),
+    target_hardware: "",
+    display_profile: 0,
+    dictionary_sha256: new Uint8Array(0),
+    follow_group: false,
+    default_view_index: 0,
+    styles: [],
+    views: [],
+  };
+}
+
+export const DisplayBundleV2: MessageFns<DisplayBundleV2> = {
+  encode(message: DisplayBundleV2, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.format_version !== 0) {
+      writer.uint32(8).uint32(message.format_version);
+    }
+    if (message.target_device_id.length !== 0) {
+      writer.uint32(18).bytes(message.target_device_id);
+    }
+    if (message.target_hardware !== "") {
+      writer.uint32(26).string(message.target_hardware);
+    }
+    if (message.display_profile !== 0) {
+      writer.uint32(32).int32(message.display_profile);
+    }
+    if (message.dictionary_sha256.length !== 0) {
+      writer.uint32(42).bytes(message.dictionary_sha256);
+    }
+    if (message.follow_group !== false) {
+      writer.uint32(48).bool(message.follow_group);
+    }
+    if (message.default_view_index !== 0) {
+      writer.uint32(56).uint32(message.default_view_index);
+    }
+    for (const v of message.styles) {
+      StyleV2.encode(v!, writer.uint32(66).fork()).join();
+    }
+    for (const v of message.views) {
+      ViewV2.encode(v!, writer.uint32(74).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DisplayBundleV2 {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDisplayBundleV2();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.format_version = reader.uint32();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.target_device_id = reader.bytes();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.target_hardware = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 32) {
+              break;
+            }
+
+            message.display_profile = reader.int32() as any;
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.dictionary_sha256 = reader.bytes();
+            continue;
+          }
+          case 6: {
+            if (tag !== 48) {
+              break;
+            }
+
+            message.follow_group = reader.bool();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.default_view_index = reader.uint32();
+            continue;
+          }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.styles.push(StyleV2.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.views.push(ViewV2.decode(reader, reader.uint32()));
             continue;
           }
         }

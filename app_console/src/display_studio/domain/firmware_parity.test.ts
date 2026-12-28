@@ -47,7 +47,10 @@ describe("Console/schema layout parity", () => {
         expect(BUNDLE_BOUNDS.DEVICE_ID_BYTES).toBe(option(bounds, "DisplayBundle.target_device_id"));
         expect(BUNDLE_BOUNDS.HARDWARE_CHARS + 1).toBe(option(bounds, "DisplayBundle.target_hardware"));
         expect(BUNDLE_BOUNDS.SHA256_BYTES).toBe(option(bounds, "DisplayBundle.dictionary_sha256"));
-        expect(bounds.size).toBe(10);
+        // display.options also bounds format 2 (D-100), whose messages are Channel and the ...V2
+        // names. Format 1 has exactly these ten lines.
+        const format_2 = /^obduck\.display\.(?:Channel|WidgetV2|ViewV2|DisplayBundleV2)\./u;
+        expect([...bounds.keys()].filter((field) => !format_2.test(field))).toHaveLength(10);
         expect(Object.values(DISPLAY_PROFILES).every(
             (profile) => profile.max_widgets_per_view === FIRMWARE_LAYOUT_LIMITS.max_widgets_per_view
         )).toBe(true);

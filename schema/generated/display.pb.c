@@ -30,6 +30,35 @@ PB_BIND(obduck_display_View, obduck_display_View, 2)
 PB_BIND(obduck_display_DisplayBundle, obduck_display_DisplayBundle, 4)
 
 
+PB_BIND(obduck_display_ColorsV2, obduck_display_ColorsV2, AUTO)
+
+
+PB_BIND(obduck_display_StyleV2, obduck_display_StyleV2, AUTO)
+
+
+PB_BIND(obduck_display_Channel, obduck_display_Channel, AUTO)
+
+
+PB_BIND(obduck_display_Point, obduck_display_Point, AUTO)
+
+
+PB_BIND(obduck_display_WidgetV2, obduck_display_WidgetV2, AUTO)
+
+
+PB_BIND(obduck_display_ViewV2, obduck_display_ViewV2, 2)
+
+
+PB_BIND(obduck_display_DisplayBundleV2, obduck_display_DisplayBundleV2, 4)
+
+
+
+
+
+
+
+
+
+
 
 
 

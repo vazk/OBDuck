@@ -32,3 +32,21 @@ obduck.display.DisplayBundle.target_hardware        max_size:33
 obduck.display.DisplayBundle.dictionary_sha256      max_size:32
 obduck.display.DisplayBundle.styles                 max_count:16
 obduck.display.DisplayBundle.views                  max_count:8
+
+# Format 2 (D-100), candidate. The same text budgets as format 1. A view owns its channels and
+# reference points, so its 16 channels are a bound here, not a validation rule: 8 widgets, 16
+# channels and 102 reference points (two runs of 51) per view, 16 style records and 8 views. The
+# largest valid encoding is obduck_display_DisplayBundleV2_size.
+
+obduck.display.Channel.label                        max_size:16
+obduck.display.Channel.signal_name                  max_size:40
+obduck.display.Channel.source_unit                  max_size:12
+obduck.display.ViewV2.name                          max_size:24
+obduck.display.ViewV2.widgets                       max_count:8
+obduck.display.ViewV2.channels                      max_count:16
+obduck.display.ViewV2.reference_points              max_count:102
+obduck.display.DisplayBundleV2.target_device_id     max_size:16
+obduck.display.DisplayBundleV2.target_hardware      max_size:33
+obduck.display.DisplayBundleV2.dictionary_sha256    max_size:32
+obduck.display.DisplayBundleV2.styles               max_count:16
+obduck.display.DisplayBundleV2.views                max_count:8

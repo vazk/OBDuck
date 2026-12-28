@@ -2845,6 +2845,23 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV1, first half: format 2 in display.proto — 2026-12-27
+
+Format 2's messages sit beside format 1's in `schema/display.proto`, named `...V2`, `Channel` and
+`Point`, so nothing that runs format 1 changes until GV11 removes it.
+
+- **What surprised.** With channels nested in widgets, nanopb refused to build:
+  `DisplayBundleV2` was 108,358 bytes, and messages over 64 KB need `PB_FIELD_32BIT` for every
+  message. nanopb cannot express "16 channels per view", so it reserved 8 channels and a full
+  reference run for each of 64 widgets. The owner chose per-view lists: a view owns its
+  channels and reference points, and each widget takes the next `channel_count` of them. The
+  worst case fell to 31,302 bytes, and the 16-per-view limit became a bound.
+- **Guards that fired as meant.** `display_store.cpp` asserts `WidgetKind`'s maximum, so adding
+  kinds 5 to 9 stopped the build until someone looked at format 1's mapping; format 1 still maps
+  1 to 4 only. Two parity tests counted every line of `display.options`, and now count format
+  1's lines alone.
+- **Not yet.** The validator's rule order, the format 2 vector class and the partition sizes.
+
 ## GV0: the gauge style package imported — 2026-12-27
 
 `feat/gaugev2` now holds the design agent's seven styles under `schema/gauge_styles/`, the

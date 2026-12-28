@@ -81,31 +81,36 @@ What blocks each package:
 
 ## GV1: the format 2 schema and vectors
 
-- [ ] **Decide: the enum values.**
-  - `GaugeStyle`: one value per style.
-  - `ValueFont`: one value per value font.
-  - `DisplayUnit`: one value per entry in the catalogue's unit table.
-  - The four flag bits.
+- [x] **Decided: the enum values** (owner accepted the recommendation, 2026-12-27).
+  - `GaugeStyle`: 7 values, in `schema/gauge_styles/index.json`'s order.
+  - `ValueFont`: 19 values, in the order of those styles' palettes.
+  - `DisplayUnit`: 14 values, in `types.json`'s order.
+  - `WidgetFlag`: four bits.
 
-  Recommendation: number them in the catalogue's order, append-only, and generate the list
-  from `style.json` files and `types.json`, never by hand.
-- [ ] Rewrite `schema/display.proto` and `display.options` for format 2, as the candidate
-  sketch has it. Retire format 1's fields as `reserved`, never reused.
-  `tools/check_proto_options.py` must pass.
-- [ ] Compute the largest encoding with every bound at its limit, including a 51-point
-  reference run on every widget. **Decide** whether that size is acceptable, or whether the
-  reference run is bounded per view instead.
+  The values are appended and permanent. `tools/check_gauge_enums.py`, run by
+  `schema_validate.sh`, fails when the enums and the sources drift. Its six tests break a copy
+  of the sources one way at a time.
+- [x] Format 2 in `schema/display.proto` and `display.options`, beside format 1. Its messages
+  have their own names (`DisplayBundleV2`, `ViewV2`, `WidgetV2`, `StyleV2`, `ColorsV2`,
+  `Channel`, `Point`), so format 1's generated code is unchanged until GV11 removes it. Kinds 5
+  to 9 join the shared `WidgetKind`. Format 1 maps 1 to 4 explicitly, and `display_store.cpp`'s
+  guard now says so.
+- [x] **Decided: per-view lists** (owner, 2026-12-27). With channels nested in widgets, nanopb
+  reserved 8 channels and a reference run for each of 64 widgets: 108,358 bytes, past its
+  64 KB message limit without `PB_FIELD_32BIT`. Now a view owns up to 16 channels and 102
+  reference points, and each widget takes the next `channel_count` and
+  `reference_point_count` of them. The largest encoding is 31,302 bytes.
 - [ ] State the validator's rule order in `14-wire-format.md`, in format 1's style: the first
   rule broken, named, with view, widget and channel indices.
 - [ ] Extend `tools/vectors/gen_display_vectors.py` to format 2, with a Python self-check.
   Assign a new vector class for format 2, and retire class 14 once nothing reads it. Write
   valid bundles from the catalogue's `rounded_ring` screens, and one invalid bundle per rule.
-- [ ] Size `disp_a`, `disp_b` and `disp_stage` from the new largest encoding. They are the last
-  partitions, so provisioning does not move. `product_stack` checks the sizes at compile time
-  and at boot.
 
 ## GV2: the firmware decoder and store
 
+- [ ] Size `disp_a`, `disp_b` and `disp_stage` for 31,302 bytes: 52 + 31,302 is 8 sectors per
+  slot. They are the last partitions, so provisioning does not move. `product_stack` checks the
+  sizes at compile time and at boot.
 - [ ] `gauge_ui/layout.hpp`: the format 2 model. That means channels, the optional fields, the
   style record and the reference run, all statically allocated (D-092).
 - [ ] `display_bundle/bundle.cpp`: decode and validate format 2 in the stated order. Refuse

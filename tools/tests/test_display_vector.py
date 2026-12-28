@@ -582,7 +582,11 @@ class DisplayBundleVectorTests(unittest.TestCase):
                     table[(message, name)] = ("size", bound)
                 else:
                     table[(message, name)] = ("count", bound)
-        self.assertEqual(stated, table)
+        # display.options also bounds format 2 (D-100), whose messages have their own names.
+        # Format 1's lines must be exactly its table; every other line must be format 2's.
+        format_2 = {"Channel", "WidgetV2", "ViewV2", "DisplayBundleV2"}
+        self.assertEqual({key: value for key, value in stated.items() if key[0] not in format_2}, table)
+        self.assertTrue(all(key[0] in format_2 for key in stated if key not in table))
 
     def test_maximal_is_within_the_largest_encoding(self):
         size = int(re.search(r"#define obduck_display_DisplayBundle_size\s+(\d+)",
