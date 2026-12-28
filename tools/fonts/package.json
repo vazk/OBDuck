@@ -1,0 +1,8 @@
+{
+  "name": "obduck-font-tools",
+  "private": true,
+  "description": "The font converter for the Gauge's bitmap fonts (GV6). The font files themselves are tools/gauge_gen's pinned @fontsource packages, the same files the golden images and the Console use.",
+  "dependencies": {
+    "lv_font_conv": "1.5.3"
+  }
+}
