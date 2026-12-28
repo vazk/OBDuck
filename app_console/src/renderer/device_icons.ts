@@ -1,5 +1,6 @@
-// The device strip's icons, one family: Lucide's `router` for the Hub, `radio-receiver` for the
-// Bridge and `gauge` for the Gauge, copied from lucide-static@0.469.0
+// The Console's icons, one family: Lucide's `router` for the Hub, `radio-receiver` for the Bridge
+// and `gauge` for the Gauge in the device strip, and `undo-2` and `redo-2` in Display Studio's
+// toolbar, copied from lucide-static@0.469.0
 // (https://unpkg.com/lucide-static@0.469.0/icons/<name>.svg) element for element. They are drawn
 // inline with `stroke="currentColor"`, so they take the theme's ink; nothing is fetched at run time.
 
@@ -69,15 +70,32 @@ export const DEVICE_ICONS: Readonly<Record<DeviceRoleName, DeviceIcon>> = {
     }
 };
 
-/** The role's icon as an inline SVG element, hidden from screen readers: the item names the kind. */
-export const device_icon = (document: Document, role: DeviceRoleName): SVGSVGElement => {
-    const icon = DEVICE_ICONS[role];
+export type ToolbarIconName = "undo" | "redo";
+
+export const TOOLBAR_ICONS: Readonly<Record<ToolbarIconName, DeviceIcon>> = {
+    undo: {
+        lucide_name: "undo-2",
+        nodes: [
+            ["path", { d: "M9 14 4 9l5-5" }],
+            ["path", { d: "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" }]
+        ]
+    },
+    redo: {
+        lucide_name: "redo-2",
+        nodes: [
+            ["path", { d: "m15 14 5-5-5-5" }],
+            ["path", { d: "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" }]
+        ]
+    }
+};
+
+const lucide_svg = (document: Document, icon: DeviceIcon, class_name: string, size: number): SVGSVGElement => {
     const svg = document.createElementNS(SVG_NS, "svg");
     const attributes: Record<string, string> = {
-        class: `device-icon lucide lucide-${icon.lucide_name}`,
+        class: `${class_name} lucide lucide-${icon.lucide_name}`,
         viewBox: "0 0 24 24",
-        width: "16",
-        height: "16",
+        width: String(size),
+        height: String(size),
         fill: "none",
         stroke: "currentColor",
         "stroke-width": "2",
@@ -98,3 +116,9 @@ export const device_icon = (document: Document, role: DeviceRoleName): SVGSVGEle
     }
     return svg;
 };
+
+/** The role's icon as an inline SVG element, hidden from screen readers: the item names the kind. */
+export const device_icon = (document: Document, role: DeviceRoleName): SVGSVGElement => lucide_svg(document, DEVICE_ICONS[role], "device-icon", 16);
+
+/** A toolbar icon as an inline SVG element, hidden from screen readers: the button names it. */
+export const toolbar_icon = (document: Document, name: ToolbarIconName): SVGSVGElement => lucide_svg(document, TOOLBAR_ICONS[name], "toolbar-icon", 18);

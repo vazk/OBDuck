@@ -39,6 +39,7 @@ import { ConsoleController } from "./console_controller";
 import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
 import { DESIGNER_CONTEXT, EXAMPLE_SCREENS } from "./designer_data";
+import { toolbar_icon } from "./device_icons";
 import { GaugeDesigner } from "./gauge_designer";
 import { draw_widget, face_color } from "./preview_draw";
 
@@ -539,8 +540,9 @@ const render_inspector = (): void => {
     title.textContent = "Nothing selected";
     const note = document.createElement("p");
     note.className = "inspector-empty";
-    note.textContent = "Pick a style and palette, then a gauge type from the library (or a kind, in Custom). " +
-        "Select a gauge to choose its measurement and unit. The state control above the display applies to the whole view while nothing is selected.";
+    note.textContent = "Pick a gauge type from the library (or a kind, in Custom): it is added in the largest free space. " +
+        "Select a gauge to choose its measurement and unit; a type clicked then replaces it. With nothing selected, the library's style and palette restyle the whole view. " +
+        "The state control above the display applies to the whole view while nothing is selected.";
     const profile = get_display_profile(state.document.display_profile_id)!;
     const facts = document.createElement("dl");
     facts.className = "project-facts";
@@ -578,6 +580,8 @@ const render_editor = (): void => {
     // An edit makes a layout compiled for a Gauge from the earlier document stale.
     console_controller?.note_display_document(active_state().document);
     render_controls();
+    // The library shows the selected gauge's style, or the view's next, and draws in it.
+    designer.render_library();
     designer.render_counters();
     render_views();
     render_layers();
@@ -871,6 +875,11 @@ const initialize_profile_select = (): void => {
     });
 };
 
+const clear_selection = (): void => {
+    active_session.select_widgets([]);
+    render_editor();
+};
+
 const is_form_control = (target: EventTarget | null): boolean =>
     target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 
@@ -879,6 +888,12 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
         return;
     }
     const modifier = event.metaKey || event.ctrlKey;
+    if (event.key === "Escape" && required_element<HTMLElement>("examples_menu").hidden && active_state().selected_widget_ids.length > 0) {
+        // With nothing selected, a type from the library is added rather than replacing a gauge.
+        event.preventDefault();
+        clear_selection();
+        return;
+    }
     if (modifier && event.key.toLowerCase() === "z") {
         event.preventDefault();
         apply_edit(event.shiftKey ? active_session.redo() : active_session.undo());
@@ -917,8 +932,22 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
 
 const bind_static_controls = (): void => {
     designer.bind();
+    required_element<HTMLButtonElement>("undo_button").replaceChildren(toolbar_icon(document, "undo"));
+    required_element<HTMLButtonElement>("redo_button").replaceChildren(toolbar_icon(document, "redo"));
     required_element<HTMLButtonElement>("undo_button").addEventListener("click", () => apply_edit(active_session.undo()));
     required_element<HTMLButtonElement>("redo_button").addEventListener("click", () => apply_edit(active_session.redo()));
+    // A click beside the gauges, on the stage or the face's empty part, clears the selection.
+    required_element<HTMLElement>("display_stage").addEventListener("click", (event) => {
+        if (suppress_next_widget_click) {
+            suppress_next_widget_click = false;
+            return;
+        }
+        const target = event.target as Element | null;
+        if (target === null || target.closest(".gauge-widget, .empty-canvas") !== null || active_state().selected_widget_ids.length === 0) {
+            return;
+        }
+        clear_selection();
+    });
     required_element<HTMLButtonElement>("copy_button").addEventListener("click", () => {
         active_session.copy_selection();
         render_editor();

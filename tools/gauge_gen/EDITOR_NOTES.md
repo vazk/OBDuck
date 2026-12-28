@@ -6,7 +6,7 @@ These notes describe behaviour only. Field names follow `types.json`, `design_ru
 
 The owner's model of configuring a gauge has three steps, and the designer follows them in this order.
 
-1. **Style, gauge type and palette.** Picking a type creates its widgets at the default size, with the flags and slots from `types.json`.
+1. **Style, gauge type and palette.** Picking a type creates its widgets with the flags and slots from `types.json`, where "Adding and replacing a gauge" says.
 2. **Measurement.** Each channel lists the dictionary signals whose unit matches the channel's `dictionary_unit`. The dictionary knows units, not quantities: `quantity` exists only in the catalogue, to group unit options. `pressure_boost` and `pressure_fluid` both list every `kPa` signal, and differ only in the offset of the unit the user picks. Signals marked `proposed` are listed under a separate heading, "Not in this dictionary", with the note that the gauge will show `unavailable` until the dictionary carries them.
 3. **Unit.** The list comes from `units` in `types.json` for the channel's quantity. If the quantity has one unit, the step is hidden.
 
@@ -18,9 +18,19 @@ A `lamp` channel is a signal and a label. It has no unit step, and its numeric f
 
 On `columns`, the unit, scale and thresholds are set once and written to every channel. Thresholds go on channel 0.
 
+## Adding and replacing a gauge
+
+A type, or a kind in Custom, acts on the selection.
+
+- **A gauge selected.** The type replaces it: every widget of a predefined gauge, or the one selected widget. The new gauge takes the replaced gauge's area, scaled to the new type's slots, and its style record. A lamp keeps its default size inside that area. A gauge below its minimum size is raised to it. A gauge that would leave the safe circle is shrunk about its centre, down to its minimum, then moved toward the panel's centre.
+- **Channels carried over.** Each channel of the new gauge, in order, takes the measurement, unit and label of the first replaced channel of the same quantity. If none matches, it takes the first replaced channel it accepts. A predefined channel accepts the other quantities of its dictionary unit (`pressure_boost` and `pressure_fluid`). A custom channel accepts any quantity of its value type, except a `columns` channel. A replaced channel is carried once. The unit is kept when the new channel's quantity has it, and the scale is the new channel's preset in that unit. A channel with nothing to carry keeps the type's own. On `columns` every channel then takes channel 0's unit.
+- **Nothing selected.** On an empty view the type goes at its default size, centred. Otherwise it goes in the largest free area, the type's default shape scaled, that keeps its content shapes inside the safe circle and at least `min_gap_px` from every other widget's content shapes and from the degraded-badge zone. If no area fits down to the minimum size, it goes at its default size, centred, with the overlap warning.
+
+A replacement is one undo step, and the new gauge is selected. Esc, or a click beside the gauges, clears the selection.
+
 ## Two modes
 
-- **Predefined type.** The user edits only the measurement, unit, label, scale and thresholds. Geometry, flags and slots stay as the type defines them.
+- **Predefined type.** The user edits only the measurement, unit, label, scale and thresholds. Geometry, flags and slots stay as the type defines them. The inspector shows them read-only, with the note "Fixed by the gauge type — Customise to change".
 - **Custom.** The user starts from a blank view and adds kinds from the toolbox, or presses "Customise" on a predefined gauge. Customise turns the type's widgets into ordinary widgets: each can be moved, resized and given any field that `adjustable_by_kind` allows. `type_ref` is kept so the origin stays traceable. Undo is the only way back.
 
 ## Preview states
@@ -54,6 +64,11 @@ A signal bound to two widgets counts as two channels. The rim-ring recipe uses t
 | `columns` channels of different quantity or unit | |
 
 ## Changing the style or palette
+
+The library's style and palette, and the inspector's, show the selected gauge's and act on the selection. With nothing selected, the library's show the style that new gauges take.
+
+- **A gauge selected.** The change goes to the style record the gauge points to.
+- **Nothing selected.** The change restyles every gauge in the view, in one undo step, and new gauges take it. A record that only this view uses is changed. Widgets whose record another view also uses are pointed at a record in the new style, so the other view keeps its look.
 
 A style record is shared by every widget that points to it, so a change redraws all of them. "Apply to this gauge only" creates a new style record, which counts against the 16.
 

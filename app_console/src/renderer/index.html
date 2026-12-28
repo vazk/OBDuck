@@ -320,7 +320,7 @@
                             <button type="button" data-designer-mode="custom" aria-pressed="false">Custom</button>
                         </div>
 
-                        <p class="designer-step"><span class="step-number">1</span> Style, type and palette</p>
+                        <p class="designer-step">Style and gauge type</p>
                         <label class="form-field">
                             <span>Style</span>
                             <select id="new_style"></select>
@@ -330,6 +330,7 @@
                             <select id="new_palette"></select>
                         </label>
                         <p id="new_style_note" class="designer-note tone-text-warn" hidden></p>
+                        <p id="library_scope_note" class="designer-note library-scope-note" aria-live="polite"></p>
                         <div id="gauge_toolbox" class="gauge-library gauge-toolbox" aria-label="Toolbox"></div>
                     </section>
 
@@ -375,8 +376,8 @@
                             <span id="snap_label">Snap 2 px</span>
                         </label>
                         <span class="toolbar-spacer"></span>
-                        <button id="undo_button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo">↶</button>
-                        <button id="redo_button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo">↷</button>
+                        <button id="undo_button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo" aria-keyshortcuts="Meta+Z"></button>
+                        <button id="redo_button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z"></button>
                         <button id="copy_button" class="button quiet compact-button" type="button">Copy</button>
                         <button id="paste_button" class="button quiet compact-button" type="button">Paste</button>
                         <button id="delete_button" class="button danger-quiet compact-button" type="button">Delete</button>
@@ -385,6 +386,7 @@
                     <div id="validation_banner" class="validation-banner" role="status">
                         <span class="status-symbol" aria-hidden="true">✓</span>
                         <span id="validation_text">Layout valid</span>
+                        <button id="issues_copy" class="button quiet compact-button issues-toggle" type="button" title="Copy every issue as plain text" hidden>Copy issues</button>
                         <button id="issues_toggle" class="button quiet compact-button issues-toggle" type="button" aria-controls="issue_list" aria-expanded="false" hidden>Show</button>
                     </div>
                     <ol id="issue_list" class="issue-list" aria-label="Blocked and warned" hidden></ol>

@@ -1867,23 +1867,50 @@ button:disabled {
     font-weight: 700;
 }
 
-.step-number {
-    display: inline-grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    color: var(--surface-raised);
-    background: var(--accent);
-    border-radius: 50%;
-    font-family: var(--font-mono);
-    font-size: 0.6rem;
-    font-weight: 700;
+.library-scope-note {
+    margin: 0 0 var(--space-3);
 }
 
 .inspector-group h3 {
     display: flex;
     align-items: center;
     gap: var(--space-2);
+}
+
+.inspector-subheading {
+    margin: var(--space-2) 0 0;
+    padding-top: var(--space-2);
+    color: var(--ink-muted);
+    border-top: 1px solid var(--line);
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+/* A predefined gauge's fields its type fixes: shown, greyed, not editable until Customise. */
+.form-field.is-fixed,
+.toggle-field.is-fixed {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.form-field.is-fixed input,
+.toggle-field.is-fixed input {
+    cursor: not-allowed;
+}
+
+.fixed-note {
+    font-style: italic;
+}
+
+.fixed-part {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.toolbar-icon {
+    display: block;
 }
 
 .designer-note {
@@ -2034,6 +2061,14 @@ button:disabled {
     padding: 4px 6px;
     color: var(--ink);
     border-radius: 4px;
+    /* The issues can be selected and copied as text. */
+    user-select: text;
+    cursor: text;
+}
+
+.issue-subject {
+    color: var(--ink-strong);
+    font-weight: 650;
 }
 
 .issue-line.is-selectable {

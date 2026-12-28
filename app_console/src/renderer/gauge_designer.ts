@@ -34,6 +34,10 @@ import {
     type ChannelFieldUpdate,
     type Panel
 } from "../display_studio/designer/flow";
+import { issue_subject, issues_plain_text, type IssueLine } from "../display_studio/designer/issue_text";
+import { gauge_name, KIND_NAMES } from "../display_studio/designer/names";
+import { add_gauge, replace_gauge, type LibraryChoice } from "../display_studio/designer/placement";
+import { selection_restyle, view_restyle, type RestylePlan } from "../display_studio/designer/restyle";
 import {
     DEFAULT_PREVIEW_CONTROL,
     install_gate,
@@ -90,18 +94,6 @@ const CONTEXT = DESIGNER_CONTEXT;
 const CATALOGUE = CONTEXT.catalogue;
 const RULES = CATALOGUE.rules;
 
-const KIND_NAMES: Readonly<Record<GaugeKind, [string, string]>> = {
-    dial: ["Dial", "One value on an arc"],
-    number: ["Number", "One value as text"],
-    bar: ["Bar", "One value on a track"],
-    lamp: ["Lamp", "A boolean signal"],
-    dual: ["Dual", "Two values, two arcs"],
-    columns: ["Columns", "2 to 8 values, one scale"],
-    gforce: ["G-force", "Two accelerations"],
-    strip: ["Strip", "One value over time"],
-    xy: ["XY", "One value against another"]
-};
-
 const FIELD_LABELS: Readonly<Record<string, string>> = {
     minimum: "Minimum",
     maximum: "Maximum",
@@ -156,17 +148,30 @@ const number_input = (value: number | null, step = "any"): HTMLInputElement => {
     return input;
 };
 
-const group = (title: string, step?: number): HTMLElement => {
+const group = (title: string): HTMLElement => {
     const section = element("section", "inspector-group");
-    const heading = element("h3", null);
-    if (step !== undefined) {
-        heading.append(element("span", "step-number", String(step)), document.createTextNode(` ${title}`));
-    } else {
-        heading.textContent = title;
-    }
-    section.appendChild(heading);
+    section.appendChild(element("h3", null, title));
     return section;
 };
+
+/** What a predefined gauge keeps from its type, shown and not editable (EDITOR_NOTES, "Two modes"). */
+const FIXED_NOTE = "Fixed by the gauge type — Customise to change";
+
+/** A read-only copy of a field a predefined gauge does not let the user change. */
+const fixed_field = (label: string, value: string, options: { mono?: boolean } = {}): HTMLLabelElement => {
+    const input = element("input", null);
+    input.type = "text";
+    input.value = value;
+    input.readOnly = true;
+    input.disabled = true;
+    input.tabIndex = -1;
+    const container = field(label, input, options);
+    container.classList.add("is-fixed");
+    container.title = FIXED_NOTE;
+    return container;
+};
+
+const document_text = (text: string): Text => window.document.createTextNode(text);
 
 const counter_text = (label: string, counter: Counter): HTMLElement => {
     const node = element("span", `counter${counter.at_limit ? " at-limit" : ""}`, `${label} ${String(counter.count)} of ${String(counter.limit)}`);
@@ -211,6 +216,10 @@ export class GaugeDesigner {
     #control: PreviewControl = { ...DEFAULT_PREVIEW_CONTROL };
     #strip_open = false;
     #issues_open = false;
+    /** What the toolbox was last drawn for; its thumbnails are redrawn only when it changes. */
+    #toolbox_key = "";
+    /** The issue list as last drawn, for its Copy button. */
+    #issue_lines: IssueLine[] = [];
     readonly #strips_shown = new Set<string>();
     /** A custom channel's quantity where its dictionary unit has several (kPa), by widget and channel. */
     readonly #quantity_choice = new Map<string, string>();
@@ -301,17 +310,15 @@ export class GaugeDesigner {
             });
         });
         by_id<HTMLSelectElement>("new_style").addEventListener("change", (event) => {
-            this.#new_style = (event.currentTarget as HTMLSelectElement).value as GaugeStyleId;
-            const own = style_sheet_of(CONTEXT.styles, this.#new_style).palettes.some((palette) => palette.palette_id === this.#new_palette);
-            if (!own) {
-                this.#new_palette = default_palette_of(CONTEXT.styles, this.#new_style);
-            }
-            this.render_library();
+            const gauge_style = (event.currentTarget as HTMLSelectElement).value as GaugeStyleId;
+            const { palette_id } = this.#library_style();
+            const keeps = style_sheet_of(CONTEXT.styles, gauge_style).palettes.some((palette) => palette.palette_id === palette_id);
+            this.#restyle(gauge_style, keeps ? palette_id : default_palette_of(CONTEXT.styles, gauge_style));
         });
         by_id<HTMLSelectElement>("new_palette").addEventListener("change", (event) => {
-            this.#new_palette = (event.currentTarget as HTMLSelectElement).value;
-            this.render_library();
+            this.#restyle(this.#library_style().gauge_style, (event.currentTarget as HTMLSelectElement).value);
         });
+        by_id<HTMLButtonElement>("issues_copy").addEventListener("click", () => void this.#copy_issues());
         by_id<HTMLButtonElement>("add_view_button").addEventListener("click", () => this.#add_view());
         by_id<HTMLButtonElement>("delete_view_button").addEventListener("click", () => this.#delete_view());
         document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
@@ -350,34 +357,104 @@ export class GaugeDesigner {
         return existing === undefined ? { style: record, is_new: true } : { style: existing, is_new: false };
     }
 
-    #add_widgets(widgets: GaugeInstance[], name: string): void {
+    /**
+     * A library entry clicked: with a gauge selected it replaces that gauge, keeping its place, its
+     * style record and the measurements its channels can keep; with nothing selected it is added,
+     * in free space when the view has some (EDITOR_NOTES, "The basic flow").
+     */
+    #pick(choice: LibraryChoice): void {
+        const name = choice.kind === "type" ? choice.type.name : KIND_NAMES[choice.widget_kind][0];
         const document = this.#state().document;
         const view = this.#view();
+        const selected = this.#selected();
+        const panel = this.#host.panel();
+        if (selected.length > 0) {
+            const groups = new Set(selected.map((widget) => widget.type_group?.id ?? widget.id));
+            if (groups.size > 1) {
+                this.#host.notify("Select one gauge to replace it, or press Esc to clear the selection and add one.");
+                return;
+            }
+            const replaced = gauge_members(view, selected[0]!);
+            const record = this.#style_of(document, replaced[0]!);
+            const { style, is_new } = record === undefined ? this.#candidate_record(document) : { style: record, is_new: false };
+            const widgets = replace_gauge(CONTEXT, document, replaced, choice, style, panel);
+            const blocked = limit_block(document, {
+                view_id: view.id,
+                widgets: widgets.length - replaced.length,
+                channels: widgets.reduce((sum, widget) => sum + widget.channels.length, 0) - replaced.reduce((sum, widget) => sum + widget.channels.length, 0),
+                styles: [style]
+            }, RULES.limits);
+            if (blocked !== null) {
+                this.#host.notify(blocked);
+                return;
+            }
+            const old_name = gauge_name(CATALOGUE, replaced[0]!, replaced);
+            this.#host.apply(this.#host.session().swap_widgets(replaced.map((widget) => widget.id), widgets, is_new ? [style] : []),
+                `${old_name} replaced by ${name} · undo brings it back`);
+            return;
+        }
         const { style, is_new } = this.#candidate_record(document);
-        const placed = widgets.map((widget) => ({ ...widget, style_id: style.id }));
+        const { widgets, placement } = add_gauge(CONTEXT, document, view, choice, style, panel);
         const blocked = limit_block(document, {
             view_id: view.id,
-            widgets: placed.length,
-            channels: placed.reduce((sum, widget) => sum + widget.channels.length, 0),
+            widgets: widgets.length,
+            channels: widgets.reduce((sum, widget) => sum + widget.channels.length, 0),
             styles: [style]
         }, RULES.limits);
         if (blocked !== null) {
             this.#host.notify(blocked);
             return;
         }
-        this.#host.apply(this.#host.session().add_widgets(placed, is_new ? [style] : []), `${name} added`);
+        this.#host.apply(this.#host.session().add_widgets(widgets, is_new ? [style] : []), placement === "no_free_area"
+            ? `${name} added at its default size: no free space fits it, so it overlaps`
+            : placement === "free_area" ? `${name} added in the largest free space` : `${name} added`);
     }
 
-    #add_type(type: GaugeType): void {
-        const document = this.#state().document;
-        const { style } = this.#candidate_record(document);
-        this.#add_widgets(create_gauge(CONTEXT, document, type, style, this.#host.panel()), type.name);
+    /** The style and palette the library shows: the selected gauge's record's, or with nothing
+     * selected the one new gauges take. */
+    #library_style(): { gauge_style: GaugeStyleId; palette_id: string } {
+        const first = this.#selected()[0];
+        const record = first === undefined ? undefined : this.#style_of(this.#state().document, first);
+        return record === undefined
+            ? { gauge_style: this.#new_style, palette_id: this.#new_palette }
+            : { gauge_style: record.gauge_style, palette_id: record.palette_id };
     }
 
-    #add_kind(kind: GaugeKind): void {
+    /**
+     * The left panel's or the inspector's style and palette changed: with a selection, the records
+     * the selection uses change (a shared record redraws every widget naming it); with nothing
+     * selected, every gauge of the view is restyled in one step, and new gauges take the style.
+     */
+    #restyle(gauge_style: GaugeStyleId, palette_id: string): void {
         const document = this.#state().document;
-        const { style } = this.#candidate_record(document);
-        this.#add_widgets([create_custom_widget(CONTEXT, document, kind, style, this.#host.panel())], KIND_NAMES[kind][0]);
+        const view = this.#view();
+        const selected = this.#selected();
+        let plan: RestylePlan;
+        let message: string;
+        if (selected.length > 0) {
+            plan = selection_restyle(document, view.id, selected.map((widget) => widget.id), CONTEXT.styles, gauge_style, palette_id);
+            message = selected.length === 1 || new Set(selected.map((widget) => widget.type_group?.id ?? widget.id)).size === 1
+                ? "Restyled the selected gauge"
+                : "Restyled the selected gauges";
+        } else {
+            this.#new_style = gauge_style;
+            this.#new_palette = palette_id;
+            plan = view_restyle(document, view.id, CONTEXT.styles, gauge_style, palette_id);
+            message = `Restyled every gauge in "${view.name}" · new gauges take this style`;
+        }
+        if (plan.updates.length === 0 && plan.assign === null) {
+            this.render_library();
+            return;
+        }
+        if (plan.assign !== null) {
+            const blocked = limit_block(document, { styles: [plan.assign.record] }, RULES.limits);
+            if (blocked !== null) {
+                this.#host.notify(blocked);
+                this.render_library();
+                return;
+            }
+        }
+        this.#host.apply(this.#host.session().restyle(plan.updates, plan.assign), message);
     }
 
     #add_view(): void {
@@ -403,17 +480,19 @@ export class GaugeDesigner {
         document.querySelectorAll<HTMLButtonElement>("[data-designer-mode]").forEach((button) => {
             button.setAttribute("aria-pressed", button.dataset.designerMode === this.#mode ? "true" : "false");
         });
+        // The selected gauge's style and palette, or with nothing selected the view's next.
+        const { gauge_style, palette_id } = this.#library_style();
+        const selected = this.#selected();
         const style_select = by_id<HTMLSelectElement>("new_style");
-        style_select.replaceChildren(...CONTEXT.styles.styles.map((sheet) => option(sheet.style_id, sheet.name, sheet.style_id === this.#new_style)));
-        const own = style_sheet_of(CONTEXT.styles, this.#new_style);
+        style_select.replaceChildren(...CONTEXT.styles.styles.map((sheet) => option(sheet.style_id, sheet.name, sheet.style_id === gauge_style)));
         const palette_select = by_id<HTMLSelectElement>("new_palette");
-        palette_select.replaceChildren(...this.#palette_options(own.style_id, this.#new_palette));
-        const palette = palette_sheet_of(CONTEXT.styles, this.#new_palette);
+        palette_select.replaceChildren(...this.#palette_options(gauge_style, palette_id));
+        const palette = palette_sheet_of(CONTEXT.styles, palette_id);
         const notes: string[] = [];
         if (palette?.light_face === true) {
             notes.push("Light face: it glares at night, and the Gauge caps its brightness.");
         }
-        if (palette !== undefined && palette.home_style !== this.#new_style) {
+        if (palette !== undefined && palette.home_style !== gauge_style) {
             notes.push(`${palette.name} is ${style_sheet_of(CONTEXT.styles, palette.home_style).name}'s palette, not tuned for this style.`);
         }
         if (palette !== undefined && palette_is_single_hue(RULES, palette)) {
@@ -422,11 +501,23 @@ export class GaugeDesigner {
         const note = by_id("new_style_note");
         note.textContent = notes.join(" ");
         note.hidden = notes.length === 0;
+        const groups = new Set(selected.map((widget) => widget.type_group?.id ?? widget.id));
+        by_id("library_scope_note").textContent = selected.length === 0
+            ? `Style and palette restyle every gauge in "${this.#view().name}" and the gauges added next. A type is added in the largest free space.`
+            : groups.size === 1
+                ? `Style and palette restyle ${gauge_name(CATALOGUE, selected[0]!, selected)}. A type replaces it, keeping the measurements it can. Esc clears the selection.`
+                : "Style and palette restyle the selected gauges. Select one gauge to replace it; Esc clears the selection.";
 
+        // Each entry shows what it builds: drawn by the preview's own drawers, in the shown style
+        // and palette, at the sample readings. Redrawn only when what it draws changes.
+        const panel = this.#host.panel();
+        const key = `${this.#mode}|${gauge_style}|${palette_id}|${String(panel.width_px)}x${String(panel.height_px)}`;
+        if (key === this.#toolbox_key) {
+            return;
+        }
+        this.#toolbox_key = key;
         const toolbox = by_id("gauge_toolbox");
-        // Each entry shows what it builds: drawn by the preview's own drawers, in the chosen style
-        // and palette, at the sample readings.
-        const thumbnail_style = style_record_for(CONTEXT.styles, this.#new_style, this.#new_palette, "library-thumbnail");
+        const thumbnail_style = style_record_for(CONTEXT.styles, gauge_style, palette_id, "library-thumbnail");
         if (this.#mode === "predefined") {
             const types = RULES.toolbox.order
                 .map((type_id) => CATALOGUE.types.find((type) => type.type_id === type_id))
@@ -441,7 +532,7 @@ export class GaugeDesigner {
                     text.append(element("small", "template-flag", "Needs signals this dictionary lacks"));
                 }
                 button.append(this.#type_thumbnail(type, thumbnail_style), text);
-                button.addEventListener("click", () => this.#add_type(type));
+                button.addEventListener("click", () => this.#pick({ kind: "type", type }));
                 return button;
             }));
         } else {
@@ -452,7 +543,7 @@ export class GaugeDesigner {
                 const text = element("span", null);
                 text.append(element("strong", null, KIND_NAMES[kind][0]), element("small", null, KIND_NAMES[kind][1]));
                 button.append(this.#kind_thumbnail(kind, thumbnail_style), text);
-                button.addEventListener("click", () => this.#add_kind(kind));
+                button.addEventListener("click", () => this.#pick({ kind: "custom", widget_kind: kind }));
                 return button;
             }));
         }
@@ -553,15 +644,37 @@ export class GaugeDesigner {
         toggle.hidden = count === 0;
         toggle.textContent = this.#issues_open ? "Hide" : `Show ${String(count)}`;
         toggle.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
+        by_id<HTMLButtonElement>("issues_copy").hidden = count === 0;
         const list = by_id("issue_list");
         list.hidden = !this.#issues_open || count === 0;
         window.document.querySelector(".workspace")?.classList.toggle("issues-open", !list.hidden);
-        const line = (severity: string, label: string, message: string, issue?: DesignIssue): HTMLElement => {
-            const item = element("li", `issue-line issue-${severity}`);
-            item.append(element("span", "issue-severity", label), element("span", null, message));
-            if (issue !== undefined && issue.widget_ids.length > 0) {
+        this.#issue_lines = [
+            ...blocks.map((issue): IssueLine => ({ severity: "block", label: "Blocked", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message })),
+            ...errors.map((issue): IssueLine => ({ severity: "block", label: "To fix", view_id: null, widget_ids: [], message: issue.message })),
+            ...warnings.map((issue): IssueLine => ({ severity: "warn", label: "Warning", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message }))
+        ];
+        const views = new Map(document.views.map((view) => [view.id, view.name] as const));
+        list.replaceChildren(...this.#issue_lines.map((issue) => {
+            const item = element("li", `issue-line issue-${issue.severity}`);
+            const text = element("span", "issue-text");
+            // Each issue names its gauges, and its view when it is not the one on screen.
+            const subject = issue_subject(CATALOGUE, document, issue);
+            const where = [issue.view_id !== null && issue.view_id !== here ? views.get(issue.view_id) ?? null : null, subject]
+                .filter((part): part is string => part !== null).join(" · ");
+            if (where !== "") {
+                text.append(element("strong", "issue-subject", where), document_text(" "));
+            }
+            text.append(document_text(issue.message));
+            item.append(element("span", "issue-severity", issue.label), text);
+            if (issue.widget_ids.length > 0) {
                 item.classList.add("is-selectable");
+                item.title = "Select this gauge";
                 item.addEventListener("click", () => {
+                    // Dragging across the text selects it to copy; only a plain click selects the gauge.
+                    const selection = window.getSelection();
+                    if (selection !== null && !selection.isCollapsed && item.contains(selection.anchorNode)) {
+                        return;
+                    }
                     const session = this.#host.session();
                     if (issue.view_id !== null && issue.view_id !== this.#state().selected_view_id) {
                         session.select_view(issue.view_id);
@@ -571,12 +684,30 @@ export class GaugeDesigner {
                 });
             }
             return item;
-        };
-        list.replaceChildren(
-            ...blocks.map((issue) => line("block", "Blocked", issue.message, issue)),
-            ...errors.map((issue) => line("block", "To fix", issue.message)),
-            ...warnings.map((issue) => line("warn", "Warning", issue.message, issue))
-        );
+        }));
+    }
+
+    /** Copies every issue, as plain text, to the clipboard. */
+    async #copy_issues(): Promise<void> {
+        const text = issues_plain_text(CATALOGUE, this.#state().document, this.#issue_lines);
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch {
+            // The clipboard API needs the window focused; the selection command does not.
+            const area = window.document.createElement("textarea");
+            area.value = text;
+            area.style.position = "fixed";
+            area.style.opacity = "0";
+            window.document.body.append(area);
+            area.select();
+            const copied = window.document.execCommand("copy");
+            area.remove();
+            if (!copied) {
+                this.#host.notify("The clipboard refused the issues");
+                return;
+            }
+        }
+        this.#host.notify(`${String(this.#issue_lines.length)} issue${this.#issue_lines.length === 1 ? "" : "s"} copied as text`);
     }
 
     // --- the state control and the strip --------------------------------------------------------
@@ -654,7 +785,7 @@ export class GaugeDesigner {
 
     #style_group(members: readonly GaugeInstance[]): HTMLElement {
         const document = this.#state().document;
-        const section = group("Style and palette", 1);
+        const section = group("Style and palette");
         const record = this.#style_of(document, members[0]!);
         if (record === undefined) {
             section.append(element("p", "designer-note", "This gauge names a style record the layout does not have."));
@@ -664,20 +795,14 @@ export class GaugeDesigner {
         style_select.append(...CONTEXT.styles.styles.map((sheet) => option(sheet.style_id, sheet.name, sheet.style_id === record.gauge_style)));
         const palette_select = element("select", null);
         palette_select.append(...this.#palette_options(record.gauge_style, record.palette_id));
-        const restyle = (gauge_style: GaugeStyleId, palette_id: string): void => {
-            const next = style_record_for(CONTEXT.styles, gauge_style, palette_id, record.id);
-            // A record is shared: every widget naming it is redrawn. No widget field changes.
-            this.#host.apply(this.#host.session().update_style(record.id, {
-                name: next.name, gauge_style: next.gauge_style, palette_id: next.palette_id, font_id: next.font_id,
-                light_face: next.light_face, colors: next.colors
-            }));
-        };
+        // The same change as the library's: the selection's record, shared by every widget naming
+        // it, so every one is redrawn. No widget field changes.
         style_select.addEventListener("change", () => {
             const gauge_style = style_select.value as GaugeStyleId;
             const keeps = style_sheet_of(CONTEXT.styles, gauge_style).palettes.some((palette) => palette.palette_id === record.palette_id);
-            restyle(gauge_style, keeps ? record.palette_id : default_palette_of(CONTEXT.styles, gauge_style));
+            this.#restyle(gauge_style, keeps ? record.palette_id : default_palette_of(CONTEXT.styles, gauge_style));
         });
-        palette_select.addEventListener("change", () => restyle(record.gauge_style, palette_select.value));
+        palette_select.addEventListener("change", () => this.#restyle(record.gauge_style, palette_select.value));
         const users = document.views.flatMap((view) => view.widgets).filter((widget) => widget.style_id === record.id);
         const own = users.every((widget) => members.some((member) => member.id === widget.id));
         const share = element("p", "designer-note", own
@@ -710,11 +835,12 @@ export class GaugeDesigner {
         return (name) => inactive.has(name) ? `Kept, and not drawn by ${style_sheet_of(CONTEXT.styles, record.gauge_style).name}.` : undefined;
     }
 
-    /** Steps 2 and 3 for one channel, and the fields a channel holds. */
-    #channel_group(widget: GaugeInstance, index: number, title: string, predefined: boolean, step: number): HTMLElement {
+    /** One channel's measurement, then its unit and scale. A predefined gauge's fields that the
+     * type fixes are shown read-only. */
+    #channel_group(widget: GaugeInstance, index: number, title: string, predefined: boolean): HTMLElement {
         const view = this.#view();
         const channel = widget.channels[index]!;
-        const section = group(title, step);
+        const section = group(title);
         const key = `${widget.id}:${String(index)}`;
         const inferred = channel_quantity(CATALOGUE, widget, index);
         const chosen = this.#quantity_choice.get(key);
@@ -737,9 +863,11 @@ export class GaugeDesigner {
                 this.#replace(apply_signal(CATALOGUE, view, widget.id, index, signal, next));
             });
             section.append(field("Quantity", quantity_select));
+        } else if (predefined && widget.kind !== "lamp" && quantity !== undefined) {
+            section.append(fixed_field("Quantity", quantity.id.replaceAll("_", " ")));
         }
 
-        // Step 2: the measurement.
+        // The measurement.
         if (quantity !== undefined) {
             const choices = signal_choices(CATALOGUE, quantity, CONTEXT.signals);
             const signal_select = element("select", null);
@@ -766,8 +894,23 @@ export class GaugeDesigner {
             }
         }
 
-        // Step 3: the unit, hidden when the quantity has one; and a custom channel's preset.
-        if (quantity !== undefined && widget.kind !== "lamp") {
+        // The label.
+        const update = (change: ChannelFieldUpdate): void => {
+            this.#replace(apply_channel_fields(this.#view(), widget.id, index, change));
+        };
+        const label = element("input", null);
+        label.type = "text";
+        label.maxLength = RULES.limits.label_max_chars;
+        label.value = channel.label;
+        label.addEventListener("change", () => update({ label: label.value }));
+        section.append(field("Label", label, { inactive: inactive("show_label") }));
+        if (widget.kind === "lamp") {
+            return section;
+        }
+
+        // The unit, hidden when the quantity has one; and a custom channel's preset.
+        section.append(element("h4", "inspector-subheading", unit_step_shown(quantity) ? "Unit" : "Scale"));
+        if (quantity !== undefined) {
             const preset = channel_preset(CATALOGUE, widget, index, quantity);
             const choose = (unit: GaugeChannel["unit"], next_preset: Preset | undefined): void => {
                 if (unit === null) {
@@ -797,19 +940,8 @@ export class GaugeDesigner {
             }
         }
 
-        // The label, scale and thresholds; origin and target where the kind takes them.
-        const update = (change: ChannelFieldUpdate): void => {
-            this.#replace(apply_channel_fields(this.#view(), widget.id, index, change));
-        };
-        const label = element("input", null);
-        label.type = "text";
-        label.maxLength = RULES.limits.label_max_chars;
-        label.value = channel.label;
-        label.addEventListener("change", () => update({ label: label.value }));
-        section.append(field("Label", label, { inactive: inactive("show_label") }));
-        if (widget.kind === "lamp") {
-            return section;
-        }
+        // The scale and thresholds; origin and target where the kind takes them, which a
+        // predefined gauge keeps from its type.
         const grid = element("div", "bounds-grid");
         const shared_columns = widget.kind === "columns" && index > 0;
         for (const name of ["minimum", "maximum", "decimals", "dirty_epsilon"] as const) {
@@ -828,9 +960,15 @@ export class GaugeDesigner {
             optional("warn_lo");
             optional("warn_hi");
         }
-        if (!predefined && takes_origin_target(widget.kind)) {
-            optional("target");
-            optional("origin");
+        if (takes_origin_target(widget.kind)) {
+            if (predefined) {
+                for (const name of ["target", "origin"] as const) {
+                    grid.append(fixed_field(FIELD_LABELS[name]!, channel[name] === null ? "unset" : String(channel[name]), { mono: true }));
+                }
+            } else {
+                optional("target");
+                optional("origin");
+            }
         }
         section.append(grid);
         if (shared_columns) {
@@ -846,7 +984,7 @@ export class GaugeDesigner {
         chip.textContent = "Predefined";
         chip.hidden = false;
         const intro = element("div", "designer-intro");
-        intro.append(element("p", "designer-note", `${type?.purpose ?? ""} Geometry, flags and slots are the type's; press Customise to change them.`));
+        intro.append(element("p", "designer-note", `${type?.purpose ?? ""} You choose its measurements, units, labels, scales and thresholds; its layout is the type's.`));
         const customise_button = element("button", "button quiet compact-button", "Customise");
         customise_button.type = "button";
         customise_button.addEventListener("click", () => {
@@ -856,7 +994,7 @@ export class GaugeDesigner {
         const sections: HTMLElement[] = [intro, this.#style_group(members)];
         // One group per type channel, edited through the first widget that shows it.
         const shown = new Set<number>();
-        let step = 2;
+        const channels = members.reduce((sum, widget) => sum + new Set(widget.type_group!.type_channels).size, 0);
         for (const widget of members) {
             widget.type_group!.type_channels.forEach((type_channel, index) => {
                 if (shown.has(type_channel)) {
@@ -864,11 +1002,63 @@ export class GaugeDesigner {
                 }
                 shown.add(type_channel);
                 const role = type?.channels[type_channel]?.role ?? `channel ${String(type_channel + 1)}`;
-                sections.push(this.#channel_group(widget, index, `Measurement and unit · ${role}`, true, step));
+                sections.push(this.#channel_group(widget, index, channels === 1 ? "Measurement" : `Measurement · ${role}`, true));
             });
-            step = 2;
         }
+        sections.push(this.#fixed_group(members));
         content.replaceChildren(...sections);
+    }
+
+    /** A predefined gauge's geometry, flags and parts: shown, greyed, and changed only after
+     * Customise (EDITOR_NOTES, "Two modes"). */
+    #fixed_group(members: readonly GaugeInstance[]): HTMLElement {
+        const section = group("Geometry and parts");
+        section.classList.add("is-fixed-group");
+        section.append(element("p", "designer-note fixed-note", FIXED_NOTE));
+        const left = Math.min(...members.map((widget) => widget.bounds.x));
+        const top = Math.min(...members.map((widget) => widget.bounds.y));
+        const right = Math.max(...members.map((widget) => widget.bounds.x + widget.bounds.width));
+        const bottom = Math.max(...members.map((widget) => widget.bounds.y + widget.bounds.height));
+        const bounds = element("div", "bounds-grid");
+        bounds.append(
+            fixed_field("X", String(left), { mono: true }),
+            fixed_field("Y", String(top), { mono: true }),
+            fixed_field("Width", String(right - left), { mono: true }),
+            fixed_field("Height", String(bottom - top), { mono: true })
+        );
+        section.append(bounds, element("p", "designer-note", "Drag the gauge to move it whole."));
+        for (const widget of members) {
+            const part = element("div", "fixed-part");
+            const adjustable = RULES.adjustable_by_kind[widget.kind];
+            const variant = adjustable["variant"] as { values?: number[]; meaning?: string } | undefined;
+            // "0 = the full sweep, 1 = …": the variant's own words.
+            const meaning = variant?.meaning?.split(", ").find((text) => text.startsWith(`${String(widget.variant)} =`));
+            part.append(element("h4", "inspector-subheading", `${KIND_NAMES[widget.kind][0]} · ${widget_label(widget) || widget.id}`));
+            if (members.length > 1) {
+                part.append(fixed_field("Slot", `${String(widget.bounds.width)} × ${String(widget.bounds.height)} at ${String(widget.bounds.x)}, ${String(widget.bounds.y)}`, { mono: true }));
+            }
+            if (variant?.values !== undefined) {
+                part.append(fixed_field("Variant", meaning ?? String(widget.variant)));
+            }
+            const flags = adjustable["flags"] as Record<string, boolean> | undefined;
+            if (flags !== undefined) {
+                const boxes = element("div", "flag-grid");
+                for (const name of Object.keys(flags) as (keyof GaugeInstance["flags"])[]) {
+                    const box = element("input", null);
+                    box.type = "checkbox";
+                    box.checked = widget.flags[name];
+                    box.disabled = true;
+                    box.tabIndex = -1;
+                    const label = element("label", "toggle-field is-fixed");
+                    label.title = FIXED_NOTE;
+                    label.append(box, element("span", null, name.replace("show_", "").replaceAll("_", " ")));
+                    boxes.append(label);
+                }
+                part.append(boxes);
+            }
+            section.append(part);
+        }
+        return section;
     }
 
     #render_custom(content: HTMLElement, title: HTMLElement, chip: HTMLElement, widget: GaugeInstance): void {
@@ -882,7 +1072,7 @@ export class GaugeDesigner {
         }
         sections.push(this.#style_group([widget]));
         widget.channels.forEach((_, index) => {
-            sections.push(this.#channel_group(widget, index, widget.channels.length === 1 ? "Measurement and unit" : `Measurement and unit · channel ${String(index + 1)}`, false, 2));
+            sections.push(this.#channel_group(widget, index, widget.channels.length === 1 ? "Measurement" : `Measurement · channel ${String(index + 1)}`, false));
         });
         sections.push(this.#widget_group(widget));
         if (widget.kind === "xy") {
