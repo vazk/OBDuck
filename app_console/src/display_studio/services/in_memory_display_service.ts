@@ -1,4 +1,4 @@
-import type { DisplayDocument } from "../domain/model";
+import { clone_display_document, type DisplayDocument } from "../domain/model";
 import { compile_display_document } from "../compiler/compile";
 import type { DisplayBundleIr } from "../compiler/ir";
 import { validate_display_document } from "../domain/validation";
@@ -38,23 +38,6 @@ interface StoredDisplayDevice {
     active_compilation_id: string | null;
 }
 
-const clone_display_document = (document: DisplayDocument): DisplayDocument => ({
-    ...document,
-    styles: document.styles.map((style) => ({
-        ...style,
-        colors: { ...style.colors }
-    })),
-    views: document.views.map((view) => ({
-        ...view,
-        widgets: view.widgets.map((widget) => ({
-            ...widget,
-            signal: { ...widget.signal },
-            scale: { ...widget.scale },
-            bounds: { ...widget.bounds }
-        }))
-    }))
-});
-
 const clone_saved_document = (stored: StoredDisplayDocument): SavedDisplayDocument => ({
     document: clone_display_document(stored.document),
     revision: stored.revision
@@ -65,12 +48,9 @@ const clone_ir = (ir: DisplayBundleIr): DisplayBundleIr => ({
     styles: ir.styles.map((style) => ({ ...style, colors: { ...style.colors } })),
     views: ir.views.map((view) => ({
         ...view,
-        widgets: view.widgets.map((widget) => ({
-            ...widget,
-            signal: { ...widget.signal },
-            scale: { ...widget.scale },
-            bounds: { ...widget.bounds }
-        }))
+        widgets: view.widgets.map((widget) => ({ ...widget, bounds: { ...widget.bounds } })),
+        channels: view.channels.map((channel) => ({ ...channel })),
+        reference_points: view.reference_points.map((point) => ({ ...point }))
     })),
     signal_dependencies: ir.signal_dependencies.map((dependency) => ({ ...dependency })),
     summary: { ...ir.summary }

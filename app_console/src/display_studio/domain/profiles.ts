@@ -1,17 +1,22 @@
-import type { DisplayDocument, GaugeKind } from "./model";
+import { GAUGE_KINDS, type GaugeKind } from "./gauge_enums";
+import type { DisplayDocument } from "./model";
 
+/**
+ * The panels a document is authored for: the 1.43 inch round board's two controllers (D-071),
+ * display profiles 1 and 2. Format 2 also takes 5, the 1.75 inch board, which gets a profile here
+ * once it is identified (D-100, GV10). The portrait 1.64 inch panels, 3 and 4, are no longer a
+ * target and format 2 refuses them, so the Console no longer offers them.
+ */
 export const DISPLAY_PROFILE_IDS = {
     WAVESHARE_143_SH8601: "waveshare-s3-touch-amoled-1.43-sh8601",
-    WAVESHARE_143_CO5300: "waveshare-s3-touch-amoled-1.43-co5300",
-    WAVESHARE_164_CO5300_V1: "waveshare-s3-touch-amoled-1.64-co5300-v1",
-    WAVESHARE_164_CO5300_V2: "waveshare-s3-touch-amoled-1.64-co5300-v2"
+    WAVESHARE_143_CO5300: "waveshare-s3-touch-amoled-1.43-co5300"
 } as const;
 
 /**
  * `obduck.display.DisplayProfile` in `schema/display.proto`. Values are permanent, and an unknown
  * one is refused, never mapped (D-094). Repeated as plain numbers so the renderer, which imports
  * this file, does not pull in the protobuf runtime; `firmware_parity.test.ts` holds them to the
- * generated enum.
+ * generated enum. The portrait values stay listed: they are the wire's, and refused in format 2.
  */
 export const WIRE_DISPLAY_PROFILE = {
     UNSPECIFIED: 0,
@@ -42,8 +47,6 @@ export interface DisplayProfile {
     supported_widget_kinds: readonly GaugeKind[];
 }
 
-const ALL_WIDGET_KINDS: readonly GaugeKind[] = ["dial", "number", "bar", "lamp"];
-
 const make_profile = (
     id: DisplayProfileId,
     wire_profile: number,
@@ -65,10 +68,10 @@ const make_profile = (
     height_px,
     clip_shape,
     orientation,
-    // Matches View.widgets max_count in schema/display.options. Changing it is a new bundle
+    // Matches ViewV2.widgets max_count in schema/display.options. Changing it is a new bundle
     // format (D-094).
     max_widgets_per_view: 8,
-    supported_widget_kinds: ALL_WIDGET_KINDS
+    supported_widget_kinds: GAUGE_KINDS
 });
 
 export const DISPLAY_PROFILES: Readonly<Record<DisplayProfileId, DisplayProfile>> = {
@@ -93,28 +96,6 @@ export const DISPLAY_PROFILES: Readonly<Record<DisplayProfileId, DisplayProfile>
         466,
         "circle",
         "square"
-    ),
-    [DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1]: make_profile(
-        DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1,
-        WIRE_DISPLAY_PROFILE.WAVESHARE_164_CO5300_V1,
-        "Waveshare ESP32-S3 Touch AMOLED 1.64",
-        "V1",
-        "co5300",
-        280,
-        456,
-        "rounded_rectangle",
-        "portrait"
-    ),
-    [DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V2]: make_profile(
-        DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V2,
-        WIRE_DISPLAY_PROFILE.WAVESHARE_164_CO5300_V2,
-        "Waveshare ESP32-S3 Touch AMOLED 1.64",
-        "V2",
-        "co5300",
-        280,
-        456,
-        "rounded_rectangle",
-        "portrait"
     )
 };
 
@@ -132,7 +113,7 @@ export const get_display_profile_for_wire = (
 
 /**
  * Whether a document authored for one profile compiles for the other unchanged: the same width,
- * height and clip shape (D-094). Geometry is all a format-1 bundle depends on, so one document
+ * height and clip shape (D-094). Geometry is all a bundle depends on, so one document
  * serves both 1.43 controllers. The profiles stay distinct identities (D-067, D-071), and a
  * Gauge still installs only a bundle that names its own panel.
  */

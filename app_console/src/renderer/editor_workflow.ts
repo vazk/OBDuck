@@ -1,3 +1,4 @@
+import { read_display_document } from "../display_studio/domain/migrate";
 import type { DisplayDocument, GaugeKind } from "../display_studio/domain/model";
 import type { DisplayProfileId } from "../display_studio/domain/profiles";
 import {
@@ -58,7 +59,8 @@ export const parse_valid_local_draft = (
     options: DisplayValidationOptions
 ): DisplayDocument | null => {
     try {
-        const candidate = JSON.parse(serialized) as DisplayDocument;
+        // A draft autosaved as v1 is migrated as it loads (D-100).
+        const candidate = read_display_document(JSON.parse(serialized) as unknown, options.signals ?? []);
         if (candidate.display_profile_id !== profile_id) {
             return null;
         }

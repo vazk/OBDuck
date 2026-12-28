@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { create_display_document } from "../display_studio/domain/defaults";
+import { create_display_document, single_channel_widget } from "../display_studio/domain/defaults";
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
 import { IPC_METHODS, ipc_channel_of } from "../ipc/console_ipc";
 import type {
@@ -321,15 +321,15 @@ const document = (label = "RPM"): DisplayDocument => {
         ...base,
         views: [{
             ...base.views[0]!,
-            widgets: [{
+            widgets: [single_channel_widget({
                 id: "rpm",
                 kind: "dial",
-                style_id: "technical-dial",
-                label,
-                signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+                label: label,
+                signal_name: "engine_rpm",
+                source_unit: "rpm",
                 scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
                 bounds: { x: 40, y: 40, width: 380, height: 380 }
-            }]
+            })]
         }]
     };
 };

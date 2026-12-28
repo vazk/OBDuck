@@ -1,10 +1,21 @@
-import { BUILT_IN_GAUGE_STYLES, create_display_document } from "../display_studio/domain/defaults";
-import type {
-    DisplayDocument,
-    DisplayView,
-    GaugeInstance,
-    GaugeKind,
-    SignalCatalogEntry
+import {
+    BUILT_IN_GAUGE_STYLES,
+    create_display_document,
+    DEFAULT_GAUGE_STYLE_ID,
+    default_widget_flags,
+    identity_channel
+} from "../display_studio/domain/defaults";
+import { DISPLAY_UNIT_TEXT, identity_display_unit } from "../display_studio/domain/gauge_enums";
+import { read_display_document } from "../display_studio/domain/migrate";
+import {
+    widget_label,
+    type DisplayDocument,
+    type DisplayView,
+    type GaugeChannel,
+    type GaugeInstance,
+    type GaugeKind,
+    type GaugeScale,
+    type SignalCatalogEntry
 } from "../display_studio/domain/model";
 import {
     DISPLAY_PROFILES,
@@ -144,13 +155,14 @@ const default_signal_for_kind = (kind: GaugeKind): SignalCatalogEntry => {
     return signal;
 };
 
-const style_for_kind = (kind: GaugeKind): string => {
-    const style = BUILT_IN_GAUGE_STYLES.find((candidate) => candidate.kind === kind);
-    if (style === undefined) {
-        throw new Error(`built-in styles have no ${kind} style`);
-    }
-    return style.id;
-};
+/** The kinds this editor places: format 1's four, each with one channel. The catalogue's other
+ * kinds arrive with the gauge designer (GV8); a document holding one still loads and compiles. */
+type PlacedKind = "dial" | "number" | "bar" | "lamp";
+
+/** A widget's one channel, the only one the inspector edits. */
+const first_channel = (widget: GaugeInstance): GaugeChannel | undefined => widget.channels[0];
+
+const EMPTY_SCALE: GaugeScale = { minimum: 0, maximum: 1, decimals: 0, dirty_epsilon: 0 };
 
 const make_widget = (
     id: string,
@@ -163,7 +175,7 @@ const make_widget = (
     height: number
 ): GaugeInstance => {
     const signal = signal_by_name(signal_name) ?? default_signal_for_kind(kind);
-    const scales: Record<string, GaugeInstance["scale"]> = {
+    const scales: Record<string, GaugeScale> = {
         engine_rpm: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
         vehicle_speed: { minimum: 0, maximum: 260, decimals: 0, dirty_epsilon: 1 },
         throttle_pct: { minimum: 0, maximum: 100, decimals: 0, dirty_epsilon: 1 },
@@ -177,11 +189,15 @@ const make_widget = (
     return {
         id,
         kind,
-        style_id: style_for_kind(kind),
-        label,
-        signal: { signal_name: signal.name, expected_unit: signal.unit },
-        scale: scales[signal.name] ?? { minimum: 0, maximum: 100, decimals: 0, dirty_epsilon: 1 },
-        bounds: { x, y, width, height }
+        style_id: DEFAULT_GAUGE_STYLE_ID,
+        bounds: { x, y, width, height },
+        variant: 0,
+        flags: default_widget_flags(kind),
+        param: 0,
+        channels: [
+            identity_channel(kind, label, signal, scales[signal.name] ?? { minimum: 0, maximum: 100, decimals: 0, dirty_epsilon: 1 })
+        ],
+        reference_run: []
     };
 };
 
@@ -245,7 +261,7 @@ const make_sample_document = (profile_id: DisplayProfileId): DisplayDocument => 
         name: "Road / track",
         display_profile_id: profile_id
     });
-    return { ...base, styles: BUILT_IN_GAUGE_STYLES, views: sample_views(profile) };
+    return { ...base, styles: BUILT_IN_GAUGE_STYLES.map((style) => ({ ...style, colors: { ...style.colors } })), views: sample_views(profile) };
 };
 
 const local_draft_key = (profile_id: DisplayProfileId): string => `${LOCAL_DRAFT_PREFIX}${profile_id}`;
@@ -324,15 +340,24 @@ const normal_signal_value = (signal_name: string): number | boolean => {
     return values[signal_name] ?? 0;
 };
 
+/** The unit text a channel shows: its display unit's, or nothing on a lamp. */
+const unit_text = (channel: GaugeChannel | undefined): string =>
+    channel?.unit === null || channel?.unit === undefined ? "" : DISPLAY_UNIT_TEXT[channel.unit];
+
 const preview_reading = (widget: GaugeInstance): PreviewReading => {
-    const span = widget.scale.maximum - widget.scale.minimum;
-    let value = normal_signal_value(widget.signal.signal_name);
+    const channel = first_channel(widget);
+    const scale = channel?.scale ?? EMPTY_SCALE;
+    const span = scale.maximum - scale.minimum;
+    // The preview shows the display unit's value: the dictionary value through the channel's
+    // conversion, as the Gauge computes it.
+    const raw = normal_signal_value(channel?.signal_name ?? "");
+    let value = typeof raw === "boolean" ? raw : (channel?.gain ?? 1) * raw + (channel?.offset ?? 0);
     let state_label: string | null = null;
 
     if (preview_scenario === "warning") {
         value = widget.kind === "lamp"
             ? true
-            : widget.scale.minimum + span * 0.94;
+            : scale.minimum + span * 0.94;
         state_label = "Limit";
     } else if (preview_scenario === "stale") {
         state_label = "Stale";
@@ -341,16 +366,16 @@ const preview_reading = (widget: GaugeInstance): PreviewReading => {
     }
 
     if (preview_scenario === "missing") {
-        return { text: "—", unit: widget.signal.expected_unit, ratio: 0, is_on: false, state_label };
+        return { text: "—", unit: unit_text(channel), ratio: 0, is_on: false, state_label };
     }
     const numeric_value = typeof value === "boolean" ? (value ? 1 : 0) : value;
-    const ratio = Math.max(0, Math.min(1, (numeric_value - widget.scale.minimum) / span));
+    const ratio = span > 0 ? Math.max(0, Math.min(1, (numeric_value - scale.minimum) / span)) : 0;
     const text = typeof value === "boolean"
         ? (value ? "ON" : "OFF")
-        : value.toFixed(widget.scale.decimals);
+        : value.toFixed(Math.max(0, Math.min(3, scale.decimals)));
     return {
         text,
-        unit: widget.signal.expected_unit,
+        unit: unit_text(channel),
         ratio,
         is_on: value === true,
         state_label
@@ -374,9 +399,11 @@ const rgb_hex = (value: number): string => `#${value.toString(16).padStart(6, "0
 
 const render_gauge_contents = (element: HTMLButtonElement, widget: GaugeInstance): void => {
     const reading = preview_reading(widget);
-    append_text_element(element, "span", "widget-selection-label", widget.label);
+    append_text_element(element, "span", "widget-selection-label", widget_label(widget));
 
-    if (widget.kind === "number") {
+    // The catalogue's other kinds are drawn as a number until the gauge designer's preview
+    // (GV8) draws them as the Gauge does.
+    if (widget.kind === "number" || (widget.kind !== "dial" && widget.kind !== "bar" && widget.kind !== "lamp")) {
         element.classList.add("gauge-number");
         append_text_element(element, "strong", "gauge-value", reading.text);
         append_text_element(element, "span", "gauge-unit", reading.unit);
@@ -530,7 +557,7 @@ const render_canvas = (): void => {
         element.style.top = `${String(widget.bounds.y / profile.height_px * 100)}%`;
         element.style.width = `${String(widget.bounds.width / profile.width_px * 100)}%`;
         element.style.height = `${String(widget.bounds.height / profile.height_px * 100)}%`;
-        element.setAttribute("aria-label", `${widget.label}, ${widget.kind} gauge`);
+        element.setAttribute("aria-label", `${widget_label(widget)}, ${widget.kind} gauge`);
         element.setAttribute("aria-pressed", selected.has(widget.id) ? "true" : "false");
         if (selected.has(widget.id)) {
             element.classList.add("selected");
@@ -601,7 +628,7 @@ const render_layers = (): void => {
         mark.textContent = widget.kind.slice(0, 1);
         const name = document.createElement("span");
         name.className = "layer-name";
-        name.textContent = widget.label;
+        name.textContent = widget_label(widget);
         const kind = document.createElement("small");
         kind.textContent = widget.kind;
         button.append(mark, name, kind);
@@ -650,7 +677,8 @@ const render_single_widget_inspector = (widget: GaugeInstance): void => {
     const content = required_element<HTMLElement>("inspector_content");
     const title = required_element<HTMLElement>("inspector_title");
     const kind = required_element<HTMLElement>("selection_kind");
-    title.textContent = widget.label;
+    const channel = first_channel(widget);
+    title.textContent = widget_label(widget);
     kind.textContent = widget.kind;
     kind.hidden = false;
 
@@ -658,8 +686,8 @@ const render_single_widget_inspector = (widget: GaugeInstance): void => {
     identity_group.className = "inspector-group";
     const identity_title = document.createElement("h3");
     identity_title.textContent = "Gauge";
-    const label_input = make_text_input(widget.label, MAX_LABEL_LENGTH);
-    label_input.addEventListener("change", () => update_selected_widget(widget.id, { label: label_input.value }));
+    const label_input = make_text_input(widget_label(widget), MAX_LABEL_LENGTH);
+    label_input.addEventListener("change", () => update_selected_widget(widget.id, { channel: { label: label_input.value } }));
 
     const signal_select = document.createElement("select");
     const expected_type = widget.kind === "lamp" ? "bool" : "f32";
@@ -667,18 +695,27 @@ const render_single_widget_inspector = (widget: GaugeInstance): void => {
         const option = document.createElement("option");
         option.value = signal.name;
         option.textContent = `${signal.name} · ${signal.unit}`;
-        option.selected = signal.name === widget.signal.signal_name;
+        option.selected = signal.name === channel?.signal_name;
         signal_select.appendChild(option);
     });
     signal_select.addEventListener("change", () => {
+        // A new signal is shown in its own dictionary unit: the conversion is written for that
+        // unit, and the unit step that changes it is the gauge designer's (GV8).
         const signal = signal_by_name(signal_select.value)!;
         update_selected_widget(widget.id, {
-            signal: { signal_name: signal.name, expected_unit: signal.unit }
+            channel: {
+                signal_name: signal.name,
+                source_unit: signal.unit,
+                unit: widget.kind === "lamp" ? null : identity_display_unit(signal.unit),
+                gain: 1,
+                offset: 0
+            }
         });
     });
 
+    // Any style suits any kind in format 2: a style is a drawing rule and a palette.
     const style_select = document.createElement("select");
-    BUILT_IN_GAUGE_STYLES.filter((style) => style.kind === widget.kind).forEach((style) => {
+    active_state().document.styles.forEach((style) => {
         const option = document.createElement("option");
         option.value = style.id;
         option.textContent = style.name;
@@ -716,10 +753,10 @@ const render_single_widget_inspector = (widget: GaugeInstance): void => {
     const scale_grid = document.createElement("div");
     scale_grid.className = "bounds-grid";
     (["minimum", "maximum", "decimals", "dirty_epsilon"] as const).forEach((field) => {
-        const input = make_number_input(widget.scale[field]);
+        const input = make_number_input((channel?.scale ?? EMPTY_SCALE)[field]);
         input.step = field === "dirty_epsilon" ? "any" : "1";
         input.addEventListener("change", () => {
-            update_selected_widget(widget.id, { scale: { [field]: Number(input.value) } });
+            update_selected_widget(widget.id, { channel: { scale: { [field]: Number(input.value) } } });
         });
         const labels: Record<typeof field, string> = {
             minimum: "Minimum",
@@ -743,7 +780,9 @@ const render_single_widget_inspector = (widget: GaugeInstance): void => {
         foreground_rgb: "Text",
         accent_rgb: "Accent",
         muted_rgb: "Muted",
-        warning_rgb: "Warning"
+        warning_rgb: "Warning",
+        track_rgb: "Track",
+        accent2_rgb: "Second accent"
     };
     (Object.keys(color_labels) as Array<keyof typeof style.colors>).forEach((color_name) => {
         const input = document.createElement("input");
@@ -906,11 +945,11 @@ const default_widget_bounds = (kind: GaugeKind, profile: DisplayProfile, offset:
     };
 };
 
-const add_gauge = (kind: GaugeKind): void => {
+const add_gauge = (kind: PlacedKind): void => {
     const profile = get_display_profile(active_profile_id)!;
     const signal = default_signal_for_kind(kind);
     const identity = next_widget_identity(active_state().document, kind);
-    const labels: Record<GaugeKind, string> = {
+    const labels: Record<PlacedKind, string> = {
         dial: "NEW DIAL",
         number: "NEW VALUE",
         bar: "NEW BAR",
@@ -971,7 +1010,8 @@ const export_document = (): void => {
 
 const import_document = async (file: File): Promise<void> => {
     try {
-        const candidate = JSON.parse(await file.text()) as DisplayDocument;
+        // A project saved as v1 is migrated as it loads (D-100).
+        const candidate = read_display_document(JSON.parse(await file.text()) as unknown, SIGNAL_CATALOG);
         const validation = await DISPLAY_SERVICE.validate_document(candidate);
         if (!validation.ok) {
             show_toast("Project validation did not complete");
@@ -1160,7 +1200,7 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
 
 const bind_static_controls = (): void => {
     document.querySelectorAll<HTMLButtonElement>("[data-gauge-kind]").forEach((button) => {
-        button.addEventListener("click", () => add_gauge(button.dataset.gaugeKind as GaugeKind));
+        button.addEventListener("click", () => add_gauge(button.dataset.gaugeKind as PlacedKind));
     });
     required_element<HTMLSelectElement>("preview_scenario").addEventListener("change", (event) => {
         preview_scenario = (event.currentTarget as HTMLSelectElement).value as PreviewScenario;

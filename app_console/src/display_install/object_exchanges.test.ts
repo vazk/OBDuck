@@ -20,7 +20,6 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
 import { DisplayBundle } from "../protocol/generated/display";
 import { DISCARD_REASON, encode_record, make_header, RecordReader } from "../protocol/framing";
 import type { UsbHeader } from "../protocol/framing";
@@ -51,7 +50,7 @@ import type { DeviceLink, LinkHandlers } from "../provisioning/provision_session
 import { DETAIL_CODE, FLAG_RESPONSE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, PROVISIONING_STATE, STATUS_CODE } from "../protocol/usb_constants";
 import { as_array, field_of, has_field, hex_from_bytes, string_field } from "../protocol/vector_corpus";
 import { build_install_plan } from "./install_plan";
-import type { InstallPlan } from "./install_plan";
+import type { InstallPlan, InstallPlanSource } from "./install_plan";
 import { DisplayInstallSession, InstallRefusedError, ObjectCommitRefusedError } from "./install_session";
 import type { InstallOutcome } from "./install_session";
 
@@ -343,28 +342,16 @@ const session_on = (device: PlayedGauge): DisplayInstallSession =>
 
 // --- plans from the corpus's bundles ---------------------------------------------
 
-const model_of = (bytes: Uint8Array): DisplayBundleModel => {
+// The corpus's bundles are format 1's; a plan needs only the envelope, fields 1 to 5 in every
+// format.
+const model_of = (bytes: Uint8Array): InstallPlanSource => {
     const message = DisplayBundle.decode(bytes);
     return {
         format_version: message.format_version,
         target_device_id: message.target_device_id,
         target_hardware: message.target_hardware,
         display_profile: message.display_profile,
-        dictionary_sha256: message.dictionary_sha256,
-        follow_group: message.follow_group,
-        default_view_index: message.default_view_index,
-        styles: message.styles.map((style) => ({ kind: style.kind, colors: style.colors ?? null })),
-        views: message.views.map((view) => ({
-            name: view.name,
-            widgets: view.widgets.map((widget) => ({
-                kind: widget.kind,
-                style_index: widget.style_index,
-                label: widget.label,
-                signal: widget.signal ?? null,
-                scale: widget.scale ?? null,
-                bounds: widget.bounds ?? null
-            }))
-        }))
+        dictionary_sha256: message.dictionary_sha256
     };
 };
 
@@ -571,7 +558,9 @@ const INSTALL_RUNS: InstallRun[] = [
         play: async (session) => {
             expect_installed(await session.install(plan_for("X", "T1")), "X");
             // The desk refuses what each of these would be refused for, and sends none of them.
-            expect(() => plan_for("BAD", "T2")).toThrow(/STYLE_KIND_MISMATCH/u);
+            // BAD's content is refused where a bundle is encoded (compile_display_bundle), against
+            // its format's rules; the corpus's bundles are format 1, whose rules the Console no
+            // longer holds (D-100), so BAD never reaches a plan here.
             await expect_refused(session.install(plan_for("OTHER_DICTIONARY", "T3")), "DICTIONARY_MISMATCH");
             await expect_refused(session.install(plan_for("OTHER_PANEL", "T4")), "PANEL_MISMATCH");
             await expect_refused(session.install(plan_for("Y", "T5")), "STORE_FAILED");

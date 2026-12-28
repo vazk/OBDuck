@@ -1,10 +1,17 @@
-import type {
-    DisplayDocument,
-    DisplayView,
-    GaugeInstance,
-    PixelBounds
+import {
+    clone_display_document,
+    clone_widget,
+    type DisplayDocument,
+    type DisplayView,
+    type GaugeChannel,
+    type GaugeInstance,
+    type GaugeScale,
+    type PixelBounds,
+    type WidgetFlags
 } from "../domain/model";
 import { get_display_profile } from "../domain/profiles";
+
+export { clone_display_document } from "../domain/model";
 
 export interface EditorSessionState {
     document: DisplayDocument;
@@ -21,12 +28,32 @@ export interface EditorSessionOptions {
     history_limit?: number;
 }
 
-export interface EditorWidgetUpdate {
+/** A change to one channel. A field left out keeps its value; an optional field set to null is
+ * unset. */
+export interface EditorChannelUpdate {
     label?: string;
+    signal_name?: string;
+    source_unit?: string;
+    unit?: GaugeChannel["unit"];
+    gain?: number;
+    offset?: number;
+    scale?: Partial<GaugeScale>;
+    warn_lo?: number | null;
+    warn_hi?: number | null;
+    target?: number | null;
+    origin?: number | null;
+}
+
+export interface EditorWidgetUpdate {
     style_id?: string;
-    signal?: Partial<GaugeInstance["signal"]>;
-    scale?: Partial<GaugeInstance["scale"]>;
-    bounds?: Partial<GaugeInstance["bounds"]>;
+    bounds?: Partial<PixelBounds>;
+    variant?: number;
+    param?: number;
+    flags?: Partial<WidgetFlags>;
+    /** Applied to channel `channel_index`, 0 when it is left out: the one channel of a dial,
+     * number, bar or lamp. */
+    channel?: EditorChannelUpdate;
+    channel_index?: number;
 }
 
 export type EditorLayerTarget = "back" | "front";
@@ -44,6 +71,7 @@ export type EditorEditResult =
           changed: false;
           reason:
               | "bounds_invalid"
+              | "channel_not_found"
               | "clipboard_empty"
               | "color_invalid"
               | "duplicate_widget_id"
@@ -62,24 +90,16 @@ interface HistorySnapshot {
     selected_widget_ids: readonly string[];
 }
 
-const clone_widget = (widget: GaugeInstance): GaugeInstance => ({
-    ...widget,
-    signal: { ...widget.signal },
-    scale: { ...widget.scale },
-    bounds: { ...widget.bounds }
-});
-
-export const clone_display_document = (document: DisplayDocument): DisplayDocument => ({
-    ...document,
-    styles: document.styles.map((style) => ({
-        ...style,
-        colors: { ...style.colors }
-    })),
-    views: document.views.map((view) => ({
-        ...view,
-        widgets: view.widgets.map(clone_widget)
-    }))
-});
+const updated_channel = (channel: GaugeChannel, update: EditorChannelUpdate): GaugeChannel => {
+    const { scale, ...fields } = update;
+    const next: GaugeChannel = { ...channel, scale: { ...channel.scale, ...scale } };
+    for (const [key, value] of Object.entries(fields) as [keyof typeof fields, unknown][]) {
+        if (value !== undefined) {
+            (next as unknown as Record<string, unknown>)[key] = value;
+        }
+    }
+    return next;
+};
 
 const positive_integer = (value: number, name: string): number => {
     if (!Number.isInteger(value) || value <= 0) {
@@ -228,13 +248,22 @@ export class EditorSession {
             return { changed: false, reason: "widget_not_found" };
         }
 
+        const channel_index = update.channel_index ?? 0;
+        if (update.channel !== undefined && current.channels[channel_index] === undefined) {
+            return { changed: false, reason: "channel_not_found" };
+        }
+        const channel_update = update.channel;
         const next: GaugeInstance = {
             ...clone_widget(current),
-            ...(update.label === undefined ? {} : { label: update.label }),
             ...(update.style_id === undefined ? {} : { style_id: update.style_id }),
-            signal: { ...current.signal, ...update.signal },
-            scale: { ...current.scale, ...update.scale },
-            bounds: { ...current.bounds, ...update.bounds }
+            ...(update.variant === undefined ? {} : { variant: update.variant }),
+            ...(update.param === undefined ? {} : { param: update.param }),
+            flags: { ...current.flags, ...update.flags },
+            bounds: { ...current.bounds, ...update.bounds },
+            channels: current.channels.map((channel, index) =>
+                index === channel_index && channel_update !== undefined
+                    ? updated_channel(channel, channel_update)
+                    : { ...channel, scale: { ...channel.scale } })
         };
         const profile = this.#required_profile();
         if (!bounds_fit_panel(next.bounds, profile.width_px, profile.height_px)) {

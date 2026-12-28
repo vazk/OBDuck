@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { create_display_document } from "../display_studio/domain/defaults";
+import { create_display_document, single_channel_widget } from "../display_studio/domain/defaults";
 import type { DisplayDocument, GaugeInstance, SignalCatalogEntry } from "../display_studio/domain/model";
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
 import {
@@ -16,12 +16,12 @@ const SIGNALS: readonly SignalCatalogEntry[] = [
     { name: "engine_rpm", unit: "rpm", type: "f32" }
 ];
 
-const widget = (id: string): GaugeInstance => ({
+const widget = (id: string): GaugeInstance => single_channel_widget({
     id,
     kind: "dial",
-    style_id: "technical-dial",
     label: "RPM",
-    signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+    signal_name: "engine_rpm",
+    source_unit: "rpm",
     scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
     bounds: { x: 0, y: 0, width: 100, height: 100 }
 });
@@ -82,6 +82,40 @@ describe("renderer editor workflow", () => {
             DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601,
             { signals: SIGNALS }
         )).toBeNull();
+    });
+
+    it("migrates a draft autosaved as a v1 document, so it keeps working", () => {
+        const v1 = {
+            format: "obduck/display-document/v1",
+            revision: 3,
+            id: "old",
+            name: "Old draft",
+            display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601,
+            default_view_id: "view-1",
+            follow_group: false,
+            styles: [{
+                id: "technical-dial",
+                name: "Technical dial",
+                kind: "dial",
+                colors: { background_rgb: 0, foreground_rgb: 0xf0eee8, accent_rgb: 0xe8a52b, muted_rgb: 0x70736f, warning_rgb: 0xef5b3f }
+            }],
+            views: [{
+                id: "view-1",
+                name: "Main",
+                widgets: [{
+                    id: "dial-1",
+                    kind: "dial",
+                    style_id: "technical-dial",
+                    label: "RPM",
+                    signal: { signal_name: "engine_rpm", expected_unit: "" },
+                    scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
+                    bounds: { x: 0, y: 0, width: 100, height: 100 }
+                }]
+            }]
+        };
+        const draft = parse_valid_local_draft(JSON.stringify(v1), DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601, { signals: SIGNALS });
+        expect(draft?.format).toBe("obduck/display-document/v2");
+        expect(draft?.views[0]?.widgets[0]?.channels[0]).toMatchObject({ source_unit: "rpm", unit: "rpm", gain: 1, offset: 0 });
     });
 
     it("keeps the existing autosave byte-for-byte when import replacement is declined", () => {

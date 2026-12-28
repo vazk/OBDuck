@@ -1,36 +1,69 @@
 // This is a normalized compiler intermediate representation, a compiler form and not the wire
-// (D-094). Its styles, views and widgets are exactly what display bundle format 1 carries, in the
-// order it carries them; `encode.ts` adds the target (device, hardware, display profile and
-// dictionary hash) and writes `obduck.display.DisplayBundle`. The signal dependencies and the
+// (D-094, D-100). Its styles, views, widgets, channels and reference points are exactly what
+// display bundle format 2 carries, in the order it carries them: each view's channels and
+// reference points are flat lists in widget order, and each widget takes the next
+// `channel_count` and `reference_point_count` of them. Names are the catalogue's IDs rather than
+// wire numbers; `encode.ts` maps them, adds the target (device, hardware, display profile and
+// dictionary hash) and writes `obduck.display.DisplayBundleV2`. The signal dependencies and the
 // summary stay on the Console.
 
-import type { GaugeColors, GaugeKind, GaugeScale, PixelBounds, SignalValueType } from "../domain/model";
+import type {
+    DisplayUnitId,
+    GaugeColors,
+    GaugeKind,
+    GaugeStyleId,
+    PixelBounds,
+    ReferencePoint,
+    SignalValueType,
+    ValueFontId
+} from "../domain/model";
 
-export const DISPLAY_BUNDLE_IR_FORMAT = "obduck/display-bundle-ir/v1" as const;
+export const DISPLAY_BUNDLE_IR_FORMAT = "obduck/display-bundle-ir/v2" as const;
 
 export interface CompiledGaugeStyle {
-    kind: GaugeKind;
+    gauge_style: GaugeStyleId;
+    font_id: ValueFontId;
     colors: GaugeColors;
+    light_face: boolean;
 }
 
-export interface CompiledSignalBinding {
+/** A channel as the bundle carries it. A `lamp` channel has no unit and every number 0 and
+ * every optional field null: nothing numeric of it is written. */
+export interface CompiledChannel {
+    label: string;
     // Signal names remain the dictionary contract. Compiler output never substitutes slots.
     signal_name: string;
-    expected_unit: string;
+    source_unit: string;
+    unit: DisplayUnitId | null;
+    gain: number;
+    offset: number;
+    minimum: number;
+    maximum: number;
+    decimals: number;
+    dirty_epsilon: number;
+    warn_lo: number | null;
+    warn_hi: number | null;
+    target: number | null;
+    origin: number | null;
 }
 
 export interface CompiledGaugeWidget {
     kind: GaugeKind;
     style_index: number;
-    label: string;
-    signal: CompiledSignalBinding;
-    scale: GaugeScale;
     bounds: PixelBounds;
+    channel_count: number;
+    variant: number;
+    /** `WidgetFlag` bits, computed from the document's choices. */
+    flags: number;
+    param: number;
+    reference_point_count: number;
 }
 
 export interface CompiledDisplayView {
     name: string;
     widgets: readonly CompiledGaugeWidget[];
+    channels: readonly CompiledChannel[];
+    reference_points: readonly ReferencePoint[];
 }
 
 export interface CompiledSignalDependency {
@@ -45,6 +78,8 @@ export interface DisplayBundleIrSummary {
     view_count: number;
     widget_count: number;
     max_widgets_in_view: number;
+    channel_count: number;
+    max_channels_in_view: number;
     signal_dependency_count: number;
 
     panel_pixels: number;
@@ -54,8 +89,8 @@ export interface DisplayBundleIrSummary {
     max_view_widget_area_pixels: number;
     max_single_widget_area_pixels: number;
 
-    // Abstract structural-record units: styles + views + widgets + dependencies. This is a
-    // bounded planning estimate only; it does not claim encoded bytes or decoded memory use.
+    // Abstract structural-record units: styles + views + widgets + channels + dependencies. This
+    // is a bounded planning estimate only; it does not claim encoded bytes or decoded memory use.
     estimated_static_structure_units: number;
 }
 

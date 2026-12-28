@@ -2,15 +2,18 @@
 //
 // The Console column of docs/14's endpoint rule (D-100):
 //
-//   - encode: the encoder produces `hex` byte for byte from `model`, twice the same. The generated
-//     decoder reads `hex` back to `model` (a test over ts-proto: production code never decodes a
-//     bundle), and the bundle rules accept it at install and at boot.
+//   - encode: the encoder produces `hex` byte for byte from `model`, twice the same, and the
+//     compiler produces it from the case's document form wherever the case's style order is the
+//     compiler's. The generated decoder reads `hex` back to `model` (a test over ts-proto:
+//     production code never decodes a bundle), and the bundle rules accept it at install and at
+//     boot.
 //   - decode_only: the generated decoder reads `hex` to `model`, and both stages accept it.
 //     Re-encoding the model is the producer's form, which is minimal's bytes: no unknown field,
 //     fields in number order, and +0 where the case holds -0.
 //   - refused: refused at the desk. The bundle rules name the case's `rule` first, with exactly
 //     its indices, at install and at boot as a Gauge does; the wire guard refuses exactly the
-//     DECODE_FAILED byte strings.
+//     DECODE_FAILED byte strings; and where a document can break the same rule, the document
+//     validator raises it for the case's document form.
 //   - dictionary: the install verdict from the bundle rules, and at boot an accepted bundle whose
 //     listed channels resolve to UNAVAILABLE against the fixture dictionary.
 
@@ -40,7 +43,18 @@ import {
     string_field
 } from "../../protocol/vector_corpus";
 import type { JsonValue } from "../../protocol/vector_corpus";
-import type { SignalCatalogEntry } from "../domain/model";
+import {
+    WIRE_DISPLAY_UNIT,
+    WIRE_GAUGE_STYLE,
+    WIRE_VALUE_FONT,
+    WIRE_WIDGET_FLAG,
+    WIRE_WIDGET_KIND_V2,
+    WIDGET_FLAG_MASK
+} from "../domain/gauge_enums";
+import { DISPLAY_DOCUMENT_FORMAT } from "../domain/model";
+import type { DisplayDocument, GaugeChannel, SignalCatalogEntry } from "../domain/model";
+import { get_display_profile_for_wire } from "../domain/profiles";
+import { validate_display_document } from "../domain/validation";
 import type {
     BundleChannelModel,
     BundleDevice,
@@ -49,9 +63,9 @@ import type {
     BundleIssue,
     BundleRule,
     DisplayBundleModel
-} from "./bundle_rules_v2";
-import { unavailable_channels, validate_bundle_model } from "./bundle_rules_v2";
-import { encode_display_bundle } from "./encode_v2";
+} from "./bundle_rules";
+import { owned_spans, unavailable_channels, validate_bundle_model } from "./bundle_rules";
+import { compile_display_bundle, encode_display_bundle } from "./encode";
 
 const file = load_vector("display_bundle_v2.json");
 const fixture = field_of(file, "fixture");
@@ -345,6 +359,122 @@ const case_named = (entries: JsonValue[], name: string): JsonValue => {
     return found;
 };
 
+// --- the document form -----------------------------------------------------------
+
+const id_of = <T extends string>(table: Readonly<Record<T, number>>, value: number): T | undefined =>
+    (Object.keys(table) as T[]).find((key) => table[key] === value);
+
+/**
+ * The authoring document whose compiled form is `model`, or null when no document can express
+ * it: an envelope rule, a profile, kind, style, font or unit with no ID, an absent submessage, a
+ * flag bit WidgetFlag does not define, or counts that do not add up to the view's lists. Indices
+ * become IDs, so a reference out of range names an ID that does not exist.
+ */
+const document_form = (model: DisplayBundleModel, name: string): DisplayDocument | null => {
+    const profile = get_display_profile_for_wire(model.display_profile);
+    if (profile === undefined || model.styles.some((style) => style.colors === null ||
+        id_of(WIRE_GAUGE_STYLE, style.style) === undefined || id_of(WIRE_VALUE_FONT, style.value_font) === undefined)) {
+        return null;
+    }
+    const expressible = model.views.every((view) =>
+        view.widgets.every((widget) => widget.bounds !== null && id_of(WIRE_WIDGET_KIND_V2, widget.kind) !== undefined &&
+            (widget.flags & ~WIDGET_FLAG_MASK) === 0) &&
+        view.widgets.reduce((sum, widget) => sum + widget.channel_count, 0) === view.channels.length &&
+        view.widgets.reduce((sum, widget) => sum + widget.reference_point_count, 0) === view.reference_points.length &&
+        view.channels.every((channel) => channel.unit === 0 || id_of(WIRE_DISPLAY_UNIT, channel.unit) !== undefined));
+    if (!expressible) {
+        return null;
+    }
+    return {
+        format: DISPLAY_DOCUMENT_FORMAT,
+        revision: 1,
+        id: `class-17-${name}`,
+        name,
+        display_profile_id: profile.id,
+        default_view_id: `view-${String(model.default_view_index)}`,
+        follow_group: model.follow_group,
+        styles: model.styles.map((style, index) => ({
+            id: `style-${String(index)}`,
+            name: `Style ${String(index)}`,
+            gauge_style: id_of(WIRE_GAUGE_STYLE, style.style)!,
+            palette_id: "class_17",
+            font_id: id_of(WIRE_VALUE_FONT, style.value_font)!,
+            colors: { ...style.colors! },
+            light_face: style.light_face
+        })),
+        views: model.views.map((view, view_index) => {
+            const channel_spans = owned_spans(view.widgets.map((widget) => widget.channel_count), view.channels.length);
+            const point_spans = owned_spans(view.widgets.map((widget) => widget.reference_point_count), view.reference_points.length);
+            return {
+                id: `view-${String(view_index)}`,
+                name: view.name,
+                widgets: view.widgets.map((widget, widget_index) => ({
+                    id: `widget-${String(view_index)}-${String(widget_index)}`,
+                    kind: id_of(WIRE_WIDGET_KIND_V2, widget.kind)!,
+                    style_id: `style-${String(widget.style_index)}`,
+                    bounds: { ...widget.bounds! },
+                    variant: widget.variant,
+                    flags: {
+                        show_value: (widget.flags & WIRE_WIDGET_FLAG.show_value) !== 0,
+                        show_label: (widget.flags & WIRE_WIDGET_FLAG.show_label) !== 0,
+                        show_peak: (widget.flags & WIRE_WIDGET_FLAG.show_peak) !== 0,
+                        show_level_bar: (widget.flags & WIRE_WIDGET_FLAG.show_level_bar) !== 0
+                    },
+                    param: widget.param,
+                    channels: view.channels.slice(...channel_spans[widget_index]!).map((channel): GaugeChannel => ({
+                        label: channel.label,
+                        signal_name: channel.signal_name,
+                        source_unit: channel.source_unit,
+                        unit: channel.unit === 0 ? null : id_of(WIRE_DISPLAY_UNIT, channel.unit)!,
+                        gain: channel.gain,
+                        offset: channel.offset,
+                        scale: { minimum: channel.minimum, maximum: channel.maximum, decimals: channel.decimals, dirty_epsilon: channel.dirty_epsilon },
+                        warn_lo: channel.warn_lo,
+                        warn_hi: channel.warn_hi,
+                        target: channel.target,
+                        origin: channel.origin
+                    })),
+                    reference_run: view.reference_points.slice(...point_spans[widget_index]!).map((point) => ({ ...point }))
+                }))
+            };
+        })
+    };
+};
+
+/** The document validator's code for a bundle rule: the same name, but for the two that a
+ * document breaks by naming an ID that does not exist. */
+const DOCUMENT_CODE: Readonly<Record<string, string>> = {
+    STYLE_REFERENCE_OUT_OF_RANGE: "STYLE_UNKNOWN",
+    DEFAULT_VIEW_OUT_OF_RANGE: "DEFAULT_VIEW_UNKNOWN"
+};
+
+/** A bound display.options sets is DECODE_FAILED on the wire; a document breaks it as one of
+ * these. */
+const DOCUMENT_BOUND_CODES = new Set([
+    "VIEW_LIMIT_EXCEEDED", "STYLE_LIMIT_EXCEEDED", "WIDGET_LIMIT_EXCEEDED", "CHANNEL_LIMIT_EXCEEDED",
+    "REFERENCE_POINT_LIMIT_EXCEEDED", "VIEW_NAME_TOO_LONG", "LABEL_TOO_LONG", "SIGNAL_NAME_TOO_LONG", "SOURCE_UNIT_TOO_LONG"
+]);
+
+/** The envelope's rules: the compiler writes the envelope from the Gauge's own identity, so no
+ * document holds any of it. */
+const ENVELOPE_RULES = new Set([
+    "FORMAT_UNSUPPORTED", "ID_INVALID", "DEVICE_MISMATCH", "HARDWARE_MISMATCH", "DISPLAY_PROFILE_MISMATCH", "DICTIONARY_MISMATCH"
+]);
+
+/** Refused cases a document cannot break the way their bytes do: a lamp's numeric fields, which
+ * the compiler never writes whatever the document holds, and seventeen style records, which a
+ * document may keep as long as its widgets use at most sixteen distinct ones. */
+const NOT_A_DOCUMENT_FAULT = new Set(["lamp_with_gain", "lamp_with_scale", "threshold_on_lamp", "target_on_lamp", "seventeen_styles"]);
+
+const document_errors = (document: DisplayDocument): string[] =>
+    validate_display_document(document, { signals: SIGNALS }).issues
+        .filter((issue) => issue.severity === "error")
+        .map((issue) => issue.code);
+
+/** Encode cases whose model is not the compiler's own output: their styles are in another order
+ * than the compiler sorts them into, which a Gauge accepts and the Console never emits. */
+const NOT_THE_COMPILERS_ORDER = new Set(["maximal"]);
+
 // --- the suites ------------------------------------------------------------------
 
 describe("class 17: the fixture", () => {
@@ -360,7 +490,7 @@ describe("class 17: the fixture", () => {
     });
 
     it("has an image with every value display.proto lists, which the Console assumes of a Gauge", async () => {
-        const { FULL_BUNDLE_IMAGE } = await import("./bundle_rules_v2");
+        const { FULL_BUNDLE_IMAGE } = await import("./bundle_rules");
         expect([...IMAGE.gauge_styles].sort()).toStrictEqual([...FULL_BUNDLE_IMAGE.gauge_styles].sort());
         expect([...IMAGE.value_fonts].sort()).toStrictEqual([...FULL_BUNDLE_IMAGE.value_fonts].sort());
         expect([...IMAGE.display_units].sort()).toStrictEqual([...FULL_BUNDLE_IMAGE.display_units].sort());
@@ -406,6 +536,63 @@ describe("class 17: encode cases", () => {
             }
         }
     );
+
+    it.each(named(sections.encode))("%s as a document passes the document validator", (name, entry) => {
+        const document = document_form(model_from_json(field_of(entry, "model")), name);
+        expect(document).not.toBeNull();
+        expect(document_errors(document as DisplayDocument)).toStrictEqual([]);
+    });
+
+    it.each(named(sections.encode).filter(([name]) => !NOT_THE_COMPILERS_ORDER.has(name)))(
+        "%s compiles from its document to the case's bytes",
+        (name, entry) => {
+            const model = model_from_json(field_of(entry, "model"));
+            let document = document_form(model, name) as DisplayDocument;
+            if (has_field(entry, "authored")) {
+                // The values an author typed, which the encoder must round as binary32 does.
+                const authored = as_object(field_of(entry, "authored"));
+                const typed = (key: string, fallback: number): number => key in authored ? json_float(authored[key]!) : fallback;
+                const view = document.views[0]!;
+                const widget = view.widgets[0]!;
+                const channel = widget.channels[0]!;
+                document = {
+                    ...document,
+                    views: [{
+                        ...view,
+                        widgets: [{
+                            ...widget,
+                            channels: [{
+                                ...channel,
+                                gain: typed("gain", channel.gain),
+                                offset: typed("offset", channel.offset),
+                                scale: {
+                                    ...channel.scale,
+                                    minimum: typed("minimum", channel.scale.minimum),
+                                    maximum: typed("maximum", channel.scale.maximum),
+                                    dirty_epsilon: typed("dirty_epsilon", channel.scale.dirty_epsilon)
+                                }
+                            }, ...widget.channels.slice(1)]
+                        }, ...view.widgets.slice(1)]
+                    }, ...document.views.slice(1)]
+                };
+            }
+            const device = fixture_device(string_field(entry, "device"));
+            const compiled = compile_display_bundle(document, {
+                signals: SIGNALS,
+                target: { ...device.device, dictionary_sha256: model.dictionary_sha256 },
+                image: IMAGE
+            });
+            if (!compiled.ok) {
+                throw new Error(`${name} did not compile: ${JSON.stringify([compiled.issues, compiled.bundle_issues])}`);
+            }
+            expect(hex_from_bytes(compiled.bytes)).toBe(string_field(entry, "hex"));
+        }
+    );
+
+    it("compiles most cases from a document, and encodes all from their models", () => {
+        expect(sections.encode).toHaveLength(19);
+        expect([...NOT_THE_COMPILERS_ORDER].every((name) => sections.encode.some((entry) => string_field(entry, "name") === name))).toBe(true);
+    });
 
     it("holds the largest case within the format's largest encoding", () => {
         const maximal = case_named(sections.encode, "maximal");
@@ -467,6 +654,28 @@ describe("class 17: refused cases", () => {
         const verdicts = judge(model, fixture_device(string_field(entry, "device")));
         expect(verdicts.install).toStrictEqual(install);
         expect(verdicts.boot).toStrictEqual(boot);
+    });
+
+    it.each(named(sections.refused).filter(([name, entry]) => has_field(entry, "model") && !NOT_A_DOCUMENT_FAULT.has(name) &&
+        !ENVELOPE_RULES.has(verdict_of(entry, "install").rule ?? "") &&
+        document_form(model_from_json(field_of(entry, "model")), name) !== null))(
+        "%s as a document raises its rule in the document validator",
+        (name, entry) => {
+            const rule = verdict_of(entry, "install").rule ?? "";
+            const errors = document_errors(document_form(model_from_json(field_of(entry, "model")), name) as DisplayDocument);
+            if (rule === "DECODE_FAILED") {
+                expect(errors.some((code) => DOCUMENT_BOUND_CODES.has(code)), errors.join(", ")).toBe(true);
+            } else {
+                expect(errors).toContain(DOCUMENT_CODE[rule] ?? rule);
+            }
+        }
+    );
+
+    it("checks most refused cases against the document validator too", () => {
+        const checked = sections.refused.filter((entry) => has_field(entry, "model") &&
+            !NOT_A_DOCUMENT_FAULT.has(string_field(entry, "name")) && !ENVELOPE_RULES.has(verdict_of(entry, "install").rule ?? "") &&
+            document_form(model_from_json(field_of(entry, "model")), string_field(entry, "name")) !== null);
+        expect(checked.length).toBeGreaterThan(70);
     });
 
     it("refuses at the encoder every case a producer can check without the device's dictionary or panel", () => {

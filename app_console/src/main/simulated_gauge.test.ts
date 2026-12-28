@@ -87,7 +87,7 @@ const manifest = (change: Partial<pb.BeginObjectTransferRequest["manifest"]> = {
     object_type: OBJECT_TYPE.DISPLAY_BUNDLE as NonNullable<pb.BeginObjectTransferRequest["manifest"]>["object_type"],
     target_device_id: DEVICE_ID,
     target_hw: HARDWARE,
-    format_version: 1,
+    format_version: 2,
     encoded_size: 100,
     decoded_size_limit: 100,
     sha256: SHA,
@@ -211,5 +211,20 @@ describe("the simulated Gauge's object refusals (D-090, docs/17)", () => {
         // A provisioned Gauge with nothing stored shows its built-in layout.
         const provisioned = await attached();
         expect(await status_of(provisioned.ask)).toMatchObject({ boot_outcome: OBJECT_BOOT_OUTCOME.NONE, display: { built_in_layout: true } });
+    });
+
+    it("lists format 2 by default and takes it, and as a format 1 Gauge lists 1 and refuses a format 2 manifest", async () => {
+        const status_of = async (ask: (type: number, payload: Uint8Array) => Promise<Answer>): Promise<pb.GetObjectStatusResponse> =>
+            pb.GetObjectStatusResponse.decode((await ask(MESSAGE_TYPE.GET_OBJECT_STATUS,
+                pb.GetObjectStatusRequest.encode({ object_type: OBJECT_TYPE.DISPLAY_BUNDLE as pb.GetObjectStatusRequest["object_type"] }).finish())).payload);
+        const current = await attached();
+        expect((await status_of(current.ask)).supported_formats).toStrictEqual([2]);
+        expect(code(await current.ask(MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER, begin(TRANSACTION)))).toStrictEqual([STATUS_CODE.OK, DETAIL_CODE.NONE]);
+
+        const older = await attached();
+        older.gauge.supported_formats = [1];
+        expect((await status_of(older.ask)).supported_formats).toStrictEqual([1]);
+        expect(code(await older.ask(MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER, begin(TRANSACTION))))
+            .toStrictEqual([STATUS_CODE.UNSUPPORTED, DETAIL_CODE.UNSUPPORTED_BUNDLE_FORMAT]);
     });
 });

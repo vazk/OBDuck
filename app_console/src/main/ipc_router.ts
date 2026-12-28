@@ -10,6 +10,9 @@
 
 import { homedir } from "node:os";
 
+import { GAUGE_KINDS, WIRE_DISPLAY_UNIT, WIRE_GAUGE_STYLE, WIRE_VALUE_FONT } from "../display_studio/domain/gauge_enums";
+import { DISPLAY_DOCUMENT_FORMAT } from "../display_studio/domain/model";
+
 import {
     ipc_channel_of,
     IPC_METHODS
@@ -164,10 +167,12 @@ const sha256_of = (fields: Fields): string => {
     return value;
 };
 
-/** Bounds on a document's arrays: well above format 1's, so the compiler names the real limit. */
+/** Bounds on a document's arrays: well above format 2's, so the compiler names the real limit. */
 const MAX_DOCUMENT_STYLES = 64;
 const MAX_DOCUMENT_VIEWS = 32;
 const MAX_DOCUMENT_WIDGETS = 64;
+const MAX_DOCUMENT_CHANNELS = 32;
+const MAX_DOCUMENT_POINTS = 256;
 const MAX_DOCUMENT_TEXT = 256;
 
 const text_of = (fields: Fields, key: string): string => {
@@ -186,6 +191,10 @@ const number_of = (fields: Fields, key: string): number => {
     return value;
 };
 
+/** An optional number: null when unset. */
+const optional_number_of = (fields: Fields, key: string): number | null =>
+    fields[key] === null ? null : number_of(fields, key);
+
 const array_of = (fields: Fields, key: string, max: number): unknown[] => {
     const value = fields[key];
     if (!Array.isArray(value) || value.length > max) {
@@ -194,20 +203,24 @@ const array_of = (fields: Fields, key: string, max: number): unknown[] => {
     return value;
 };
 
-const GAUGE_KINDS = ["dial", "number", "bar", "lamp"] as const;
+const ids_of = <T extends string>(table: Readonly<Record<T, number>>): readonly T[] => Object.keys(table) as T[];
+const STYLE_IDS = ids_of(WIRE_GAUGE_STYLE);
+const FONT_IDS = ids_of(WIRE_VALUE_FONT);
+const UNIT_IDS = ids_of(WIRE_DISPLAY_UNIT);
 
 /**
  * A Display Studio document, rebuilt field by field from the renderer's object: only the fields
  * the model has, each of its type, the arrays bounded. Whether its values make a valid layout is
  * the compiler's to say, with its own codes; this only keeps a malformed object from reaching it.
+ * The renderer migrates a saved v1 document when it loads it, so only v2 crosses.
  */
 const document_of = (raw: unknown): DisplayDocument => {
     const fields = object_of(raw);
-    if (fields["format"] !== "obduck/display-document/v1") {
-        throw new InvalidRequest("document.format must be obduck/display-document/v1");
+    if (fields["format"] !== DISPLAY_DOCUMENT_FORMAT) {
+        throw new InvalidRequest(`document.format must be ${DISPLAY_DOCUMENT_FORMAT}`);
     }
     return {
-        format: "obduck/display-document/v1",
+        format: DISPLAY_DOCUMENT_FORMAT,
         revision: integer_of(fields, "revision", 0, MAX_UINT32),
         id: text_of(fields, "id"),
         name: text_of(fields, "name"),
@@ -220,14 +233,19 @@ const document_of = (raw: unknown): DisplayDocument => {
             return {
                 id: text_of(style, "id"),
                 name: text_of(style, "name"),
-                kind: one_of(style, "kind", GAUGE_KINDS),
+                gauge_style: one_of(style, "gauge_style", STYLE_IDS),
+                palette_id: text_of(style, "palette_id"),
+                font_id: one_of(style, "font_id", FONT_IDS),
                 colors: {
                     background_rgb: number_of(colors, "background_rgb"),
                     foreground_rgb: number_of(colors, "foreground_rgb"),
                     accent_rgb: number_of(colors, "accent_rgb"),
                     muted_rgb: number_of(colors, "muted_rgb"),
-                    warning_rgb: number_of(colors, "warning_rgb")
-                }
+                    warning_rgb: number_of(colors, "warning_rgb"),
+                    track_rgb: number_of(colors, "track_rgb"),
+                    accent2_rgb: number_of(colors, "accent2_rgb")
+                },
+                light_face: boolean_of(style, "light_face")
             };
         }),
         views: array_of(fields, "views", MAX_DOCUMENT_VIEWS).map((entry) => {
@@ -237,27 +255,54 @@ const document_of = (raw: unknown): DisplayDocument => {
                 name: text_of(view, "name"),
                 widgets: array_of(view, "widgets", MAX_DOCUMENT_WIDGETS).map((item) => {
                     const widget = object_of(item);
-                    const signal = object_of(widget["signal"]);
-                    const scale = object_of(widget["scale"]);
                     const bounds = object_of(widget["bounds"]);
+                    const flags = object_of(widget["flags"]);
+                    const type_ref = widget["type_ref"];
                     return {
                         id: text_of(widget, "id"),
                         kind: one_of(widget, "kind", GAUGE_KINDS),
                         style_id: text_of(widget, "style_id"),
-                        label: text_of(widget, "label"),
-                        signal: { signal_name: text_of(signal, "signal_name"), expected_unit: text_of(signal, "expected_unit") },
-                        scale: {
-                            minimum: number_of(scale, "minimum"),
-                            maximum: number_of(scale, "maximum"),
-                            decimals: number_of(scale, "decimals"),
-                            dirty_epsilon: number_of(scale, "dirty_epsilon")
-                        },
                         bounds: {
                             x: number_of(bounds, "x"),
                             y: number_of(bounds, "y"),
                             width: number_of(bounds, "width"),
                             height: number_of(bounds, "height")
-                        }
+                        },
+                        variant: number_of(widget, "variant"),
+                        flags: {
+                            show_value: boolean_of(flags, "show_value"),
+                            show_label: boolean_of(flags, "show_label"),
+                            show_peak: boolean_of(flags, "show_peak"),
+                            show_level_bar: boolean_of(flags, "show_level_bar")
+                        },
+                        param: number_of(widget, "param"),
+                        channels: array_of(widget, "channels", MAX_DOCUMENT_CHANNELS).map((value) => {
+                            const channel = object_of(value);
+                            const scale = object_of(channel["scale"]);
+                            return {
+                                label: text_of(channel, "label"),
+                                signal_name: text_of(channel, "signal_name"),
+                                source_unit: text_of(channel, "source_unit"),
+                                unit: channel["unit"] === null ? null : one_of(channel, "unit", UNIT_IDS),
+                                gain: number_of(channel, "gain"),
+                                offset: number_of(channel, "offset"),
+                                scale: {
+                                    minimum: number_of(scale, "minimum"),
+                                    maximum: number_of(scale, "maximum"),
+                                    decimals: number_of(scale, "decimals"),
+                                    dirty_epsilon: number_of(scale, "dirty_epsilon")
+                                },
+                                warn_lo: optional_number_of(channel, "warn_lo"),
+                                warn_hi: optional_number_of(channel, "warn_hi"),
+                                target: optional_number_of(channel, "target"),
+                                origin: optional_number_of(channel, "origin")
+                            };
+                        }),
+                        reference_run: array_of(widget, "reference_run", MAX_DOCUMENT_POINTS).map((value) => {
+                            const point = object_of(value);
+                            return { x: number_of(point, "x"), y: number_of(point, "y") };
+                        }),
+                        ...(type_ref === undefined ? {} : { type_ref: text_of(widget, "type_ref") })
                     };
                 })
             };

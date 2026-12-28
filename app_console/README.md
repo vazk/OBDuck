@@ -62,9 +62,13 @@ store's health, attached serial devices):
   `recordings/` folder (see [Recordings](#recordings)), showing the recording's state, duration,
   event count and both drop counts, and why it stopped when the operator did not stop it; the
   list of the project's recordings exports each to CSV.
-- **Display Studio.** Exact round and portrait AMOLED canvases, gauge/style/view editing,
-  simulated states, local draft persistence, and editable JSON import/export; Save draft is local
-  only. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
+- **Display Studio.** Exact round AMOLED canvases for the 1.43 inch panels, gauge/style/view
+  editing, simulated states, local draft persistence, and editable JSON import/export; Save draft
+  is local only. Documents are `obduck/display-document/v2`, display bundle format 2's model
+  (D-100): each style is a compiled Gauge style in a palette, and each widget has one to eight
+  channels, each with its signal, source unit, display unit, conversion and scale. A draft or file
+  saved as v1 is migrated as it loads. The editor places single-channel dials, numbers, bars and
+  lamps; the catalogue's gauge designer is GV8's. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
   the project's Gauges by its stable ID, reads what the Gauge shows (active, fell back, built-in
   or refused, with the reason), identifies it, compiles the current layout for it and shows the
   bundle's size, hash and the desk's validation, installs it with progress, cancels, resumes
@@ -198,7 +202,7 @@ unit must be a Gauge, carry the record's ID, and report the record's hardware. A
 not find is `DEVICE_NOT_ATTACHED`.
 
 - **Compile** (`display_install_plan`) sends nothing. The renderer's document is checked field by
-  field, then compiled for the record's stable ID and hardware, the project's current dictionary,
+  field, then compiled to display bundle format 2 for the record's stable ID and hardware, the project's current dictionary,
   and the panel the Gauge reported at its last status read. A document authored for another
   profile of the same geometry is retargeted (one document serves both 1.43 controllers); any
   other panel, a bundle over the Gauge's limit, and every rule a Gauge would refuse are refused at
@@ -258,7 +262,8 @@ not find is `DEVICE_NOT_ATTACHED`.
   previous" installs the Gauge's other slot when the project keeps it, otherwise the newest earlier
   bundle the project recorded on that Gauge. A kept bundle is sent only when its bytes hash to its
   name and its model encodes to exactly those bytes, so a file changed on disk is refused
-  (`LAYOUT_STORAGE`).
+  (`LAYOUT_STORAGE`). A bundle kept in format 1 is refused the same way: this Console no longer
+  encodes format 1, and the layout is installed again from its document.
 
 ### Recordings
 

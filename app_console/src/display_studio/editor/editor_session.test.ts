@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { create_display_document } from "../domain/defaults";
+import { create_display_document, DEFAULT_GAUGE_STYLE_ID, single_channel_widget } from "../domain/defaults";
 import type { DisplayDocument, GaugeInstance } from "../domain/model";
 import { DISPLAY_PROFILE_IDS, type DisplayProfileId } from "../domain/profiles";
 import { EditorSession } from "./editor_session";
 
-const widget = (id: string, x: number, y: number, width = 100, height = 100): GaugeInstance => ({
+const widget = (id: string, x: number, y: number, width = 100, height = 100): GaugeInstance => single_channel_widget({
     id,
     kind: "number",
-    style_id: "technical-number",
     label: id.toUpperCase(),
-    signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+    signal_name: "engine_rpm",
+    source_unit: "rpm",
     scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
     bounds: { x, y, width, height }
 });
@@ -59,11 +59,11 @@ describe("EditorSession", () => {
         expect(widgets[1]!.bounds.x - widgets[0]!.bounds.x).toBe(120);
     });
 
-    it("clamps group movement to the portrait panel without collapsing spacing", () => {
+    it("clamps group movement to the panel without collapsing spacing", () => {
         const session = new EditorSession(
             document_with(
                 [widget("top", 20, 20), widget("bottom", 20, 140)],
-                DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V2
+                DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300
             ),
             { grid_size_px: 1 }
         );
@@ -72,8 +72,8 @@ describe("EditorSession", () => {
         expect(session.move_selection(999, 999)).toEqual({ changed: true });
         const widgets = session.state().document.views[0]!.widgets;
         expect(widgets.map((item) => item.bounds)).toEqual([
-            { x: 180, y: 236, width: 100, height: 100 },
-            { x: 180, y: 356, width: 100, height: 100 }
+            { x: 366, y: 246, width: 100, height: 100 },
+            { x: 366, y: 366, width: 100, height: 100 }
         ]);
     });
 
@@ -124,14 +124,30 @@ describe("EditorSession", () => {
         session.select_widgets(["editable"]);
 
         expect(session.update_widget("editable", {
-            label: "Speed",
-            signal: { signal_name: "vehicle_speed", expected_unit: "kph" },
+            channel: { label: "Speed", signal_name: "vehicle_speed", source_unit: "kph", unit: "kph", scale: { maximum: 260 } },
             bounds: { x: 24, y: 32, width: 120, height: 80 }
         })).toEqual({ changed: true });
         expect(session.state().document.views[0]!.widgets[0]).toMatchObject({
-            label: "Speed",
-            signal: { signal_name: "vehicle_speed", expected_unit: "kph" },
+            channels: [{
+                label: "Speed",
+                signal_name: "vehicle_speed",
+                source_unit: "kph",
+                unit: "kph",
+                scale: { minimum: 0, maximum: 260, decimals: 0, dirty_epsilon: 25 }
+            }],
             bounds: { x: 24, y: 32, width: 120, height: 80 }
+        });
+        expect(session.update_widget("editable", { channel: { warn_hi: 200 } })).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]!.channels[0]!.warn_hi).toBe(200);
+        expect(session.update_widget("editable", { channel: { warn_hi: null } })).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]!.channels[0]!.warn_hi).toBeNull();
+        expect(session.update_widget("editable", { channel_index: 1, channel: { label: "X" } })).toEqual({
+            changed: false,
+            reason: "channel_not_found"
+        });
+        expect(session.update_widget("editable", { flags: { show_peak: true }, variant: 0 })).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]!.flags).toStrictEqual({
+            show_value: true, show_label: true, show_peak: true, show_level_bar: false
         });
 
         expect(session.update_widget("editable", { bounds: { x: 460 } })).toEqual({
@@ -139,7 +155,10 @@ describe("EditorSession", () => {
             reason: "bounds_invalid"
         });
         expect(session.undo()).toEqual({ changed: true });
-        expect(session.state().document.views[0]!.widgets[0]!.label).toBe("EDITABLE");
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.undo()).toEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets[0]!.channels[0]!.label).toBe("EDITABLE");
     });
 
     it("moves a multi-selection to the front without changing its internal layer order", () => {
@@ -188,12 +207,12 @@ describe("EditorSession", () => {
     it("updates a shared style palette as one undoable edit", () => {
         const session = new EditorSession(document_with([widget("styled", 0, 0)]));
 
-        expect(session.update_style("technical-number", { colors: { accent_rgb: 0x123456 } })).toEqual({
+        expect(session.update_style(DEFAULT_GAUGE_STYLE_ID, { colors: { accent_rgb: 0x123456, track_rgb: 0x010203 } })).toEqual({
             changed: true
         });
-        expect(session.state().document.styles.find((style) => style.id === "technical-number")!.colors.accent_rgb)
-            .toBe(0x123456);
-        expect(session.update_style("technical-number", { colors: { accent_rgb: -1 } })).toEqual({
+        const style = session.state().document.styles.find((candidate) => candidate.id === DEFAULT_GAUGE_STYLE_ID)!;
+        expect([style.colors.accent_rgb, style.colors.track_rgb]).toStrictEqual([0x123456, 0x010203]);
+        expect(session.update_style(DEFAULT_GAUGE_STYLE_ID, { colors: { accent2_rgb: -1 } })).toEqual({
             changed: false,
             reason: "color_invalid"
         });

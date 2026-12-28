@@ -6,8 +6,10 @@
 // outcome, one object staging slot of its own, `BeginObjectTransfer`, `WriteObjectChunk`,
 // `GetObjectTransferStatus`, `CommitObjectTransfer` with D-085's staging rules, an abort, and
 // `IdentifyGauge`. An accepted commit persists the bundle to the slot not in use and restarts
-// once its answer is queued. It decodes a staged bundle to check its target, panel and dictionary,
-// as the firmware's activator does; that decoding is the test double's, never the application's.
+// once its answer is queued. It decodes a staged bundle, display bundle format 2 (D-100), to check
+// its format, target, panel and dictionary, as the firmware's activator does; that decoding is the
+// test double's, never the application's. It lists format 2 in GetObjectStatus, or the formats a
+// test gives it, so a test can stand up a Gauge whose firmware still runs format 1.
 //
 // Knobs let a test pull the cable after a chunk, stall the chunk answers, refuse the next commit,
 // fail the next commit's staging read, fail the next slot write, spoil the newest slot so the next boot falls back, or build the Gauge
@@ -27,7 +29,7 @@
 import { createHash } from "node:crypto";
 
 import { encode_record, make_header, RecordReader } from "../protocol/framing";
-import { DisplayBundle } from "../protocol/generated/display";
+import { DisplayBundleV2 } from "../protocol/generated/display";
 import * as pb from "../protocol/generated/usb";
 import { encode_get_status_response } from "../protocol/messages";
 import type { ResponseStatus } from "../protocol/messages";
@@ -88,6 +90,7 @@ const OBJECT_TYPES = new Set<number>([
 interface Slot {
     bytes: Uint8Array;
     sha256: Uint8Array;
+    format_version: number;
     sequence: number;
     /** Spoiled by a test: the boot selection refuses it. */
     refused_detail: string | null;
@@ -111,6 +114,8 @@ export interface SimulatedGaugeOptions extends Partial<SimulatedDeviceOptions> {
     max_encoded_bytes?: number;
     /** False: firmware built without an object service, which answers the family UNSUPPORTED. */
     object_service?: boolean;
+    /** The bundle formats GetObjectStatus lists and Begin takes; format 2 alone by default. */
+    supported_formats?: number[];
 }
 
 export class SimulatedGauge implements DeviceLink {
@@ -125,6 +130,7 @@ export class SimulatedGauge implements DeviceLink {
     max_chunk_bytes: number;
     max_encoded_bytes: number;
     object_service: boolean;
+    supported_formats: number[];
     slots: [Slot | null, Slot | null] = [null, null];
     /** The slot the last boot selected, or null for the built-in layout. */
     active_slot: 0 | 1 | null = null;
@@ -163,12 +169,13 @@ export class SimulatedGauge implements DeviceLink {
     #chunks_accepted = 0;
 
     constructor(options: SimulatedGaugeOptions = {}) {
-        const { panel, max_chunk_bytes, max_encoded_bytes, object_service, ...device } = options;
+        const { panel, max_chunk_bytes, max_encoded_bytes, object_service, supported_formats, ...device } = options;
         this.device = new SimulatedDevice({ role: "gauge", hardware: "waveshare-amoled-143", ...device });
         this.panel = panel ?? 2;
         this.max_chunk_bytes = max_chunk_bytes ?? 512;
         this.max_encoded_bytes = max_encoded_bytes ?? 16384;
         this.object_service = object_service ?? true;
+        this.supported_formats = supported_formats ?? [2];
     }
 
     // --- DeviceLink ------------------------------------------------------------------------------
@@ -400,12 +407,12 @@ export class SimulatedGauge implements DeviceLink {
                 const active = this.active;
                 const previous = this.previous;
                 const stored = (slot: Slot | null): pb.StoredObject | undefined =>
-                    slot === null ? undefined : { sha256: slot.sha256, encoded_size: slot.bytes.length, format_version: 1 };
-                const active_dictionary = active === null ? null : DisplayBundle.decode(active.bytes).dictionary_sha256;
+                    slot === null ? undefined : { sha256: slot.sha256, encoded_size: slot.bytes.length, format_version: slot.format_version };
+                const active_dictionary = active === null ? null : DisplayBundleV2.decode(active.bytes).dictionary_sha256;
                 answer(pb.GetObjectStatusResponse, {
                     status: OK,
                     object_type: OBJECT_TYPE.DISPLAY_BUNDLE as pb.GetObjectStatusResponse["object_type"],
-                    supported_formats: [1],
+                    supported_formats: [...this.supported_formats],
                     max_encoded_bytes: this.max_encoded_bytes,
                     active: stored(active),
                     previous: stored(previous),
@@ -528,7 +535,7 @@ export class SimulatedGauge implements DeviceLink {
             reply(refusal(STATUS_CODE.UNSUPPORTED, DETAIL_CODE.OBJECT_TYPE_UNSUPPORTED), null);
             return;
         }
-        if (manifest.format_version !== 1) {
+        if (!this.supported_formats.includes(manifest.format_version)) {
             reply(refusal(STATUS_CODE.UNSUPPORTED, DETAIL_CODE.UNSUPPORTED_BUNDLE_FORMAT), null);
             return;
         }
@@ -708,11 +715,15 @@ export class SimulatedGauge implements DeviceLink {
             reply(active.sha256, false, true);
             return;
         }
-        let bundle: DisplayBundle;
+        let bundle: DisplayBundleV2;
         try {
-            bundle = DisplayBundle.decode(staging.staged);
+            bundle = DisplayBundleV2.decode(staging.staged);
         } catch {
             refuse(refusal(STATUS_CODE.INVALID_ARGUMENT, DETAIL_CODE.MALFORMED_PAYLOAD, "DECODE_FAILED"));
+            return;
+        }
+        if (bundle.format_version !== staging.format_version) {
+            refuse(refusal(STATUS_CODE.UNSUPPORTED, DETAIL_CODE.UNSUPPORTED_BUNDLE_FORMAT, "FORMAT_UNSUPPORTED"));
             return;
         }
         if (!same(bundle.target_device_id, this.device.device_id)) {
@@ -739,7 +750,13 @@ export class SimulatedGauge implements DeviceLink {
         // Persist to the slot not in use; it becomes the newest, so the restart selects it.
         const target: 0 | 1 = this.active_slot === null ? (this.slots[0] === null ? 0 : this.#newest() === 0 ? 1 : 0) : this.active_slot === 0 ? 1 : 0;
         this.#sequence += 1;
-        this.slots[target] = { bytes: staging.staged, sha256: staging.sha256, sequence: this.#sequence, refused_detail: null };
+        this.slots[target] = {
+            bytes: staging.staged,
+            sha256: staging.sha256,
+            format_version: staging.format_version,
+            sequence: this.#sequence,
+            refused_detail: null
+        };
         this.commits += 1;
         reply(staging.sha256, true, false);
     }

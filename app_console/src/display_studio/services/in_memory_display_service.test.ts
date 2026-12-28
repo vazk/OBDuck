@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { create_display_document } from "../domain/defaults";
+import { create_display_document, single_channel_widget } from "../domain/defaults";
 import type { DisplayDocument, SignalCatalogEntry } from "../domain/model";
 import { InMemoryDisplayService } from "./in_memory_display_service";
 
@@ -19,15 +19,15 @@ const with_rpm_widget = (document: DisplayDocument): DisplayDocument => ({
         {
             ...document.views[0]!,
             widgets: [
-                {
+                single_channel_widget({
                     id: "rpm",
                     kind: "number",
-                    style_id: "technical-number",
                     label: "RPM",
-                    signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+                    signal_name: "engine_rpm",
+                    source_unit: "rpm",
                     scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
                     bounds: { x: 0, y: 0, width: 466, height: 466 }
-                }
+                })
             ]
         }
     ]
@@ -49,7 +49,7 @@ describe("InMemoryDisplayService", () => {
         if (!first_load.ok) {
             throw new Error("expected saved document");
         }
-        expect(first_load.value.document.styles[0]!.colors.accent_rgb).toBe(0xe8a52b);
+        expect(first_load.value.document.styles[0]!.colors.accent_rgb).toBe(0xfa114f);
 
         first_load.value.document.name = "Mutated load";
         first_load.value.document.views[0]!.name = "Mutated view";
@@ -67,11 +67,11 @@ describe("InMemoryDisplayService", () => {
         const valid = await service.validate_document(document);
         expect(valid).toEqual({ ok: true, value: { valid: true, issues: [] } });
 
-        document.views[0]!.widgets[0]!.signal.expected_unit = "psi";
+        document.views[0]!.widgets[0]!.channels[0]!.source_unit = "psi";
         const invalid = await service.validate_document(document);
         expect(invalid).toMatchObject({
             ok: true,
-            value: { valid: false, issues: [{ code: "EXPECTED_UNIT_MISMATCH", path: "/views/0/widgets/0/signal/expected_unit" }] }
+            value: { valid: false, issues: [{ code: "SOURCE_UNIT_MISMATCH", path: "/views/0/widgets/0/channels/0/source_unit" }] }
         });
     });
 
@@ -129,7 +129,7 @@ describe("InMemoryDisplayService", () => {
                 document_revision: 1,
                 signal_dictionary_id: DICTIONARY_ID,
                 issues: [],
-                ir: { views: [{ widgets: [{ signal: { signal_name: "engine_rpm" } }] }] }
+                ir: { views: [{ channels: [{ signal_name: "engine_rpm" }] }] }
             }
         });
         if (!compiled.ok) {
@@ -141,8 +141,8 @@ describe("InMemoryDisplayService", () => {
     it("returns warnings for future signals and validation errors for unsafe documents", async () => {
         const service = service_with_signals();
         const future = with_rpm_widget(create_document("future"));
-        future.views[0]!.widgets[0]!.signal.signal_name = "oil_pressure_kpa";
-        future.views[0]!.widgets[0]!.signal.expected_unit = "kPa";
+        future.views[0]!.widgets[0]!.channels[0]!.signal_name = "oil_pressure_kpa";
+        future.views[0]!.widgets[0]!.channels[0]!.source_unit = "kPa";
         await service.save_document({ document: future });
 
         const future_result = await service.compile_document({
@@ -156,7 +156,7 @@ describe("InMemoryDisplayService", () => {
         });
 
         const invalid = with_rpm_widget(create_document("invalid"));
-        invalid.views[0]!.widgets[0]!.signal.expected_unit = "psi";
+        invalid.views[0]!.widgets[0]!.channels[0]!.source_unit = "psi";
         await service.save_document({ document: invalid });
         const invalid_result = await service.compile_document({
             document_id: "invalid",
@@ -168,7 +168,7 @@ describe("InMemoryDisplayService", () => {
             error: {
                 kind: "compilation_failed",
                 document_id: "invalid",
-                issues: [{ code: "EXPECTED_UNIT_MISMATCH" }]
+                issues: [{ code: "SOURCE_UNIT_MISMATCH" }]
             }
         });
     });

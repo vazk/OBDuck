@@ -11,9 +11,8 @@ import {
     WidgetFlag as WireFlag,
     WidgetKind as WireKind
 } from "../../protocol/generated/display";
-import { BUNDLE_BOUNDS, WIRE_WIDGET_KIND } from "../compiler/bundle_rules";
-import { FORMAT_2_LIMITS, FORMAT_2_RULES } from "../compiler/bundle_rules_v2";
-import { WIRE_KIND_BY_GAUGE_KIND } from "../compiler/encode";
+import { FORMAT_2_LIMITS, FORMAT_2_RULES } from "../compiler/bundle_rules";
+import { BUILT_IN_GAUGE_STYLES, ROUNDED_RING_DEFAULT_FONT } from "./defaults";
 import {
     DISPLAY_UNIT_TEXT,
     identity_display_unit,
@@ -25,7 +24,6 @@ import {
     WIRE_WIDGET_KIND_V2
 } from "./gauge_enums";
 import { DISPLAY_PROFILE_IDS, DISPLAY_PROFILES, WIRE_DISPLAY_PROFILE } from "./profiles";
-import { FIRMWARE_LAYOUT_LIMITS } from "./validation";
 
 const repository_file = (relative_path: string): string =>
     readFileSync(resolve(process.cwd(), "..", relative_path), "utf8");
@@ -43,37 +41,7 @@ const display_options = (): Map<string, number> => {
     return bounds;
 };
 
-const option = (bounds: Map<string, number>, field: string): number => {
-    const value = bounds.get(`obduck.display.${field}`);
-    if (value === undefined) {
-        throw new Error(`display.options has no bound for ${field}`);
-    }
-    return value;
-};
-
 describe("Console/schema layout parity", () => {
-    it("fails when a bound in display.options drifts from the Console's copy", () => {
-        const bounds = display_options();
-        // A string's max_size holds nanopb's terminator; a bytes field's is exact.
-        expect(FIRMWARE_LAYOUT_LIMITS.signal_name_utf8_bytes + 1).toBe(option(bounds, "SignalBinding.signal_name"));
-        expect(FIRMWARE_LAYOUT_LIMITS.expected_unit_utf8_bytes + 1).toBe(option(bounds, "SignalBinding.expected_unit"));
-        expect(FIRMWARE_LAYOUT_LIMITS.label_utf8_bytes + 1).toBe(option(bounds, "Widget.label"));
-        expect(FIRMWARE_LAYOUT_LIMITS.view_name_utf8_bytes + 1).toBe(option(bounds, "View.name"));
-        expect(FIRMWARE_LAYOUT_LIMITS.max_widgets_per_view).toBe(option(bounds, "View.widgets"));
-        expect(FIRMWARE_LAYOUT_LIMITS.max_styles_per_layout).toBe(option(bounds, "DisplayBundle.styles"));
-        expect(FIRMWARE_LAYOUT_LIMITS.max_views_per_layout).toBe(option(bounds, "DisplayBundle.views"));
-        expect(BUNDLE_BOUNDS.DEVICE_ID_BYTES).toBe(option(bounds, "DisplayBundle.target_device_id"));
-        expect(BUNDLE_BOUNDS.HARDWARE_CHARS + 1).toBe(option(bounds, "DisplayBundle.target_hardware"));
-        expect(BUNDLE_BOUNDS.SHA256_BYTES).toBe(option(bounds, "DisplayBundle.dictionary_sha256"));
-        // display.options also bounds format 2 (D-100), whose messages are Channel and the ...V2
-        // names. Format 1 has exactly these ten lines.
-        const format_2 = /^obduck\.display\.(?:Channel|WidgetV2|ViewV2|DisplayBundleV2)\./u;
-        expect([...bounds.keys()].filter((field) => !format_2.test(field))).toHaveLength(10);
-        expect(Object.values(DISPLAY_PROFILES).every(
-            (profile) => profile.max_widgets_per_view === FIRMWARE_LAYOUT_LIMITS.max_widgets_per_view
-        )).toBe(true);
-    });
-
     it("fails when a wire enum value drifts from display.proto", () => {
         expect(WIRE_DISPLAY_PROFILE).toStrictEqual({
             UNSPECIFIED: WireProfile.DISPLAY_PROFILE_UNSPECIFIED,
@@ -82,14 +50,6 @@ describe("Console/schema layout parity", () => {
             WAVESHARE_164_CO5300_V1: WireProfile.DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1,
             WAVESHARE_164_CO5300_V2: WireProfile.DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2
         });
-        expect(WIRE_WIDGET_KIND).toStrictEqual({
-            UNSPECIFIED: WireKind.WIDGET_KIND_UNSPECIFIED,
-            DIAL: WireKind.WIDGET_KIND_DIAL,
-            NUMBER: WireKind.WIDGET_KIND_NUMBER,
-            BAR: WireKind.WIDGET_KIND_BAR,
-            LAMP: WireKind.WIDGET_KIND_LAMP
-        });
-        expect(WIRE_KIND_BY_GAUGE_KIND).toStrictEqual({ dial: 1, number: 2, bar: 3, lamp: 4 });
         for (const [key, id] of Object.entries(DISPLAY_PROFILE_IDS)) {
             expect(DISPLAY_PROFILES[id].wire_profile, key).toBe(WIRE_DISPLAY_PROFILE[key as keyof typeof DISPLAY_PROFILE_IDS]);
         }
@@ -120,6 +80,7 @@ describe("Console/schema layout parity", () => {
         // Two runs of 51 points fill a view, and a widget's channels fit its view's.
         expect(FORMAT_2_RULES.reference_points_per_widget * 2).toBe(L.reference_points_per_view);
         expect(FORMAT_2_RULES.channels_per_widget).toBeLessThanOrEqual(L.channels_per_view);
+        expect(Object.values(DISPLAY_PROFILES).every((profile) => profile.max_widgets_per_view === L.widgets_per_view)).toBe(true);
     });
 
     it("fails when a format 2 enum drifts from display.proto's GaugeStyle, ValueFont, DisplayUnit, WidgetFlag or WidgetKind", () => {
@@ -192,6 +153,40 @@ describe("Console/schema layout parity", () => {
         expect(fonts).toStrictEqual(Object.keys(WIRE_VALUE_FONT));
     });
 
+    it("fails when the built-in styles drift from rounded_ring's palettes", () => {
+        interface Palette {
+            palette_id: string;
+            face: string;
+            font_id: string;
+            roles: Record<string, { hex: string }>;
+        }
+        const style = JSON.parse(repository_file("schema/gauge_styles/rounded_ring/style.json")) as { palettes: Palette[] };
+        const rgb = (palette: Palette, role: string): number => Number.parseInt((palette.roles[role]?.hex ?? "").slice(1), 16);
+        expect(BUILT_IN_GAUGE_STYLES.map((built_in) => ({
+            gauge_style: built_in.gauge_style,
+            palette_id: built_in.palette_id,
+            font_id: built_in.font_id,
+            light_face: built_in.light_face,
+            colors: built_in.colors
+        }))).toStrictEqual(style.palettes.map((palette) => ({
+            gauge_style: "rounded_ring",
+            palette_id: palette.palette_id,
+            font_id: palette.font_id,
+            light_face: palette.face === "light",
+            colors: {
+                background_rgb: rgb(palette, "background"),
+                foreground_rgb: rgb(palette, "foreground"),
+                accent_rgb: rgb(palette, "accent"),
+                muted_rgb: rgb(palette, "muted"),
+                warning_rgb: rgb(palette, "warning"),
+                track_rgb: rgb(palette, "track"),
+                accent2_rgb: rgb(palette, "accent2")
+            }
+        })));
+        // A migrated format 1 style takes the first palette's font (D-100).
+        expect(ROUNDED_RING_DEFAULT_FONT).toBe(style.palettes[0]?.font_id);
+    });
+
     it("fails when a profile's geometry drifts from the comment display.proto gives it", () => {
         const proto = repository_file("schema/display.proto");
         for (const profile of Object.values(DISPLAY_PROFILES)) {
@@ -216,13 +211,15 @@ describe("Console/firmware layout parity", () => {
         const layout = repository_file("lib_firmware/components/gauge_ui/include/obduck/gauge_ui/layout.hpp");
         const dictionary = repository_file("lib_firmware/components/gauge_ui/include/obduck/gauge_ui/dictionary.hpp");
 
-        expect(FIRMWARE_LAYOUT_LIMITS.max_views_per_layout).toBe(constant(layout, "MAX_VIEWS_PER_LAYOUT"));
-        expect(FIRMWARE_LAYOUT_LIMITS.max_styles_per_layout).toBe(constant(layout, "MAX_STYLES_PER_LAYOUT"));
-        expect(FIRMWARE_LAYOUT_LIMITS.max_decimals).toBe(constant(layout, "MAX_DECIMALS"));
-        expect(FIRMWARE_LAYOUT_LIMITS.view_name_utf8_bytes + 1).toBe(constant(layout, "MAX_VIEW_NAME_BYTES"));
-        expect(FIRMWARE_LAYOUT_LIMITS.label_utf8_bytes + 1).toBe(constant(layout, "MAX_LABEL_BYTES"));
-        expect(FIRMWARE_LAYOUT_LIMITS.signal_name_utf8_bytes + 1).toBe(constant(dictionary, "MAX_SIGNAL_NAME_BYTES"));
-        expect(FIRMWARE_LAYOUT_LIMITS.expected_unit_utf8_bytes + 1).toBe(constant(dictionary, "MAX_UNIT_BYTES"));
+        // The bounds format 2 shares with format 1. The decimals limit is format 2's rule (3,
+        // where format 1's model took 6), which the class 17 vectors hold both endpoints to.
+        const L = FORMAT_2_LIMITS;
+        expect(L.views).toBe(constant(layout, "MAX_VIEWS_PER_LAYOUT"));
+        expect(L.styles).toBe(constant(layout, "MAX_STYLES_PER_LAYOUT"));
+        expect(L.view_name_bytes + 1).toBe(constant(layout, "MAX_VIEW_NAME_BYTES"));
+        expect(L.label_bytes + 1).toBe(constant(layout, "MAX_LABEL_BYTES"));
+        expect(L.signal_name_bytes + 1).toBe(constant(dictionary, "MAX_SIGNAL_NAME_BYTES"));
+        expect(L.source_unit_bytes + 1).toBe(constant(dictionary, "MAX_UNIT_BYTES"));
 
         const firmware_widget_limit = constant(layout, "MAX_WIDGETS_PER_VIEW");
         expect(Object.values(DISPLAY_PROFILES).every(
@@ -239,6 +236,8 @@ describe("Console/firmware layout parity", () => {
         const console_extents = new Set(
             Object.values(DISPLAY_PROFILES).map((profile) => `${String(profile.width_px)}x${String(profile.height_px)}`)
         );
-        expect(console_extents).toEqual(firmware_extents);
+        // The firmware may know more panels than the Console offers: the portrait 1.64 inch
+        // profiles stay in format 1's firmware, and format 2 refuses them (D-100).
+        expect([...console_extents].filter((extent) => !firmware_extents.has(extent))).toStrictEqual([]);
     });
 });

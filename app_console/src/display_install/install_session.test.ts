@@ -40,7 +40,7 @@ const plan_of = (size: number): InstallPlan => {
             object_type: OBJECT_TYPE.DISPLAY_BUNDLE,
             target_device_id: DEVICE_ID,
             target_hw: HARDWARE,
-            format_version: 1,
+            format_version: 2,
             encoded_size: size,
             decoded_size_limit: size,
             sha256

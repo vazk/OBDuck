@@ -18,7 +18,7 @@ import type {
     StoredLayout
 } from "../ipc/console_ipc";
 import type { DisplayBundleModel } from "../display_studio/compiler/bundle_rules";
-import { describe_bundle_issue } from "../display_studio/compiler/bundle_rules";
+import { DISPLAY_BUNDLE_FORMAT_VERSION, describe_bundle_issue } from "../display_studio/compiler/bundle_rules";
 import { compile_display_bundle } from "../display_studio/compiler/encode";
 import type { DisplayDocument, SignalCatalogEntry } from "../display_studio/domain/model";
 import {
@@ -249,7 +249,13 @@ export const layout_status_of = async (status: GetObjectStatusResponse, context:
             }
             const kept = await context.describe(sha256_hex);
             if (kept.kept) {
-                reinstall_previous = { sha256_hex, encoded_size: 0, format_version: 1, kept_in_project: true, document: kept.document };
+                reinstall_previous = {
+                    sha256_hex,
+                    encoded_size: 0,
+                    format_version: DISPLAY_BUNDLE_FORMAT_VERSION,
+                    kept_in_project: true,
+                    document: kept.document
+                };
                 break;
             }
         }

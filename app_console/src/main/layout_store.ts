@@ -33,6 +33,10 @@ import { encode_display_bundle } from "../display_studio/compiler/encode";
 export const LAYOUTS_DIRECTORY = "layouts";
 export const KEPT_BUNDLE_META_FORMAT = "obduck-console-kept-bundle";
 export const ASSIGNMENTS_FORMAT = "obduck-console-layout-assignments";
+/** The kept-bundle description's version: 2 holds a format 2 bundle model (D-100). Version 1
+ * held format 1's, which this Console no longer encodes, so it cannot prove such a bundle again
+ * and refuses it; the layout is recompiled from its document instead. */
+export const KEPT_BUNDLE_META_VERSION = 2;
 /** How many earlier bundles an assignment remembers, newest first. */
 export const MAX_ASSIGNMENT_HISTORY = 8;
 
@@ -185,7 +189,7 @@ export class LayoutStore {
             await write_whole(this.#bundle_path(bundle.sha256_hex, "bin"), bundle.bytes);
             await write_whole(this.#bundle_path(bundle.sha256_hex, "json"), `${JSON.stringify({
                 format: KEPT_BUNDLE_META_FORMAT,
-                version: 1,
+                version: KEPT_BUNDLE_META_VERSION,
                 sha256_hex: bundle.sha256_hex,
                 encoded_size: bundle.bytes.length,
                 document: bundle.document,
@@ -212,7 +216,12 @@ export class LayoutStore {
             }
             throw storage_error(`the kept bundle ${sha256_hex} could not be read`, error);
         }
-        if (meta["format"] !== KEPT_BUNDLE_META_FORMAT || meta["version"] !== 1) {
+        if (meta["format"] === KEPT_BUNDLE_META_FORMAT && meta["version"] === 1) {
+            throw new LayoutStorageError(
+                `the kept bundle ${sha256_hex} is display bundle format 1, which this Console no longer sends: install its layout again from the document`
+            );
+        }
+        if (meta["format"] !== KEPT_BUNDLE_META_FORMAT || meta["version"] !== KEPT_BUNDLE_META_VERSION) {
             throw new LayoutStorageError(`the kept bundle ${sha256_hex} is described in a format this Console does not read`);
         }
         if (sha256_hex_of(bytes) !== sha256_hex) {

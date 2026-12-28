@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ipc_channel_of } from "../ipc/console_ipc";
 import type { ConsoleEvent, DisplayDocument, IpcMethod, IpcMethodResult, IpcRequest, IpcResponse } from "../ipc/console_ipc";
-import { create_display_document } from "../display_studio/domain/defaults";
+import { create_display_document, single_channel_widget } from "../display_studio/domain/defaults";
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
 import { DETAIL_CODE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, STATUS_CODE } from "../protocol/usb_constants";
 import { SecretStore } from "../secret_store/secret_store";
@@ -169,15 +169,15 @@ const layout = (label = "RPM", profile: string = DISPLAY_PROFILE_IDS.WAVESHARE_1
         display_profile_id: profile,
         views: [{
             ...base.views[0]!,
-            widgets: [{
+            widgets: [single_channel_widget({
                 id: "rpm",
                 kind: "dial",
-                style_id: "technical-dial",
-                label,
-                signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+                label: label,
+                signal_name: "engine_rpm",
+                source_unit: "rpm",
                 scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
                 bounds: { x: 40, y: 40, width: 380, height: 380 }
-            }]
+            })]
         }]
     };
 };
@@ -280,12 +280,13 @@ describe("installing a layout from Display Studio", () => {
         expect(retargeted.display_profile_id).toBe(DISPLAY_PROFILE_IDS.WAVESHARE_143_SH8601);
         expect((await ok("display_install", { device_id_hex: id, sha256_hex: retargeted.sha256_hex! })).outcome).toBe("installed");
 
+        // A document saved for the portrait 1.64 inch panel, which format 2 does not take (D-100).
         const portrait = await ok("display_install_plan", {
             device_id_hex: id,
-            document: { ...layout(), display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_164_CO5300_V1 }
+            document: { ...layout(), display_profile_id: "waveshare-s3-touch-amoled-1.64-co5300-v1" }
         });
         expect(portrait.ok).toBe(false);
-        expect(portrait.issues.some((issue) => issue.code === "PANEL_MISMATCH")).toBe(true);
+        expect(portrait.issues.some((issue) => issue.code === "PROFILE_UNKNOWN")).toBe(true);
     });
 
     it("resumes inside one install after the cable is pulled and put back", async () => {

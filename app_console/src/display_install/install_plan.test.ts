@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { create_display_document } from "../display_studio/domain/defaults";
+import { create_display_document, single_channel_widget } from "../display_studio/domain/defaults";
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
 import { compile_display_bundle } from "../display_studio/compiler/encode";
 import { OBJECT_TYPE } from "../protocol/usb_constants";
@@ -13,15 +13,15 @@ const compiled = () => {
             ...base,
             views: [{
                 ...base.views[0]!,
-                widgets: [{
+                widgets: [single_channel_widget({
                     id: "rpm",
                     kind: "dial",
-                    style_id: "technical-dial",
                     label: "RPM",
-                    signal: { signal_name: "engine_rpm", expected_unit: "rpm" },
+                    signal_name: "engine_rpm",
+                    source_unit: "rpm",
                     scale: { minimum: 0, maximum: 8000, decimals: 0, dirty_epsilon: 25 },
                     bounds: { x: 0, y: 0, width: 466, height: 466 }
-                }]
+                })]
             }]
         },
         {
@@ -44,7 +44,7 @@ describe("build_install_plan", () => {
         expect(plan.manifest.object_type).toBe(OBJECT_TYPE.DISPLAY_BUNDLE);
         expect(plan.manifest.target_device_id).toStrictEqual(model.target_device_id);
         expect(plan.manifest.target_hw).toBe("waveshare-amoled-143");
-        expect(plan.manifest.format_version).toBe(1);
+        expect(plan.manifest.format_version).toBe(2);
         expect(plan.manifest.encoded_size).toBe(bytes.length);
         expect(plan.manifest.decoded_size_limit).toBe(bytes.length);
         expect(plan.display_profile).toBe(2);
@@ -60,8 +60,19 @@ describe("build_install_plan", () => {
         expect(() => build_install_plan(bytes, model, new Uint8Array(15))).toThrow(RangeError);
     });
 
-    it("refuses a model a Gauge would refuse for its own sake", () => {
+    it("refuses an envelope no Gauge could take", () => {
         const { bytes, model } = compiled();
-        expect(() => build_install_plan(bytes, { ...model, display_profile: 0 })).toThrow(/PROFILE_UNKNOWN/u);
+        expect(() => build_install_plan(bytes, { ...model, target_device_id: new Uint8Array(16) })).toThrow(/not all zero/u);
+        expect(() => build_install_plan(bytes, { ...model, target_device_id: new Uint8Array(15).fill(1) })).toThrow(RangeError);
+        expect(() => build_install_plan(bytes, { ...model, dictionary_sha256: new Uint8Array(31) })).toThrow(/32 bytes/u);
+        expect(() => build_install_plan(bytes, { ...model, target_hardware: "" })).toThrow(/printable ASCII/u);
+        expect(() => build_install_plan(bytes, { ...model, format_version: 0 })).toThrow(/not a bundle format/u);
+        expect(() => build_install_plan(new Uint8Array(0), model)).toThrow(/empty/u);
+    });
+
+    it("plans any format's envelope: a format 1 bundle's fields 1 to 5 are the same", () => {
+        const { bytes, model } = compiled();
+        const plan = build_install_plan(bytes, { ...model, format_version: 1 });
+        expect(plan.manifest.format_version).toBe(1);
     });
 });
