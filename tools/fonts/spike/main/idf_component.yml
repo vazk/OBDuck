@@ -1,0 +1,7 @@
+# Managed components for the font spike: the same exact versions as fw_gauge/main/idf_component.yml,
+# which versions.json records. A spike measured on another LVGL would measure nothing useful.
+dependencies:
+  idf: ">=5.5"
+  lvgl/lvgl: "==9.6.0~1"
+  espressif/esp_lcd_sh8601: "==2.0.1~1"
+  espressif/cmake_utilities: "==0.5.3"

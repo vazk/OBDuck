@@ -1,0 +1,38 @@
+# The font spike's configuration. The board settings and the LVGL settings the product renders
+# with are fw_gauge/sdkconfig.defaults', so the numbers carry over; the spike's own additions are
+# at the end.
+
+CONFIG_IDF_TARGET="esp32s3"
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+
+# The Gauge's own table: flashing the spike leaves provisioning and the display slots in place.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../../../fw_gauge/partitions.csv"
+
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_DEF_REFR_PERIOD=20
+# The product's internal pool. The spike adds a PSRAM pool beside it at boot (font_spike_main.cpp).
+CONFIG_LV_MEM_SIZE=40960
+
+# The spike's additions.
+#
+# The log, and so the result block, on the built-in USB port as well as UART0: there is no
+# product protocol to share it with.
+CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG=y
+# Rasterising a 200 px glyph runs on app_main's task. 16 KB, and the block reports what was left.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# LVGL 9's TrueType renderer. A font holds a fixed number of rendered glyphs: 16 covers the 14
+# value glyphs with two spare. Kerning pairs for 14 glyphs are at most 196.
+CONFIG_LV_USE_TINY_TTF=y
+CONFIG_LV_TINY_TTF_CACHE_GLYPH_CNT=16
+CONFIG_LV_TINY_TTF_CACHE_KERNING_CNT=256
+# The bitmap fonts are measured RLE compressed, which LVGL decodes only with this on.
+CONFIG_LV_USE_FONT_COMPRESSED=y

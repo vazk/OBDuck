@@ -122,6 +122,7 @@
         "version": "9.6.0~1",
         "component": "lvgl/lvgl",
         "manifest": "fw_gauge/main/idf_component.yml",
+        "manifests": ["fw_gauge/main/idf_component.yml", "tools/fonts/spike/main/idf_component.yml"],
         "verified": "components.espressif.com lists 9.6.0~1 (published 2026-09-17) as the newest release; resolved and built into fw_gauge on 2026-11-08 with ESP-IDF v5.5.5",
         "note": "The Gauge's UI toolkit (fw_gauge/main/display/gauge_lvgl.cpp). The ~1 is a registry packaging revision of 9.6.0. Its freetype, libjpeg-turbo, libpng and lz4 dependencies apply only when those LV_USE_* options are enabled, and none is. Nothing has run on a board."
     },
@@ -130,6 +131,7 @@
         "version": "2.0.1~1",
         "component": "espressif/esp_lcd_sh8601",
         "manifest": "fw_gauge/main/idf_component.yml",
+        "manifests": ["fw_gauge/main/idf_component.yml", "tools/fonts/spike/main/idf_component.yml"],
         "verified": "components.espressif.com lists 2.0.1~1 (published 2026-05-09) as the newest release; resolved and built into fw_gauge on 2026-11-08",
         "note": "The panel driver for both controllers this board ships with, as the vendor demo for this board does it: one driver, two init sequences (fw_gauge/main/display/panel.cpp). Upstream of waveshare/esp_lcd_sh8601; see docs/07-libraries.md. espressif/esp_lcd_co5300 2.2.0 exists and is not used."
     },
@@ -138,6 +140,7 @@
         "version": "0.5.3",
         "component": "espressif/cmake_utilities",
         "manifest": "fw_gauge/main/idf_component.yml",
+        "manifests": ["fw_gauge/main/idf_component.yml", "tools/fonts/spike/main/idf_component.yml"],
         "verified": "components.espressif.com lists 0.5.3 (published 2023-11-24) as the newest 0.x; resolved under esp_lcd_sh8601 2.0.1~1 on 2026-11-08",
         "note": "Build helper under esp_lcd_sh8601, which requires 0.*. 1.3.0 exists and does not satisfy that requirement. Pinned so it cannot move underneath an unchanged driver pin; dependencies.lock is gitignored."
     },
