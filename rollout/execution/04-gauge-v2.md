@@ -345,6 +345,10 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   `EditorSession` refuses an edit that adds a block.
 - [x] The `xy` reference run from a recorded session, through a new `recording_series` IPC.
   `reference_source` is stored, so a unit or scale change rebuilds it.
+- [x] The owner's first-use fixes (`36bea3f`, `2ab623e`, `0a43bfc`): a type replaces the
+  selected gauge, or goes into free space; the left style and palette restyle the selection or
+  the view; copyable issues naming their gauge; read-only fixed fields; undo and redo icons.
+- [ ] A validator error carries no widget ID, so it cannot be clicked to select its gauge.
 - [ ] The 1.43 and 1.75 inch physical-size toggle in the preview.
 - [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.
 - [ ] `gen_gauge_styles.py` should write the Console's copy of the tables

@@ -2845,6 +2845,23 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The designer's first real use: six fixes — 2026-12-28
+
+The owner used the designer for the first time and found that picking a type added a full-face
+gauge each time, so gauges stacked. The left style and palette applied only to the next gauge,
+so they looked dead, and the warnings could not be copied. An agent fixed six things
+(`36bea3f`, `2ab623e`, `0a43bfc`), and vitest grew to 2,232 tests:
+
+- picking a type replaces the selected gauge, keeping the measurements it can;
+- with nothing selected, a type goes into the largest free area;
+- the left style and palette restyle the selection, or the whole view;
+- the issues can be copied and name their gauge;
+- a predefined gauge's fixed fields are read-only;
+- Lucide undo and redo icons, and plain section titles.
+
+Esc now deselects; before, nothing could. `EDITOR_NOTES.md` records the new behaviour. Still
+open: a validator error carries no widget ID, so it cannot be clicked.
+
 ## GV8's styled preview, and the owner's four reports — 2026-12-28
 
 An agent ported the firmware painter to the Console for all seven styles, in about 85 minutes.
@@ -2855,8 +2872,9 @@ The preview now matches the golden images by the firmware harness's rule: 101 of
   - Blends must round half to even, as Python does: JavaScript's rounding gave `#3F0414` where
     the tables have `#3E0414`.
   - The merge needed `npm ci`, for the new `@fontsource` packages.
-  - The first screenshot of a session shows no text, because `font-display: block` hides it
-    while the local fonts load.
+  - The first screenshot of a session showed no text, because `font-display: block` hid it
+    while the local fonts loaded. `0a43bfc` switched to `swap`, and the capture waits for
+    `document.fonts.ready`.
 - **For the designer agent:** `fine_line`'s size steps disagree between the tables and `gen.py`.
   `needle_dial` keeps its numerals in `blocked`.
 
