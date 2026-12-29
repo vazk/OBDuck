@@ -23,7 +23,7 @@ if (output_directory === undefined) {
     throw new Error("usage: electron scripts/capture_layout.cjs OUTPUT_DIRECTORY [PREFIX]");
 }
 
-const WIDTHS = [1440, 1100, 900];
+const WIDTHS = (process.env.CAPTURE_WIDTHS ?? "1440,1100,900").split(",").map(Number);
 
 const usb = (key, vendor_id, port) => ({ device_key: key, vendor_id, product_id: vendor_id === null ? null : "1001", serial_number: vendor_id === null ? null : key, has_stable_key: vendor_id !== null, port_path: port, port_paths: [port] });
 const hello = (role, device_kind) => ({
@@ -40,7 +40,7 @@ const SCANNED = [
     { device_handle: "usb-4", usb: usb("F1", "0403", "/dev/cu.usbserial-A10"), identification: "not_probed", busy: false, hello: null, compatibility: null, relation: "no_project", record_name: null },
     { device_handle: "usb-5", usb: usb("/dev/cu.Bluetooth-Incoming-Port", null, "/dev/cu.Bluetooth-Incoming-Port"), identification: "not_probed", busy: false, hello: null, compatibility: null, relation: "no_project", record_name: null }
 ];
-const THEMES = ["dark", "light"];
+const THEMES = (process.env.CAPTURE_THEMES ?? "dark,light").split(",");
 
 /** Each scene runs in a freshly loaded window; it returns false when its controls are missing. */
 const SCENES = [
