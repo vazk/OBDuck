@@ -45,12 +45,22 @@ CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_DEF_REFR_PERIOD=20
 
 # gauge_render (GV7). Sub-pixel coordinates for arcs, lines and triangles, so the compiled styles'
-# ratios are drawn where the golden images put them; and the compressed (RLE) bitmap fonts GV6
-# recommends, generated into lib_firmware/components/gauge_render/fonts/. Every text the Gauge
-# draws is in those fonts, so LVGL's own Montserrat sizes beyond the default 14 px are not built.
-# The host build's lv_conf.h (gauge_render/host) sets the same two options.
+# ratios are drawn where the golden images put them; and font compression, so an RLE bitmap from
+# lib_firmware/components/gauge_render/fonts/ draws too (the generator writes them raw, GV6's board
+# run). Every text the Gauge draws is in those fonts, so LVGL's own Montserrat sizes beyond the
+# default 14 px are not built. The host build's lv_conf.h (gauge_render/host) sets the same.
 CONFIG_LV_USE_FLOAT=y
 CONFIG_LV_USE_FONT_COMPRESSED=y
+
+# The value fonts are TrueType subsets drawn by LVGL's Tiny TTF (D-102; gauge_render's Kconfig
+# choice, which also selects it). fonts.cpp gives each font its own glyph cache of 16, every value
+# glyph and two spare; the kerning cache below holds every pair of the 14 (196), so once a font is
+# warm nothing is evicted or created. The caches live in LVGL's pool, which main/display/
+# gauge_lvgl.cpp extends into PSRAM (OBDUCK_GAUGE_LVGL_PSRAM_KB). The font spike's values
+# (tools/fonts/spike/sdkconfig.defaults); the host's lv_conf.h sets the same.
+CONFIG_LV_USE_TINY_TTF=y
+CONFIG_LV_TINY_TTF_CACHE_GLYPH_CNT=16
+CONFIG_LV_TINY_TTF_CACHE_KERNING_CNT=256
 
 # LVGL's own pool, in internal RAM. Measured on the board (2026-12-26): a 15.6 KB peak with the
 # built-in four-widget layout and 17.0 KB with an installed six-widget one, so about 1 KB per

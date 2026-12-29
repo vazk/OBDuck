@@ -128,6 +128,13 @@ was built, is `gauge_layout_test`, because it has to be testable without a board
   not recognise is refused, and nothing is sent to the panel.
 - **Partial areas are rounded to even boundaries.** Both controllers need it.
 - **Pixel-shift burn-in mitigation** moves one root container, so a shift costs one repaint.
+- **Value fonts are TrueType** (D-102): 19 subsets, 43 KB, rasterised by LVGL's Tiny TTF the
+  first time a face is drawn at a value step, into caches kept for the life of the image. Those
+  caches are LVGL allocations, so `lvgl_init()` adds `CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB` (3 MB)
+  of PSRAM to LVGL's 40 KB internal pool, in 64 KB pools: LVGL's TLSF refuses a larger one. The
+  status line counts the fonts made. Choosing "Compiled 4 bpp raw bitmaps" under *OBDuck
+  gauge_render* in menuconfig builds the fallback instead: `rounded_ring`'s four faces, no PSRAM
+  pool, and only those four faces reported as supported.
 - **Gestures** come from LVGL 9's `LV_EVENT_GESTURE`; no recogniser is written. A view change is
   local and instant and never round-trips through device A.
 

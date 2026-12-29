@@ -47,6 +47,45 @@ constexpr uint32_t FLUSH_TIMEOUT_MS = 200;
 // IdentifyGauge's text, in the compiled label face.
 constexpr uint16_t IDENTIFY_FONT_PX = 24;
 
+#ifdef CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB
+// The TrueType value fonts' caches (D-102) are LVGL allocations, made the first time a face is drawn
+// at a value step and kept. LVGL's own pool is 40 KB of internal RAM, held to the widget tree, so
+// PSRAM is added to it at boot. LVGL's TLSF refuses a pool larger than its largest block,
+// 1 << ceil(log2(LV_MEM_SIZE)), 64 KB here, so the PSRAM goes in as pools of that size, as the font
+// spike found on the board (tools/fonts/spike/main/font_spike_main.cpp). No one LVGL allocation
+// can then exceed about 64 KB; a 140 px glyph's is about 15 KB.
+constexpr size_t tlsf_largest_block(size_t pool_bytes) {
+    size_t block = 1;
+    while (block < pool_bytes) {
+        block <<= 1;
+    }
+    return block;
+}
+constexpr size_t LVGL_PSRAM_POOL_BYTES = tlsf_largest_block(CONFIG_LV_MEM_SIZE);
+constexpr size_t LVGL_PSRAM_BYTES = static_cast<size_t>(CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB) * 1024u;
+size_t g_lvgl_psram_bytes = 0;
+
+// Adds up to LVGL_PSRAM_BYTES of PSRAM to LVGL's pool, once, right after lv_init(). Short of PSRAM,
+// says so and carries on: a face LVGL then has no room for is not drawn (fonts.hpp).
+void add_lvgl_psram_pools() {
+    while (g_lvgl_psram_bytes + LVGL_PSRAM_POOL_BYTES <= LVGL_PSRAM_BYTES) {
+        void* pool = heap_caps_malloc(LVGL_PSRAM_POOL_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (pool == nullptr) {
+            break;
+        }
+        if (lv_mem_add_pool(pool, LVGL_PSRAM_POOL_BYTES) == nullptr) {
+            heap_caps_free(pool);
+            break;
+        }
+        g_lvgl_psram_bytes += LVGL_PSRAM_POOL_BYTES;
+    }
+    if (g_lvgl_psram_bytes < LVGL_PSRAM_BYTES) {
+        ESP_LOGE(TAG, "only %u of %u B of PSRAM added to LVGL's pool: some value fonts may not be drawn",
+                 static_cast<unsigned>(g_lvgl_psram_bytes), static_cast<unsigned>(LVGL_PSRAM_BYTES));
+    }
+}
+#endif
+
 lv_display_t* g_display = nullptr;
 lv_indev_t* g_indev = nullptr;
 uint8_t* g_buffer_a = nullptr;
@@ -256,6 +295,9 @@ esp_err_t lvgl_init() {
 
     lv_init();
     lv_tick_set_cb(lvgl_millis);
+#ifdef CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB
+    add_lvgl_psram_pools();
+#endif
 
     // MALLOC_CAP_INTERNAL is the whole point: PSRAM would be larger and slower, and the
     // gauge is bandwidth bound.
@@ -308,6 +350,13 @@ esp_err_t lvgl_init() {
              static_cast<unsigned>(PARTIAL_BUFFER_BYTES),
              static_cast<unsigned>(board::PANEL_WIDTH_PX) * board::PANEL_HEIGHT_PX * 2u,
              static_cast<unsigned>(sizeof(obduck::gauge_render::GaugeRenderer)));
+#ifdef CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB
+    ESP_LOGI(TAG, "value fonts: TrueType, LVGL's pool %u B internal and %u B of PSRAM in %u B pools",
+             static_cast<unsigned>(CONFIG_LV_MEM_SIZE), static_cast<unsigned>(g_lvgl_psram_bytes),
+             static_cast<unsigned>(LVGL_PSRAM_POOL_BYTES));
+#else
+    ESP_LOGI(TAG, "value fonts: compiled bitmaps, rounded_ring's four faces; no PSRAM in LVGL's pool");
+#endif
     return ESP_OK;
 }
 

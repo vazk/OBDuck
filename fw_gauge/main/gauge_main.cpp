@@ -45,6 +45,7 @@
 // NO VEHICLE CONSTANTS IN SHARED FIRMWARE. The ranges below are an application's demo
 // configuration, supplied BY NAME. lib_firmware knows none of them.
 
+#include "obduck/gauge_render/fonts.hpp"
 #include "obduck/gauge_ui/burn_in.hpp"
 #include "obduck/gauge_ui/identify.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
@@ -90,7 +91,9 @@ constexpr uint32_t BRINGUP_PIXEL_SHIFT_PERIOD_MS = 30000;
 constexpr uint32_t STATUS_PERIOD_MS = 5000;
 // The status line warns when the main task's stack headroom falls below this (sdkconfig.defaults).
 constexpr uint32_t MAIN_STACK_WARN_BYTES = 2048;
-// And when LVGL's pool has ever been fuller than this, in percent (CONFIG_LV_MEM_SIZE).
+// And when LVGL's pool has ever been fuller than this, in percent: CONFIG_LV_MEM_SIZE, and under
+// the TrueType value fonts the PSRAM added to it (OBDUCK_GAUGE_LVGL_PSRAM_KB), which holds the
+// fonts' caches. LVGL reports its pools together.
 constexpr uint32_t LVGL_POOL_WARN_PERCENT = 75;
 constexpr uint32_t DISPLAY_OFF_NOTICE_PERIOD_MS = 30000;
 
@@ -370,10 +373,12 @@ void report_status() {
     }
     obduck_gauge::display::PoolUsage pool;
     if (g_display_ready && obduck_gauge::display::lvgl_pool_usage(pool)) {
-        ESP_LOGI(TAG, "lvgl pool: %u of %u B in use, peak %u B", static_cast<unsigned>(pool.used),
-                 static_cast<unsigned>(pool.total), static_cast<unsigned>(pool.peak));
+        ESP_LOGI(TAG, "lvgl pool: %u of %u B in use, peak %u B; %u TrueType value fonts made",
+                 static_cast<unsigned>(pool.used), static_cast<unsigned>(pool.total), static_cast<unsigned>(pool.peak),
+                 static_cast<unsigned>(obduck::gauge_render::value_fonts_made()));
         if (pool.total != 0 && pool.peak * 100u > pool.total * LVGL_POOL_WARN_PERCENT) {
-            ESP_LOGW(TAG, "lvgl pool: peak above %u%% of %u B; raise CONFIG_LV_MEM_SIZE",
+            ESP_LOGW(TAG, "lvgl pool: peak above %u%% of %u B; raise CONFIG_LV_MEM_SIZE or "
+                          "CONFIG_OBDUCK_GAUGE_LVGL_PSRAM_KB",
                      static_cast<unsigned>(LVGL_POOL_WARN_PERCENT), static_cast<unsigned>(pool.total));
         }
     }

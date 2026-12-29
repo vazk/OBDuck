@@ -23,4 +23,18 @@ menu "OBDuck Gauge"
                 which fw_gauge/README.md uses.
     endchoice
 
+    config OBDUCK_GAUGE_LVGL_PSRAM_KB
+        int "PSRAM added to LVGL's pool for the TrueType value fonts (KB)"
+        depends on OBDUCK_GAUGE_VALUE_FONTS_TRUETYPE
+        range 256 6144
+        default 3072
+        help
+            Tiny TTF's caches for one face at the three value steps take about 137 KB, measured
+            on the board (rollout/execution/gv6-font-spike.md), and a font is kept once made. 3 MB
+            holds all 19 faces at every step, with room for the 64 KB pools' ends. The PSRAM goes
+            into LVGL's pool at boot in pools of 1 << ceil(log2(CONFIG_LV_MEM_SIZE)) bytes, 64 KB
+            with the 40 KB internal pool, because LVGL's TLSF refuses a larger pool. LVGL's
+            allocator picks a block from any pool, so a font's cache may also take what is free in
+            the internal pool; the PSRAM is what makes room for them.
+
 endmenu
