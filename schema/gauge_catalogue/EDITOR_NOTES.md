@@ -6,7 +6,7 @@ These notes describe behaviour only. Field names follow `types.json`, `design_ru
 
 The owner's model of configuring a gauge has three steps, and the designer follows them in this order.
 
-1. **Style, gauge type and palette.** Picking a type creates its widgets with the flags and slots from `types.json`, where "Adding and replacing a gauge" says.
+1. **Look and gauge type.** The screen's look (style and palette) is set in the Design column's Look group. Picking a type creates its widgets with the flags and slots from `types.json`, as "Adding and replacing a gauge" says.
 2. **Measurement.** Each channel lists the dictionary signals whose unit matches the channel's `dictionary_unit`. The dictionary knows units, not quantities: `quantity` exists only in the catalogue, to group unit options. `pressure_boost` and `pressure_fluid` both list every `kPa` signal, and differ only in the offset of the unit the user picks. Signals marked `proposed` are listed under a separate heading, "Not in this dictionary", with the note that the gauge will show `unavailable` until the dictionary carries them.
 3. **Unit.** The list comes from `units` in `types.json` for the channel's quantity. If the quantity has one unit, the step is hidden.
 
@@ -20,15 +20,14 @@ On `columns`, the unit, scale and thresholds are set once and written to every c
 
 ## Adding and replacing a gauge
 
-One gauge type per screen by default. A type, or a kind in Custom, acts on the view and the selection.
+What a click does depends on the screen's mode ("Two modes"). The selection does not change it.
 
-- **A click.** The type replaces every gauge of the view. It goes at its default size, centred, in the style the library shows. On an empty view the type is simply placed there.
-- **A click with one gauge selected, on a view of several.** The type replaces that gauge: every widget of a predefined gauge, or the one selected widget. The new gauge takes the replaced gauge's area, scaled to the new type's slots, and its style record. A lamp keeps its default size inside that area. A gauge below its minimum size is raised to it. A gauge that would leave the safe circle is shrunk about its centre, down to its minimum, then moved toward the panel's centre. If the selected gauge is the only one on the view, the click replaces the whole view.
-- **"+ Add to screen", or Shift+click.** Each entry has a small "+ Add" button. It adds the type alongside the view's gauges, whatever is selected. On an empty view the type goes at its default size, centred. Otherwise it goes in the largest free area, the type's default shape scaled, that keeps its content shapes inside the safe circle and at least `min_gap_px` from every other widget's content shapes and from the degraded-badge zone. If no area fits down to the minimum size, it goes at its default size, centred, with the overlap warning.
-- **Several gauges selected, but not all.** A click does nothing, and the editor asks the user to select one gauge, or to press Esc and click to replace the whole view.
+- **Gauge types: a click on a type.** The type becomes the screen's gauge. It replaces whatever the screen holds, at its default size, centred, in the screen's look. On an empty screen the type is simply placed there. The current type is highlighted. There is no "+ Add" and no Shift+click: a second gauge beside a type is a Custom screen.
+- **Custom: a click on a component.** The component is added to the screen, whatever is selected. On an empty screen it goes at its default size, centred. Otherwise it goes in the largest free area, the kind's default shape scaled, that keeps its content shapes inside the safe circle and at least `min_gap_px` from every other widget's content shapes and from the degraded-badge zone. If no area fits down to the minimum size, it goes at its default size, centred, with the overlap warning.
+- **Custom: a component dragged onto the canvas.** It is added at its default size, centred where it is dropped, kept inside the panel.
 - **Channels carried over.** When a type replaces gauges, each channel of the new gauge, in order, takes the measurement, unit and label of the first replaced channel of the same quantity. If none matches, it takes the first replaced channel it accepts. The replaced channels are taken gauge by gauge, in layer order. A predefined channel accepts the other quantities of its dictionary unit (`pressure_boost` and `pressure_fluid`). A custom channel accepts any quantity of its value type, except a `columns` channel. A replaced channel is carried once. The unit is kept when the new channel's quantity has it, and the scale is the new channel's preset in that unit. A channel with nothing to carry keeps the type's own. On `columns` every channel then takes channel 0's unit.
 
-Each entry's tooltip, and the note under the palette, say which of these a click does now. A replacement is one undo step, and the new gauge is selected. Esc, or a click beside the gauges, clears the selection.
+Each entry's tooltip gives its purpose and what a click does now. A replacement or an addition is one undo step, and the new gauge or component is selected. Esc, or a click beside the gauges, clears the selection.
 
 ## Screens
 
@@ -44,18 +43,19 @@ Every sample loads with no block and no warning in every style. The one exceptio
 
 ## Two modes
 
-- **Predefined type.** The user edits only the measurement, unit, label, scale and thresholds. Geometry, flags and slots stay as the type defines them. The inspector shows them read-only, with the note "Fixed by the gauge type — Customise to change".
-- **Custom.** The user starts from a blank view and adds kinds from the toolbox, or presses "Customise" on a predefined gauge. Customise turns the type's widgets into ordinary widgets: each can be moved, resized and given any field that `adjustable_by_kind` allows. `type_ref` is kept so the origin stays traceable. Undo is the only way back.
+The Gauge group of the Design column chooses how a screen is filled: **Gauge types** or **Custom**. They are the screen's mode and exclusive per screen. The mode is read from what the screen holds: one predefined gauge and nothing else is Gauge types, anything else is Custom, and an empty screen keeps the mode the user chose (Gauge types by default). So undo brings the mode back with the widgets. Switching the mode of a screen that holds anything asks first, then discards it in one undo step.
+
+- **Gauge types.** One predefined gauge fills the screen. The user edits only the measurement, unit, label, scale and thresholds. Geometry, flags and slots stay as the type defines them. Properties shows them read-only under "Fixed by the type", with the tooltip "Fixed by the gauge type — Customise to change", and "Customise" at the bottom.
+- **Custom.** The user composes the screen from components: the kinds `dial`, `number`, `bar`, `lamp`, `dual`, `columns`, `gforce`, `strip` and `xy`, added by a click or a drag onto the canvas, then moved and resized. Properties shows a component's measurement, unit, label, scale and thresholds, any field that `adjustable_by_kind` allows, and its geometry. "Customise" on a predefined gauge switches the screen to Custom: it turns the type's widgets into components. `type_ref` is kept so the origin stays traceable. Undo is the only way back.
 
 ## Preview states
 
-A state control sits above the preview. It applies to the selected widget, or to the whole view when nothing is selected.
+The state control is the States strip below the screens, not a control above the preview. It shows the screen in every state side by side: value mid, warning, over-range, `no_data`, `unavailable`, `blocked`. Clicking a tile previews that state on the canvas, for the selected widget, or for the whole screen when nothing is selected.
 
-- `value`, with a slider from below the scale minimum to above the maximum. This shows normal, warning and over-range.
-- `no_data`, `unavailable` and `blocked`.
-- A toggle for the degraded badge, and one for the built-in-layout notice.
+- The Value tile holds a slider from below the scale minimum to above the maximum. This shows normal, warning and over-range.
+- The toggles for the degraded badge and for the built-in-layout notice sit at the strip's end.
 
-Before install, the editor shows a strip with the view in every state side by side: value mid, warning, over-range, `no_data`, `unavailable`, `blocked`. The Install button is enabled once that strip has been shown for each view.
+The strip is always available, and nothing has to be shown before installing: the Install dialog shows the layout in the six states.
 
 ## Counters
 
@@ -81,16 +81,13 @@ The size a type draws a widget at is its slot of the gauge's area, for a widget 
 
 A dial's and a dual's content shape is a circle with a `keep_clear` rectangle: the open bottom of the sweep, where nothing is drawn. A shape wholly inside that rectangle does not touch the dial, so the degraded badge on a full-face dial is not a warning.
 
-The issues are listed as plain text. The user can select it and copy it (Cmd+C). Each row about a gauge has a small select button that selects that gauge. A click on the text does not change the selection, so the user can drag across it to select it.
+The issues are listed in a collapsible Issues panel below the States strip. It is closed by default and opens from the toolbar's issue count; there is no banner above the canvas. The issues are listed as plain text. The user can select it and copy it (Cmd+C). Each row about a gauge has a small select button that selects that gauge. A click on the text does not change the selection, so the user can drag across it to select it.
 
 ## Changing the style or palette
 
-The library's style and palette, and the inspector's, show the selected gauge's and act on the selection. With nothing selected, the library's show the style that new gauges take.
+The look, a style and a palette, belongs to the screen. Only the Look group of the Design column sets it; Properties never shows it. Look shows the screen's look: its first widget's record, or on an empty screen the look its first gauge or component will take.
 
-- **A gauge selected.** The change goes to the style record the gauge points to.
-- **Nothing selected.** The change restyles every gauge in the view, in one undo step, and new gauges take it. A record that only this view uses is changed. Widgets whose record another view also uses are pointed at a record in the new style, so the other view keeps its look.
-
-A style record is shared by every widget that points to it, so a change redraws all of them. "Apply to this gauge only" creates a new style record, which counts against the 16.
+A change restyles every gauge and component of the screen, in one undo step, whatever is selected. A record that only this screen uses is changed. Widgets whose record another screen also uses are pointed at a record in the new style, so the other screen keeps its look. Gauges and components added later take the screen's look.
 
 No widget field is changed or deleted by a style or palette change. A field the new style does not draw is kept and shown as inactive. If the new style has a larger minimum size, widgets that are now too small are flagged. They are not resized.
 
