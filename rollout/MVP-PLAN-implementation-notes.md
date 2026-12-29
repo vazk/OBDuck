@@ -2865,6 +2865,21 @@ The GV8 item "a validator error carries no widget ID" is narrower than it reads.
 `design_check.ts`'s `BLOCKED_VALIDATION_CODES` already become issues with their widget. Only the
 rest are bare messages.
 
+## The Console's Install dialog — 2026-12-28
+
+An agent replaced the right column's Install tab with a dialog opened from the top bar, in about
+35 minutes (`fc72b62`, `cb78151`). Vitest grew to 2,268 tests.
+
+- **What it does.** It polls for Gauges every 2 s with the existing discovery and lists only
+  Gauges, by Hello. It reads each Gauge's dictionary hash from `GetStatus`, and installs **with no
+  project open** when that hash equals the SHA-256 of `sigdict_canonical_v1.txt`. It compiles
+  for the Gauge's own device ID, hardware string and panel. Bundles for a Gauge that is in no
+  project go in the Console's own `layouts/` folder, so "Restore the previous layout" works there
+  too. The state-strip gate is gone.
+- **To check on the board.** While the dialog is open, every Espressif port is opened and sent a
+  Hello every 2 s, as Scan already did. Watch that it does not disturb the Gauge.
+- **Not proved.** Nothing ran on hardware. The screenshots use the simulated Gauge.
+
 ## The designer's editing model: one gauge type per screen — 2026-12-28
 
 The owner's second session found the screen still filling with pieces of gauges after loading
