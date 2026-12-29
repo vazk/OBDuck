@@ -3356,3 +3356,56 @@ Format 2's messages keep their `V2` names.**
 `14-wire-format.md`'s format 2 section becomes frozen and absorbs what it took from format 1's,
 which is removed. `10-display-ui.md` and `17-mvp-usb-protocol.md` are rewritten to the built
 state.
+
+## D-106 — OBDuck owns the Gauge styles, sized for the panel it draws on
+
+The designer's package (D-100, imported in GV0) and their reference renders of 2026-12-29 were
+compared with the firmware's output, all 1,540 images of every style, palette, kind and state. The
+owner reviewed every difference on 2026-12-29 and chose, for each, to match the designer, keep
+ours, or change both. They chose not to send the changes back to the designer.
+
+**The Gauge styles are OBDuck's. `tools/gauge_gen/gen.py` in this repository is their source:
+every design change is made there and regenerates `style.json`, the golden images, the catalogue
+and the firmware and Console tables. The designer's package and renders are where the styles came
+from, not a reference they must keep matching. Every style follows one rule for small features,
+because the panels are small: at any widget size, a tick or segment is at least 4 px wide and the
+gap between two is at least 3 px, and the count of ticks or segments is derived from the length
+available, not fixed.**
+
+- **Why the size rule.** The 1.43 inch panel has 466 px across, 0.078 mm a pixel; the 1.75 inch
+  has 0.095 mm. From a dashboard about 60 cm away the eye resolves about 1 arcminute, 0.17 mm, so
+  about 2 px on the smaller panel. Below that, gaps close and ticks read as a grey wash.
+  `tick_scale` drew 3 px ticks with 3.5 to 4 px gaps on a full face, and its vertical bar drew 0.2
+  px gaps. The designs were drawn at 466 px on a monitor, where they look three times larger than
+  on the glass. A fixed count also closes the gaps whenever a widget is smaller than a full face.
+- **Starting values,** set in `gen.py` and final in each `style.json`: `tick_scale`'s ticks 5 px at
+  a 10 px pitch along an arc's centre line, and 5 px with 3 px gaps along a bar or column;
+  `led_segments`' gaps 4 px, at the same segment and block pitch as before; `needle_dial`'s minor
+  ticks 4 px and major ticks 8 px wide, each about 2 px longer. Scale divisions (`needle_dial`'s
+  major and minor counts) are not texture and keep their counts.
+- **Changed with it:**
+  - `needle_dial`'s numerals are drawn in the palette's value face, by the same TrueType path as
+    the value (D-102), about 15 % larger (from 34 px to about 40 px at full size). The labels'
+    bitmap font has no step above 34 px, and the value face gives each palette's scale its own
+    character.
+  - `needle_dial`'s label moves from the face's bottom line to above the pivot, so the built-in
+    layout's notice no longer prints over it.
+  - `gforce`'s plot grows about 10 %, and its reading moves down, within the safe circle and clear
+    of the degraded badge.
+  - `fine_line`'s size steps agree with what `gen.py` draws, so a full-face dial or dual keeps its
+    label, unit and peak line. A heavier `fine_line` value face is deferred.
+  - Arc ends are drawn at their exact angle, not cut to a whole degree by LVGL's software arc.
+  - The value fonts' ligatures and contextual forms that a value can show (Barlow Condensed's and
+    Manrope's joined dashes, JetBrains Mono's joined `---`, Inter's raised minus) are built into
+    each subset when `tools/fonts` generates it. The Gauge still does no text shaping.
+- **Kept as built:** `glow_arc`'s ring 0.04 of the size further in (`09f2930`), so its glow stays
+  inside the safe circle; the strip's 60 samples; the g-force envelope as a record of the
+  readings; line widths rounded to whole pixels.
+- **No wire change.** Geometry is compiled into the firmware's tables, and the value faces are the
+  ones D-105 froze. A Gauge built before this draws the old geometry from the same bundle.
+
+- **Rejected:** matching the designer's renders pixel for pixel, which would keep features below
+  what the panel can show; and sending each change back to the designer, which the owner judged
+  slower than owning the generator.
+
+`18-gauge-styles.md` is rewritten to match as the changes land, and the GV9 plan carries them.

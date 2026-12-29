@@ -480,6 +480,23 @@ the validator, with the vectors passing their fixture's full set.
   lookups, even a zero; the subsets read kerning as Chromium applies it, and Montserrat's
   labels still lose 534 pairs to it, a separate change that will move the golden figures.
 
+### GV9b: D-106, the owner's review of the designer's renders
+
+The owner reviewed every difference between the firmware and the designer's 1,540 reference
+renders on 2026-12-29 (the review page is an artifact; its findings are in D-106). Each change is
+made in `tools/gauge_gen/gen.py` and in both renderers, the firmware's and the Console preview's.
+
+- [ ] Arc ends at their exact angle in the firmware, not cut to a whole degree.
+- [ ] Ligatures and Inter's raised minus built into the value-font subsets (`tools/fonts`).
+- [ ] The size rule: ticks and segments at least 4 px, gaps at least 3 px, counts derived from the
+  length available, in `tick_scale`, `led_segments` and `needle_dial`.
+- [ ] `needle_dial`'s numerals in the palette's value face, about 40 px at full size.
+- [ ] `needle_dial`'s label above the pivot.
+- [ ] `gforce`'s plot about 10 % larger, its reading lower.
+- [ ] `fine_line`'s size steps agree with what is drawn: a full-face dial and dual keep label,
+  unit and peak.
+- [ ] Golden images, tables and catalogue regenerated; `18-gauge-styles.md` rewritten to match.
+
 ## GV10: the 1.75 inch board
 
 **Deferred** (owner, 2026-12-29). It is no longer a blocker of GV11. The 1.75 inch board stays a
