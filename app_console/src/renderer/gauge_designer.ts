@@ -401,7 +401,9 @@ export class GaugeDesigner {
                 return;
             }
             this.#host.apply(this.#host.session().swap_widgets(view.widgets.map((widget) => widget.id), widgets, is_new ? [style] : []),
-                `"${view.name}" is now ${name}: it replaced ${action.gauges === 1 ? "its gauge" : `its ${String(action.gauges)} gauges`} · undo brings them back`);
+                action.gauges === 1
+                    ? `"${view.name}" is now ${name}: it replaced its gauge · undo brings it back`
+                    : `"${view.name}" is now ${name}: it replaced its ${String(action.gauges)} gauges · undo brings them back`);
             return;
         }
         if (action.action === "replace_gauge") {

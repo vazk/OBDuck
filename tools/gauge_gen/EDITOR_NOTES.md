@@ -20,13 +20,21 @@ On `columns`, the unit, scale and thresholds are set once and written to every c
 
 ## Adding and replacing a gauge
 
-A type, or a kind in Custom, acts on the selection.
+One gauge type per screen by default. A type, or a kind in Custom, acts on the view and the selection.
 
-- **A gauge selected.** The type replaces it: every widget of a predefined gauge, or the one selected widget. The new gauge takes the replaced gauge's area, scaled to the new type's slots, and its style record. A lamp keeps its default size inside that area. A gauge below its minimum size is raised to it. A gauge that would leave the safe circle is shrunk about its centre, down to its minimum, then moved toward the panel's centre.
-- **Channels carried over.** Each channel of the new gauge, in order, takes the measurement, unit and label of the first replaced channel of the same quantity. If none matches, it takes the first replaced channel it accepts. A predefined channel accepts the other quantities of its dictionary unit (`pressure_boost` and `pressure_fluid`). A custom channel accepts any quantity of its value type, except a `columns` channel. A replaced channel is carried once. The unit is kept when the new channel's quantity has it, and the scale is the new channel's preset in that unit. A channel with nothing to carry keeps the type's own. On `columns` every channel then takes channel 0's unit.
-- **Nothing selected.** On an empty view the type goes at its default size, centred. Otherwise it goes in the largest free area, the type's default shape scaled, that keeps its content shapes inside the safe circle and at least `min_gap_px` from every other widget's content shapes and from the degraded-badge zone. If no area fits down to the minimum size, it goes at its default size, centred, with the overlap warning.
+- **A click.** The type replaces every gauge of the view. It goes at its default size, centred, in the style the library shows. On an empty view the type is simply placed there.
+- **A click with one gauge selected, on a view of several.** The type replaces that gauge: every widget of a predefined gauge, or the one selected widget. The new gauge takes the replaced gauge's area, scaled to the new type's slots, and its style record. A lamp keeps its default size inside that area. A gauge below its minimum size is raised to it. A gauge that would leave the safe circle is shrunk about its centre, down to its minimum, then moved toward the panel's centre. If the selected gauge is the only one on the view, the click replaces the whole view.
+- **"+ Add to screen", or Shift+click.** Each entry has a small "+ Add" button. It adds the type alongside the view's gauges, whatever is selected. On an empty view the type goes at its default size, centred. Otherwise it goes in the largest free area, the type's default shape scaled, that keeps its content shapes inside the safe circle and at least `min_gap_px` from every other widget's content shapes and from the degraded-badge zone. If no area fits down to the minimum size, it goes at its default size, centred, with the overlap warning.
+- **Several gauges selected, but not all.** A click does nothing, and the editor asks the user to select one gauge, or to press Esc and click to replace the whole view.
+- **Channels carried over.** When a type replaces gauges, each channel of the new gauge, in order, takes the measurement, unit and label of the first replaced channel of the same quantity. If none matches, it takes the first replaced channel it accepts. The replaced channels are taken gauge by gauge, in layer order. A predefined channel accepts the other quantities of its dictionary unit (`pressure_boost` and `pressure_fluid`). A custom channel accepts any quantity of its value type, except a `columns` channel. A replaced channel is carried once. The unit is kept when the new channel's quantity has it, and the scale is the new channel's preset in that unit. A channel with nothing to carry keeps the type's own. On `columns` every channel then takes channel 0's unit.
 
-A replacement is one undo step, and the new gauge is selected. Esc, or a click beside the gauges, clears the selection.
+Each entry's tooltip, and the note under the palette, say which of these a click does now. A replacement is one undo step, and the new gauge is selected. Esc, or a click beside the gauges, clears the selection.
+
+## Sample screens
+
+"Sample screens" loads one of the catalogue's screens, in its style or restyled into another style's dark default palette. The screens name each widget's type in `type_ref`; the editor works out which widgets form one gauge from the types' recipes. A widget of a type built as one widget is a gauge of its own. The widgets that one placement of a recipe builds, each at its slot of one area, are one gauge, with the recipe's channel mapping. A widget must be what its recipe item builds: the same kind, variant, flags and param. So a loaded sample is made of predefined gauges, not customised widgets. A widget that no recipe places stays customised.
+
+Every sample loads with no block and no warning in every style. The one exception is `tick_scale`, whose single-hue palettes earn the xy pull's reference run a warning.
 
 ## Two modes
 
@@ -58,10 +66,16 @@ A signal bound to two widgets counts as two channels. The rim-ring recipe uses t
 | Any limit exceeded | A light palette: night glare, and the firmware caps brightness |
 | A label with non-ASCII characters or more than 15 characters | A palette borrowed from another style |
 | A scale with min not below max | A proposed signal: the gauge will show `unavailable` |
-| A scale whose widest value needs more than 5 characters | A widget between size steps: the parts that are dropped are listed |
+| A scale whose widest value needs more than 5 characters | A widget smaller than its type draws it: the parts that are dropped are listed |
 | A threshold, target or origin outside the scale | `dual` or an `xy` reference run in a single-hue palette |
 | | A content shape inside the degraded-badge zone. The badge is drawn on top. |
 | `columns` channels of different quantity or unit | |
+
+The size a type draws a widget at is its slot of the gauge's area, for a widget of a predefined gauge, so such a widget never warns about its size step: a quad split's cells drop the unit by design. A customised widget is compared with its slot at the type's default size, and a custom widget with its kind's largest size step.
+
+A dial's and a dual's content shape is a circle with a `keep_clear` rectangle: the open bottom of the sweep, where nothing is drawn. A shape wholly inside that rectangle does not touch the dial, so the degraded badge on a full-face dial is not a warning.
+
+The issues are listed as plain text. The user can select it and copy it (Cmd+C). Each row about a gauge has a small select button that selects that gauge. A click on the text does not change the selection, so the user can drag across it to select it.
 
 ## Changing the style or palette
 

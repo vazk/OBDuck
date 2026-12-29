@@ -1,25 +1,27 @@
 // Local visual-QA helper for Display Studio's gauge designer. Run after `npm run build`:
 //
-//   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux]
+//   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux|model]
 //
 // It opens the window hidden, switches to Display Studio, drives the designer through its main
 // states by clicking its own controls (the styled preview in each preview state, the state strip,
-// the examples in several styles, the toolbox's thumbnails, the install tab and a new layout), and
-// writes one PNG per state. `ux` runs the library's replace and add, the left panel's restyle,
-// the issue list's Copy, a predefined gauge's fixed fields and the undo and redo buttons instead.
-// Each capture waits for the page's fonts. ELECTRON_RUN_AS_NODE must be unset. It is not part of
-// the product build or CI.
+// the sample screens in several styles, the toolbox's thumbnails, the install tab and a new
+// layout), and writes one PNG per state. `ux` runs the library's replace and add, the left
+// panel's restyle, the issue list, a predefined gauge's fixed fields and the undo and redo
+// buttons instead. `model` runs the editing model: a sample screen loaded with no issue, "+ Add
+// to screen", one selected gauge replaced, a type replacing the whole screen, and the issue list
+// with its text selected, which it copies and prints. Each capture waits for the page's fonts.
+// ELECTRON_RUN_AS_NODE must be unset. It is not part of the product build or CI.
 
 const { mkdir, writeFile } = require("node:fs/promises");
 const { join } = require("node:path");
-const { app } = require("electron");
+const { app, clipboard } = require("electron");
 const { create_console_window, register_ipc_handlers } = require("../dist/main/console_window.js");
 
 const output_directory = process.argv[2];
 const theme = process.argv[3] ?? "dark";
 const suite = process.argv[4] ?? "main";
-if (output_directory === undefined || !["main", "ux"].includes(suite)) {
-    throw new Error("usage: electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux]");
+if (output_directory === undefined || !["main", "ux", "model"].includes(suite)) {
+    throw new Error("usage: electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux|model]");
 }
 
 const wait_for_load = (window) => new Promise((resolve, reject) => {
@@ -156,7 +158,7 @@ const UX_STEPS = [
         ${escape}
     `],
     ["ux-04-added-in-free-space", `
-        document.querySelector('[data-gauge-kind="dial"]').click();
+        document.querySelector('[data-add-gauge="dial"]').click();
     `],
     ["ux-05-left-style-restyles-view", `
         ${escape}
@@ -164,14 +166,14 @@ const UX_STEPS = [
         style.value = 'needle_dial';
         style.dispatchEvent(new Event('change'));
     `],
-    ["ux-06-issue-list-with-copy", `
+    ["ux-06-issue-list", `
         document.querySelector('[data-designer-mode="predefined"]').click();
-        document.querySelector('[data-type-id="sweep_arc"]').click();
+        document.querySelector('[data-add-gauge="sweep_arc"]').click();
         ${escape}
         document.getElementById('issues_toggle').click();
     `],
-    ["ux-07-issue-clicked-selects-gauge", `
-        document.querySelector('.issue-line.is-selectable').click();
+    ["ux-07-issue-select-button-selects-gauge", `
+        document.querySelector('.issue-select').click();
     `],
     ["ux-08-predefined-fixed-fields", `
         document.getElementById('issues_toggle').click();
@@ -181,6 +183,36 @@ const UX_STEPS = [
     ["ux-09-undo-redo-icons", `
         document.getElementById('undo_button').click();
     `, ".editor-toolbar"]
+];
+
+/** The editing model: one gauge type per screen, samples as predefined gauges, plain issues. */
+const MODEL_STEPS = [
+    ["model-01-sample-loaded-no-issues", `
+        document.querySelector('[data-mode="studio"]').click();
+        ${pick_example("02_two_up", "rounded_ring")}
+    `],
+    ["model-02-add-to-screen", `
+        document.querySelector('[data-add-gauge="status_lamp"]').click();
+    `],
+    ["model-03-one-selected-gauge-replaced", `
+        document.getElementById('undo_button').click();
+        document.querySelector('.gauge-widget[data-widget-id="widget-1-1"]').click();
+        document.querySelector('[data-type-id="big_number"]').click();
+    `],
+    ["model-04-type-replaces-whole-screen", `
+        ${escape}
+        document.querySelector('[data-type-id="quad_split"]').click();
+    `],
+    ["model-05-issue-list-text-selected", `
+        document.querySelector('[data-add-gauge="sweep_arc"]').click();
+        ${escape}
+        document.getElementById('issues_toggle').click();
+        const range = document.createRange();
+        range.selectNodeContents(document.getElementById('issue_list'));
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+    `]
 ];
 
 app.whenReady().then(async () => {
@@ -195,7 +227,7 @@ app.whenReady().then(async () => {
     await reload_done;
     // The renderer's confirm() would block a hidden window: the steps never need one answered no.
     await window.webContents.executeJavaScript("window.confirm = () => true; window.prompt = () => null; 0;");
-    for (const [name, script, crop] of suite === "ux" ? UX_STEPS : STEPS) {
+    for (const [name, script, crop] of suite === "ux" ? UX_STEPS : suite === "model" ? MODEL_STEPS : STEPS) {
         try {
             await window.webContents.executeJavaScript(`(() => { ${script} })()`);
         } catch (error) {
@@ -208,6 +240,16 @@ app.whenReady().then(async () => {
             `(() => { const r = document.querySelector(${JSON.stringify(crop)}).getBoundingClientRect(); return { x: Math.floor(r.x), y: Math.floor(r.y), width: Math.ceil(r.width), height: Math.ceil(r.height) }; })()`);
         const image = await window.webContents.capturePage(rect);
         await writeFile(join(output_directory, `${name}-${theme}.png`), image.toPNG());
+        if (name === "model-05-issue-list-text-selected") {
+            // Cmd+C on selected text is left to the window (the editor's own Cmd+C copies gauges):
+            // the event is not taken, and the Edit menu's copy puts the text on the clipboard.
+            const taken = await window.webContents.executeJavaScript(
+                "(() => { const event = new KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true, cancelable: true }); document.dispatchEvent(event); return event.defaultPrevented; })()");
+            clipboard.clear();
+            window.webContents.copy();
+            await pause(200);
+            process.stdout.write(`Cmd+C taken by the editor: ${String(taken)}\nCopied:\n${clipboard.readText()}\n`);
+        }
     }
     window.destroy();
     app.exit(0);
