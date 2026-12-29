@@ -34,7 +34,7 @@ import {
     type ChannelFieldUpdate,
     type Panel
 } from "../display_studio/designer/flow";
-import { issue_subject, issues_plain_text, type IssueLine } from "../display_studio/designer/issue_text";
+import { issue_gauges, issue_subject, type IssueLine } from "../display_studio/designer/issue_text";
 import { gauge_name, KIND_NAMES } from "../display_studio/designer/names";
 import { add_gauge, library_action, replace_gauge, replace_view, type LibraryChoice } from "../display_studio/designer/placement";
 import { selection_restyle, view_restyle, type RestylePlan } from "../display_studio/designer/restyle";
@@ -71,6 +71,7 @@ import { validate_display_document } from "../display_studio/domain/validation";
 import type { EditorEditResult, EditorSession } from "../display_studio/editor/editor_session";
 import type { ConsoleApi, RecordingSummary } from "../ipc/console_ipc";
 import { DESIGNER_CONTEXT } from "./designer_data";
+import { toolbar_icon } from "./device_icons";
 import { draw_overlays, face_svg, type FaceFrame } from "./preview_draw";
 
 /** What the designer needs of the window around it. */
@@ -218,8 +219,6 @@ export class GaugeDesigner {
     #issues_open = false;
     /** What the toolbox was last drawn for; its thumbnails are redrawn only when it changes. */
     #toolbox_key = "";
-    /** The issue list as last drawn, for its Copy button. */
-    #issue_lines: IssueLine[] = [];
     readonly #strips_shown = new Set<string>();
     /** A custom channel's quantity where its dictionary unit has several (kPa), by widget and channel. */
     readonly #quantity_choice = new Map<string, string>();
@@ -318,7 +317,6 @@ export class GaugeDesigner {
         by_id<HTMLSelectElement>("new_palette").addEventListener("change", (event) => {
             this.#restyle(this.#library_style().gauge_style, (event.currentTarget as HTMLSelectElement).value);
         });
-        by_id<HTMLButtonElement>("issues_copy").addEventListener("click", () => void this.#copy_issues());
         by_id<HTMLButtonElement>("add_view_button").addEventListener("click", () => this.#add_view());
         by_id<HTMLButtonElement>("delete_view_button").addEventListener("click", () => this.#delete_view());
         document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
@@ -734,17 +732,18 @@ export class GaugeDesigner {
         toggle.hidden = count === 0;
         toggle.textContent = this.#issues_open ? "Hide" : `Show ${String(count)}`;
         toggle.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
-        by_id<HTMLButtonElement>("issues_copy").hidden = count === 0;
         const list = by_id("issue_list");
         list.hidden = !this.#issues_open || count === 0;
         window.document.querySelector(".workspace")?.classList.toggle("issues-open", !list.hidden);
-        this.#issue_lines = [
+        const lines: IssueLine[] = [
             ...blocks.map((issue): IssueLine => ({ severity: "block", label: "Blocked", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message })),
             ...errors.map((issue): IssueLine => ({ severity: "block", label: "To fix", view_id: null, widget_ids: [], message: issue.message })),
             ...warnings.map((issue): IssueLine => ({ severity: "warn", label: "Warning", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message }))
         ];
         const views = new Map(document.views.map((view) => [view.id, view.name] as const));
-        list.replaceChildren(...this.#issue_lines.map((issue) => {
+        // Plain text: select it and copy it as any text. Only the row's own button selects the gauge,
+        // so a drag across the text never changes the selection.
+        list.replaceChildren(...lines.map((issue) => {
             const item = element("li", `issue-line issue-${issue.severity}`);
             const text = element("span", "issue-text");
             // Each issue names its gauges, and its view when it is not the one on screen.
@@ -757,14 +756,14 @@ export class GaugeDesigner {
             text.append(document_text(issue.message));
             item.append(element("span", "issue-severity", issue.label), text);
             if (issue.widget_ids.length > 0) {
-                item.classList.add("is-selectable");
-                item.title = "Select this gauge";
-                item.addEventListener("click", () => {
-                    // Dragging across the text selects it to copy; only a plain click selects the gauge.
-                    const selection = window.getSelection();
-                    if (selection !== null && !selection.isCollapsed && item.contains(selection.anchorNode)) {
-                        return;
-                    }
+                const select = element("button", "issue-select");
+                select.type = "button";
+                const names = issue_gauges(CATALOGUE, document, issue);
+                const label = `Select ${names.length === 1 ? names[0]! : "these gauges"}`;
+                select.title = label;
+                select.setAttribute("aria-label", label);
+                select.append(toolbar_icon(window.document, "select", 14));
+                select.addEventListener("click", () => {
                     const session = this.#host.session();
                     if (issue.view_id !== null && issue.view_id !== this.#state().selected_view_id) {
                         session.select_view(issue.view_id);
@@ -772,32 +771,10 @@ export class GaugeDesigner {
                     session.select_widgets(this.expand_selection(this.#view(), issue.widget_ids));
                     this.#host.render();
                 });
+                item.append(select);
             }
             return item;
         }));
-    }
-
-    /** Copies every issue, as plain text, to the clipboard. */
-    async #copy_issues(): Promise<void> {
-        const text = issues_plain_text(CATALOGUE, this.#state().document, this.#issue_lines);
-        try {
-            await navigator.clipboard.writeText(text);
-        } catch {
-            // The clipboard API needs the window focused; the selection command does not.
-            const area = window.document.createElement("textarea");
-            area.value = text;
-            area.style.position = "fixed";
-            area.style.opacity = "0";
-            window.document.body.append(area);
-            area.select();
-            const copied = window.document.execCommand("copy");
-            area.remove();
-            if (!copied) {
-                this.#host.notify("The clipboard refused the issues");
-                return;
-            }
-        }
-        this.#host.notify(`${String(this.#issue_lines.length)} issue${this.#issue_lines.length === 1 ? "" : "s"} copied as text`);
     }
 
     // --- the state control and the strip --------------------------------------------------------

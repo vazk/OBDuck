@@ -1,6 +1,6 @@
 // The Console's icons, one family: Lucide's `router` for the Hub, `radio-receiver` for the Bridge
-// and `gauge` for the Gauge in the device strip, and `undo-2` and `redo-2` in Display Studio's
-// toolbar, copied from lucide-static@0.469.0
+// and `gauge` for the Gauge in the device strip, `undo-2` and `redo-2` in Display Studio's
+// toolbar, and `crosshair` on each row of its issue list, copied from lucide-static@0.469.0
 // (https://unpkg.com/lucide-static@0.469.0/icons/<name>.svg) element for element. They are drawn
 // inline with `stroke="currentColor"`, so they take the theme's ink; nothing is fetched at run time.
 
@@ -30,7 +30,7 @@ import type { DeviceRoleName } from "../ipc/console_ipc";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-type IconNode = readonly ["path" | "rect", Readonly<Record<string, string>>];
+type IconNode = readonly ["path" | "rect" | "circle" | "line", Readonly<Record<string, string>>];
 
 export interface DeviceIcon {
     /** The Lucide icon's name. */
@@ -70,7 +70,7 @@ export const DEVICE_ICONS: Readonly<Record<DeviceRoleName, DeviceIcon>> = {
     }
 };
 
-export type ToolbarIconName = "undo" | "redo";
+export type ToolbarIconName = "undo" | "redo" | "select";
 
 export const TOOLBAR_ICONS: Readonly<Record<ToolbarIconName, DeviceIcon>> = {
     undo: {
@@ -85,6 +85,16 @@ export const TOOLBAR_ICONS: Readonly<Record<ToolbarIconName, DeviceIcon>> = {
         nodes: [
             ["path", { d: "m15 14 5-5-5-5" }],
             ["path", { d: "M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" }]
+        ]
+    },
+    select: {
+        lucide_name: "crosshair",
+        nodes: [
+            ["circle", { cx: "12", cy: "12", r: "10" }],
+            ["line", { x1: "22", x2: "18", y1: "12", y2: "12" }],
+            ["line", { x1: "6", x2: "2", y1: "12", y2: "12" }],
+            ["line", { x1: "12", x2: "12", y1: "6", y2: "2" }],
+            ["line", { x1: "12", x2: "12", y1: "22", y2: "18" }]
         ]
     }
 };
@@ -121,4 +131,4 @@ const lucide_svg = (document: Document, icon: DeviceIcon, class_name: string, si
 export const device_icon = (document: Document, role: DeviceRoleName): SVGSVGElement => lucide_svg(document, DEVICE_ICONS[role], "device-icon", 16);
 
 /** A toolbar icon as an inline SVG element, hidden from screen readers: the button names it. */
-export const toolbar_icon = (document: Document, name: ToolbarIconName): SVGSVGElement => lucide_svg(document, TOOLBAR_ICONS[name], "toolbar-icon", 18);
+export const toolbar_icon = (document: Document, name: ToolbarIconName, size = 18): SVGSVGElement => lucide_svg(document, TOOLBAR_ICONS[name], "toolbar-icon", size);

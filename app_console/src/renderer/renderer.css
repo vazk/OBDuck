@@ -2094,14 +2094,24 @@ button:disabled {
 
 .issue-line {
     display: grid;
-    grid-template-columns: 64px 1fr;
+    grid-template-columns: 64px 1fr auto;
+    align-items: start;
     gap: var(--space-2);
     padding: 4px 6px;
     color: var(--ink);
     border-radius: 4px;
-    /* The issues can be selected and copied as text. */
+    /* The issues are plain text: select them and copy them. Only the row's button selects a gauge. */
     user-select: text;
     cursor: text;
+}
+
+.issue-line:hover {
+    background: var(--surface-soft);
+}
+
+.issue-list ::selection {
+    color: var(--ink-strong);
+    background: var(--focus-ring);
 }
 
 .issue-subject {
@@ -2109,12 +2119,26 @@ button:disabled {
     font-weight: 650;
 }
 
-.issue-line.is-selectable {
+.issue-select {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    margin: -3px 0;
+    padding: 0;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
     cursor: pointer;
+    user-select: none;
 }
 
-.issue-line.is-selectable:hover {
-    background: var(--surface-soft);
+.issue-select:hover,
+.issue-select:focus-visible {
+    color: var(--ink-strong);
+    background: var(--surface-raised);
+    border-color: var(--line-strong);
 }
 
 .issue-severity {

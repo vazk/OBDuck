@@ -887,6 +887,12 @@ const clear_selection = (): void => {
 const is_form_control = (target: EventTarget | null): boolean =>
     target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 
+/** Whether the user has text selected in the window. */
+const has_text_selection = (): boolean => {
+    const selection = window.getSelection();
+    return selection !== null && !selection.isCollapsed && selection.toString().trim() !== "";
+};
+
 const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
     if (!studio_active || is_form_control(event.target)) {
         return;
@@ -901,6 +907,10 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
     if (modifier && event.key.toLowerCase() === "z") {
         event.preventDefault();
         apply_edit(event.shiftKey ? active_session.redo() : active_session.undo());
+        return;
+    }
+    if (modifier && event.key.toLowerCase() === "c" && has_text_selection()) {
+        // Selected text, such as the issue list's, is copied as text, as anywhere else.
         return;
     }
     if (modifier && event.key.toLowerCase() === "c") {

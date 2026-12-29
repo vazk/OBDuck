@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { check_design } from "./design_check";
 import { customise } from "./flow";
-import { issue_gauges, issue_line_text, issue_subject, issues_plain_text, type IssueLine } from "./issue_text";
+import { issue_gauges, issue_subject } from "./issue_text";
 import { gauge_name } from "./names";
 import { CONTEXT, custom_of, document_of, gauge_of, record_of } from "./test_support";
 
@@ -34,22 +34,5 @@ describe("naming an issue's gauges", () => {
         const overlap = check_design(both, CONTEXT).find((issue) => issue.code === "OVERLAP")!;
         expect(overlap.message).toContain(`${type_name("rim_ring_centre")} "RIM" and ${type_name("sweep_arc")} "ARC" overlap.`);
         expect(issue_subject(CATALOGUE, both, overlap)).toBeNull();
-    });
-
-    it("writes every issue as plain text, one per line, with its view and the gauges its message does not name", () => {
-        const sweep = gauge_of("sweep_arc", STYLE);
-        const document = { ...document_of(sweep, [STYLE]), name: "Road / track" };
-        const lines: IssueLine[] = [
-            { severity: "block", label: "Blocked", view_id: "view-1", widget_ids: [sweep[0]!.id], message: "The label has a character the Gauge cannot draw." },
-            { severity: "warn", label: "Warning", view_id: "view-1", widget_ids: [sweep[0]!.id], message: `${type_name("sweep_arc")} "ARC" is near the badge.` },
-            { severity: "warn", label: "Warning", view_id: null, widget_ids: [], message: "A light face glares." }
-        ];
-        expect(issue_line_text(CATALOGUE, document, lines[0]!)).toBe(`[Blocked] Main · ${type_name("sweep_arc")} "ARC": The label has a character the Gauge cannot draw.`);
-        expect(issues_plain_text(CATALOGUE, document, lines)).toBe([
-            "Road / track: 3 issues",
-            `[Blocked] Main · ${type_name("sweep_arc")} "ARC": The label has a character the Gauge cannot draw.`,
-            `[Warning] Main: ${type_name("sweep_arc")} "ARC" is near the badge.`,
-            "[Warning] Layout: A light face glares."
-        ].join("\n"));
     });
 });
