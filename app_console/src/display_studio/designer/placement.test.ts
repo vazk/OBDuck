@@ -6,8 +6,13 @@ import { EditorSession } from "../editor/editor_session";
 import { check_design } from "./design_check";
 import { apply_unit, create_gauge } from "./flow";
 import { designer_guard } from "./guard";
-import { add_gauge, carry_channels, gauge_area, replace_gauge, type LibraryChoice } from "./placement";
-import { CONTEXT, PANEL, custom_of, document_of, gauge_of, record_of } from "./test_support";
+import { load_catalogue_screens } from "../catalogue/load";
+import { DISPLAY_PROFILE_IDS } from "../domain/profiles";
+import { example_document, example_screens } from "./examples";
+import { add_gauge, carry_channels, gauge_area, library_action, replace_gauge, replace_view, view_gauges, type LibraryChoice } from "./placement";
+import { CONTEXT, PANEL, REPOSITORY, custom_of, document_of, gauge_of, record_of } from "./test_support";
+
+const EXAMPLES = example_screens(Object.fromEntries(load_catalogue_screens(REPOSITORY, "rounded_ring")));
 
 const CATALOGUE = CONTEXT.catalogue;
 const STYLE = record_of("rounded_ring");
@@ -166,5 +171,55 @@ describe("adding with nothing selected", () => {
         expect(widgets[0]!.bounds).toStrictEqual({ x: 0, y: 0, width: 466, height: 466 });
         const after = { ...document, views: [{ ...document.views[0]!, widgets: [...rim, ...widgets] }] };
         expect(codes_of(after)).toContain("OVERLAP");
+    });
+});
+
+describe("one gauge type per screen", () => {
+    const two_up = (): DisplayDocument => {
+        const example = EXAMPLES.find((candidate) => candidate.key === "02_two_up")!;
+        return example_document(example, DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300, CONTEXT);
+    };
+
+    it("replaces the whole screen on a plain click, one gauge when one of several is selected, and adds on request", () => {
+        const view = two_up().views[0]!;
+        expect(view_gauges(view)).toHaveLength(4);
+        expect(library_action(view, [], false)).toStrictEqual({ action: "replace_view", gauges: 4 });
+        expect(library_action(view, [], true)).toStrictEqual({ action: "add" });
+        const [coolant, volts] = view.widgets;
+        expect(library_action(view, [coolant!.id], false)).toStrictEqual({ action: "replace_gauge", members: [coolant] });
+        expect(library_action(view, [coolant!.id], true)).toStrictEqual({ action: "add" });
+        expect(library_action(view, [coolant!.id, volts!.id], false)).toStrictEqual({ action: "select_one" });
+        expect(library_action(view, view.widgets.map((widget) => widget.id), false)).toStrictEqual({ action: "replace_view", gauges: 4 });
+        // A recipe's widgets are one gauge: a rim ring alone, selected or not, is the whole screen.
+        const rim = document_of(gauge_of("rim_ring_centre", STYLE), [STYLE]).views[0]!;
+        expect(library_action(rim, [rim.widgets[1]!.id], false)).toStrictEqual({ action: "replace_view", gauges: 1 });
+        expect(library_action({ ...view, widgets: [] }, [], false)).toStrictEqual({ action: "add" });
+    });
+
+    it("builds the new type at its default size, centred, with the replaced gauges' measurements, in one undo step", () => {
+        const document = two_up();
+        const view = document.views[0]!;
+        const widgets = replace_view(CONTEXT, document, view, type_choice("quad_split"), document.styles[0]!, PANEL);
+        expect(widgets.map((widget) => widget.type_ref)).toStrictEqual(["quad_split", "quad_split", "quad_split", "quad_split"]);
+        expect(new Set(widgets.map((widget) => widget.type_group?.id)).size).toBe(1);
+        expect(gauge_area(CATALOGUE, widgets, PANEL)).toStrictEqual({ x: 0, y: 0, width: 466, height: 466 });
+        // Coolant, the first temperature, then voltage and speed by quantity; intake air is the type's own.
+        expect(signals(widgets)).toStrictEqual(["coolant_c", "intake_air_c", "control_module_voltage_v", "vehicle_speed"]);
+        const session = new EditorSession(document, { guard: designer_guard(CONTEXT) });
+        expect(session.swap_widgets(view.widgets.map((widget) => widget.id), widgets)).toStrictEqual({ changed: true });
+        expect(session.state().document.views[0]!.widgets.map((widget) => widget.type_ref)).toStrictEqual(["quad_split", "quad_split", "quad_split", "quad_split"]);
+        expect(blocks_of(session.state().document)).toStrictEqual([]);
+        session.undo();
+        expect(session.state().document).toStrictEqual(document);
+    });
+
+    it("replaces a custom screen with one custom widget the same way", () => {
+        const dial = custom_of("dial", STYLE, { x: 20, y: 20, width: 240, height: 240 });
+        const number = { ...custom_of("number", STYLE, { x: 250, y: 300, width: 180, height: 120 }), id: "number-2" };
+        const document = document_of([dial, number], [STYLE]);
+        const view = document.views[0]!;
+        expect(library_action(view, [], false)).toStrictEqual({ action: "replace_view", gauges: 2 });
+        const widgets = replace_view(CONTEXT, document, view, { kind: "custom", widget_kind: "bar" }, STYLE, PANEL);
+        expect(widgets.map((widget) => [widget.kind, widget.type_ref])).toStrictEqual([["bar", undefined]]);
     });
 });

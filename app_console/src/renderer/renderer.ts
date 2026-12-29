@@ -540,8 +540,9 @@ const render_inspector = (): void => {
     title.textContent = "Nothing selected";
     const note = document.createElement("p");
     note.className = "inspector-empty";
-    note.textContent = "Pick a gauge type from the library (or a kind, in Custom): it is added in the largest free space. " +
-        "Select a gauge to choose its measurement and unit; a type clicked then replaces it. With nothing selected, the library's style and palette restyle the whole view. " +
+    note.textContent = "One gauge type per screen: a type from the library (or a kind, in Custom) replaces the view's gauges; " +
+        "+ Add, or Shift+click, adds it alongside in the largest free space. Select a gauge to choose its measurement and unit; " +
+        "with one of several selected, a type replaces just that gauge. With nothing selected, the library's style and palette restyle the whole view. " +
         "The state control above the display applies to the whole view while nothing is selected.";
     const profile = get_display_profile(state.document.display_profile_id)!;
     const facts = document.createElement("dl");
@@ -668,6 +669,7 @@ const import_document = async (file: File): Promise<void> => {
         active_profile_id = profile.id;
         active_session = new_session(candidate);
         sessions.set(profile.id, active_session);
+        designer.follow_layout(candidate);
         mark_baseline();
         required_element<HTMLSelectElement>("display_profile").value = profile.id;
         required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
@@ -692,6 +694,8 @@ const replace_layout = (document: DisplayDocument, message: string): boolean => 
     }
     active_session = new_session(document);
     sessions.set(active_profile_id, active_session);
+    // A sample in needle_dial: the gauges picked next take needle_dial too.
+    designer.follow_layout(document);
     persist_local_draft();
     mark_baseline();
     render_editor();
@@ -710,7 +714,7 @@ const close_examples = (): void => {
 
 const load_example = (example: ExampleScreen): void => {
     close_examples();
-    replace_layout(example_document(example, active_profile_id, DESIGNER_CONTEXT, example_style), `Example "${example.name}" loaded`);
+    replace_layout(example_document(example, active_profile_id, DESIGNER_CONTEXT, example_style), `Sample screen "${example.name}" loaded`);
 };
 
 /** The examples menu: a style, and each example drawn in it with its note. */
@@ -889,7 +893,7 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
     }
     const modifier = event.metaKey || event.ctrlKey;
     if (event.key === "Escape" && required_element<HTMLElement>("examples_menu").hidden && active_state().selected_widget_ids.length > 0) {
-        // With nothing selected, a type from the library is added rather than replacing a gauge.
+        // With nothing selected, a type from the library replaces the whole screen, not one gauge.
         event.preventDefault();
         clear_selection();
         return;

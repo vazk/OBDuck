@@ -1935,8 +1935,46 @@ button:disabled {
     grid-template-columns: 52px 1fr;
     grid-template-rows: auto;
     align-items: center;
+    width: 100%;
     min-height: 0;
     padding: 8px 10px;
+}
+
+/* The name keeps clear of the "+ Add" button; the purpose below it takes the full width. */
+.gauge-template-card .gauge-template strong {
+    margin-right: 50px;
+}
+
+/* A library entry: the card replaces, its "+ Add" button adds alongside. */
+.gauge-template-card {
+    position: relative;
+    min-width: 0;
+}
+
+.template-add {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    min-height: 22px;
+    padding: 2px 7px;
+    color: var(--ink-muted);
+    font-size: 0.64rem;
+    font-weight: 650;
+    white-space: nowrap;
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+}
+
+.template-add:hover,
+.template-add:focus-visible {
+    color: var(--ink-strong);
+    background: var(--surface-soft);
+    border-color: var(--line-strong);
+}
+
+.gauge-template-card:hover .template-add {
+    border-color: var(--line-strong);
 }
 
 .template-flag {

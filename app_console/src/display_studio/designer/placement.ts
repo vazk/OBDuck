@@ -1,16 +1,21 @@
-// Where a gauge from the library goes (EDITOR_NOTES, "The basic flow").
+// Where a gauge from the library goes (EDITOR_NOTES, "Adding and replacing a gauge").
 //
-// With a gauge selected, the clicked type or custom kind replaces it: `replace_gauge()` builds the
-// new gauge in the replaced gauge's area, scaled to the new type's slots, and carries over the
-// measurement, unit and label of each channel whose quantity the new channel accepts. A lamp keeps
-// its default size inside that area; a gauge smaller than its minimum is raised to it. When the
-// result would leave the safe circle it is shrunk about its centre, down to its minimum, then
-// slid toward the panel's centre.
+// One gauge type per screen by default: a click on a type or custom kind replaces every gauge of
+// the view, and `replace_view()` builds the new gauge at its default size, centred, carrying over
+// the replaced gauges' measurements.
 //
-// With nothing selected, `add_gauge()` adds it: on an empty view at its default size; otherwise in
-// the largest free area, the type's default shape scaled, that keeps its content shapes inside the
-// safe circle and at least `min_gap_px` from every other gauge's and from the degraded badge's
-// zone. When none fits, it goes at its default size, centred, and the overlap warning says so.
+// With one gauge selected on a view of several, the click replaces that gauge: `replace_gauge()`
+// builds the new gauge in the replaced gauge's area, scaled to the new type's slots, and carries
+// over the measurement, unit and label of each channel whose quantity the new channel accepts. A
+// lamp keeps its default size inside that area; a gauge smaller than its minimum is raised to it.
+// When the result would leave the safe circle it is shrunk about its centre, down to its minimum,
+// then slid toward the panel's centre.
+//
+// "+ Add to screen" (or Shift+click) adds it alongside: `add_gauge()` puts it on an empty view at
+// its default size; otherwise in the largest free area, the type's default shape scaled, that
+// keeps its content shapes inside the safe circle and at least `min_gap_px` from every other
+// gauge's and from the degraded badge's zone. When none fits, it goes at its default size,
+// centred, and the overlap warning says so.
 //
 // Every function is pure: it returns the widgets, and the editor session commits them.
 
@@ -37,6 +42,48 @@ import { content_shapes_of, shape_gap, shape_inside_circle, type PanelShape } fr
 export type LibraryChoice =
     | { kind: "type"; type: GaugeType }
     | { kind: "custom"; widget_kind: GaugeKind };
+
+/** What a library entry does when clicked. */
+export type LibraryAction =
+    /** "+ Add to screen" or Shift+click, or a click on an empty view: `add_gauge()`. */
+    | { action: "add" }
+    /** A plain click: every gauge of the view is replaced, `replace_view()`. */
+    | { action: "replace_view"; gauges: number }
+    /** A plain click with one gauge selected on a view of several: `replace_gauge()`. */
+    | { action: "replace_gauge"; members: GaugeInstance[] }
+    /** Several gauges selected, but not all of them: the user is asked to select one. */
+    | { action: "select_one" };
+
+/** A view's gauges: a predefined gauge's widgets are one, any other widget is its own. */
+export const view_gauges = (view: DisplayView): GaugeInstance[][] => {
+    const gauges = new Map<string, GaugeInstance[]>();
+    for (const widget of view.widgets) {
+        const key = widget.type_group?.id ?? `widget:${widget.id}`;
+        gauges.set(key, [...gauges.get(key) ?? [], widget]);
+    }
+    return [...gauges.values()];
+};
+
+/**
+ * What a library click does (EDITOR_NOTES, "Adding and replacing a gauge"): one gauge type per
+ * screen by default, so a plain click replaces the view's gauges, or with one gauge selected on a
+ * view of several, that gauge; adding alongside is the explicit action.
+ */
+export const library_action = (view: DisplayView, selected_ids: readonly string[], add: boolean): LibraryAction => {
+    const gauges = view_gauges(view);
+    if (add || gauges.length === 0) {
+        return { action: "add" };
+    }
+    const selected = new Set(selected_ids);
+    const chosen = gauges.filter((members) => members.some((widget) => selected.has(widget.id)));
+    if (chosen.length === 1 && gauges.length > 1) {
+        return { action: "replace_gauge", members: chosen[0]! };
+    }
+    if (chosen.length > 1 && chosen.length < gauges.length) {
+        return { action: "select_one" };
+    }
+    return { action: "replace_view", gauges: gauges.length };
+};
 
 /** How `add_gauge()` placed the gauge. */
 export type AddPlacement =
@@ -321,25 +368,36 @@ interface ChannelTarget {
     kind: GaugeKind;
 }
 
-const sources_of = (catalogue: GaugeCatalogue, members: readonly GaugeInstance[]): ChannelSource[] => {
-    const sources: { order: number; source: ChannelSource }[] = [];
-    const seen = new Set<number>();
-    members.forEach((widget, widget_index) => {
+/**
+ * The replaced channels, gauge by gauge in the order the gauges first appear: a predefined
+ * gauge's once per type channel, in type-channel order; a custom widget's in its own order.
+ */
+const sources_of = (catalogue: GaugeCatalogue, replaced: readonly GaugeInstance[]): ChannelSource[] => {
+    const sources: { gauge: number; order: number; source: ChannelSource }[] = [];
+    const gauges: string[] = [];
+    const seen = new Set<string>();
+    replaced.forEach((widget) => {
+        const gauge_key = widget.type_group?.id ?? `widget:${widget.id}`;
+        if (!gauges.includes(gauge_key)) {
+            gauges.push(gauge_key);
+        }
+        const gauge = gauges.indexOf(gauge_key);
         widget.channels.forEach((channel, index) => {
             const type_channel = widget.type_group?.type_channels[index];
-            if (type_channel !== undefined && seen.has(type_channel)) {
-                return;
-            }
             if (type_channel !== undefined) {
-                seen.add(type_channel);
+                const key = `${gauge_key}:${String(type_channel)}`;
+                if (seen.has(key)) {
+                    return;
+                }
+                seen.add(key);
             }
             const quantity = channel_quantity(catalogue, widget, index);
             if (quantity !== undefined && channel.signal_name !== "") {
-                sources.push({ order: type_channel ?? widget_index * 100 + index, source: { widget, index, channel, quantity } });
+                sources.push({ gauge, order: type_channel ?? index, source: { widget, index, channel, quantity } });
             }
         });
     });
-    return sources.sort((left, right) => left.order - right.order).map((entry) => entry.source);
+    return sources.sort((left, right) => left.gauge - right.gauge || left.order - right.order).map((entry) => entry.source);
 };
 
 const targets_of = (catalogue: GaugeCatalogue, widgets: readonly GaugeInstance[]): ChannelTarget[] => {
@@ -477,7 +535,22 @@ export const replace_gauge = (
     return carry_channels(context.catalogue, replaced, build(context, document, choice, style, panel, area));
 };
 
-/** The gauge added to `view` with nothing selected, and how it was placed. */
+/**
+ * The gauge that replaces every gauge of `view`: one gauge type per screen. It goes where it goes
+ * on an empty view, at its default size, centred, and carries over the replaced gauges'
+ * measurements, gauge by gauge in layer order. The caller removes the view's widgets and adds
+ * these in one step.
+ */
+export const replace_view = (
+    context: DesignerContext,
+    document: DisplayDocument,
+    view: DisplayView,
+    choice: LibraryChoice,
+    style: GaugeStyle,
+    panel: Panel
+): GaugeInstance[] => carry_channels(context.catalogue, view.widgets, build(context, document, choice, style, panel));
+
+/** The gauge added to `view` alongside its gauges, and how it was placed. */
 export const add_gauge = (
     context: DesignerContext,
     document: DisplayDocument,

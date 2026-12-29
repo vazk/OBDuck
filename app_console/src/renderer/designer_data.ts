@@ -25,5 +25,5 @@ export const DESIGNER_CONTEXT: DesignerContext = {
     signals: SIGNAL_CATALOG
 };
 
-/** "Load example": the catalogue's six screens, in name order. */
+/** "Sample screens": the catalogue's six screens, in name order. */
 export const EXAMPLE_SCREENS: readonly ExampleScreen[] = example_screens(OBDUCK_DESIGNER_SOURCES.screens);

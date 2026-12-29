@@ -36,7 +36,7 @@ import {
 } from "../display_studio/designer/flow";
 import { issue_subject, issues_plain_text, type IssueLine } from "../display_studio/designer/issue_text";
 import { gauge_name, KIND_NAMES } from "../display_studio/designer/names";
-import { add_gauge, replace_gauge, type LibraryChoice } from "../display_studio/designer/placement";
+import { add_gauge, library_action, replace_gauge, replace_view, type LibraryChoice } from "../display_studio/designer/placement";
 import { selection_restyle, view_restyle, type RestylePlan } from "../display_studio/designer/restyle";
 import {
     DEFAULT_PREVIEW_CONTROL,
@@ -351,30 +351,63 @@ export class GaugeDesigner {
         });
     }
 
-    #candidate_record(document: DisplayDocument): { style: GaugeStyle; is_new: boolean } {
-        const record = style_record_for(CONTEXT.styles, this.#new_style, this.#new_palette, next_free_id(document, `${this.#new_style}-${this.#new_palette}`));
+    /** A record in `gauge_style` and `palette_id`: the document's own when it has one that
+     * compiles the same, else a new one. */
+    #candidate_record(document: DisplayDocument, gauge_style: GaugeStyleId = this.#new_style, palette_id: string = this.#new_palette): { style: GaugeStyle; is_new: boolean } {
+        const record = style_record_for(CONTEXT.styles, gauge_style, palette_id, next_free_id(document, `${gauge_style}-${palette_id}`));
         const existing = matching_record(document, record);
         return existing === undefined ? { style: record, is_new: true } : { style: existing, is_new: false };
     }
 
+    /** A layout was put on screen (a sample, a new layout, a file): new gauges take the style of
+     * its first gauge, as the library then shows. An empty layout keeps the current one. */
+    follow_layout(document: DisplayDocument): void {
+        const first = document.views.flatMap((view) => view.widgets)[0];
+        const record = first === undefined ? undefined : this.#style_of(document, first);
+        if (record !== undefined && palette_sheet_of(CONTEXT.styles, record.palette_id) !== undefined) {
+            this.#new_style = record.gauge_style;
+            this.#new_palette = record.palette_id;
+        }
+    }
+
     /**
-     * A library entry clicked: with a gauge selected it replaces that gauge, keeping its place, its
-     * style record and the measurements its channels can keep; with nothing selected it is added,
-     * in free space when the view has some (EDITOR_NOTES, "The basic flow").
+     * A library entry clicked (EDITOR_NOTES, "Adding and replacing a gauge"). One gauge type per
+     * screen: a plain click replaces every gauge of the view with it, in one undo step, keeping the
+     * measurements its channels can. With one gauge selected on a view of several, it replaces
+     * that gauge, keeping its place and style record. "+ Add to screen", or Shift+click, adds it
+     * alongside, in free space when the view has some.
      */
-    #pick(choice: LibraryChoice): void {
+    #pick(choice: LibraryChoice, add: boolean): void {
         const name = choice.kind === "type" ? choice.type.name : KIND_NAMES[choice.widget_kind][0];
         const document = this.#state().document;
         const view = this.#view();
-        const selected = this.#selected();
         const panel = this.#host.panel();
-        if (selected.length > 0) {
-            const groups = new Set(selected.map((widget) => widget.type_group?.id ?? widget.id));
-            if (groups.size > 1) {
-                this.#host.notify("Select one gauge to replace it, or press Esc to clear the selection and add one.");
+        const action = library_action(view, this.#state().selected_widget_ids, add);
+        if (action.action === "select_one") {
+            this.#host.notify("Select one gauge to replace it, or press Esc and click to replace the whole screen. Shift+click adds alongside.");
+            return;
+        }
+        if (action.action === "replace_view") {
+            // In the style the library shows: the selected gauge's, or the one new gauges take.
+            const shown = this.#library_style();
+            const { style, is_new } = this.#candidate_record(document, shown.gauge_style, shown.palette_id);
+            const widgets = replace_view(CONTEXT, document, view, choice, style, panel);
+            const blocked = limit_block(document, {
+                view_id: view.id,
+                widgets: widgets.length - view.widgets.length,
+                channels: widgets.reduce((sum, widget) => sum + widget.channels.length, 0) - view.widgets.reduce((sum, widget) => sum + widget.channels.length, 0),
+                styles: [style]
+            }, RULES.limits);
+            if (blocked !== null) {
+                this.#host.notify(blocked);
                 return;
             }
-            const replaced = gauge_members(view, selected[0]!);
+            this.#host.apply(this.#host.session().swap_widgets(view.widgets.map((widget) => widget.id), widgets, is_new ? [style] : []),
+                `"${view.name}" is now ${name}: it replaced ${action.gauges === 1 ? "its gauge" : `its ${String(action.gauges)} gauges`} · undo brings them back`);
+            return;
+        }
+        if (action.action === "replace_gauge") {
+            const replaced = action.members;
             const record = this.#style_of(document, replaced[0]!);
             const { style, is_new } = record === undefined ? this.#candidate_record(document) : { style: record, is_new: false };
             const widgets = replace_gauge(CONTEXT, document, replaced, choice, style, panel);
@@ -501,18 +534,14 @@ export class GaugeDesigner {
         const note = by_id("new_style_note");
         note.textContent = notes.join(" ");
         note.hidden = notes.length === 0;
-        const groups = new Set(selected.map((widget) => widget.type_group?.id ?? widget.id));
-        by_id("library_scope_note").textContent = selected.length === 0
-            ? `Style and palette restyle every gauge in "${this.#view().name}" and the gauges added next. A type is added in the largest free space.`
-            : groups.size === 1
-                ? `Style and palette restyle ${gauge_name(CATALOGUE, selected[0]!, selected)}. A type replaces it, keeping the measurements it can. Esc clears the selection.`
-                : "Style and palette restyle the selected gauges. Select one gauge to replace it; Esc clears the selection.";
+        by_id("library_scope_note").textContent = this.#scope_note(selected);
 
         // Each entry shows what it builds: drawn by the preview's own drawers, in the shown style
         // and palette, at the sample readings. Redrawn only when what it draws changes.
         const panel = this.#host.panel();
         const key = `${this.#mode}|${gauge_style}|${palette_id}|${String(panel.width_px)}x${String(panel.height_px)}`;
         if (key === this.#toolbox_key) {
+            this.#library_hints();
             return;
         }
         this.#toolbox_key = key;
@@ -523,29 +552,90 @@ export class GaugeDesigner {
                 .map((type_id) => CATALOGUE.types.find((type) => type.type_id === type_id))
                 .filter((type): type is GaugeType => type !== undefined);
             toolbox.replaceChildren(...types.map((type) => {
-                const button = element("button", "gauge-template type-template");
-                button.type = "button";
+                const { card, button } = this.#library_card({ kind: "type", type }, type.name);
                 button.dataset.typeId = type.type_id;
+                button.classList.add("type-template");
                 const text = element("span", null);
                 text.append(element("strong", null, type.name), element("small", null, type.purpose));
                 if (!type.runs_on_current_dictionary) {
                     text.append(element("small", "template-flag", "Needs signals this dictionary lacks"));
                 }
                 button.append(this.#type_thumbnail(type, thumbnail_style), text);
-                button.addEventListener("click", () => this.#pick({ kind: "type", type }));
-                return button;
+                return card;
             }));
         } else {
             toolbox.replaceChildren(...GAUGE_KINDS.filter((kind) => RULES.toolbox.custom_kinds.includes(kind)).map((kind) => {
-                const button = element("button", "gauge-template");
-                button.type = "button";
+                const { card, button } = this.#library_card({ kind: "custom", widget_kind: kind }, KIND_NAMES[kind][0]);
                 button.dataset.gaugeKind = kind;
                 const text = element("span", null);
                 text.append(element("strong", null, KIND_NAMES[kind][0]), element("small", null, KIND_NAMES[kind][1]));
                 button.append(this.#kind_thumbnail(kind, thumbnail_style), text);
-                button.addEventListener("click", () => this.#pick({ kind: "custom", widget_kind: kind }));
-                return button;
+                return card;
             }));
+        }
+        this.#library_hints();
+    }
+
+    /**
+     * One library entry: the card, whose click replaces (Shift+click adds), and its "+ Add" button,
+     * which adds alongside. The caller fills the card's button with its thumbnail and text.
+     */
+    #library_card(choice: LibraryChoice, name: string): { card: HTMLElement; button: HTMLButtonElement } {
+        const card = element("div", "gauge-template-card");
+        const button = element("button", "gauge-template");
+        button.type = "button";
+        button.dataset.gaugeName = name;
+        button.addEventListener("click", (event) => this.#pick(choice, event.shiftKey));
+        const add = element("button", "template-add", "+ Add");
+        add.type = "button";
+        add.dataset.addGauge = choice.kind === "type" ? choice.type.type_id : choice.widget_kind;
+        add.setAttribute("aria-label", `Add ${name} to the screen, alongside its gauges`);
+        add.title = `Add ${name} to the screen, alongside its gauges, in the largest free space (or Shift+click the card)`;
+        add.addEventListener("click", () => this.#pick(choice, true));
+        card.append(button, add);
+        return { card, button };
+    }
+
+    /** What a click on an entry does now, as each card's tooltip says it. */
+    #click_hint(name: string): string {
+        const view = this.#view();
+        const action = library_action(view, this.#state().selected_widget_ids, false);
+        switch (action.action) {
+            case "add":
+                return `Click to put ${name} on the empty screen.`;
+            case "replace_gauge":
+                return `Click to replace ${gauge_name(CATALOGUE, action.members[0]!, action.members)} with ${name}, keeping the measurements it can. Shift+click or + Add adds it alongside.`;
+            case "select_one":
+                return `Several gauges are selected: select one to replace it with ${name}. Shift+click or + Add adds it alongside.`;
+            case "replace_view":
+                return `Click to replace ${action.gauges === 1 ? "the gauge" : `all ${String(action.gauges)} gauges`} on "${view.name}" with ${name}. Shift+click or + Add adds it alongside.`;
+        }
+    }
+
+    /** Each card's tooltip, for the selection as it is now: redrawn on every render, unlike the
+     * thumbnails. */
+    #library_hints(): void {
+        by_id("gauge_toolbox").querySelectorAll<HTMLButtonElement>(".gauge-template").forEach((button) => {
+            button.title = this.#click_hint(button.dataset.gaugeName ?? "it");
+        });
+    }
+
+    /** The note under the palette: what a type click does, and what the style and palette change. */
+    #scope_note(selected: readonly GaugeInstance[]): string {
+        const view = this.#view();
+        const action = library_action(view, this.#state().selected_widget_ids, false);
+        const gauge = selected.length === 0 ? "" : gauge_name(CATALOGUE, selected[0]!, selected);
+        switch (action.action) {
+            case "add":
+                return "One gauge type per screen: a type fills the empty screen, and + Add (or Shift+click) adds more beside it. Style and palette apply to the gauges added next.";
+            case "replace_gauge":
+                return `A type replaces ${gauge}, keeping the measurements it can; + Add (or Shift+click) adds it beside the others. Style and palette restyle ${gauge}. Esc clears the selection.`;
+            case "select_one":
+                return "Style and palette restyle the selected gauges. Select one gauge to replace it, or press Esc to replace the whole screen; + Add (or Shift+click) adds beside them.";
+            case "replace_view":
+                return selected.length === 0
+                    ? `One gauge type per screen: a type replaces every gauge in "${view.name}"; + Add (or Shift+click) adds it beside them. Style and palette restyle every gauge in "${view.name}" and the gauges added next.`
+                    : `One gauge type per screen: a type replaces ${gauge}, the screen's only gauge; + Add (or Shift+click) adds it beside. Style and palette restyle ${gauge}. Esc clears the selection.`;
         }
     }
 
