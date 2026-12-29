@@ -117,7 +117,9 @@ Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is
   untracked in `research_notes/gauge-*.md`. GV0 imported the seven styles, the catalogue and the
   generator, with the golden PNGs in Git LFS (owner's choice). A clone needs `git lfs install`.
   The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
-  on the branch `feat/gaugev2`.
+  on the branch `feat/gaugev2`. **To continue it, read
+  [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md)**: GV0 to GV6 and GV8
+  are done, GV7's board half and GV9 to GV11 remain.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
 D-098, D-099, D-100.
