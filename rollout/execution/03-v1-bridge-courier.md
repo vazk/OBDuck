@@ -77,7 +77,7 @@ No firmware is written against a format that is not frozen and vector-tested. Ea
 in a `D-nnn`, a rewrite of `docs/14` or `docs/16`, and a committed vector file whose C and
 TypeScript runners both pass.
 
-- [ ] **Decide: the V1 Bridge transmits.** Supersede D-069's receive-only clause for V1 builds.
+- [x] **Decided: the V1 Bridge transmits** (D-106, owner, 2026-12-29). Supersede D-069's receive-only clause for V1 builds.
   Replace the no-send symbol check with checks that still mean something: the Bridge image
   holds no `project_admin_key` and links no encoder for a roster or runtime-control envelope,
   and a host test proves the relay forwards ciphertext it cannot open.

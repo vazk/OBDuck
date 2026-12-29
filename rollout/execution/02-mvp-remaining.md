@@ -13,6 +13,8 @@ Packages are numbered in the order of the handover's *What is left*. WP1 is in
 
 ## WP2: close step 4
 
+**Deferred by the owner (2026-12-29).**
+
 **Report-tool fixes** (`tools/protocol_bench`). Do these before WP1's bench work, which edits
 the same files.
 
@@ -121,6 +123,8 @@ Then:
 
 ## WP6: step 1's transmit half
 
+**Deferred by the owner (2026-12-29).**
+
 Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 
 - [ ] Wire the gate so `TX_ENABLE` holds CTX recessive in hardware. Check it on a scope before
@@ -131,6 +135,8 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   poller for PID `0x42`.
 
 ## WP7: G2 and step 6, the Console
+
+**Deferred by the owner (2026-12-29).**
 
 - [x] **Decide: `TelemetryEvent.signals` bound.** D-081: one topic, 16. Recommendation: one topic, 16, matching D-055.
   The current 32 in `schema/usb.options` cites reasoning D-055 replaced.
@@ -168,6 +174,8 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 
 ## WP8: step 7, commands and Gauge status
 
+**Deferred by the owner (2026-12-29).**
+
 - [x] **Decide: one command cache.** D-082, as recommended. `usb_protocol`'s dispatcher keys its cache on request ID,
   type and payload fingerprint. `boot_identity::CommandTarget` keys its cache on sender, boot
   nonce and request ID, as D-064 and `docs/17` require. Recommendation:
@@ -200,6 +208,8 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
 
 ## WP9: step 8, recording in the Console
 
+**Deferred by the owner (2026-12-29).**
+
 D-095: the MVP Hub has no log storage, so the Console records the log. The Hub's own log waits
 until the Hub has storage; P2's format proposal is kept as analysis for that step.
 
@@ -221,6 +231,8 @@ until the Hub has storage; P2's format proposal is kept as analysis for that ste
 - [ ] Decide the channel and the Gauge power arrangement from the evidence.
 
 ## WP11: installing a layout on a Gauge
+
+**Deferred by the owner (2026-12-29).**
 
 MVP acceptance needs it, and `MVP-PLAN.md` does not schedule it.
 

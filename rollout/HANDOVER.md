@@ -143,11 +143,13 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   long press, on Exit or after 10 s. Built; not yet run on a board.
 - **D-105 (2026-12-29):** display bundle format 2 is frozen, changing only by addition; format 1
   is retired everywhere. Format 2's messages keep their `V2` names.
+- **D-106 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
+  it holds no authority key. The receive-only build check stays until V1-B1.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106.
 
-**The next decision is D-106.**
+**The next decision is D-107.**
 
 ## In flight
 
@@ -371,8 +373,8 @@ microSD breakout, a third Gauge, and a logic analyser.
 
 **V1:** the Bridge courier is planned in
 [`execution/03-v1-bridge-courier.md`](execution/03-v1-bridge-courier.md). Since 2026-12-29 it may
-start before MVP acceptance (owner). WP4, WP5 and WP10 are deferred (owner, 2026-12-29), and
-WP3 is met: the Hub on its own power works.
+start before MVP acceptance (owner). WP2, WP4 to WP11 are deferred (owner, 2026-12-29), WP1's
+board run waits for a bench session, and WP3 is met: the Hub on its own power works.
 
 ## Open decisions that block later work
 

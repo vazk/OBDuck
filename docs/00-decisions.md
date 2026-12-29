@@ -3409,3 +3409,39 @@ available, not fixed.**
   slower than owning the generator.
 
 `18-gauge-styles.md` is rewritten to match as the changes land, and the GV9 plan carries them.
+
+## D-106 — The V1 Bridge transmits on pairwise `ctl`
+
+D-069 made MVP's Bridge receive-only: it transmits nothing, relays nothing and holds no pair
+root, and `make firmware-build` fails a Bridge image that links a send function. It deferred the
+V1 Bridge, which relays commands, logs and objects and provisions displays, without rejecting it.
+The owner chose on 2026-12-29 to let V1 work start before MVP acceptance, and to let the Bridge
+transmit.
+
+**From V1-B1, the Bridge transmits, on pairwise `ctl` only: to the Hub and to each Gauge, over
+their directional pair keys, as a relay and a courier. It never sends RT and never sends on the
+broadcast key. It still holds no `project_admin_key` and no `device_management_root`, so it
+cannot originate a Hub runtime command, a roster change or a management request: it carries
+the Console's end-to-end envelopes unchanged (D-097), and a target answers only what the key
+authorises.**
+
+- **Why.** Every V1 Bridge duty needs a transmit path: relaying the Console's commands, short
+  logs, display bundles over the radio, and wireless provisioning. D-069's reasons for
+  receive-only were that classes 10 and 11 and pairwise links did not exist; they are now
+  frozen, with vectors, and WP1's transport is built.
+- **The authority is the key, not the path,** as D-097 states. A Bridge that misbehaves can drop,
+  delay or replay what it carries, and every one of those is bounded already: challenges and
+  boot nonces stop replay, deadlines and state revisions stop late or reordered commands, and
+  D-098 makes the Console treat an unsealed refusal as an unknown outcome.
+- **RT stays first** (invariant 4): the Bridge's `ctl` sends take the same transmit budget as
+  every device's.
+- **The build check changes with V1-B1:** instead of no send function at all, a Bridge image
+  must not send on the broadcast plane, and its pairwise sends go through `ctl_transport`
+  alone. Until V1-B1 lands, the receive-only check stays.
+
+- **Unchanged:** MVP's direct-USB paths. The Console remains the only Hub runtime-command
+  authority, and Gauges need neither Console nor Bridge at runtime.
+
+`03-v1-bridge-courier.md`'s V1-B0 decision box is closed by this entry. The current-state
+documents already scope "receive-only" to MVP; `14-wire-format.md` and `12-system-overview.md`
+gain the Bridge's transmit path when V1-B1 builds it.
