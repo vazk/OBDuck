@@ -48,12 +48,23 @@ void segment(lv_layer_t* layer, float x0, float y0, float x1, float y1, uint32_t
     lv_draw_line(layer, &dsc);
 }
 
-// Draws a path's dashes as SVG does: the pattern starts at the path's start and runs on across
-// its vertices. LVGL dashes only horizontal and vertical lines, from the screen's own origin.
+void fill_rect(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color,
+               int32_t radius);
+
+// Draws a path's dashes as SVG does: the pattern runs on across its vertices, `into` pixels into
+// a period at the path's start. LVGL dashes only horizontal and vertical lines, from the screen's
+// own origin.
 class Dasher {
 public:
-    Dasher(lv_layer_t* layer, uint32_t color, float width, float on, float off)
+    Dasher(lv_layer_t* layer, uint32_t color, float width, float on, float off, float into = 0.0f)
         : layer_(layer), color_(color), width_(width), on_(on), off_(off) {
+        const float period = on + off;
+        if (period > 0.0f) {
+            float at = std::fmod(into, period);
+            at = at < 0.0f ? at + period : at;
+            drawing_ = at < on;
+            into_ = drawing_ ? at : at - on;
+        }
     }
 
     void run(float x0, float y0, float x1, float y1) {
@@ -68,8 +79,7 @@ public:
             const float left = (drawing_ ? on_ : off_) - into_;
             const float step = left < length - at ? left : length - at;
             if (drawing_) {
-                segment(layer_, x0 + ux * at, y0 + uy * at, x0 + ux * (at + step), y0 + uy * (at + step), color_,
-                        width_, false);
+                piece(x0 + ux * at, y0 + uy * at, x0 + ux * (at + step), y0 + uy * (at + step));
             }
             at += step;
             into_ += step;
@@ -81,6 +91,24 @@ public:
     }
 
 private:
+    // A dash along an axis is a rectangle with its edges rounded to the nearest pixel, as gen.py's
+    // anti-aliased one mostly is; LVGL's line takes its ends down to whole pixels, and a block
+    // that ends 0.7 px short of the track's would leave a pixel of the track beside it. A piece
+    // under a pixel long, where a pattern's period is cut at the path's end, is no pixel of it.
+    void piece(float xa, float ya, float xb, float yb) {
+        const float half = width_ / 2.0f;
+        if ((ya == yb || xa == xb) && std::fabs(xb - xa) + std::fabs(yb - ya) < 1.0f) {
+            return;
+        }
+        if (ya == yb) {
+            fill_rect(layer_, ri(xa < xb ? xa : xb), ri(ya - half), ri(xa < xb ? xb : xa) - 1, ri(ya + half) - 1, color_, 0);
+        } else if (xa == xb) {
+            fill_rect(layer_, ri(xa - half), ri(ya < yb ? ya : yb), ri(xa + half) - 1, ri(ya < yb ? yb : ya) - 1, color_, 0);
+        } else {
+            segment(layer_, xa, ya, xb, yb, color_, width_, false);
+        }
+    }
+
     lv_layer_t* layer_;
     uint32_t color_;
     float width_;
@@ -90,9 +118,48 @@ private:
     float into_ = 0.0f;
 };
 
+// A dash shorter than this is rounding at a snapped end, not a segment or a tick.
+constexpr float MIN_DASH_PX = 0.25f;
+constexpr float PI_F = 3.14159265358979f;
+
+// A dashed arc: each dash a radial line as long as the band is wide and as wide as the dash is
+// long, centred on the dash's middle angle. LVGL's own arc takes whole degrees, and a tick is 0.9
+// of one at the Gauge's radius; at that radius a straight dash strays from the curved one by a
+// tenth of a pixel for a tick and under a pixel for a segment. LVGL takes a line's ends down to
+// whole pixels, so they are given half a pixel more: rounded, as the track's and the
+// indicator's dashes are to agree where they overlap.
+void draw_dashed_arc(const Prim& p, lv_layer_t* layer) {
+    const float cx = p.p[0], cy = p.p[1], r = p.p[2], w = p.p[3], a0 = p.p[4], a1 = p.p[5];
+    if (r <= 0.0f || a1 <= a0) {
+        return;
+    }
+    const float px_deg = PI_F * r / 180.0f;
+    const float period = (p.dash_on + p.dash_off) / px_deg;
+    const float on = p.dash_on / px_deg;
+    for (float start = p.dash_phase + std::floor((a0 - p.dash_phase) / period) * period; start < a1;
+         start += period) {
+        const float s = start > a0 ? start : a0;
+        const float e = start + on < a1 ? start + on : a1;
+        if ((e - s) * px_deg < MIN_DASH_PX) {
+            continue;
+        }
+        const float t = (s + e) / 2.0f * PI_F / 180.0f;
+        const float c = std::cos(t);
+        const float n = std::sin(t);
+        const float ri0 = r - w / 2.0f;
+        const float ro0 = r + w / 2.0f;
+        segment(layer, cx + ri0 * c + 0.5f, cy + ri0 * n + 0.5f, cx + ro0 * c + 0.5f, cy + ro0 * n + 0.5f, p.color,
+                (e - s) * px_deg, false);
+    }
+}
+
 void draw_arc(const Prim& p, lv_layer_t* layer) {
     const float span = p.p[5] - p.p[4];
     if (span <= 0.0f) {
+        return;
+    }
+    if (p.dash_on > 0.0f && p.dash_off > 0.0f) {
+        draw_dashed_arc(p, layer);
         return;
     }
     lv_draw_arc_dsc_t dsc;
@@ -123,8 +190,15 @@ void draw_arc(const Prim& p, lv_layer_t* layer) {
 }
 
 void draw_line(const Prim& p, lv_layer_t* layer) {
-    if (p.dash_on > 0 && p.dash_off > 0) {
-        Dasher dasher(layer, p.color, p.p[4], p.dash_on, p.dash_off);
+    if (p.dash_on > 0.0f && p.dash_off > 0.0f) {
+        // How far into its pattern the line starts: its start's distance along it from where a
+        // dash begins (prims.hpp).
+        const float length = std::hypot(p.p[2] - p.p[0], p.p[3] - p.p[1]);
+        if (length <= 0.0f) {
+            return;
+        }
+        const float along = (p.p[0] * (p.p[2] - p.p[0]) + p.p[1] * (p.p[3] - p.p[1])) / length;
+        Dasher dasher(layer, p.color, p.p[4], p.dash_on, p.dash_off, along - p.dash_phase);
         dasher.run(p.p[0], p.p[1], p.p[2], p.p[3]);
         return;
     }
@@ -141,6 +215,50 @@ void draw_triangle(const Prim& p, lv_layer_t* layer) {
         dsc.p[i].y = p.p[2 * i + 1];
     }
     lv_draw_triangle(layer, &dsc);
+}
+
+void triangle(lv_layer_t* layer, const PointF& a, const PointF& b, const PointF& c, uint32_t color) {
+    lv_draw_triangle_dsc_t dsc;
+    lv_draw_triangle_dsc_init(&dsc);
+    dsc.color = lv_color_hex(color);
+    dsc.opa = LV_OPA_COVER;
+    dsc.p[0].x = a.x;
+    dsc.p[0].y = a.y;
+    dsc.p[1].x = b.x;
+    dsc.p[1].y = b.y;
+    dsc.p[2].x = c.x;
+    dsc.p[2].y = c.y;
+    lv_draw_triangle(layer, &dsc);
+}
+
+// A convex polygon of three or four points, ABCD in order around it. Two triangles meeting along
+// a diagonal would leave a faint seam on it: each covers the pixels there only in part, and the
+// background shows through both. So a quad is three triangles that overlap - ABC and ABD, which
+// share ABX where the diagonals cross at X, and CD with a point inside ABX - and every edge
+// between two of them lies inside a third, but at the quad's own corners.
+void draw_polygon(const PrimList& list, const Prim& p, lv_layer_t* layer) {
+    const PointF* q = list.points() + p.first_point;
+    if (p.point_count == 3) {
+        triangle(layer, q[0], q[1], q[2], p.color);
+        return;
+    }
+    if (p.point_count != 4) {
+        return;
+    }
+    // X: where AC meets BD.
+    const float ex = q[2].x - q[0].x, ey = q[2].y - q[0].y;
+    const float fx = q[3].x - q[1].x, fy = q[3].y - q[1].y;
+    const float d = ex * fy - ey * fx;
+    if (std::fabs(d) < 1e-6f) {
+        return;
+    }
+    const float t = ((q[1].x - q[0].x) * fy - (q[1].y - q[0].y) * fx) / d;
+    const PointF x = {q[0].x + ex * t, q[0].y + ey * t};
+    // Halfway from X to the middle of AB: inside ABX, and so inside both ABC and ABD.
+    const PointF inner = {(x.x + (q[0].x + q[1].x) / 2.0f) / 2.0f, (x.y + (q[0].y + q[1].y) / 2.0f) / 2.0f};
+    triangle(layer, q[0], q[1], q[2], p.color);
+    triangle(layer, q[0], q[1], q[3], p.color);
+    triangle(layer, q[2], q[3], inner, p.color);
 }
 
 void fill_rect(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color,
@@ -304,6 +422,7 @@ void draw_prims(const PrimList& list, lv_layer_t* layer) {
             case PrimType::TEXT: draw_text(p, layer); break;
             case PrimType::POLYLINE: draw_polyline(list, p, layer); break;
             case PrimType::POLYFILL: draw_polyfill(list, p, layer); break;
+            case PrimType::POLYGON: draw_polygon(list, p, layer); break;
         }
     }
 }

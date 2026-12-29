@@ -526,6 +526,63 @@ OBDUCK_TEST(a_lines_and_an_outlines_areas_hold_every_pixel_they_draw) {
     OBDUCK_CHECK(areas_px < 85000u);
 }
 
+OBDUCK_TEST(a_needles_and_a_dashed_arcs_areas_hold_every_pixel_they_draw_as_slices) {
+    start();
+    // needle_dial's needle at 466 px, pointing up and right: 18 px wide at its tail, 8 at its tip.
+    const float a = -50.0f * 3.14159265f / 180.0f;
+    const float ux = std::cos(a), uy = std::sin(a), px = -uy, py = ux;
+    const float tail = -37.3f, tip = 174.9f, bh = 8.9f, th = 4.0f;
+    g_shape.clear();
+    OBDUCK_CHECK(g_shape.begin_points());
+    g_shape.add_point(233.0f + ux * tail + px * bh, 233.0f + uy * tail + py * bh);
+    g_shape.add_point(233.0f + ux * tail - px * bh, 233.0f + uy * tail - py * bh);
+    g_shape.add_point(233.0f + ux * tip - px * th, 233.0f + uy * tip - py * th);
+    g_shape.add_point(233.0f + ux * tip + px * th, 233.0f + uy * tip + py * th);
+    g_shape.polygon(gauge_styles::Part::NEEDLE, 0, 0xFFFFFFu);
+    uint64_t areas_px = 0;
+    std::size_t count = 0;
+    OBDUCK_CHECK_EQ(pixels_outside_areas(areas_px, count), 0u);
+    std::printf("    a slanted needle: %u areas, %u px\n", static_cast<unsigned>(count), static_cast<unsigned>(areas_px));
+    // Its box is about 160 x 170 px (27k px); the needle itself about 2.8k.
+    OBDUCK_CHECK(areas_px < 12000u);
+    // tick_scale's track, 135 ticks over 270 degrees, and led_segments' bar of 26 blocks.
+    g_shape.clear();
+    const float unit = 2.0f * 3.14159265f / 180.0f * 206.0f;
+    g_shape.dashed_arc(gauge_styles::Part::TRACK, 0, 233.0f, 233.0f, 206.0f, 34.0f, 135.0f, 405.0f, 0xFFFFFFu, 3.0f,
+                       unit - 3.0f, 135.0f);
+    g_shape.dashed_line(gauge_styles::Part::INDICATOR, 0, 80.0f, 257.0f, 244.8f, 257.0f, 0xFFFFFFu, 30.0f, 8.8f, 3.0f,
+                        80.0f, 257.0f);
+    OBDUCK_CHECK_EQ(pixels_outside_areas(areas_px, count), 0u);
+    std::printf("    a tick fan and a bar of blocks: %u areas, %u px\n", static_cast<unsigned>(count),
+                static_cast<unsigned>(areas_px));
+    OBDUCK_CHECK(areas_px < 80000u);
+}
+
+OBDUCK_TEST(a_segment_step_repaints_only_the_segment_that_changed) {
+    // led_segments' indicator one segment longer (5 degrees at its radius): the diff is that
+    // segment's span, not the arc.
+    static gauge_render::PrimList before;
+    static gauge_render::PrimList after;
+    const float r = 196.0f;
+    const float unit = 5.0f * 3.14159265f / 180.0f * r;
+    before.clear();
+    after.clear();
+    before.dashed_arc(gauge_styles::Part::INDICATOR, 0, 233.0f, 233.0f, r, 34.0f, 225.0f, 300.0f, 0xFFFFFFu, unit - 3.0f,
+                      3.0f, 135.0f);
+    after.dashed_arc(gauge_styles::Part::INDICATOR, 0, 233.0f, 233.0f, r, 34.0f, 225.0f, 305.0f, 0xFFFFFFu, unit - 3.0f,
+                     3.0f, 135.0f);
+    lv_area_t areas[16];
+    const std::size_t n = gauge_render::diff(before, after, areas, 16);
+    uint64_t px = 0;
+    for (std::size_t i = 0; i < n; i++) {
+        px += static_cast<uint64_t>(areas[i].x2 - areas[i].x1 + 1) * static_cast<uint64_t>(areas[i].y2 - areas[i].y1 + 1);
+    }
+    std::printf("    one segment more: %u areas, %u px\n", static_cast<unsigned>(n), static_cast<unsigned>(px));
+    OBDUCK_CHECK(n >= 1u);
+    // The segment's span, grown to whole periods and the dashes' reach, against the arc's 11k px.
+    OBDUCK_CHECK(px < 3500u);
+}
+
 OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_would) {
     start();
     static gauge_render::GaugeRenderer renderer;

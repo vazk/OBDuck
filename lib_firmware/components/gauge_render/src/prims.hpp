@@ -11,6 +11,13 @@
 // spec allows.
 //
 // Everything here is fixed-size. A list lives in storage the renderer reserves once (D-092).
+//
+// Segments (led_segments) and a tick fan (tick_scale) are one dashed arc or line each, not one
+// primitive a segment or a tick. A tick_scale dial has 135 ticks on its track and up to as many on
+// its indicator, past what a list holds; and a dashed arc whose end moved diffs as any arc does, so
+// a value step repaints the span between its old and new end, which is the segments that changed.
+// The canvas draws each dash in the area being refreshed as its own LVGL line and skips the rest,
+// so drawing a few segments costs a few calls, not the whole fan's.
 
 #include "gauge_styles_generated.hpp"
 
@@ -53,7 +60,9 @@ enum class PrimType : uint8_t {
     // A stroked polyline through `points`; a NaN point breaks it.
     POLYLINE = 7,
     // The area between a polyline and the horizontal line y = p[0], filled; a NaN point breaks it.
-    POLYFILL = 8
+    POLYFILL = 8,
+    // A filled convex polygon through `points`, three or four of them: a needle.
+    POLYGON = 9
 };
 
 enum class Anchor : uint8_t {
@@ -69,17 +78,25 @@ struct Prim {
     uint8_t instance = 0;
     bool round = false;
     Anchor anchor = Anchor::MIDDLE;
-    uint8_t dash_on = 0;
-    uint8_t dash_off = 0;
     bool closed = false;
     uint32_t color = 0;
+    // A dash pattern when both lengths are above 0: dashes dash_on pixels long and dash_off apart
+    // (an arc's measured at its radius r), and where one begins. ARC: dash_phase is the angle in
+    // degrees at which a dash begins, and every period from it. LINE: the distance along the
+    // line's direction (the dot product of a point with its unit vector) at which one begins.
+    // Either way the pattern is fixed on the panel, so it stays put while an end moves: a value
+    // step lights or darkens whole segments and repaints only those. POLYLINE: unused; the pattern
+    // starts at its first point and runs on across its vertices.
+    float dash_on = 0.0f;
+    float dash_off = 0.0f;
+    float dash_phase = 0.0f;
     // ARC: cx, cy, r, w, a0, a1. LINE: x0, y0, x1, y1, w. TRIANGLE: x0, y0, x1, y1, x2, y2.
     // DISC: cx, cy, r. RECT: x, y, w, h. RECT_BORDER: x, y, w, h, radius, width.
     // TEXT: x, baseline. POLYLINE: width. POLYFILL: base y.
     float p[6] = {};
     const lv_font_t* font = nullptr;
     char text[MAX_PRIM_TEXT] = {};
-    // POLYLINE and POLYFILL: points[first_point] up to first_point + point_count.
+    // POLYLINE, POLYFILL and POLYGON: points[first_point] up to first_point + point_count.
     uint16_t first_point = 0;
     uint16_t point_count = 0;
     // What the primitive covers, in panel pixels, inclusive.
@@ -111,8 +128,17 @@ public:
 
     void arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0, float a1,
              uint32_t color, bool round);
+    // A butt-ended arc in dashes `on` pixels long and `off` apart at radius r, one beginning at
+    // `phase_deg` and every period from it.
+    void dashed_arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0, float a1,
+                    uint32_t color, float on, float off, float phase_deg);
+    // A dashed line's pattern starts at its first point.
     void line(Part part, uint8_t instance, float x0, float y0, float x1, float y1, uint32_t color,
-              float w, bool round, uint8_t dash_on = 0, uint8_t dash_off = 0);
+              float w, bool round, float dash_on = 0.0f, float dash_off = 0.0f);
+    // A butt-ended line in dashes `on` pixels long and `off` apart, one beginning at (ox, oy) on
+    // its line and every period from it: a bar's blocks, counted from the track's start.
+    void dashed_line(Part part, uint8_t instance, float x0, float y0, float x1, float y1, uint32_t color,
+                     float w, float on, float off, float ox, float oy);
     void triangle(Part part, uint8_t instance, float x0, float y0, float x1, float y1, float x2,
                   float y2, uint32_t color);
     void disc(Part part, uint8_t instance, float cx, float cy, float r, uint32_t color);
@@ -125,11 +151,17 @@ public:
     bool begin_points();
     void add_point(float x, float y);
     void polyline(Part part, uint8_t instance, uint32_t color, float width, bool round,
-                  uint8_t dash_on = 0, uint8_t dash_off = 0, bool closed = false);
+                  float dash_on = 0.0f, float dash_off = 0.0f, bool closed = false);
     void polyfill(Part part, uint8_t instance, float base_y, uint32_t color);
+    // The points since begin_points(), three or four, in order around a convex shape.
+    void polygon(Part part, uint8_t instance, uint32_t color);
 
 private:
     Prim* push(PrimType type, Part part, uint8_t instance, uint32_t color);
+    Prim* push_arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0, float a1,
+                   uint32_t color, bool round);
+    Prim* push_line(Part part, uint8_t instance, float x0, float y0, float x1, float y1, uint32_t color,
+                    float w, bool round, float dash_on, float dash_off);
 
     Prim prims_[MAX_PRIMS];
     PointF points_[MAX_POINTS];
@@ -145,9 +177,9 @@ private:
 std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas,
                  std::size_t capacity);
 
-// Every area a primitive covers: an arc as thin slices of itself, a long diagonal line in pieces, a
-// rounded outline as four strips, so a full ring is repainted as the ring and not the square
-// around it.
+// Every area a primitive covers: an arc as thin slices of itself, a long diagonal line or needle in
+// pieces, a rounded outline as four strips, so a full ring is repainted as the ring and not the
+// square around it.
 std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
                        std::size_t capacity);
 

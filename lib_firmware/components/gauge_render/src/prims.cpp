@@ -112,8 +112,9 @@ bool same_point(const PointF& a, const PointF& b) {
 // Everything but the geometry that moves: a primitive whose style changed repaints whole.
 bool same_style(const Prim& a, const Prim& b) {
     return a.type == b.type && a.part == b.part && a.instance == b.instance && a.round == b.round &&
-           a.anchor == b.anchor && a.dash_on == b.dash_on && a.dash_off == b.dash_off &&
-           a.closed == b.closed && a.color == b.color && a.font == b.font;
+           a.anchor == b.anchor && same_float(a.dash_on, b.dash_on) && same_float(a.dash_off, b.dash_off) &&
+           same_float(a.dash_phase, b.dash_phase) && a.closed == b.closed && a.color == b.color &&
+           a.font == b.font;
 }
 
 bool same_points(const PrimList& la, const Prim& a, const PrimList& lb, const Prim& b) {
@@ -389,7 +390,29 @@ void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, flo
     }
 }
 
+bool dashed(const Prim& p) {
+    return p.dash_on > 0.0f && p.dash_off > 0.0f;
+}
+
+// How far past its ends a dashed arc's dashes can reach, in degrees: each is a straight line,
+// whose ends and width LVGL takes to whole pixels (canvas.cpp).
+float dash_reach_deg(const Prim& p) {
+    return dashed(p) && p.p[2] > 0.0f ? static_cast<float>(AA_MARGIN) * 180.0f / (PI_F * p.p[2]) : 0.0f;
+}
+
 void add_arc_span(AreaSink& sink, const Prim& p, float a0, float a1) {
+    if (a1 < a0) {
+        const float t = a0;
+        a0 = a1;
+        a1 = t;
+    }
+    if (dashed(p)) {
+        // A dash the span cuts is drawn again whole, centred on what is left of it: so the span
+        // grows to whole periods of the pattern, and every dash it touches is repainted.
+        const float period = (p.dash_on + p.dash_off) * 180.0f / (PI_F * p.p[2]);
+        a0 = p.dash_phase + std::floor((a0 - p.dash_phase) / period) * period - dash_reach_deg(p);
+        a1 = p.dash_phase + std::ceil((a1 - p.dash_phase) / period) * period + dash_reach_deg(p);
+    }
     // Caps only at the span's ends: they are where the old and the new end were.
     add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round);
 }
@@ -431,6 +454,86 @@ void add_line(AreaSink& sink, float x0, float y0, float x1, float y1, float w) {
         const int32_t hi = ceil_i((va > vb ? va : vb) + across);
         const lv_area_t slice = rows ? lv_area_t{lo, u, hi, u2} : lv_area_t{u, lo, u2, hi};
         run.add(slice);
+    }
+}
+
+// How far one convex polygon reaches across the axis v on the rows (columns) u_lo to u_hi: every
+// edge clipped to those rows, its ends widened into `lo` and `hi`.
+void polygon_reach(const PointF* pts, uint16_t n, bool rows, float u_lo, float u_hi, float& lo, float& hi) {
+    for (uint16_t i = 0; i < n; i++) {
+        const PointF& a = pts[i];
+        const PointF& b = pts[(i + 1) % n];
+        const float ua = rows ? a.y : a.x;
+        const float ub = rows ? b.y : b.x;
+        const float va = rows ? a.x : a.y;
+        const float vb = rows ? b.x : b.y;
+        const float e_lo = ua < ub ? ua : ub;
+        const float e_hi = ua > ub ? ua : ub;
+        if (e_hi < u_lo || e_lo > u_hi) {
+            continue;
+        }
+        // An edge across the axis is all inside; any other, from where it enters to where it
+        // leaves.
+        const float c_lo = ua == ub ? ua : (e_lo > u_lo ? e_lo : u_lo);
+        const float c_hi = ua == ub ? ua : (e_hi < u_hi ? e_hi : u_hi);
+        const float v_lo = ua == ub ? va : va + (vb - va) * (c_lo - ua) / (ub - ua);
+        const float v_hi = ua == ub ? vb : va + (vb - va) * (c_hi - ua) / (ub - ua);
+        lo = v_lo < lo ? v_lo : lo;
+        lo = v_hi < lo ? v_hi : lo;
+        hi = v_lo > hi ? v_lo : hi;
+        hi = v_hi > hi ? v_hi : hi;
+    }
+}
+
+// The pixels of one or two convex polygons (a needle where it was and where it is): their box, or
+// for a long slanted needle, slices across them as for a line, each as wide as the polygons
+// reach on its rows (columns) and the anti-aliasing margin beyond.
+void add_polygons(AreaSink& sink, const PointF* const* polys, const uint16_t* counts, int poly_count) {
+    Box whole;
+    float drawn = 0.0f;
+    for (int k = 0; k < poly_count; k++) {
+        const PointF* pts = polys[k];
+        const uint16_t n = counts[k];
+        float area2 = 0.0f;
+        float perimeter = 0.0f;
+        for (uint16_t i = 0; i < n; i++) {
+            const PointF& a = pts[i];
+            const PointF& b = pts[(i + 1) % n];
+            whole.add(a.x, a.y);
+            area2 += a.x * b.y - b.x * a.y;
+            perimeter += std::hypot(b.x - a.x, b.y - a.y);
+        }
+        drawn += std::fabs(area2) / 2.0f + perimeter * static_cast<float>(AA_MARGIN);
+    }
+    if (whole.empty()) {
+        return;
+    }
+    const lv_area_t box = whole.area();
+    if (static_cast<float>(px_of(box)) <= drawn + static_cast<float>(AREA_COST_PX)) {
+        sink.add(box);
+        return;
+    }
+    // Along the longer side of their box: u that axis, v the other.
+    const bool rows = whole.y1 - whole.y0 >= whole.x1 - whole.x0;
+    const float margin = static_cast<float>(AA_MARGIN);
+    const float u_lo = (rows ? whole.y0 : whole.x0) - margin;
+    const float u_hi = (rows ? whole.y1 : whole.x1) + margin;
+    SliceRun run(sink);
+    for (int32_t u = floor_i(u_lo) & ~static_cast<int32_t>(1); static_cast<float>(u) <= u_hi; u += ARC_SLICE_PX) {
+        const int32_t u2 = u + ARC_SLICE_PX - 1;
+        float lo = 1e9f;
+        float hi = -1e9f;
+        for (int k = 0; k < poly_count; k++) {
+            polygon_reach(polys[k], counts[k], rows, static_cast<float>(u) - margin,
+                          static_cast<float>(u2 + 1) + margin, lo, hi);
+        }
+        if (hi < lo) {
+            run.end();
+            continue;
+        }
+        const int32_t v1 = floor_i(lo) - AA_MARGIN;
+        const int32_t v2 = ceil_i(hi) + AA_MARGIN;
+        run.add(rows ? lv_area_t{v1, u, v2, u2} : lv_area_t{u, v1, u2, v2});
     }
 }
 
@@ -666,8 +769,9 @@ void add_prim(AreaSink& sink, const PrimList& list, const Prim& prim) {
     switch (prim.type) {
         case PrimType::ARC: {
             const float span = prim.p[5] - prim.p[4];
-            add_arc(sink, prim.p[0], prim.p[1], prim.p[2], prim.p[3], prim.p[4],
-                    span >= 360.0f ? prim.p[4] + 360.0f : prim.p[5], prim.round);
+            const float reach = span >= 360.0f ? 0.0f : dash_reach_deg(prim);
+            add_arc(sink, prim.p[0], prim.p[1], prim.p[2], prim.p[3], prim.p[4] - reach,
+                    span >= 360.0f ? prim.p[4] + 360.0f : prim.p[5] + reach, prim.round);
             return;
         }
         case PrimType::LINE:
@@ -692,6 +796,11 @@ void add_prim(AreaSink& sink, const PrimList& list, const Prim& prim) {
             // when it is large (a full-face lamp), its box when it is small.
             add_arc(sink, prim.p[0], prim.p[1], prim.p[2] / 2.0f, prim.p[2], 0.0f, 360.0f, false);
             return;
+        case PrimType::POLYGON: {
+            const PointF* pts = list.points() + prim.first_point;
+            add_polygons(sink, &pts, &prim.point_count, 1);
+            return;
+        }
         case PrimType::TRIANGLE:
         case PrimType::RECT:
         case PrimType::TEXT:
@@ -746,9 +855,14 @@ Prim* PrimList::push(PrimType type, Part part, uint8_t instance, uint32_t color)
 
 void PrimList::arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0,
                    float a1, uint32_t color, bool round) {
+    push_arc(part, instance, cx, cy, r, w, a0, a1, color, round);
+}
+
+Prim* PrimList::push_arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0,
+                         float a1, uint32_t color, bool round) {
     Prim* p = push(PrimType::ARC, part, instance, color);
     if (p == nullptr) {
-        return;
+        return nullptr;
     }
     p->p[0] = cx;
     p->p[1] = cy;
@@ -758,13 +872,30 @@ void PrimList::arc(Part part, uint8_t instance, float cx, float cy, float r, flo
     p->p[5] = a1;
     p->round = round;
     p->bbox = arc_box(cx, cy, r, w, a0, a1, round).area();
+    return p;
+}
+
+void PrimList::dashed_arc(Part part, uint8_t instance, float cx, float cy, float r, float w, float a0,
+                          float a1, uint32_t color, float on, float off, float phase_deg) {
+    Prim* p = push_arc(part, instance, cx, cy, r, w, a0, a1, color, false);
+    if (p == nullptr) {
+        return;
+    }
+    p->dash_on = on;
+    p->dash_off = off;
+    p->dash_phase = phase_deg;
 }
 
 void PrimList::line(Part part, uint8_t instance, float x0, float y0, float x1, float y1,
-                    uint32_t color, float w, bool round, uint8_t dash_on, uint8_t dash_off) {
+                    uint32_t color, float w, bool round, float dash_on, float dash_off) {
+    push_line(part, instance, x0, y0, x1, y1, color, w, round, dash_on, dash_off);
+}
+
+Prim* PrimList::push_line(Part part, uint8_t instance, float x0, float y0, float x1, float y1,
+                          uint32_t color, float w, bool round, float dash_on, float dash_off) {
     Prim* p = push(PrimType::LINE, part, instance, color);
     if (p == nullptr) {
-        return;
+        return nullptr;
     }
     p->p[0] = x0;
     p->p[1] = y0;
@@ -774,10 +905,23 @@ void PrimList::line(Part part, uint8_t instance, float x0, float y0, float x1, f
     p->round = round;
     p->dash_on = dash_on;
     p->dash_off = dash_off;
+    const float length = std::hypot(x1 - x0, y1 - y0);
+    p->dash_phase = length > 0.0f ? (x0 * (x1 - x0) + y0 * (y1 - y0)) / length : 0.0f;
     Box box;
     box.add(x0, y0, w / 2.0f);
     box.add(x1, y1, w / 2.0f);
     p->bbox = box.area();
+    return p;
+}
+
+void PrimList::dashed_line(Part part, uint8_t instance, float x0, float y0, float x1, float y1,
+                           uint32_t color, float w, float on, float off, float ox, float oy) {
+    Prim* p = push_line(part, instance, x0, y0, x1, y1, color, w, false, on, off);
+    if (p == nullptr) {
+        return;
+    }
+    const float length = std::hypot(x1 - x0, y1 - y0);
+    p->dash_phase = length > 0.0f ? (ox * (x1 - x0) + oy * (y1 - y0)) / length : 0.0f;
 }
 
 void PrimList::triangle(Part part, uint8_t instance, float x0, float y0, float x1, float y1,
@@ -880,7 +1024,7 @@ void PrimList::add_point(float x, float y) {
 }
 
 void PrimList::polyline(Part part, uint8_t instance, uint32_t color, float width, bool round,
-                        uint8_t dash_on, uint8_t dash_off, bool closed) {
+                        float dash_on, float dash_off, bool closed) {
     const uint16_t first = run_start_;
     const uint16_t count = static_cast<uint16_t>(point_count_ - run_start_);
     run_start_ = point_count_;
@@ -923,6 +1067,26 @@ void PrimList::polyfill(Part part, uint8_t instance, float base_y, uint32_t colo
     for (uint16_t i = 0; i < count; i++) {
         box.add(points_[first + i].x, points_[first + i].y);
         box.add(points_[first + i].x, base_y);
+    }
+    p->bbox = box.area();
+}
+
+void PrimList::polygon(Part part, uint8_t instance, uint32_t color) {
+    const uint16_t first = run_start_;
+    const uint16_t count = static_cast<uint16_t>(point_count_ - run_start_);
+    run_start_ = point_count_;
+    if (count < 3) {
+        return;
+    }
+    Prim* p = push(PrimType::POLYGON, part, instance, color);
+    if (p == nullptr) {
+        return;
+    }
+    p->first_point = first;
+    p->point_count = count;
+    Box box;
+    for (uint16_t i = 0; i < count; i++) {
+        box.add(points_[first + i].x, points_[first + i].y);
     }
     p->bbox = box.area();
 }
@@ -991,6 +1155,13 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
         if (same_style(*a, b) && (b.type == PrimType::POLYLINE || b.type == PrimType::POLYFILL) &&
             a->point_count == b.point_count && same_float(a->p[0], b.p[0])) {
             add_changed_segments(sink, before, *a, after, b);
+            continue;
+        }
+        if (same_style(*a, b) && b.type == PrimType::POLYGON) {
+            // A needle that turned: slices across where it was and where it is, together.
+            const PointF* polys[2] = {before.points() + a->first_point, after.points() + b.first_point};
+            const uint16_t counts[2] = {a->point_count, b.point_count};
+            add_polygons(sink, polys, counts, 2);
             continue;
         }
         sink.add_all(before, *a);
