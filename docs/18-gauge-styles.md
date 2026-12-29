@@ -179,7 +179,7 @@ The shape from the original prompt is kept. Six things change.
 | 3 | Each palette adds `font_id`, `value_scale` and `face` (`dark` or `light`) | The value typeface belongs to the palette. `value_scale` evens out wide and narrow typefaces. `face` lets firmware treat light faces differently. |
 | 4 | `kinds` has nine entries | See the kinds table. |
 | 5 | `geometry` adds `inset_ratio`, `indicator_mode`, and one block per mode: `segments`, `tick_fill` or `needle` | The original shape could describe only a plain fill arc or a line needle. |
-| 6 | Each kind adds `size_steps` | Widgets are resized. Fonts are bitmaps at fixed sizes. The spec must say what is dropped as a widget shrinks. |
+| 6 | Each kind adds `size_steps` | Widgets are resized. Fonts are drawn at fixed sizes. The spec must say what is dropped as a widget shrinks. |
 
 `style.json` is the source. A generator turns it into the firmware’s style tables and the Console’s, and nobody edits those tables by hand. The file for `rounded_ring` exists at `schema/gauge_styles/rounded_ring/style.json` and is the reference for the shape. An excerpt:
 
@@ -306,7 +306,7 @@ The 2% hysteresis and the blink timing are compiled defaults (T1). The threshold
 
 The value typeface carries much of each palette’s character, so the design asks for 19 value faces. Labels and units give way to one family, Montserrat, in every palette.
 
-**Value fonts.** Each is compiled with 14 glyphs only (`0123456789.-+:`) at three sizes: 140, 84 and 44 px. A widget uses the largest size that fits its `value_pos.height_ratio` times `value_scale`. Letters next to a value, such as `g` or `rpm`, are drawn in the label font.
+**Value fonts.** Each is a TrueType subset with 14 glyphs only (`0123456789.-+:`), drawn on the Gauge at three sizes: 140, 84 and 44 px (D-102). A build option draws compiled bitmaps instead. A widget uses the largest size that fits its `value_pos.height_ratio` times `value_scale`. Letters next to a value, such as `g` or `rpm`, are drawn in the label font.
 
 | Palette | `font_id` | Palette | `font_id` |
 | --- | --- | --- | --- |
@@ -321,21 +321,13 @@ The value typeface carries much of each palette’s character, so the design ask
 | `ice` | `manrope_700` | `blueprint` | `jetbrains_mono_500` |
 | `infograph` | `inter_600` |  |  |
 
-All 19 faces come from Google Fonts. Check each licence file when bundling.
+All 19 faces come from Google Fonts under the OFL. Five declare a Reserved Font Name: Russo One, Orbitron, Audiowide, Saira Condensed and Share Tech Mono. A subset or bitmap made from them may not carry that name, so the firmware's subsets have a neutral family name and nothing the firmware or the Console shows calls a converted face by its reserved name.
 
-The canvas draws two values larger than 140 px: the gear digit and the intake-temperature number, both near 200 px. With bitmap fonts they are drawn at 140 px. A 200 px size would more than double the flash cost of every face.
+The canvas draws two values larger than 140 px: the gear digit and the intake-temperature number, both near 200 px. They are drawn at 140 px. TrueType could draw 200 px at no flash cost, and is deferred.
 
 **Label font.** Montserrat at 14 and 24 px is already built in. The design adds 28 and 34 px, with printable ASCII plus the degree sign. At full face, labels are 28 px and secondary readouts are 34 px.
 
-**Flash cost, estimated.** One value face at three sizes is roughly 80 KB at 4 bits per pixel before compression. That figure is 14 glyphs times an average glyph box of 0.55 by 0.72 of the font size. All 19 faces are about 1.5 MB. Three ways to reduce it:
-
-| Option | Faces | Estimated size | Cost to the design |
-| --- | --- | --- | --- |
-| A. Every palette keeps its face | 19 | About 1.5 MB | None |
-| B. One face per style | 7 | About 0.6 MB | Palettes in a style share a typeface. `font_id` falls back to the style default. |
-| C. Option A at 2 bits per pixel | 19 | About 0.8 MB | Rougher edges on large digits |
-
-Option A is requested. Option B is the acceptable fallback. These sizes are estimates and have not been measured with the font converter.
+**Cost, measured on the board** (`rollout/execution/gv6-font-spike.md`). All 19 TrueType subsets take about 50 KB of flash. A cached 140 px value draws in 6.4 ms. The first draw of each size rasterises its glyphs, about 21 ms at 140 px, and the caches take about 137 KB of PSRAM per face at three sizes. Every palette keeps its face. Raw 4 bpp bitmaps of all 19 faces would take about 1 MB of flash; 4 bpp RLE bitmaps missed the 20 ms frame.
 
 ## Deliverables and acceptance
 
@@ -373,8 +365,8 @@ The implementation order is [`../rollout/execution/04-gauge-v2.md`](../rollout/e
 
 | Question | Answer |
 | --- | --- |
-| Font budget | All 19 value faces fit. Flash is 16 MB with a 3 MB app partition. |
-| Run-time font scaling | Possible, pending a test on the board. The spec keeps the three bitmap sizes. If the test passes, the 140 px limit goes away. |
+| Font budget | All 19 value faces fit, as TrueType subsets of about 50 KB in all. |
+| Run-time font scaling | Value fonts are TrueType, drawn on the Gauge (D-102). The spec keeps the three sizes; larger sizes are deferred. |
 | Filled shapes | Triangles and quads are available. The tapered needle and all markers stay as designed. |
 | History memory | Under 1 KB per widget, reserved at boot for every widget, so history survives a swipe. |
 | Reference run | Built by the Console from a recorded session and carried in the bundle. |

@@ -3216,3 +3216,48 @@ light-face palette gets 60 % of that level, not 60 % of the panel's maximum.**
 
 `14-wire-format.md` § *Display bundle format 2 — candidate* (the message, step 6 and the producer
 rules), `18-gauge-styles.md` and `10-display-ui.md` are rewritten to match.
+
+## D-102 — Gauge value fonts: TrueType drawn on the Gauge, with compiled bitmaps kept as a build option
+
+D-100 left the font format to a spike on the board (`rollout/execution/gv6-font-spike.md`). The
+spike measured both. 4 bpp RLE bitmaps missed the frame budget, so the firmware went to raw
+4 bpp bitmaps, which needed about 0.8 MB more flash for the 15 faces still missing and fix every
+value at three sizes. Once the panel link's tick wait was fixed (`e2979a9`), Tiny TTF drew a
+cached 140 px value in 6.4 ms against raw bitmaps' 7.1 ms. Its whole frame was slower only
+because the renderer repainted a box as tall as the font's line, 190 px against the trimmed
+bitmap's 102 px. The owner chose TrueType on 2026-12-28, keeping the bitmaps as a fallback, and
+chose how to treat the five faces whose licence reserves their name.
+
+**A palette's value font is a TrueType subset, digits and `.-+:` only, rasterised on the Gauge by
+LVGL's Tiny TTF into a glyph cache in PSRAM. The sizes stay the three value steps, 140, 84 and
+44 px. A build option compiles raw 4 bpp bitmaps instead, for the faces the bitmap generator
+carries. Labels stay Montserrat bitmaps. A changed digit is repainted, and text is placed, by
+the glyphs' ink, not by the font's line height. The five faces with a Reserved Font Name are
+kept, and no converted face is presented under its reserved name.**
+
+- **Why TrueType.** Cached, it draws as fast as the bitmaps. All 19 subsets take about 50 KB of
+  flash, plus 17.5 KB of code, against about 0.8 MB for the missing bitmaps, which would have
+  left the app partition 78 % full. Any size is possible later, the 200 px gear digit included,
+  without flash cost per size.
+- **What it costs.** Each size's glyphs are rasterised the first time they are drawn: about
+  21 ms at 140 px, 11 ms at 84 px and 6 ms at 44 px, once per glyph. The first frame of a new
+  view can be slow. The caches take about 137 KB of PSRAM per face at three sizes, allocated by
+  LVGL from PSRAM added in 64 KB pools, since LVGL's TLSF refuses a larger pool. A cache must
+  hold every value glyph of its size, so steady state allocates nothing (D-092).
+- **Ink, not line height.** A TrueType font's line height is the whole face's. Measured from it,
+  a digit's repaint box nearly doubles and vertical placement moves. Bitmaps hid this, because
+  the converter trims the line to the subset. The rule holds for both formats.
+- **The bitmaps stay as a fallback** until a board run with a full layout proves TrueType. They
+  keep `rounded_ring`'s four faces and their own golden run.
+- **Reserved Font Names.** Russo One, Orbitron, Audiowide, Saira Condensed and Share Tech Mono
+  declare one under the OFL. A subset or a bitmap made from them is a Modified Version, which may
+  not use that name. The firmware's subset files carry a neutral family name, and nothing the
+  firmware or the Console shows calls a converted face by its reserved name. The Console's
+  preview uses the faces as published, so it may name them.
+
+- **Rejected:** raw bitmaps for all 19 faces, for their flash; RLE bitmaps, which missed the frame
+  budget; and replacing the five reserved-name faces, which would change their palettes' look.
+- **Deferred, not rejected:** sizes other than the three steps, such as a 200 px gear digit; and
+  TrueType labels.
+
+`18-gauge-styles.md` § *Fonts* and `10-display-ui.md` are rewritten to match.

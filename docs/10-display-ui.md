@@ -264,12 +264,12 @@ long-press menu, and sending the change to the other Gauges, is deferred.
 with a light-face palette is shown at 60 % of the Gauge's level. There is no light sensor and no
 automatic night palette.
 
-**Fonts.** Each palette has a value font, compiled with digits and `.-+:` only. Labels and units
-use Montserrat in printable ASCII, plus the degree sign for unit text. Value fonts are bitmaps
-at 140, 84 and 44 px unless a spike on the board shows that LVGL 9's TrueType renderer can draw
-a 140 to 200 px glyph quickly enough. That renderer would also need a fixed-size glyph cache in
-PSRAM, because nothing allocates in steady state (D-092). One bitmap face per palette, at three
-sizes, is about 1.5 MB for the first set, which fits the 3 MB app partition.
+**Fonts.** Each palette has a value font: a TrueType subset with digits and `.-+:` only, drawn
+by LVGL's Tiny TTF at 140, 84 and 44 px (D-102). Each size's glyphs are rasterised once, into a
+cache in PSRAM that holds them all, so nothing allocates in steady state (D-092); the first frame
+that draws a size is slower. A build option draws compiled bitmaps instead. A changed digit is
+repainted, and text is placed, by the glyphs' ink, not the font's line height. Labels and units
+use Montserrat bitmaps in printable ASCII, plus the degree sign for unit text.
 
 ## Degraded states
 
