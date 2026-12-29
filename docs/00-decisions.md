@@ -3459,3 +3459,37 @@ wireless provisioning only, class-12 bootstrap frames forwarded unchanged to the
 on the commissioning channel. It never sends RT, never sends on the broadcast key, and never
 originates, alters or reassembles a bootstrap frame. Everything else in D-107 stands.** The
 build check that replaces the receive-only one at V1-B1 allows exactly these two paths.
+
+## D-109 — `ctl` stays small while RT runs: a sustained cap, deadlines from the request, restarts by boot nonce, one frame in flight
+
+A design review of the `ctl` transport for an outside expert (`reviews/ctl-transport-design.md`,
+2026-12-29) found that `ctl`'s budget, 4 frames refilled on every RT send and every 1/60 s,
+allows 240 frames a second: about 80 % of the channel at ESP-NOW's 1 Mbps, not "well below its
+capacity" as docs/14 and D-074 said. It also found three behaviours where the code and docs/14
+disagree or misfire. The owner's principle is that `ctl` is small and occasional, and chose the
+recommendations on 2026-12-29.
+
+**1. While a device sends RT, `ctl`'s sustained rate is one frame per RT frame, with a burst of
+4. While it sends no RT, the bucket refills to 4 every 1/60 s, as before.** At 60 Hz that is
+about 60 `ctl` frames a second, roughly 20 % of the channel at 1 Mbps, while driving; a bulk
+transfer runs at the full rate when RT is stopped. The radio stays at 1 Mbps for range.
+
+**2. An initiator's deadline runs from the request, when it is queued, not from the first
+frame sent.** MVP acceptance asks for success or explicit failure within 500 ms of the
+operator's request, and a request that waits for budget must not get more time than that.
+
+**3. A peer restart is recognised from its authenticated boot nonce, not from any change of its
+epoch.** The epoch also advances within one boot when the frame counter nears its limit, and a
+replayed old frame after a reboot can carry another epoch. On an epoch change alone, streams run
+on and end by their own deadlines.
+
+**4. The transport keeps one frame in flight per link,** sending the next after ESP-NOW's send
+callback for the last, as ESP-IDF advises. With the cap in 1, this costs almost nothing.
+
+- **Also:** a peer's transport state is freed when the peer leaves the roster, and a peer may
+  open new streams no faster than its closed-stream memory (8 a peer) can cover.
+- **Measured on the board, later:** the airtime figures are estimates at 1 Mbps; WP1's board run
+  measures them.
+
+`14-wire-format.md` § *`ctl` never starves `rt`* and its deadline and peer-restart rules, and
+`12-system-overview.md`'s budget rule, are rewritten to match.

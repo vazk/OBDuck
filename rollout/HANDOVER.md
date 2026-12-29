@@ -151,11 +151,13 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   it holds no authority key. The receive-only build check stays until V1-B1.
 - **D-108 (2026-12-29):** corrects D-107: the V1 Bridge also forwards class-12 bootstrap frames,
   unchanged, during wireless provisioning, as docs/14 already specifies.
+- **D-109 (2026-12-29):** `ctl` stays small while RT runs: one `ctl` frame per RT frame
+  sustained, a deadline from the request, restarts recognised by boot nonce, one frame in flight.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108, D-109.
 
-**The next decision is D-109.**
+**The next decision is D-110.**
 
 ## In flight
 
