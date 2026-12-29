@@ -6,7 +6,8 @@
 //     compiler produces it from the case's document form wherever the case's style order is the
 //     compiler's. The generated decoder reads `hex` back to `model` (a test over ts-proto:
 //     production code never decodes a bundle), and the bundle rules accept it at install and at
-//     boot.
+//     boot. A case that names a `catalogue_screen` is one of the catalogue's example screens:
+//     the compiler also produces its `hex` from that screen as `document_from_screen` reads it.
 //   - decode_only: the generated decoder reads `hex` to `model`, and both stages accept it.
 //     Re-encoding the model is the producer's form, which is minimal's bytes: no unknown field,
 //     fields in number order, and +0 where the case holds -0.
@@ -18,6 +19,8 @@
 //     listed channels resolve to UNAVAILABLE against the fixture dictionary.
 
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -51,6 +54,8 @@ import {
     WIRE_WIDGET_KIND_V2,
     WIDGET_FLAG_MASK
 } from "../domain/gauge_enums";
+import { load_catalogue_screens, load_gauge_catalogue } from "../catalogue/load";
+import { document_from_screen } from "../catalogue/screens";
 import { DISPLAY_DOCUMENT_FORMAT } from "../domain/model";
 import type { DisplayDocument, GaugeChannel, SignalCatalogEntry } from "../domain/model";
 import { get_display_profile_for_wire } from "../domain/profiles";
@@ -475,6 +480,13 @@ const document_errors = (document: DisplayDocument): string[] =>
  * than the compiler sorts them into, which a Gauge accepts and the Console never emits. */
 const NOT_THE_COMPILERS_ORDER = new Set(["maximal"]);
 
+/** Encode cases that are the catalogue's example screens, each naming its screen file. The
+ * generator converts the screen from docs/14 on its own, so here the Console's own reading of the
+ * screen, `document_from_screen`, and its compiler must reach the same bytes. */
+const catalogue_cases = sections.encode.filter((entry) => has_field(entry, "catalogue_screen"));
+const REPOSITORY = resolve(process.cwd(), "..");
+const CATALOGUE = load_gauge_catalogue(REPOSITORY);
+
 // --- the suites ------------------------------------------------------------------
 
 describe("class 17: the fixture", () => {
@@ -483,7 +495,11 @@ describe("class 17: the fixture", () => {
             { name: "engine_rpm", unit: "rpm", type: "f32" },
             { name: "coolant_c", unit: "degC", type: "f32" },
             { name: "map_kpa", unit: "kPa", type: "f32" },
-            { name: "mil_on", unit: "bool", type: "bool" }
+            { name: "mil_on", unit: "bool", type: "bool" },
+            { name: "vehicle_speed", unit: "kph", type: "f32" },
+            { name: "throttle_pct", unit: "pct", type: "f32" },
+            { name: "intake_air_c", unit: "degC", type: "f32" },
+            { name: "control_module_voltage_v", unit: "V", type: "f32" }
         ]);
         expect(sha256_hex(new TextEncoder().encode(string_field(field_of(fixture, "dictionary"), "canonical_text"))))
             .toBe(hex_from_bytes(FIXTURE_DICTIONARY_SHA256));
@@ -589,8 +605,40 @@ describe("class 17: encode cases", () => {
         }
     );
 
+    it.each(named(catalogue_cases))(
+        "%s: the catalogue's screen, read and compiled as the designer does, is the case's bytes",
+        (name, entry) => {
+            const screen = JSON.parse(readFileSync(resolve(REPOSITORY, string_field(entry, "catalogue_screen")), "utf8")) as unknown;
+            const device = fixture_device(string_field(entry, "device"));
+            const profile = get_display_profile_for_wire(device.install.display_profile);
+            if (profile === undefined) {
+                throw new Error(`${name}: no profile for the device's panel`);
+            }
+            // Read with the catalogue's recipes, as "Sample screens" loads it, and without them.
+            for (const recipes of [{ catalogue: CATALOGUE }, {}]) {
+                const document = document_from_screen(screen, { id: name, name, display_profile_id: profile.id, ...recipes });
+                expect(document_errors(document)).toStrictEqual([]);
+                const compiled = compile_display_bundle(document, {
+                    signals: SIGNALS,
+                    target: { ...device.device, dictionary_sha256: FIXTURE_DICTIONARY_SHA256 },
+                    image: IMAGE
+                });
+                if (!compiled.ok) {
+                    throw new Error(`${name} did not compile: ${JSON.stringify([compiled.issues, compiled.bundle_issues])}`);
+                }
+                expect(hex_from_bytes(compiled.bytes)).toBe(string_field(entry, "hex"));
+            }
+        }
+    );
+
+    it("pins every rounded_ring screen of the catalogue as an encode case", () => {
+        expect(catalogue_cases.map((entry) => string_field(entry, "catalogue_screen")))
+            .toStrictEqual(load_catalogue_screens(REPOSITORY, "rounded_ring").map(([file_name]) => `schema/gauge_catalogue/screens/rounded_ring/${file_name}`));
+        expect(catalogue_cases).toHaveLength(6);
+    });
+
     it("compiles most cases from a document, and encodes all from their models", () => {
-        expect(sections.encode).toHaveLength(19);
+        expect(sections.encode).toHaveLength(25);
         expect([...NOT_THE_COMPILERS_ORDER].every((name) => sections.encode.some((entry) => string_field(entry, "name") === name))).toBe(true);
     });
 

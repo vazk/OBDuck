@@ -1919,11 +1919,12 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     [`../schema/testvectors/join_proof_v1.json`](../schema/testvectors/join_proof_v1.json).
 17. **Display bundle format 2** — byte-exact bundles an encoder must produce from their model,
     one of each of the nine widget kinds, per-view channel and reference-point lists at their
-    bounds and a maximal bundle; decode-only bundles (an unknown field, -0.0, fields out of
-    order); refused bundles with the first rule, its step, its view, widget, channel and style
-    indices and the commit's answer at install and at boot; and the dictionary verdicts per
-    channel at both stages, against a fixture dictionary and Gauge image the file carries
-    (D-100). Written by `tools/vectors/gen_display_v2_vectors.py`.
+    bounds, a maximal bundle, and each of the catalogue's `rounded_ring` example screens
+    (`schema/gauge_catalogue/screens/rounded_ring/`); decode-only bundles (an unknown field,
+    -0.0, fields out of order); refused bundles with the first rule, its step, its view,
+    widget, channel and style indices and the commit's answer at install and at boot; and the
+    dictionary verdicts per channel at both stages, against a fixture dictionary and Gauge
+    image the file carries (D-100). Written by `tools/vectors/gen_display_v2_vectors.py`.
     [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP

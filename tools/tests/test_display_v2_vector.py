@@ -701,7 +701,11 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
                           "coolant_c": ("active", "f32", "degC"),
                           "map_kpa": ("active", "f32", "kPa"),
                           "mil_on": ("active", "bool", "bool"),
-                          "old_boost": ("retired", "f32", "kPa")})
+                          "old_boost": ("retired", "f32", "kPa"),
+                          "vehicle_speed": ("active", "f32", "kph"),
+                          "throttle_pct": ("active", "f32", "pct"),
+                          "intake_air_c": ("active", "f32", "degC"),
+                          "control_module_voltage_v": ("active", "f32", "V")})
         format_1 = load(os.path.join(support.VECTORS, "display_bundle_v1.json"))
         self.assertNotEqual(format_1["fixture"]["dictionary"]["sha256_hex"],
                             dictionary["sha256_hex"])
@@ -761,6 +765,23 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
         names = [entry["name"] for entry in self.vector["decode_only"]
                  if holds_negative_zero(entry["model"])]
         self.assertEqual(names, ["negative_zero_minimum"])
+
+    def test_every_rounded_ring_screen_is_an_encode_case_with_no_channel_unavailable(self):
+        # The screens the owner installs. Their verdicts are judged with the rest; here only
+        # that each screen has its case, on the MVP board, and that every channel resolves.
+        directory = os.path.join(support.SCHEMA_DIR, "gauge_catalogue", "screens", "rounded_ring")
+        screens = sorted("schema/gauge_catalogue/screens/rounded_ring/" + name
+                         for name in os.listdir(directory) if name.endswith(".json"))
+        cases = {entry["catalogue_screen"]: entry for entry in self.vector["encode"]
+                 if "catalogue_screen" in entry}
+        self.assertEqual(sorted(cases), screens)
+        self.assertEqual(len(screens), 6)
+        for path, entry in cases.items():
+            screen = load(os.path.join(support.REPO_ROOT, path))
+            self.assertEqual(entry["device"], "gauge_143_co5300", path)
+            self.assertEqual(entry["verdicts"]["boot"]["unavailable_channels"], [], path)
+            self.assertEqual(sum(len(view["channels"]) for view in entry["model"]["views"]),
+                             screen["channel_count"], path)
 
     def test_an_optional_float_of_zero_is_on_the_wire(self):
         # kind_dial's origin is 0 and present: field 14, fixed32 0 (75 00 00 00 00).
