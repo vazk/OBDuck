@@ -2885,6 +2885,25 @@ The GV8 item "a validator error carries no widget ID" is narrower than it reads.
 `design_check.ts`'s `BLOCKED_VALIDATION_CODES` already become issues with their widget. Only the
 rest are bare messages.
 
+## The Console restructure, steps 1 and 2 — 2026-12-28
+
+One agent built steps 1 and 2 of `execution/console-ux-redesign.md`. It was stopped before step 3
+because the owner was waiting; one agent doing three steps, with screenshots at three widths
+each, had run for nearly two hours. Vitest grew to 2,279 tests.
+
+- **The app bar:** the three tabs with Lucide icons, icon-only below 760 px, and the theme switch.
+- **The status bar:** a badge per OBDuck device, the project and its revision, and the save state.
+  Clicking a badge opens its expanded row on Project & provisioning.
+- **Device rows:** collapsible. Other vendors' ports sit behind "Show all serial ports".
+- **The toolbar:** Layout ▾ (New, Open sample screen, Import, Export, Save draft), the layout's
+  name, undo and redo, the issue count, and Install.
+- **Screens side by side,** in swipe order, with + after the last; PageUp and PageDown step
+  through them.
+- **Properties with nothing selected:** the screen's name, a 1.43 | 1.75 size toggle, snap, and
+  the counters. The display-profile select is gone, because installing retargets to the Gauge's
+  panel.
+- **Lesson:** split UI work into pieces that each land within about 30 minutes.
+
 ## The Console's Install dialog — 2026-12-28
 
 An agent replaced the right column's Install tab with a dialog opened from the top bar, in about

@@ -6,8 +6,8 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
 Date of this record: 2026-12-28. `main` is at `0dadd53` and unchanged since 2026-12-26. All work
-since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not pushed. One agent
-is in flight on it (see *In flight*).
+since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not pushed. Two agents
+are in flight on it (see *In flight*).
 
 ## Start here
 
@@ -135,11 +135,18 @@ D-098, D-099, D-100.
 
 ## In flight
 
-One agent works on `feat/gaugev2` in its own worktree, under `.claude/worktrees/`. The Install dialog that a second agent built is merged (`fc72b62`, `cb78151`):
+The Console restructure's steps 1 and 2 are merged: an app bar of tabs only, a status bar of
+OBDuck device badges, collapsible device rows, one Display Studio toolbar with a Layout menu, and
+the screens side by side. So is the Install dialog. Step 3 is in flight as two agents, each in
+its own worktree under `.claude/worktrees/`:
 
-| Work | Scope | Merges |
-|---|---|---|
-| The Console's UI restructure, steps 1 to 3 of [`execution/console-ux-redesign.md`](execution/console-ux-redesign.md) (the owner approved it on 2026-12-28) | App bar with tabs only; a status bar with OBDuck device badges; collapsible device rows; the Display Studio toolbar with a Layout menu; screens side by side; Look, then Gauge types or Custom on the left; States and Issues panels; Properties without the look | It merges `feat/gaugev2` into its branch before it reports, so it fast-forwards |
+| Work | Scope |
+|---|---|
+| The left column and Properties | Look, then Gauge types or Custom, mutually exclusive per screen; no "+ Add"; Custom as composition; Properties without the look; fewer explanatory paragraphs |
+| The centre panels | The States strip as the state control, replacing the state bar and its button; a collapsible Issues panel at the bottom, replacing the warnings banner |
+
+Each merges `feat/gaugev2` before it reports. Another session has also committed to
+`feat/gaugev2` (`fc1d738`, `a2e54b3`) in this checkout, so stage by explicit paths only.
 
 `/Users/vazkus/workspace/esp-obd2-ecosystem-r5`, on `r5-parallel`, is an older worktree that is
 not this work's; leave it.
