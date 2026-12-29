@@ -908,6 +908,27 @@ OBDUCK_TEST(a_light_face_view_caps_the_brightness_and_a_dark_one_does_not) {
     OBDUCK_CHECK_EQ(static_cast<int>(renderer.brightness_cap_percent()), 100);
 }
 
+OBDUCK_TEST(the_light_face_cap_is_a_share_of_the_gauges_level_so_a_light_face_is_dimmer_at_every_level) {
+    using gauge_render::capped_panel_level;
+    const uint8_t light = gauge_render::LIGHT_FACE_BRIGHTNESS_CAP_PERCENT;
+    // A dark face is sent the level as it is.
+    for (unsigned level = 0; level <= 255; level++) {
+        OBDUCK_CHECK_EQ(static_cast<unsigned>(capped_panel_level(static_cast<uint8_t>(level), 100)), level);
+    }
+    // A light face is 60 % of it, rounded to nearest, and dimmer at every level that can be dimmer.
+    OBDUCK_CHECK_EQ(static_cast<int>(capped_panel_level(255, light)), 153);
+    OBDUCK_CHECK_EQ(static_cast<int>(capped_panel_level(0xA0, light)), 96);
+    OBDUCK_CHECK_EQ(static_cast<int>(capped_panel_level(1, light)), 1);
+    OBDUCK_CHECK_EQ(static_cast<int>(capped_panel_level(0, light)), 0);
+    for (unsigned level = 2; level <= 255; level++) {
+        OBDUCK_CHECK(capped_panel_level(static_cast<uint8_t>(level), light) < level);
+        OBDUCK_CHECK(capped_panel_level(static_cast<uint8_t>(level), light) >=
+                     capped_panel_level(static_cast<uint8_t>(level - 1), light));
+    }
+    // A cap past 100 % never brightens.
+    OBDUCK_CHECK_EQ(static_cast<int>(capped_panel_level(200, 150)), 200);
+}
+
 OBDUCK_TEST(the_updating_screen_repaints_only_its_turning_arc) {
     start();
     static gauge_render::GaugeRenderer renderer;

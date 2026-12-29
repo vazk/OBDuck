@@ -275,10 +275,15 @@ Gauge on USB.
   sign. The sources are committed, with a `--check`. Montserrat's kerning is flattened into a
   kern table, because lv_font_conv dropped it.
 - [x] Light-face brightness capped through a hook, at 60 % (the level is unspecified).
-- [ ] Apply the cap to the panel. `GaugeRenderer::brightness_cap_percent()` computes it at each
-  view build and `lvgl_brightness_cap_percent()` returns it, but nothing calls
-  `panel_set_brightness()` with it: the panel stays at `DEFAULT_BRIGHTNESS` from `panel_init()`.
-  Until this is done, the board run cannot judge the cap.
+- [x] Apply the cap to the panel, as D-101 decided: 60 % of the Gauge's level, not of the
+  panel's maximum (`capped_panel_level()`, host-tested). `lvgl_build_view()` sends the capped
+  level after each build, only when it changed. The level is the built-in `0xA0` until the
+  bundle carries one.
+- [ ] **D-101's bundle field.** `DisplayBundleV2.brightness_percent` (field 10): 0 unset, 20 to
+  100, refused at step 6 as `BRIGHTNESS_INVALID` otherwise. Needs `display.proto`, class 17
+  cases (accepted at 20 and 100, refused at 1, 19 and 101), the C, TypeScript and Python
+  validators, the firmware applying the active bundle's level, and the Console compiling the
+  project's level in. The project field and its control wait for the Console restructure.
 - [x] `gauge_render_golden`, a ctest of about 3 s:
   - it renders every `rounded_ring` golden case and the three system screens into an RGB565
     buffer;

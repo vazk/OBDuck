@@ -255,9 +255,14 @@ shows `---`. In `UNAVAILABLE` the track goes too, and one diagonal line in `mute
 widget. In `BLOCKED` only the static chrome remains. A peak marker, a peak envelope and a
 reference run stay during `NO_DATA`, because they are records, not readings.
 
-**Light faces.** Some palettes have a light face. Every style's first palette is dark. The
-firmware caps the brightness of a light-face palette. There is no light sensor and no automatic
-night palette.
+**Brightness.** A car's Gauges share one level: the project's brightness, 20 to 100 %, which
+the Console writes into every display bundle it compiles from that project. Unset, a Gauge uses
+its built-in 63 % (D-101). Changing it means reinstalling the layouts. Changing it from the
+long-press menu, and sending the change to the other Gauges, is deferred.
+
+**Light faces.** Some palettes have a light face. Every style's first palette is dark. A view
+with a light-face palette is shown at 60 % of the Gauge's level. There is no light sensor and no
+automatic night palette.
 
 **Fonts.** Each palette has a value font, compiled with digits and `.-+:` only. Labels and units
 use Montserrat in printable ASCII, plus the degree sign for unit text. Value fonts are bitmaps

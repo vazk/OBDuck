@@ -3170,3 +3170,49 @@ format 2 falls in the rollout is `MVP-PLAN.md`'s to schedule.
 `14-wire-format.md` (the object-manifest table and the new candidate section),
 `10-display-ui.md`, `12-system-overview.md` and `PROJECT.md`'s vocabulary are rewritten to
 match. The catalogue of gauge types and the editor's rules live in `schema/gauge_catalogue/`.
+
+## D-101 — Gauge brightness: one project setting carried in display bundle format 2
+
+Until now a Gauge had no brightness setting. It used a compiled level, `0xA0` (63 % of the panel's
+maximum), and docs/18 said only that the firmware caps a light-face palette "at a compiled level".
+That cap was computed but never sent to the panel. The owner wants one setting for every Gauge in
+a car, and accepted the recommendation on 2026-12-28, choosing the floor, the default and the
+refusal.
+
+**A project holds one display brightness: unset, or 20 to 100 %. The Console writes it into
+every format 2 bundle it compiles from that project, as `DisplayBundleV2.brightness_percent`, so
+every Gauge installed from the project shows the same level. Unset is 0 on the wire, and the Gauge
+then uses its built-in level, 63 %. A bundle with 1 to 19, or above 100, is refused at step 6 as
+`BRIGHTNESS_INVALID`. The Gauge sends the panel `round(percent × 255 / 100)`. A view with a
+light-face palette gets 60 % of that level, not 60 % of the panel's maximum.**
+
+- **The display bundle carries it because format 2 is still a candidate.** A field added now
+  costs nothing on the wire. After the freeze it would need a new format. The provisioning
+  bundle is the more natural home for a device setting, but it is frozen.
+- **The project holds it, not each layout and not the Console.** A level per layout lets two
+  Gauges in one car differ, which is what the owner wants to avoid. A Console-wide preference is
+  not tied to the car, so two cars would share it. An install with no project open, which the
+  Install dialog allows when the dictionaries match, compiles the bundle with the level unset, so
+  the Gauge keeps its built-in level.
+- **The floor is 20 %, so no setting makes a Gauge too dark to read.** The owner chose it over
+  10 % and 5 %.
+- **Refused, not clamped,** as every other out-of-range field is. The Console's validator catches
+  it before a transfer.
+- **The light-face cap is a share of the level,** so a light face stays dimmer than a dark one at
+  every level, including a low night level. As a share of the maximum, it would stop dimming
+  anything once the level fell below 60 %.
+- **When it applies.** A Gauge applies the active bundle's level when the bundle activates, at
+  boot and after an install. The built-in layout uses the built-in level. The panel is sent a
+  command only when the level changes.
+
+- **Cost:** in MVP, changing the level means reinstalling each Gauge's layout over USB. That
+  suits a level set once. V1's Bridge courier carries an install over the air.
+- **Rejected:** a level per layout, a Console-wide preference, and clamping an out-of-range
+  value.
+- **Deferred, not rejected:** changing the level from a Gauge's long-press menu and sending the
+  change to the car's other Gauges, over the authenticated Gauge-to-Gauge `ctl` path that
+  `10-display-ui.md` describes for ganged views, which is not built; following the car's
+  instrument dimmer, if the STI capture (step 2) finds it on the bus; and a separate night level.
+
+`14-wire-format.md` § *Display bundle format 2 — candidate* (the message, step 6 and the producer
+rules), `18-gauge-styles.md` and `10-display-ui.md` are rewritten to match.

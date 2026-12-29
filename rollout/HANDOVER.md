@@ -127,11 +127,15 @@ are in flight on it (see *In flight*).
   on the branch `feat/gaugev2`. **To continue it, read
   [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md)**: GV0 to GV6 and GV8
   are done, GV7's board half and GV9 to GV11 remain.
+- **D-101 (2026-12-28):** Gauge brightness. A project holds one level, unset or 20 to 100 %,
+  and the Console writes it into every format 2 bundle as `brightness_percent`; unset keeps the
+  built-in 63 %, and 1 to 19 or above 100 is refused as `BRIGHTNESS_INVALID`. A light-face view
+  gets 60 % of the level. The firmware applies the cap; the bundle field is not built yet.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100.
+D-098, D-099, D-100, D-101.
 
-**The next decision is D-101.**
+**The next decision is D-102.**
 
 ## In flight
 
