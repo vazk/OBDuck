@@ -23,30 +23,14 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. Decided by D-102: TrueType, with raw bitmaps as a build option |
 | GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and D-101's brightness done, except the Console's project field; the menu remains (step 3) |
-| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
+| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design agent's questions remain (step 4) |
 | GV9: the other six styles | Indicator modes and D-102's TrueType fonts done; every style a ctest. The image batch and the design agent's questions remain (step 4) |
-| GV10: the 1.75 inch board | Not started. Needs the board |
+| GV10: the 1.75 inch board | Deferred by the owner (2026-12-29); not a blocker of GV11 |
 | GV11: freeze format 2 and merge | Not started |
 
-**In flight on 2026-12-28:** two agents restructure the Console, to the design the owner approved
-in [`console-ux-redesign.md`](console-ux-redesign.md). One builds the Install dialog:
-- automatic Gauge detection;
-- installing without a project when the dictionaries match;
-- the six states to be sent;
-- "Restore the previous layout".
-
-The other builds:
-- an app bar with tabs only;
-- a status bar with OBDuck device badges;
-- collapsible device rows;
-- a Display Studio toolbar with a Layout menu;
-- the screens side by side, in swipe order;
-- Look, then Gauge types or Custom, mutually exclusive per screen;
-- the States strip as the state control;
-- an Issues panel;
-- Properties without the look.
-
-`HANDOVER.md` § *In flight* says how each merges.
+Nothing is in flight. The Console restructure to
+[`console-ux-redesign.md`](console-ux-redesign.md) and its Install dialog are merged.
+`HANDOVER.md` § *In flight* says how an agent's work merges.
 
 **Gates at `bb94064`:**
 - host ctest: 71 of 71;
@@ -223,29 +207,10 @@ has proved it yet.
     record;
   - an anti-aliased edge equal to a role's colour.
 
-### 5. GV8's small leftovers
+GV8's four leftovers are done (`04-gauge-v2.md` GV8). GV10, the 1.75 inch board, is deferred
+until a board is in hand, and GV11 no longer waits for it (`04-gauge-v2.md` GV10).
 
-Wait for the Console restructure to merge (`HANDOVER.md` § *In flight*). Each of these touches
-the files it rebuilds.
-
-- A physical-size toggle in the preview, 1.43 against 1.75 inch.
-- `designer/test_support.ts` is compiled into `dist`. Rename it to `*.test_support.ts` or
-  exclude it.
-- `gen_gauge_styles.py` should write the Console's copy of the tables
-  (`display_studio/preview/gauge_styles_generated.ts`). Today a test holds it equal to
-  `schema/generated/gauge_styles.ts`.
-- A validator error outside `design_check.ts`'s `BLOCKED_VALIDATION_CODES` carries no widget ID.
-  Those codes already become design issues with their widget and a select button;
-  `render_issues()` lists the rest as bare messages.
-
-### 6. GV10: the 1.75 inch board (needs the board)
-
-Identify the module: its panel controller, touch chip, pins and hardware string. Add a board
-profile (D-036) and display profile value 5, named for its controller, and its board notes in
-`docs/10-display-ui.md`. Install one layout on both boards. The geometry matches, so layouts
-carry over unchanged.
-
-### 7. GV11: freeze format 2 and merge
+### 5. GV11: freeze format 2 and merge
 
 1. Freeze format 2 in a `D-nnn`. `docs/14`'s candidate section becomes frozen, and format 1's
    section is removed.

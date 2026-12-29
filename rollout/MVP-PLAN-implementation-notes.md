@@ -2845,6 +2845,30 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV8's four leftovers, and GV10 deferred — 2026-12-29
+
+Three were small changes and one was already built.
+
+- **`test_support.ts`** is kept out of `dist` by `tsconfig.json`'s exclude (`48dabf6`). The
+  name stays, so no test import changed; the typecheck config still includes it.
+- **`gen_gauge_styles.py --console-styles`** writes the Console's copy of `gauge_styles.ts`
+  (`996de02`), the pattern `gen_schema.py` already used for the Console's signals. The schema
+  copy stays. The generator's tests now always pass the flag: without it, a test that edits a
+  style and regenerates would have rewritten the Console's real copy.
+- **"To fix" rows select their gauge** (`3064173`). `other_validation_errors()` resolves a
+  validator error's path to its view and widget, as `check_design` did for the mapped codes.
+  The panel used to find those errors by comparing message text; it now goes by code.
+- **The physical-size toggle** was already built by the restructure (`8ed7cc8`), to
+  `EDITOR_NOTES.md`'s rule: 1.43 inch at 1.43/1.75 of the panel, each held to the room there is.
+  Only the box was open.
+- **What it does not prove.** Nobody has looked at the Issues panel's new select buttons in
+  the running Console; the change is held by types and the new host test.
+
+**GV10 deferred** (owner, 2026-12-29). Same resolution means the layouts carry over, but not
+that this firmware drives the board: the profile names a board and controller, and
+`board_pins.hpp` is the 1.43 inch SKU's. The 1.75 inch board stays a target (D-100) and is no
+longer a blocker of GV11.
+
 ## D-102: the value fonts in TrueType — 2026-12-28
 
 The owner chose TrueType after the spike's figures were read again, and an agent built it

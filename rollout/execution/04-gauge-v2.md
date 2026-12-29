@@ -1,7 +1,7 @@
 # Gauge v2: display bundle format 2 and the Gauge styles
 
 The work breakdown for D-100: display bundle format 2, the compiled Gauge styles, the Console's
-gauge designer, and the 1.75 inch board. It is built on the branch `feat/gaugev2`. This file
+gauge designer, and the 1.75 inch board (deferred). It is built on the branch `feat/gaugev2`. This file
 decides nothing. The design is D-100 and `14-wire-format.md` § *Display bundle format 2 —
 candidate*. Where the work falls in the rollout is an open row in
 [`../MVP-PLAN.md`](../MVP-PLAN.md). Each **Decide** task is a question for the owner, with a
@@ -26,9 +26,8 @@ flowchart TD
     GV5 --> GV8
     GV7 --> GV9["GV9 the other six styles"]
     GV8 --> GV9
-    GV10["GV10 the 1.75 inch board"]
     GV9 --> GV11["GV11 freeze format 2 and merge"]
-    GV10 --> GV11
+    GV10["GV10 the 1.75 inch board, deferred"]
 ```
 
 What blocks each package:
@@ -43,8 +42,8 @@ What blocks each package:
 | GV7 | GV3, GV5, GV6, and a Gauge on USB |
 | GV8 | GV4, GV5 |
 | GV9 | GV7, GV8 |
-| GV10 | The 1.75 inch board in hand |
-| GV11 | Everything above, and the owner's rollout placement |
+| GV10 | Deferred by the owner (2026-12-29). The 1.75 inch board in hand |
+| GV11 | GV0 to GV9, and the owner's rollout placement |
 
 ## How work lands
 
@@ -402,17 +401,16 @@ screenshots are in `build/gv8-screens/`, which is not committed.
     SIZE_STEP, dials publish a `keep_clear` for their open bottom, and the lamp defaults to
     100 × 48;
   - **issues are plain selectable text,** with a select button per row.
-- [ ] A validator error outside `BLOCKED_VALIDATION_CODES` carries no widget ID, so it cannot be
-  clicked to select its gauge. The codes in that table already become design issues with their
-  widget (`design_check.ts`); `gauge_designer.ts`'s `render_issues()` lists the rest as bare
-  messages. Wait for the Console restructure (`console-ux-redesign.md`), which rebuilds the
-  Issues panel.
-- [ ] The 1.43 and 1.75 inch physical-size toggle in the preview. Wait for the Console
-  restructure too.
-- [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.
-- [ ] `gen_gauge_styles.py` should write the Console's copy of the tables
-  (`display_studio/preview/gauge_styles_generated.ts`) itself. Today a test holds it equal to
-  `schema/generated/gauge_styles.ts`.
+- [x] A validator error outside `BLOCKED_VALIDATION_CODES` gets the view and widget its path
+  names (`3064173`): `design_check.ts`'s `other_validation_errors()`, so its "To fix" row in the
+  Issues panel selects its gauge.
+- [x] The 1.43 and 1.75 inch physical-size toggle in the preview: "Target size" in Properties
+  with nothing selected, built by the Console restructure (`8ed7cc8`).
+- [x] `designer/test_support.ts` is no longer compiled into `dist` (`48dabf6`): `tsconfig.json`
+  excludes it, and the typecheck still covers it.
+- [x] `gen_gauge_styles.py` writes the Console's copy of the tables
+  (`display_studio/preview/gauge_styles_generated.ts`) itself, as `gen_schema.py` writes the
+  Console's signals, and `--check` fails when it is stale (`996de02`).
 - [ ] **Design questions for the designer agent:**
   - `fine_line`'s size steps are 1.25 times the others in the tables, but `gen.py` hard-codes
     `S >= 380`, so its golden images show labels that the tables drop.
@@ -466,6 +464,11 @@ the validator, with the vectors passing their fixture's full set.
   labels still lose 534 pairs to it, a separate change that will move the golden figures.
 
 ## GV10: the 1.75 inch board
+
+**Deferred** (owner, 2026-12-29). It is no longer a blocker of GV11. The 1.75 inch board stays a
+target (D-100). Its panel is 466 × 466 like the 1.43 inch one, so layouts carry over unchanged,
+but its controller, touch chip and pins are not yet known, so this firmware cannot drive it. The
+work is done when a board is in hand.
 
 - [ ] Identify the module: its panel controller, touch chip, pins and hardware string.
 - [ ] A board profile for it, as D-036 requires, and display profile value 5, named for its
