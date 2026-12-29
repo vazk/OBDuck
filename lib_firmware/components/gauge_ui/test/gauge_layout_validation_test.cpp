@@ -276,6 +276,17 @@ OBDUCK_TEST(every_structural_layout_rejection_has_a_regression) {
     layout.styles[0].colors.track_rgb = 0x1000000u;
     OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::STYLE_COLOR_INVALID);
 
+    for (const uint8_t percent : {uint8_t{1}, uint8_t{19}, uint8_t{101}, uint8_t{255}}) {
+        layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+        layout.brightness_percent = percent;
+        OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::BRIGHTNESS_INVALID);
+    }
+    for (const uint8_t percent : {uint8_t{0}, uint8_t{20}, uint8_t{100}}) {
+        layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+        layout.brightness_percent = percent;
+        OBDUCK_CHECK(validate_layout(layout).ok());
+    }
+
     layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     layout.view_count = 0;
     OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::VIEW_REQUIRED);
@@ -309,6 +320,28 @@ OBDUCK_TEST(every_structural_layout_rejection_has_a_regression) {
     layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     layout.views[0].widgets[0].width = 0;
     OBDUCK_CHECK(validate_layout(layout).error == LayoutValidationError::BOUNDS_INVALID);
+}
+
+OBDUCK_TEST(a_brightness_percent_is_sent_as_a_rounded_panel_level_and_unset_keeps_the_built_in_one) {
+    // D-101: round(percent x 255 / 100); 0 is unset.
+    const uint8_t built_in = 0xA0;
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(0, built_in)), 0xA0u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(0, 0x40)), 0x40u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(20, built_in)), 51u);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(63, built_in)), 161u);     // 160.65
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(50, built_in)), 128u);     // 127.5, halves up
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(21, built_in)), 54u);      // 53.55
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(100, built_in)), 255u);
+    for (unsigned percent = MIN_BRIGHTNESS_PERCENT; percent <= MAX_BRIGHTNESS_PERCENT; percent++) {
+        const unsigned level = brightness_level(static_cast<uint8_t>(percent), built_in);
+        OBDUCK_CHECK(level * 100u <= percent * 255u + 50u && percent * 255u < level * 100u + 50u);
+    }
+    // Not a layout's value: validate_layout() refuses it, and the level stays the built-in one.
+    for (const uint8_t percent : {uint8_t{1}, uint8_t{19}, uint8_t{101}, uint8_t{255}}) {
+        OBDUCK_CHECK(!brightness_percent_valid(percent));
+        OBDUCK_CHECK_EQ(static_cast<unsigned>(brightness_level(percent, built_in)), 0xA0u);
+    }
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(DisplayLayout().brightness_percent), 0u);
 }
 
 OBDUCK_TEST(the_interpreter_selects_the_default_view_and_wraps_local_navigation) {

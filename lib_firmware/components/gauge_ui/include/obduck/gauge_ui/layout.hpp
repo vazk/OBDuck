@@ -52,6 +52,11 @@ constexpr uint8_t MAX_DECIMALS = 3;
 // The widest value a scale may produce, sign included (docs/14: VALUE_TOO_WIDE).
 constexpr std::size_t MAX_VALUE_CHARS = 5;
 constexpr uint8_t LAYOUT_INDEX_NONE = 0xFFu;
+// A layout's brightness, in percent of the panel's maximum (D-101): 0 is unset, when the Gauge
+// uses its built-in level, and otherwise 20 to 100 (docs/14: BRIGHTNESS_INVALID).
+constexpr uint8_t BRIGHTNESS_PERCENT_UNSET = 0;
+constexpr uint8_t MIN_BRIGHTNESS_PERCENT = 20;
+constexpr uint8_t MAX_BRIGHTNESS_PERCENT = 100;
 
 enum class WidgetKind : uint8_t {
     // Round sweep with a needle. The dirty region is the needle, not the dial.
@@ -288,6 +293,9 @@ struct DisplayLayout {
     DisplayProfileId display_profile = DisplayProfileId::UNKNOWN;
     bool follow_group = false;
     uint8_t default_view_index = 0;
+    // One level for the whole Gauge, the project's (D-101). brightness_level() turns it into
+    // the level the panel is sent.
+    uint8_t brightness_percent = BRIGHTNESS_PERCENT_UNSET;
 
     uint8_t style_count = 0;
     GaugeStyle styles[MAX_STYLES_PER_LAYOUT];
@@ -310,6 +318,7 @@ enum class LayoutValidationError : uint8_t {
     STYLE_UNSUPPORTED,
     VALUE_FONT_UNSUPPORTED,
     STYLE_COLOR_INVALID,
+    BRIGHTNESS_INVALID,
     VIEW_REQUIRED,
     VIEW_LIMIT_EXCEEDED,
     DEFAULT_VIEW_OUT_OF_RANGE,
@@ -358,6 +367,22 @@ struct LayoutValidationResult {
 // signals: an unknown, retired or differently-typed signal degrades one channel at runtime,
 // and the install-time refusal of a known one is display_bundle's (docs/14 step 11).
 LayoutValidationResult validate_layout(const DisplayLayout& layout);
+
+// Whether `percent` is a layout's brightness: unset, or 20 to 100.
+constexpr bool brightness_percent_valid(uint8_t percent) {
+    return percent == BRIGHTNESS_PERCENT_UNSET ||
+           (percent >= MIN_BRIGHTNESS_PERCENT && percent <= MAX_BRIGHTNESS_PERCENT);
+}
+
+// The Gauge's brightness level (DCS 0x51, 0 to 255) for a layout's `brightness_percent`:
+// round(percent x 255 / 100), halves up, or `built_in_level` when it is unset. A percent that
+// is not valid, which validate_layout() refuses, also gets the built-in level.
+constexpr uint8_t brightness_level(uint8_t brightness_percent, uint8_t built_in_level) {
+    return brightness_percent == BRIGHTNESS_PERCENT_UNSET ||
+                   !brightness_percent_valid(brightness_percent)
+               ? built_in_level
+               : static_cast<uint8_t>((static_cast<uint32_t>(brightness_percent) * 255u + 50u) / 100u);
+}
 
 // The channel counts a kind takes (docs/14: WidgetV2.channel_count).
 bool channel_count_valid(WidgetKind kind, uint8_t count);

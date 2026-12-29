@@ -329,6 +329,8 @@ export interface DisplayBundleV2 {
   styles: StyleV2[];
   /** 1 to 8; order is swipe order */
   views: ViewV2[];
+  /** 0 is unset (the Gauge's built-in level), else 20 to 100 */
+  brightness_percent: number;
 }
 
 function createBaseColors(): Colors {
@@ -1673,6 +1675,7 @@ function createBaseDisplayBundleV2(): DisplayBundleV2 {
     default_view_index: 0,
     styles: [],
     views: [],
+    brightness_percent: 0,
   };
 }
 
@@ -1704,6 +1707,9 @@ export const DisplayBundleV2: MessageFns<DisplayBundleV2> = {
     }
     for (const v of message.views) {
       ViewV2.encode(v!, writer.uint32(74).fork()).join();
+    }
+    if (message.brightness_percent !== 0) {
+      writer.uint32(80).uint32(message.brightness_percent);
     }
     return writer;
   },
@@ -1791,6 +1797,14 @@ export const DisplayBundleV2: MessageFns<DisplayBundleV2> = {
             }
 
             message.views.push(ViewV2.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.brightness_percent = reader.uint32();
             continue;
           }
         }

@@ -29,6 +29,10 @@ export interface DisplayCompileOptions {
     // required here so compilation always validates against a concrete dictionary selection.
     signals: readonly SignalCatalogEntry[];
     profiles?: Readonly<Record<string, DisplayProfile>>;
+    /** The project's brightness, 20 to 100 % (D-101). Absent or 0 is unset, and the Gauge keeps
+     * its built-in level: an install with no project open. Not the document's: one level holds
+     * for every Gauge in a car. The bundle rules refuse any other value. */
+    brightness_percent?: number;
 }
 
 export type DisplayCompileResult =
@@ -217,6 +221,7 @@ const compile_ir = (document: DisplayDocument, options: DisplayCompileOptions): 
         display_profile_id: document.display_profile_id,
         follow_group: document.follow_group,
         default_view_index,
+        brightness_percent: options.brightness_percent ?? 0,
         styles,
         views,
         signal_dependencies,

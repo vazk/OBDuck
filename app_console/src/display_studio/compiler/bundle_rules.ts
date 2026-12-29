@@ -11,8 +11,8 @@
 // candidate", "What makes a format 2 bundle invalid". The Console refuses, before a transfer
 // starts, anything a Gauge would refuse, so it checks the same rules in the same order and names
 // them as the firmware does. It reports every issue, in that order, so the first is the rule the
-// Gauge would name: each step runs over the styles, then the views in order, each view's widgets
-// in order and each widget's channels in order. Within one element it reports every independent
+// Gauge would name: each step runs over the styles, then the bundle's own fields, then the views
+// in order, each view's widgets in order and each widget's channels in order. Within one element it reports every independent
 // rule, and of rules that depend on each other (a channel's step 8, a rectangle's two bounds
 // rules) only the first. Envelope rules that need a device run only when the caller says what the
 // device is; the install session does, from the device's own Hello, GetStatus and GetObjectStatus.
@@ -75,6 +75,16 @@ export const FORMAT_2_RULES = {
     max_coordinate: 32767,
     max_extent: 65535
 } as const;
+
+/** A bundle's brightness, in percent of the panel's maximum (D-101): 0 is unset, when the Gauge
+ * uses its built-in level, and otherwise `minimum` to `maximum`. It is the project's setting, so
+ * every bundle compiled from one project carries the same level. */
+export const BRIGHTNESS_PERCENT = { unset: 0, minimum: 20, maximum: 100 } as const;
+
+/** Whether `percent` is a bundle's brightness: unset, or 20 to 100 (docs/14: BRIGHTNESS_INVALID). */
+export const brightness_percent_valid = (percent: number): boolean =>
+    percent === BRIGHTNESS_PERCENT.unset ||
+    (Number.isInteger(percent) && percent >= BRIGHTNESS_PERCENT.minimum && percent <= BRIGHTNESS_PERCENT.maximum);
 
 /**
  * The display profiles format 2 takes and their panels (D-100): 1 and 2, the 1.43 inch board's
@@ -155,6 +165,8 @@ export interface DisplayBundleModel {
     default_view_index: number;
     styles: readonly BundleStyleModel[];
     views: readonly BundleViewModel[];
+    /** 0 for unset, or 20 to 100: the project's brightness (D-101). */
+    brightness_percent: number;
 }
 
 /** The rule names of docs/14's ordered list, which a Gauge's `human_detail` begins with. */
@@ -174,6 +186,7 @@ export type BundleRule =
     | "WIDGET_KIND_INVALID"
     | "DISPLAY_UNIT_INVALID"
     | "FLAGS_INVALID"
+    | "BRIGHTNESS_INVALID"
     | "DEFAULT_VIEW_OUT_OF_RANGE"
     | "STYLE_REFERENCE_OUT_OF_RANGE"
     | "DECIMALS_INVALID"
@@ -399,7 +412,8 @@ const decode_issues = (model: DisplayBundleModel): BundleIssue[] => {
     const integers: [number, string][] = [
         [model.format_version, "format_version"],
         [model.display_profile, "display_profile"],
-        [model.default_view_index, "default_view_index"]
+        [model.default_view_index, "default_view_index"],
+        [model.brightness_percent, "brightness_percent"]
     ];
     const text = (value: string, bound: number, name: string): void => {
         if (utf8_length(value) > bound) {
@@ -557,6 +571,9 @@ export const validate_bundle_model = (
             add("STYLE_COLOR_INVALID", "a colour above 0xFFFFFF", at);
         }
     });
+    if (!brightness_percent_valid(model.brightness_percent)) {
+        add("BRIGHTNESS_INVALID", `brightness ${String(model.brightness_percent)} % is neither unset nor 20 to 100`);
+    }
     if (model.default_view_index > R.max_index) {
         add("DEFAULT_VIEW_OUT_OF_RANGE", `default view ${String(model.default_view_index)} does not fit the model`);
     }

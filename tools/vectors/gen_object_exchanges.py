@@ -62,7 +62,7 @@ NONE_OUTCOME, ACTIVE, FELL_BACK, REFUSED = 1, 2, 3, 4
 CO5300 = fx.PROFILES["DISPLAY_PROFILE_WAVESHARE_143_CO5300"]
 # A Gauge decodes display bundle format 2 only (D-100), up to obduck_display_DisplayBundleV2_size.
 FORMAT = 2
-MAX_ENCODED_BYTES = 31302
+MAX_ENCODED_BYTES = 31308
 
 # docs/17 GetObjectStatus: the GaugeStyle, ValueFont and DisplayUnit values the image draws. The
 # fixture Gauge's image has every value display.proto lists (display_v2_fixture.IMAGE).

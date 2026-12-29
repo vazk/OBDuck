@@ -202,6 +202,7 @@ const model_from_json = (value: JsonValue): DisplayBundleModel => ({
     dictionary_sha256: bytes_from_hex(string_field(value, "dictionary_sha256_hex")),
     follow_group: field_of(value, "follow_group") === true,
     default_view_index: number_field(value, "default_view_index"),
+    brightness_percent: number_field(value, "brightness_percent"),
     styles: as_array(field_of(value, "styles")).map((style) => ({
         colors: has_field(style, "colors")
             ? {
@@ -254,6 +255,7 @@ const model_from_wire = (message: wire.DisplayBundleV2): DisplayBundleModel => (
     dictionary_sha256: message.dictionary_sha256,
     follow_group: message.follow_group,
     default_view_index: message.default_view_index,
+    brightness_percent: message.brightness_percent,
     styles: message.styles.map((style) => ({
         colors: style.colors === undefined ? null : { ...style.colors },
         style: style.style,
@@ -466,6 +468,10 @@ const ENVELOPE_RULES = new Set([
     "FORMAT_UNSUPPORTED", "ID_INVALID", "DEVICE_MISMATCH", "HARDWARE_MISMATCH", "DISPLAY_PROFILE_MISMATCH", "DICTIONARY_MISMATCH"
 ]);
 
+/** The project's rules: the compiler writes the brightness from the project's setting, a compile
+ * option, so no document holds it (D-101). */
+const PROJECT_RULES = new Set(["BRIGHTNESS_INVALID"]);
+
 /** Refused cases a document cannot break the way their bytes do: a lamp's numeric fields, which
  * the compiler never writes whatever the document holds, and seventeen style records, which a
  * document may keep as long as its widgets use at most sixteen distinct ones. */
@@ -593,10 +599,12 @@ describe("class 17: encode cases", () => {
                 };
             }
             const device = fixture_device(string_field(entry, "device"));
+            // The brightness is the project's, so it reaches the compiler as an option.
             const compiled = compile_display_bundle(document, {
                 signals: SIGNALS,
                 target: { ...device.device, dictionary_sha256: model.dictionary_sha256 },
-                image: IMAGE
+                image: IMAGE,
+                brightness_percent: model.brightness_percent
             });
             if (!compiled.ok) {
                 throw new Error(`${name} did not compile: ${JSON.stringify([compiled.issues, compiled.bundle_issues])}`);
@@ -638,7 +646,7 @@ describe("class 17: encode cases", () => {
     });
 
     it("compiles most cases from a document, and encodes all from their models", () => {
-        expect(sections.encode).toHaveLength(25);
+        expect(sections.encode).toHaveLength(27);
         expect([...NOT_THE_COMPILERS_ORDER].every((name) => sections.encode.some((entry) => string_field(entry, "name") === name))).toBe(true);
     });
 
@@ -705,7 +713,7 @@ describe("class 17: refused cases", () => {
     });
 
     it.each(named(sections.refused).filter(([name, entry]) => has_field(entry, "model") && !NOT_A_DOCUMENT_FAULT.has(name) &&
-        !ENVELOPE_RULES.has(verdict_of(entry, "install").rule ?? "") &&
+        !ENVELOPE_RULES.has(verdict_of(entry, "install").rule ?? "") && !PROJECT_RULES.has(verdict_of(entry, "install").rule ?? "") &&
         document_form(model_from_json(field_of(entry, "model")), name) !== null))(
         "%s as a document raises its rule in the document validator",
         (name, entry) => {
@@ -722,6 +730,7 @@ describe("class 17: refused cases", () => {
     it("checks most refused cases against the document validator too", () => {
         const checked = sections.refused.filter((entry) => has_field(entry, "model") &&
             !NOT_A_DOCUMENT_FAULT.has(string_field(entry, "name")) && !ENVELOPE_RULES.has(verdict_of(entry, "install").rule ?? "") &&
+            !PROJECT_RULES.has(verdict_of(entry, "install").rule ?? "") &&
             document_form(model_from_json(field_of(entry, "model")), string_field(entry, "name")) !== null);
         expect(checked.length).toBeGreaterThan(70);
     });
@@ -744,7 +753,8 @@ describe("class 17: refused cases", () => {
         const named_by_console: readonly BundleRule[] = [
             "DECODE_FAILED", "FORMAT_UNSUPPORTED", "ID_INVALID", "DEVICE_MISMATCH", "HARDWARE_MISMATCH", "PROFILE_UNKNOWN",
             "DISPLAY_PROFILE_MISMATCH", "DICTIONARY_MISMATCH", "FIELD_MISSING", "STYLE_UNSUPPORTED", "VALUE_FONT_UNSUPPORTED",
-            "STYLE_COLOR_INVALID", "WIDGET_KIND_INVALID", "DISPLAY_UNIT_INVALID", "FLAGS_INVALID", "DEFAULT_VIEW_OUT_OF_RANGE",
+            "STYLE_COLOR_INVALID", "WIDGET_KIND_INVALID", "DISPLAY_UNIT_INVALID", "FLAGS_INVALID", "BRIGHTNESS_INVALID",
+            "DEFAULT_VIEW_OUT_OF_RANGE",
             "STYLE_REFERENCE_OUT_OF_RANGE", "DECIMALS_INVALID", "BOUNDS_INVALID", "VIEW_REQUIRED", "VIEW_NAME_REQUIRED",
             "CHANNEL_COUNT_INVALID", "CHANNELS_MISMATCH", "REFERENCE_COUNT_INVALID", "REFERENCE_POINTS_MISMATCH",
             "BOUNDS_OUTSIDE_PANEL", "SIGNAL_NAME_REQUIRED", "SOURCE_UNIT_REQUIRED", "LAMP_CHANNEL_INVALID",

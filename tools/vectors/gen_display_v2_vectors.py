@@ -40,7 +40,7 @@ OUT = os.path.join(VECTORS_DIR, "display_bundle_v2.json")
 MESSAGE = "obduck.display.DisplayBundleV2"
 FORMAT_1_MESSAGE = "obduck.display.DisplayBundle"
 PROTO = "display.proto"
-MAX_ENCODED_BYTES = 31302
+MAX_ENCODED_BYTES = 31308
 CATALOGUE_STYLE = "rounded_ring"
 SCREENS_DIR = os.path.join(SCHEMA_DIR, "gauge_catalogue", "screens", CATALOGUE_STYLE)
 STYLES_DIR = os.path.join(SCHEMA_DIR, "gauge_styles")
@@ -161,6 +161,7 @@ def maximal():
     bundle = fx.envelope("gauge_143_co5300")
     bundle["follow_group"] = True
     bundle["default_view_index"] = 7
+    bundle["brightness_percent"] = 100
     bundle["styles"] = [fx.style(fx.GAUGE_STYLES[1 + index % 7], fx.VALUE_FONTS[19 - index],
                                  white, light_face=True) for index in range(16)]
     flags = fx.SHOW_VALUE | fx.SHOW_LABEL | fx.SHOW_PEAK | fx.SHOW_LEVEL_BAR
@@ -324,21 +325,32 @@ def encode_cases():
         "scale is read as inclusive. warn_lo and origin are 0 and present on the wire.",
         edges, accepted()))
 
+    for percent, note in ((20, "the floor"), (100, "the panel's maximum")):
+        bright = fx.minimal_bundle()
+        bright["brightness_percent"] = percent
+        cases.append(case(
+            "brightness_{0}".format(percent),
+            "minimal with brightness_percent {0}, {1}. Every other case leaves it 0, unset, "
+            "which the wire omits.".format(percent, note),
+            bright, accepted()))
+
     big = maximal()
     every = [(v, w, c) for v in range(8) for w in range(8) for c in range(2)]
     cases.append(case(
         "maximal",
         "8 views of 8 widgets, 16 channels and 102 reference points per view (two xy runs of "
         "51), 16 styles with every colour 0xFFFFFF, and every label, signal name, source unit "
-        "and view name at its limit. Every channel carries every float; the six dual widgets' "
-        "channels also carry a target and an origin. Its signals are unknown to the fixture, so "
-        "it installs and every channel shows UNAVAILABLE.",
+        "and view name at its limit, and the highest brightness, 100. Every channel carries "
+        "every float; the six dual widgets' channels also carry a target and an origin. Its "
+        "signals are unknown to the fixture, so it installs and every channel shows "
+        "UNAVAILABLE.",
         big, accepted(every),
         extra={"max_encoded_bytes": MAX_ENCODED_BYTES,
                "max_note": "obduck_display_DisplayBundleV2_size in display.pb.h. This bundle is "
                            "at or below that bound: the hardware string is the device's own, 20 "
                            "bytes of its 32, the xy channels carry no target or origin, and the "
-                           "integers are not at their widest varints."}))
+                           "integers, brightness_percent among them, are not at their widest "
+                           "varints."}))
     return cases
 
 
@@ -436,6 +448,7 @@ def format_1_as_format_2(bundle):
                                           "target_hardware", "display_profile",
                                           "dictionary_sha256_hex", "follow_group",
                                           "default_view_index")}
+    model["brightness_percent"] = 0
     model["styles"] = []
     for item in bundle["styles"]:
         colors = {name: item["colors"].get(name, 0) for name in fx.COLOR_FIELDS}
@@ -659,6 +672,22 @@ def refused_cases():
         mutate(rich, widget_field(1, 1, "flags", 16 | fx.SHOW_VALUE)),
         refused("FLAGS_INVALID", 6, view=1, widget=1))
 
+    def brightness(value):
+        def edit(model):
+            model["brightness_percent"] = value
+        return edit
+    add("brightness_1", "brightness_percent 1, the lowest value that is neither unset nor 20 "
+        "to 100.", mutate(rich, brightness(1)), refused("BRIGHTNESS_INVALID", 6))
+    add("brightness_19", "brightness_percent 19, one below the floor.",
+        mutate(rich, brightness(19)), refused("BRIGHTNESS_INVALID", 6))
+    add("brightness_101", "brightness_percent 101, one above 100.",
+        mutate(rich, brightness(101)), refused("BRIGHTNESS_INVALID", 6))
+    add("brightness_276", "brightness_percent 276, which a byte would read as 20; refused before "
+        "narrowing.", mutate(rich, brightness(276)), refused("BRIGHTNESS_INVALID", 6))
+    add("brightness_4294967295", "brightness_percent 0xFFFFFFFF, the widest uint32: it decodes, "
+        "and step 6 refuses it.", mutate(rich, brightness(0xFFFFFFFF)),
+        refused("BRIGHTNESS_INVALID", 6))
+
     def default_view(value):
         def edit(model):
             model["default_view_index"] = value
@@ -683,6 +712,28 @@ def refused_cases():
         "x 32768, which does not fit the model's int16; refused before narrowing, so "
         "BOUNDS_INVALID rather than BOUNDS_OUTSIDE_PANEL.",
         mutate(rich, bounds(1, 1, x=32768)), refused("BOUNDS_INVALID", 6, view=1, widget=1))
+
+    # Step 6's order: the styles, then the bundle's own fields, then the views.
+    def both(*edits):
+        def edit(model):
+            for item in edits:
+                item(model)
+        return edit
+    add("brightness_after_styles",
+        "brightness_percent 19 and a style whose style is absent. The styles come first, so "
+        "STYLE_UNSUPPORTED.",
+        mutate(rich, both(brightness(19), style_field("style", "GAUGE_STYLE_UNSPECIFIED"))),
+        refused("STYLE_UNSUPPORTED", 6, style=2))
+    add("brightness_before_default_view",
+        "brightness_percent 19 and default_view_index 256. Both are the bundle's own fields, "
+        "judged in the list's order, so BRIGHTNESS_INVALID.",
+        mutate(rich, both(brightness(19), default_view(256))), refused("BRIGHTNESS_INVALID", 6))
+    add("brightness_before_views",
+        "brightness_percent 19 and a widget whose kind is absent. The bundle's own fields come "
+        "before the views, so BRIGHTNESS_INVALID.",
+        mutate(rich, both(brightness(19),
+                          widget_field(1, 1, "kind", "WIDGET_KIND_UNSPECIFIED"))),
+        refused("BRIGHTNESS_INVALID", 6))
 
     # 7. The structure.
     def no_views(model):

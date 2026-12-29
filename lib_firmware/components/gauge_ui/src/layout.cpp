@@ -252,6 +252,7 @@ const char* layout_validation_error_name(LayoutValidationError error) {
         case LayoutValidationError::STYLE_UNSUPPORTED: return "STYLE_UNSUPPORTED";
         case LayoutValidationError::VALUE_FONT_UNSUPPORTED: return "VALUE_FONT_UNSUPPORTED";
         case LayoutValidationError::STYLE_COLOR_INVALID: return "STYLE_COLOR_INVALID";
+        case LayoutValidationError::BRIGHTNESS_INVALID: return "BRIGHTNESS_INVALID";
         case LayoutValidationError::VIEW_REQUIRED: return "VIEW_REQUIRED";
         case LayoutValidationError::VIEW_LIMIT_EXCEEDED: return "VIEW_LIMIT_EXCEEDED";
         case LayoutValidationError::DEFAULT_VIEW_OUT_OF_RANGE: return "DEFAULT_VIEW_OUT_OF_RANGE";
@@ -307,6 +308,9 @@ LayoutValidationResult validate_layout(const DisplayLayout& layout) {
             return failure(LayoutValidationError::STYLE_COLOR_INVALID, LAYOUT_INDEX_NONE,
                            LAYOUT_INDEX_NONE, LAYOUT_INDEX_NONE, style_index);
         }
+    }
+    if (!brightness_percent_valid(layout.brightness_percent)) {
+        return failure(LayoutValidationError::BRIGHTNESS_INVALID);
     }
     if (layout.view_count == 0) {
         return failure(LayoutValidationError::VIEW_REQUIRED);

@@ -17,10 +17,10 @@
 # so they grow without moving provisioning (D-100). Their sizes come from display bundle format
 # 2's bound in schema/display.options, sized like the provisioning partitions (product_stack and
 # display_bundle check them at compile time, product_stack again at boot):
-#   obduck_display_DisplayBundleV2_size = 31302 bytes
-#   a display slot (disp_a, disp_b): 52 header + 31302 -> 8 sectors each
+#   obduck_display_DisplayBundleV2_size = 31308 bytes
+#   a display slot (disp_a, disp_b): 52 header + 31308 -> 8 sectors each
 #   object staging (disp_stage): 2 metadata sectors + 8 data sectors. The progress bitmap
-#   counts one bit per byte, and 31302 bits do not fit one sector beside the staging record.
+#   counts one bit per byte, and 31308 bits do not fit one sector beside the staging record.
 # 104 KB in all.
 #
 # Name,        Type, SubType, Offset,   Size,    Flags

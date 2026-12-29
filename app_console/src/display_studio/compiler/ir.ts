@@ -99,6 +99,9 @@ export interface DisplayBundleIr {
     display_profile_id: string;
     follow_group: boolean;
     default_view_index: number;
+    /** The project's brightness, a compile option and not the document's (D-101): 0 for unset,
+     * or 20 to 100. */
+    brightness_percent: number;
     styles: readonly CompiledGaugeStyle[];
     views: readonly CompiledDisplayView[];
     signal_dependencies: readonly CompiledSignalDependency[];

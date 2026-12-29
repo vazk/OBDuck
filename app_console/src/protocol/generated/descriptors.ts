@@ -222,6 +222,7 @@ const OBDUCK_DISPLAY_DISPLAY_BUNDLE_V2: MessageSpec = {
     7: { name: "default_view_index", wire_types: [0], shape: "scalar", bits: 32 },
     8: { name: "styles", wire_types: [2], shape: "repeated", message: "obduck.display.StyleV2", bound: 16 },
     9: { name: "views", wire_types: [2], shape: "repeated", message: "obduck.display.ViewV2", bound: 8 },
+    10: { name: "brightness_percent", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
 const OBDUCK_DISPLAY_POINT: MessageSpec = {

@@ -265,6 +265,7 @@ def envelope(device_name, profile=None, dictionary_sha256_hex=FIXTURE_SHA256):
         "default_view_index": 0,
         "styles": [],
         "views": [],
+        "brightness_percent": 0,
     }
 
 
@@ -462,4 +463,6 @@ def to_protoc_text(bundle):
         lines.append(_block("styles", style_body(item)))
     for item in bundle.get("views", []):
         lines.append(_block("views", view_body(item)))
+    if bundle.get("brightness_percent", 0):
+        lines.append("brightness_percent: {0}".format(bundle["brightness_percent"]))
     return "\n".join(lines) + "\n"

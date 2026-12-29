@@ -10,7 +10,7 @@
 // same StagingFlash interface, with a record that holds the manifest in its protobuf encoding.
 // Sectors 0 and 1 are metadata; everything after them is the object's bytes, at the offsets the
 // transaction names. Two sectors, because the progress bitmap counts one bit per byte: a
-// display bundle of format 2's 31,302 bytes needs 3,913 bytes of bitmap, more than one sector
+// display bundle of format 2's 31,308 bytes needs 3,914 bytes of bitmap, more than one sector
 // holds beside the record (D-100).
 //
 //   Sectors 0 and 1, one run:

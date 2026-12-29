@@ -54,7 +54,7 @@ constexpr uint32_t DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4;
 // display_bundle static_asserts the second against obduck_display_DisplayBundleV2_size. A Gauge
 // decodes one format (D-100).
 constexpr uint32_t SUPPORTED_DISPLAY_BUNDLE_FORMAT = 2;
-constexpr uint32_t MAX_DISPLAY_BUNDLE_BYTES = 31302;
+constexpr uint32_t MAX_DISPLAY_BUNDLE_BYTES = 31308;
 
 // The chunk cap is provisioning's (docs/17 § Transaction sequence step 3).
 constexpr std::size_t MAX_OBJECT_CHUNK_BYTES = MAX_PROVISION_CHUNK_BYTES;

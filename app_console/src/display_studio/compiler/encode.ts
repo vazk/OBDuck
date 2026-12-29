@@ -17,6 +17,8 @@
 //     is omitted unless the field is optional and present.
 //   - Always emit `colors` and `bounds`, an empty `colors` included.
 //   - Compute `flags` from the user's choices (the compiler does); 0 shows neither value nor label.
+//   - Write the project's brightness in `brightness_percent`, or 0 when no project is open. The
+//     caller passes it to the compiler as `brightness_percent`; a document holds none.
 //   - Leave every numeric field of a `lamp` channel unset (the compiler does; the rules refuse a
 //     model that sets one).
 //   - Refuse, before the transfer starts, anything a Gauge would refuse.
@@ -65,6 +67,7 @@ export const bundle_model_from_ir = (
         dictionary_sha256: Uint8Array.from(target.dictionary_sha256),
         follow_group: ir.follow_group,
         default_view_index: ir.default_view_index,
+        brightness_percent: ir.brightness_percent,
         styles: ir.styles.map((style) => ({
             colors: { ...style.colors },
             style: WIRE_GAUGE_STYLE[style.gauge_style],
@@ -154,7 +157,8 @@ const to_wire = (model: DisplayBundleModel): wire.DisplayBundleV2 => ({
             };
         }),
         reference_points: view.reference_points.map((point) => ({ x: wire_float(point.x), y: wire_float(point.y) }))
-    }))
+    })),
+    brightness_percent: model.brightness_percent
 });
 
 export type BundleEncodeResult =
@@ -184,6 +188,8 @@ export interface DisplayBundleCompileOptions {
     /** What the Gauge's image has, when it says (D-100). Every value `display.proto` lists
      * otherwise. */
     image?: BundleImage;
+    /** The project's brightness (D-101): `DisplayCompileOptions.brightness_percent`. */
+    brightness_percent?: number;
 }
 
 export type DisplayBundleCompileResult =
@@ -207,7 +213,11 @@ export const compile_display_bundle = (
     options: DisplayBundleCompileOptions
 ): DisplayBundleCompileResult => {
     const profiles = options.profiles ?? DISPLAY_PROFILES;
-    const compiled = compile_display_document(document, { signals: options.signals, profiles });
+    const compiled = compile_display_document(document, {
+        signals: options.signals,
+        profiles,
+        ...(options.brightness_percent === undefined ? {} : { brightness_percent: options.brightness_percent })
+    });
     if (!compiled.ok) {
         return { ok: false, issues: compiled.issues, bundle_issues: [] };
     }

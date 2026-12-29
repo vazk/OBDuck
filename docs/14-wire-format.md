@@ -1007,7 +1007,7 @@ therefore meets only unknown fields and refuses the bundle at its format check.
 **Bounds.** Labels are 15 bytes, signal names 39 and source units 11, as in format 1. A view has
 8 widgets, 16 channels and 102 reference points (two runs of 51). A widget has 1 to 8 channels and
 at most 51 reference points. A bundle has 16 style records and 8 views. With every bound at its
-limit, the largest encoding is `obduck_display_DisplayBundleV2_size`, 31,302 bytes.
+limit, the largest encoding is `obduck_display_DisplayBundleV2_size`, 31,308 bytes.
 
 **Field rules** beyond format 1's, which still apply where the field is unchanged:
 
@@ -1033,6 +1033,7 @@ limit, the largest encoding is `obduck_display_DisplayBundleV2_size`, 31,302 byt
 | `WidgetV2.param` | `strip`: 0 for the default 30 s, or a window of 10 to 300 s. `gforce`: 0 for the default 8 samples, or a trail of 4 to 16. Every other kind: 0 |
 | `WidgetV2.reference_point_count` | `xy` only, 0 to 51. Its points have x not decreasing, and both coordinates within the widget's channels' scales |
 | `display_profile` | 1, 2 or 5 |
+| `brightness_percent` | 0 for unset, or 20 to 100 |
 
 Bounds may overlap, and the widget list is the paint order, as in format 1.
 
@@ -1048,9 +1049,10 @@ envelope and an `xy` reference run are records and stay during `NO_DATA`.
 
 **What makes a format 2 bundle invalid.** The firmware reports the first rule broken, in this
 order. The Console's validator reports every issue.
-- **Order within a step:** each step runs over the styles, then the views in order, each view's
-  widgets in order, and each widget's channels in order. For each element it applies the
-  step's rules in the order listed. Step 7 checks a view's two count sums after its widgets.
+- **Order within a step:** each step runs over the styles, then the bundle's own fields
+  (`brightness_percent` and `default_view_index`), then the views in order, each view's widgets
+  in order, and each widget's channels in order. For each element it applies the step's rules
+  in the order listed. Step 7 checks a view's two count sums after its widgets.
 - **Indices:** a result names the view, widget, channel and style indices the rule concerns. A
   channel's index counts within its widget.
 - **Channels before step 7:** widget *k* owns the channels from the running sum of the earlier

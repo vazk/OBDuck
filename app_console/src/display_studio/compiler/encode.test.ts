@@ -275,6 +275,23 @@ describe("compile_display_bundle", () => {
         expect(zero.bytes.length).toBe(unset.bytes.length + 5);
     });
 
+    it("writes the project's brightness from its compile option, and leaves it unset without one", () => {
+        const unset = compile_display_bundle(document(), { signals: SIGNALS, target: TARGET });
+        const set = compile_display_bundle(document(), { signals: SIGNALS, target: TARGET, brightness_percent: 40 });
+        if (!unset.ok || !set.ok) {
+            throw new Error("both compile");
+        }
+        expect(unset.model.brightness_percent).toBe(0);
+        expect(DisplayBundleV2.decode(unset.bytes).brightness_percent).toBe(0);
+        expect(set.model.brightness_percent).toBe(40);
+        // Field 10, varint 40, after the views: 50 28. Unset, 0, is omitted.
+        expect(Buffer.from(set.bytes).equals(Buffer.concat([Buffer.from(unset.bytes), Buffer.from([0x50, 0x28])]))).toBe(true);
+        for (const percent of [1, 19, 101]) {
+            const refused = compile_display_bundle(document(), { signals: SIGNALS, target: TARGET, brightness_percent: percent });
+            expect(refused.ok ? [] : refused.bundle_issues.map((issue) => issue.rule), String(percent)).toStrictEqual(["BRIGHTNESS_INVALID"]);
+        }
+    });
+
     it("writes a lamp channel's label, signal and source unit only", () => {
         const lamp = document();
         const widget = single_channel_widget({

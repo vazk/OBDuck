@@ -280,4 +280,5 @@ message DisplayBundleV2 {
     uint32 default_view_index = 7;
     repeated StyleV2 styles = 8;        // 0 to 16, each a style with one palette
     repeated ViewV2 views = 9;          // 1 to 8; order is swipe order
+    uint32 brightness_percent = 10;     // 0 is unset (the Gauge's built-in level), else 20 to 100
 }

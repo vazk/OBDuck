@@ -151,7 +151,8 @@ FIELDS = {
                         6: ("follow_group", "bool", None),
                         7: ("default_view_index", "uint32", None),
                         8: ("styles", "repeated:StyleV2", STYLES),
-                        9: ("views", "repeated:ViewV2", VIEWS)},
+                        9: ("views", "repeated:ViewV2", VIEWS),
+                        10: ("brightness_percent", "uint32", None)},
 }
 
 
@@ -438,6 +439,8 @@ def judge(data, stage, device, dictionary_sha256, signals, image):
             raise Refused("VALUE_FONT_UNSUPPORTED", 6, style=s)
         if any(style["colors"][name] > 0xFFFFFF for name in COLORS):
             raise Refused("STYLE_COLOR_INVALID", 6, style=s)
+    if 1 <= bundle["brightness_percent"] <= 19 or bundle["brightness_percent"] > 100:
+        raise Refused("BRIGHTNESS_INVALID", 6)
     if bundle["default_view_index"] > 0xFF:
         raise Refused("DEFAULT_VIEW_OUT_OF_RANGE", 6)
     for v, view in enumerate(views):
@@ -878,7 +881,7 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
                               POINTS_PER_WIDGET),
                 "at most {0} reference points".format(POINTS_PER_WIDGET),
                 "A bundle has {0} style records and {1} views".format(STYLES, VIEWS),
-                "`obduck_display_DisplayBundleV2_size`, 31,302 bytes"):
+                "`obduck_display_DisplayBundleV2_size`, 31,308 bytes"):
             self.assertIn(sentence, section)
         format_1 = " ".join(support.read(DOC).split())
         self.assertIn("a view name of {0} and a hardware string of {1}".format(

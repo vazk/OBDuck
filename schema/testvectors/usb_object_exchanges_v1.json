@@ -37,7 +37,7 @@
       "supported_formats": [
         2
       ],
-      "max_encoded_bytes": 31302,
+      "max_encoded_bytes": 31308,
       "gauge_styles": [
         1,
         2,
@@ -179,7 +179,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -248,8 +248,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -500,7 +500,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2",
                 "encoded_size": 2715,
@@ -573,8 +573,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -1007,7 +1007,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -1079,8 +1079,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
-            "hex": "0a0010031a010220c6f40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
+            "hex": "0a0010031a010220ccf40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
           }
         },
         {
@@ -2114,8 +2114,8 @@
           "request_id": 955022287,
           "request": {
             "message": "obduck.usb.BeginObjectTransferRequest",
-            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" manifest { object_id: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 2 encoded_size: 31303 decoded_size_limit: 31303 sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" }\n",
-            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12780a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d313433280230c7f40138c7f40142206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c"
+            "protoc_text": "transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\" manifest { object_id: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" object_type: 3 target_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\" target_hw: \"waveshare-amoled-143\" format_version: 2 encoded_size: 31309 decoded_size_limit: 31309 sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" }\n",
+            "payload_hex": "0a10101112131415161718191a1b1c1d1e1f12780a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10031a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf22147761766573686172652d616d6f6c65642d313433280230cdf40138cdf40142206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c"
           },
           "expect": {
             "status": 8,
@@ -2315,7 +2315,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -2387,8 +2387,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
-            "hex": "0a0010031a010220c6f40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
+            "hex": "0a0010031a010220ccf40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
           }
         }
       ]
@@ -2425,7 +2425,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -2494,8 +2494,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a330802222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a330802222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -2592,7 +2592,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -2661,8 +2661,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a330802222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a330802222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -2728,7 +2728,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -2797,8 +2797,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 0 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a331801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 0 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a331801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -3298,7 +3298,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -3367,8 +3367,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -3563,7 +3563,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -3635,8 +3635,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 0 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
-            "hex": "0a0010031a010220c6f40138014a331801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 0 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f\"\n",
+            "hex": "0a0010031a010220ccf40138014a331801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e5210101112131415161718191a1b1c1d1e1f"
           }
         },
         {
@@ -4723,7 +4723,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "6e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c",
                 "encoded_size": 185,
@@ -4796,8 +4796,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -5090,7 +5090,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "6e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c",
                 "encoded_size": 185,
@@ -5163,8 +5163,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -5398,7 +5398,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -5467,8 +5467,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf40138014a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -5809,7 +5809,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2",
                 "encoded_size": 2715,
@@ -5886,8 +5886,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -6029,7 +6029,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "6e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c",
                 "encoded_size": 185,
@@ -6106,8 +6106,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } previous { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180232270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } previous { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180232270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -6465,7 +6465,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "6e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c",
                 "encoded_size": 185,
@@ -6538,8 +6538,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 3 boot_detail: \"THRESHOLD_INVALID\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b9011802380342115448524553484f4c445f494e56414c49444a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 3 boot_detail: \"THRESHOLD_INVALID\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b9011802380342115448524553484f4c445f494e56414c49444a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -6751,7 +6751,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2",
                 "encoded_size": 2715,
@@ -6828,8 +6828,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -6999,7 +6999,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 4,
@@ -7068,8 +7068,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 4 boot_detail: \"THRESHOLD_INVALID\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f401380442115448524553484f4c445f494e56414c49444a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 4 boot_detail: \"THRESHOLD_INVALID\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf401380442115448524553484f4c445f494e56414c49444a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -7427,7 +7427,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "6e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c",
                 "encoded_size": 185,
@@ -7500,8 +7500,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         },
         {
@@ -7713,7 +7713,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": {
                 "sha256_hex": "ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2",
                 "encoded_size": 2715,
@@ -7790,8 +7790,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 active { sha256: \"\\xae\\x96\\x44\\xfb\\xb6\\x4d\\x31\\x19\\xf9\\xce\\x7f\\x51\\xd7\\x51\\xf6\\x46\\xe3\\x47\\xa5\\x35\\x90\\x8f\\x19\\xaa\\xe2\\x36\\x85\\xad\\xae\\x45\\x3f\\xa2\" encoded_size: 2715 format_version: 2 } previous { sha256: \"\\x6e\\x65\\xce\\x5c\\x3d\\x45\\x6c\\x10\\x27\\xaa\\x4f\\xe5\\xae\\x1a\\xc8\\xbd\\xb1\\x1b\\xdd\\xf9\\x4e\\x8c\\x5f\\x9a\\x62\\x5d\\x64\\x8b\\xa5\\xb3\\x81\\x1c\" encoded_size: 185 format_version: 2 } boot_outcome: 2 boot_detail: \"\" display { display_profile: 2 dictionary_current: true built_in_layout: false supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4012a270a20ae9644fbb64d3119f9ce7f51d751f646e347a535908f19aae23685adae453fa2109b15180232270a206e65ce5c3d456c1027aa4fe5ae1ac8bdb11bddf94e8c5f9a625d648ba5b3811c10b901180238024a3508021001222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]
@@ -7961,7 +7961,7 @@
               "supported_formats": [
                 2
               ],
-              "max_encoded_bytes": 31302,
+              "max_encoded_bytes": 31308,
               "active": null,
               "previous": null,
               "boot_outcome": 1,
@@ -8030,8 +8030,8 @@
           },
           "response": {
             "message": "obduck.usb.GetObjectStatusResponse",
-            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31302 boot_outcome: 1 boot_detail: \"DEVICE_MISMATCH\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
-            "hex": "0a0010031a010220c6f4013801420f4445564943455f4d49534d415443484a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
+            "protoc_text": "status { } object_type: 3 supported_formats: 2 max_encoded_bytes: 31308 boot_outcome: 1 boot_detail: \"DEVICE_MISMATCH\" display { display_profile: 2 dictionary_current: false built_in_layout: true supported { gauge_styles: 1 gauge_styles: 2 gauge_styles: 3 gauge_styles: 4 gauge_styles: 5 gauge_styles: 6 gauge_styles: 7 value_fonts: 1 value_fonts: 2 value_fonts: 3 value_fonts: 4 value_fonts: 5 value_fonts: 6 value_fonts: 7 value_fonts: 8 value_fonts: 9 value_fonts: 10 value_fonts: 11 value_fonts: 12 value_fonts: 13 value_fonts: 14 value_fonts: 15 value_fonts: 16 value_fonts: 17 value_fonts: 18 value_fonts: 19 display_units: 0 display_units: 1 display_units: 2 display_units: 3 display_units: 4 display_units: 5 display_units: 6 display_units: 7 display_units: 8 display_units: 9 display_units: 10 display_units: 11 display_units: 12 display_units: 13 display_units: 14 } } pending_transaction_id: \"\"\n",
+            "hex": "0a0010031a010220ccf4013801420f4445564943455f4d49534d415443484a3508021801222f0a070102030405060712130102030405060708090a0b0c0d0e0f101112131a0f000102030405060708090a0b0c0d0e"
           }
         }
       ]

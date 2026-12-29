@@ -236,6 +236,8 @@ void compare_model(Report& report, const JsonValue& model, const DecodedBundle& 
     report.expect_eq("follow_group", layout.follow_group, model.at("follow_group").as_boolean());
     report.expect_eq("default_view_index", static_cast<unsigned>(layout.default_view_index),
                      static_cast<unsigned>(model.at("default_view_index").as_uint64()));
+    report.expect_eq("brightness_percent", static_cast<unsigned>(layout.brightness_percent),
+                     static_cast<unsigned>(model.at("brightness_percent").as_uint64()));
 
     const JsonValue& styles = model.at("styles");
     report.expect_eq("style_count", static_cast<std::size_t>(layout.style_count), styles.size());

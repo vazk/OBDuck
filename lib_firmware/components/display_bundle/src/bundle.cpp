@@ -555,7 +555,8 @@ BundleVerdict check_present(const Message& message) {
     return {};
 }
 
-// 6. Each element's own range rules, then its channels'.
+// 6. Each element's own range rules, then its channels'. The bundle's own fields come between
+//    the styles and the views.
 BundleVerdict check_ranges(const Message& message) {
     for (pb_size_t index = 0; index < message.styles_count; index = index + 1) {
         const obduck_display_StyleV2& style = message.styles[index];
@@ -572,6 +573,11 @@ BundleVerdict check_ranges(const Message& message) {
             return refuse(BundleRule::STYLE_COLOR_INVALID, INDEX_NONE, INDEX_NONE, INDEX_NONE,
                           position);
         }
+    }
+    // Judged on the wire's uint32 before it narrows, so 276 is not read as 20.
+    if (message.brightness_percent > MAX_NARROW_U8 ||
+        !gauge_ui::brightness_percent_valid(static_cast<uint8_t>(message.brightness_percent))) {
+        return refuse(BundleRule::BRIGHTNESS_INVALID);
     }
     if (message.default_view_index > MAX_NARROW_U8) {
         return refuse(BundleRule::DEFAULT_VIEW_OUT_OF_RANGE);
@@ -954,6 +960,7 @@ void build_layout(const Message& message, DisplayLayout& layout) {
     layout.display_profile = model_profile(enum_number(message.display_profile));
     layout.follow_group = message.follow_group;
     layout.default_view_index = static_cast<uint8_t>(message.default_view_index);
+    layout.brightness_percent = static_cast<uint8_t>(message.brightness_percent);
 
     layout.style_count = static_cast<uint8_t>(message.styles_count);
     for (std::size_t index = 0; index < gauge_ui::MAX_STYLES_PER_LAYOUT; index = index + 1) {
@@ -1071,6 +1078,7 @@ const char* bundle_rule_name(BundleRule rule) {
         case BundleRule::WIDGET_KIND_INVALID: return "WIDGET_KIND_INVALID";
         case BundleRule::DISPLAY_UNIT_INVALID: return "DISPLAY_UNIT_INVALID";
         case BundleRule::FLAGS_INVALID: return "FLAGS_INVALID";
+        case BundleRule::BRIGHTNESS_INVALID: return "BRIGHTNESS_INVALID";
         case BundleRule::DEFAULT_VIEW_OUT_OF_RANGE: return "DEFAULT_VIEW_OUT_OF_RANGE";
         case BundleRule::STYLE_REFERENCE_OUT_OF_RANGE: return "STYLE_REFERENCE_OUT_OF_RANGE";
         case BundleRule::BOUNDS_INVALID: return "BOUNDS_INVALID";
