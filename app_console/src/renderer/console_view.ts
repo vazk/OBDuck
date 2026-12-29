@@ -15,7 +15,7 @@ import type {
 import type { ConsoleController, ConsoleState, Notice, NoticeHold } from "./console_controller";
 import { MAX_VISIBLE_NOTICES } from "./notice_model";
 import { describe_device, split_discovered } from "./device_view";
-import { install_display } from "./display_install_model";
+import { install_display, INSTALL_POLL_MS } from "./display_install_model";
 import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
 import { is_live_active, live_display, values_expire_at_ms } from "./live_model";
@@ -123,8 +123,10 @@ export class ConsoleView {
     #live_expiry: ReturnType<typeof setTimeout> | null = null;
     /** Display Studio's document as the editor holds it now. */
     #current_document: () => DisplayDocument;
-    /** Whether Display Studio's state strip was shown for each view as it is now. */
-    #strip_review: (() => { ready: boolean; missing: readonly string[] }) | undefined;
+    /** The layout to be sent, in each preview state the Gauge draws, small. */
+    #install_preview: (() => HTMLElement) | undefined;
+    /** Looks for Gauges while the Install dialog is open. */
+    #install_poll: ReturnType<typeof setInterval> | null = null;
     /** Whether the operator expanded "Other serial ports", kept across redraws. */
     #other_ports_open = false;
     /** The card drawn for each notice showing, by notice ID. */
@@ -134,17 +136,53 @@ export class ConsoleView {
         controller: ConsoleController,
         on_mode: (mode: ConsoleMode) => void,
         current_document: () => DisplayDocument,
-        strip_review?: () => { ready: boolean; missing: readonly string[] }
+        install_preview?: () => HTMLElement
     ) {
         this.#controller = controller;
         this.#on_mode = on_mode;
         this.#current_document = current_document;
-        this.#strip_review = strip_review;
+        this.#install_preview = install_preview;
     }
 
-    /** Draws the install pane again: Display Studio's state strip was shown, or went stale. */
-    refresh_install(): void {
-        this.#draw_display(this.#controller.state);
+    /** Opens the Install dialog: the top bar's Install button is the only way in. The Console
+     * looks for Gauges every `INSTALL_POLL_MS` until it closes. */
+    open_install(): void {
+        const dialog = by_id<HTMLDialogElement>("install_dialog");
+        if (dialog.open) {
+            return;
+        }
+        const states = by_id("install_states");
+        states.replaceChildren(...(this.#install_preview === undefined ? [] : [this.#install_preview()]));
+        this.#close_install_menu();
+        dialog.showModal();
+        const document = this.#current_document();
+        void this.#controller.open_install(document);
+        if (this.#install_poll !== null) {
+            clearInterval(this.#install_poll);
+        }
+        this.#install_poll = setInterval(() => {
+            void this.#controller.poll_install_gauges(document);
+        }, INSTALL_POLL_MS);
+    }
+
+    #close_install(): void {
+        if (!this.#controller.close_install()) {
+            return;
+        }
+        if (this.#install_poll !== null) {
+            clearInterval(this.#install_poll);
+            this.#install_poll = null;
+        }
+        this.#close_install_menu();
+        const dialog = by_id<HTMLDialogElement>("install_dialog");
+        if (dialog.open) {
+            dialog.close();
+        }
+    }
+
+    #close_install_menu(): void {
+        by_id("install_menu").hidden = true;
+        by_id("install_menu_button").setAttribute("aria-expanded", "false");
     }
 
     mount(): void {
@@ -304,30 +342,44 @@ export class ConsoleView {
             this.#draw_hub(this.#controller.state);
         });
 
-        by_id<HTMLSelectElement>("install_gauge").addEventListener("change", (event) => {
-            const value = (event.currentTarget as HTMLSelectElement).value;
-            controller.choose_display_gauge(value === "" ? null : value);
+        const dialog = by_id<HTMLDialogElement>("install_dialog");
+        // Escape closes the dialog, except while an install runs.
+        dialog.addEventListener("cancel", (event) => {
+            event.preventDefault();
+            this.#close_install();
         });
-        by_id<HTMLButtonElement>("install_scan_button").addEventListener("click", () => {
-            void controller.discover();
+        by_id<HTMLButtonElement>("install_close_button").addEventListener("click", () => this.#close_install());
+        by_id<HTMLButtonElement>("install_done_button").addEventListener("click", () => this.#close_install());
+        by_id("install_gauges").addEventListener("click", (event) => {
+            const choice = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-device-id]");
+            if (choice !== null && !choice.disabled) {
+                controller.choose_display_gauge(choice.dataset.deviceId ?? null, this.#current_document());
+            }
         });
-        by_id<HTMLButtonElement>("install_status_button").addEventListener("click", () => {
-            void controller.read_display_status();
+        by_id<HTMLButtonElement>("install_menu_button").addEventListener("click", (event) => {
+            const menu = by_id("install_menu");
+            menu.hidden = !menu.hidden;
+            (event.currentTarget as HTMLButtonElement).setAttribute("aria-expanded", menu.hidden ? "false" : "true");
+        });
+        dialog.addEventListener("click", (event) => {
+            const anchor = dialog.querySelector(".install-menu-anchor");
+            if (anchor !== null && !anchor.contains(event.target as Node)) {
+                this.#close_install_menu();
+            }
         });
         by_id<HTMLButtonElement>("install_identify_button").addEventListener("click", () => {
+            this.#close_install_menu();
             void controller.identify_display();
         });
-        by_id<HTMLButtonElement>("install_plan_button").addEventListener("click", () => {
-            void controller.plan_display_install(this.#current_document());
+        by_id<HTMLButtonElement>("install_restore_button").addEventListener("click", () => {
+            this.#close_install_menu();
+            void controller.restore_previous_display();
         });
         by_id<HTMLButtonElement>("install_button").addEventListener("click", () => {
             void controller.install_display();
         });
         by_id<HTMLButtonElement>("install_cancel_button").addEventListener("click", () => {
             void controller.cancel_display_install();
-        });
-        by_id<HTMLButtonElement>("install_reinstall_button").addEventListener("click", () => {
-            void controller.reinstall_previous_display();
         });
     }
 
@@ -817,43 +869,29 @@ export class ConsoleView {
     }
 
     #draw_display(state: ConsoleState): void {
-        const strip = this.#strip_review?.();
-        const display = install_display(state.display, {
-            project: state.project,
-            devices: state.discovery.devices,
-            operation: state.operation,
-            ...(strip === undefined ? {} : { strip })
-        });
-        const strip_note = by_id("install_strip_note");
-        strip_note.textContent = display.strip_note;
-        strip_note.hidden = display.strip_note === "";
-        const select = by_id<HTMLSelectElement>("install_gauge");
-        const placeholder = element("option", null, display.gauges.length === 0 ? "No Gauge in the project" : "Choose a Gauge");
-        placeholder.value = "";
-        select.replaceChildren(placeholder, ...display.gauges.map((gauge) => {
-            const option = element("option", null, gauge.label);
-            option.value = gauge.device_id_hex;
-            return option;
+        const display = install_display(state.display, { project: state.project, devices: state.discovery.devices });
+        by_id("install_gauges").replaceChildren(...display.gauges.map((gauge) => {
+            const choice = element("button", "install-gauge", element("strong", null, gauge.name), element("span", null, gauge.detail));
+            choice.type = "button";
+            choice.setAttribute("role", "radio");
+            choice.setAttribute("aria-checked", gauge.provisioned && gauge.device_id_hex === display.selected ? "true" : "false");
+            choice.dataset.deviceId = gauge.device_id_hex;
+            choice.disabled = !gauge.provisioned || !display.can_close;
+            return choice;
         }));
-        select.value = display.selected ?? "";
-        select.disabled = state.project === null || display.gauges.length === 0;
         by_id("install_gauge_note").textContent = display.gauge_note;
-        by_id<HTMLButtonElement>("install_scan_button").disabled = !display.can_scan;
-        by_id<HTMLButtonElement>("install_status_button").disabled = !display.can_read_status;
-        by_id<HTMLButtonElement>("install_identify_button").disabled = !display.can_identify;
-        by_id<HTMLButtonElement>("install_plan_button").disabled = !display.can_plan;
-        const install = by_id<HTMLButtonElement>("install_button");
-        install.textContent = display.install_label;
-        install.disabled = !display.can_install;
-        by_id<HTMLButtonElement>("install_cancel_button").disabled = !display.can_cancel;
-        const reinstall = by_id<HTMLButtonElement>("install_reinstall_button");
-        reinstall.textContent = display.reinstall_label;
-        reinstall.disabled = !display.can_reinstall_previous;
 
-        const heading = by_id("install_status_heading");
-        heading.textContent = display.status_heading;
-        heading.className = `phase-badge tone-${display.status_tone}`;
-        by_id("install_status_explanation").textContent = display.status_explanation;
+        const chosen = display.selected !== null;
+        by_id("install_now_section").hidden = !chosen;
+        by_id("install_send_section").hidden = !chosen;
+        const current = display.current;
+        const current_badge = by_id("install_current_badge");
+        current_badge.textContent = current?.label ?? (display.reading ? "Reading the Gauge…" : "Not read");
+        current_badge.className = `phase-badge tone-${current?.tone ?? "neutral"}`;
+        by_id("install_current_text").textContent = current?.text ?? "";
+        const dictionary = by_id("install_dictionary");
+        dictionary.textContent = display.dictionary?.text ?? "";
+        dictionary.className = `install-note${display.dictionary === null ? "" : ` tone-text-${display.dictionary.tone}`}`;
         by_id("install_status_facts").replaceChildren(...display.status_facts.flatMap((fact) => {
             const value = element("dd", fact.tone === "neutral" ? null : `tone-text-${fact.tone}`, fact.detail);
             value.title = fact.detail;
@@ -865,15 +903,31 @@ export class ConsoleView {
         summary.className = `install-note${display.plan_tone === "neutral" ? "" : ` tone-text-${display.plan_tone}`}`;
         by_id("install_plan_issues").replaceChildren(...display.plan_issues.map((issue) => element("li", `tone-text-${issue.tone}`, issue.text)));
 
+        const error = by_id("install_error");
+        error.hidden = display.error === null;
+        error.textContent = display.error === null ? "" : `${display.error.title}. ${display.error.advice} (${display.error.message})`;
+
         const progress = by_id("install_progress");
         progress.hidden = !display.progress.visible;
         by_id<HTMLProgressElement>("install_progress_bar").value = display.progress.percent;
         const progress_text = by_id("install_progress_text");
         progress_text.textContent = display.progress.text;
         progress_text.className = `install-note${display.progress.tone === "neutral" ? "" : ` tone-text-${display.progress.tone}`}`;
-        const log = by_id("install_log");
-        log.hidden = display.log === "";
-        log.textContent = display.log;
+        by_id("install_log_details").hidden = display.log === "";
+        by_id("install_log").textContent = display.log;
+
+        const install = by_id<HTMLButtonElement>("install_button");
+        install.textContent = display.install_label;
+        install.disabled = !display.can_install;
+        const cancel = by_id<HTMLButtonElement>("install_cancel_button");
+        cancel.hidden = display.can_close;
+        cancel.disabled = !display.can_cancel;
+        by_id<HTMLButtonElement>("install_done_button").disabled = !display.can_close;
+        by_id<HTMLButtonElement>("install_close_button").disabled = !display.can_close;
+        const restore = by_id<HTMLButtonElement>("install_restore_button");
+        restore.textContent = display.restore_label;
+        restore.disabled = !display.can_restore_previous;
+        by_id<HTMLButtonElement>("install_identify_button").disabled = !display.can_identify;
     }
 
     /**

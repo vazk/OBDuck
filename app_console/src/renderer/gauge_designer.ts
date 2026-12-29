@@ -40,12 +40,9 @@ import { add_gauge, library_action, replace_gauge, replace_view, type LibraryCho
 import { selection_restyle, view_restyle, type RestylePlan } from "../display_studio/designer/restyle";
 import {
     DEFAULT_PREVIEW_CONTROL,
-    install_gate,
     SLIDER_RANGE,
-    strip_fingerprint,
     strip_frames,
     view_preview,
-    type InstallGate,
     type PreviewControl,
     type PreviewMode,
     type ViewPreview
@@ -85,8 +82,6 @@ export interface DesignerHost {
     confirm(question: string): boolean;
     /** The typed IPC, for the project's recordings; null outside Electron. */
     api(): ConsoleApi | null;
-    /** The state strip was shown, or an edit made it stale: the install pane redraws. */
-    strip_changed(): void;
 }
 
 export type DesignerMode = "predefined" | "custom";
@@ -219,7 +214,6 @@ export class GaugeDesigner {
     #issues_open = false;
     /** What the toolbox was last drawn for; its thumbnails are redrawn only when it changes. */
     #toolbox_key = "";
-    readonly #strips_shown = new Set<string>();
     /** A custom channel's quantity where its dictionary unit has several (kPa), by widget and channel. */
     readonly #quantity_choice = new Map<string, string>();
     #run_open_for: string | null = null;
@@ -276,9 +270,27 @@ export class GaugeDesigner {
         draw_overlays(layer, preview, style, this.#host.panel());
     }
 
-    /** For the install pane: whether the strip was shown for each view as it is now. */
-    strip_review(): InstallGate {
-        return install_gate(this.#state().document, this.#strips_shown);
+    /** For the Install dialog: the layout to be sent, every view in each state the Gauge draws,
+     * small, with the strip's own drawers. */
+    install_preview(): HTMLElement {
+        const document = this.#state().document;
+        const panel = this.#host.panel();
+        const container = element("div", "install-state-views");
+        for (const view of document.views) {
+            if (document.views.length > 1) {
+                container.appendChild(element("p", "install-state-view", view.name));
+            }
+            const frames = element("div", "strip-frames");
+            frames.replaceChildren(...strip_frames(view).map(({ state: strip_state, preview }) => {
+                const frame = element("figure", "strip-frame");
+                const face = element("div", "strip-panel circle");
+                face.appendChild(face_svg(view.widgets, preview, (widget) => this.#style_of(document, widget), panel, "strip-face"));
+                frame.append(face, element("figcaption", null, strip_state.label));
+                return frame;
+            }));
+            container.appendChild(frames);
+        }
+        return container;
     }
 
     // --- committing ---------------------------------------------------------------------------
@@ -820,12 +832,6 @@ export class GaugeDesigner {
             frame.append(face, element("figcaption", null, strip_state.label));
             return frame;
         }));
-        // Shown: Install may go ahead for this view as it is now.
-        const fingerprint = strip_fingerprint(state.document, view.id);
-        if (!this.#strips_shown.has(fingerprint)) {
-            this.#strips_shown.add(fingerprint);
-            this.#host.strip_changed();
-        }
     }
 
     // --- the inspector --------------------------------------------------------------------------

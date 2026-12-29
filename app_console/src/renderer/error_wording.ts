@@ -154,8 +154,8 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         advice: "Check the disk has room and the project folder is writable. A recording stopped by a storage error keeps what was flushed before it."
     },
     DEVICE_NOT_ATTACHED: {
-        title: "That Gauge is not attached, or not scanned",
-        advice: "A layout goes to a Gauge by its stable device ID, never by port. Attach the Gauge by USB and scan, then try again."
+        title: "That Gauge is not attached",
+        advice: "A layout goes to a Gauge by its stable device ID, never by port. Plug the Gauge in over USB: the Install dialog finds it by itself."
     },
     LAYOUT_REFUSED: {
         title: "The Console refused to install this layout",
@@ -166,8 +166,8 @@ export const IPC_ERROR_WORDING: Readonly<Record<IpcErrorCode, Wording>> = {
         advice: "It was compiled in an earlier session and the project does not keep it. Compile the layout for this Gauge again."
     },
     LAYOUT_STORAGE: {
-        title: "The project's layout folder could not be read or written",
-        advice: "Check the disk has room and the project folder is writable. A kept bundle changed on disk is refused rather than sent."
+        title: "The layout folder could not be read or written",
+        advice: "Check the disk has room and the project folder, or the Console's own data folder, is writable. A kept bundle changed on disk is refused rather than sent."
     },
     INSTALL_CANCELLED: {
         title: "The install was cancelled",
@@ -194,7 +194,7 @@ export const LAYOUT_REFUSAL_WORDING: Readonly<Record<InstallRefusal, string>> = 
     UNKNOWN_PROVISIONING_STATE: "The Gauge reports a provisioning state this Console has no name for. Update the Console.",
     WRONG_DEVICE: "The unit that answered is not the Gauge this layout was compiled for. Check which Gauge is attached, scan, and compile again.",
     WRONG_HARDWARE: "The Gauge reports other hardware than its project record. Provision it again, or replace the record.",
-    DICTIONARY_MISMATCH: "The Gauge holds another signal dictionary than the project's. Provision the Gauge again, then install.",
+    DICTIONARY_MISMATCH: "This Gauge was provisioned with another dictionary; open its project, or provision it again, then install.",
     OBJECT_TRANSFER_UNSUPPORTED: "This Gauge's firmware cannot take a layout over USB. Update its firmware.",
     FORMAT_UNSUPPORTED: "The Gauge does not take this layout format: its firmware is older than this Console. Update its firmware, then install.",
     IMAGE_UNSUPPORTED: "The Gauge's firmware lacks a style, value font or unit this layout uses. Update its firmware, or choose another style.",

@@ -4,15 +4,14 @@
 // A state control sits above the preview. It applies to the selected widgets, or to the whole view
 // when nothing is selected: a value from a slider that runs from below the scale's minimum to above
 // its maximum (normal, warning and over-range), or `no_data`, `unavailable` or `blocked`; and two
-// toggles, the degraded badge and the built-in-layout notice. Before install the editor shows the
-// view in every state side by side (`STRIP_STATES`), and Install is offered once that strip has
-// been shown for each view as it is now (`install_gate()`).
+// toggles, the degraded badge and the built-in-layout notice. The editor's state strip and the
+// Install dialog show the view in every state side by side (`STRIP_STATES`).
 //
 // Nothing here draws. `view_preview()` resolves every channel of every widget to a state, a value
 // in its display unit, whether it is past a threshold or a scale end, and the text the Gauge
 // would show; the renderer draws each widget from that, its style and its kind.
 
-import type { DisplayDocument, DisplayView, GaugeChannel, GaugeInstance } from "../domain/model";
+import type { DisplayView, GaugeChannel, GaugeInstance } from "../domain/model";
 import { takes_thresholds } from "./flow";
 
 export type PreviewMode = "value" | "no_data" | "unavailable" | "blocked";
@@ -192,7 +191,7 @@ export const view_preview = (
     };
 };
 
-/** The strip before install: the view in each state, side by side. */
+/** The strip, and the Install dialog: the view in each state, side by side. */
 export interface StripState {
     id: "value_mid" | "warning" | "over_range" | "no_data" | "unavailable" | "blocked";
     label: string;
@@ -213,28 +212,3 @@ export const STRIP_STATES: readonly StripState[] = [
 /** The strip's frames for a view: every widget in each state. */
 export const strip_frames = (view: DisplayView): { state: StripState; preview: ViewPreview }[] =>
     STRIP_STATES.map((state) => ({ state, preview: view_preview(view, state.control, [], () => 0) }));
-
-/**
- * What a shown strip vouches for: the view's widgets and the style records they use. An edit to
- * either makes the strip stale, so it is shown again before Install.
- */
-export const strip_fingerprint = (document: DisplayDocument, view_id: string): string => {
-    const view = document.views.find((candidate) => candidate.id === view_id);
-    if (view === undefined) {
-        return "";
-    }
-    const used = new Set(view.widgets.map((widget) => widget.style_id));
-    return JSON.stringify([view, document.styles.filter((style) => used.has(style.id))]);
-};
-
-export interface InstallGate {
-    ready: boolean;
-    /** The views whose strip has not been shown as they are now, by name. */
-    missing: string[];
-}
-
-/** Install is offered once the strip has been shown for each view as it is now. */
-export const install_gate = (document: DisplayDocument, shown: ReadonlySet<string>): InstallGate => {
-    const missing = document.views.filter((view) => !shown.has(strip_fingerprint(document, view.id))).map((view) => view.name);
-    return { ready: missing.length === 0, missing };
-};

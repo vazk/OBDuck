@@ -74,16 +74,22 @@ store's health, attached serial devices):
   this dictionary"; the unit, which loads its preset and asks before replacing edited fields),
   counters against the limits, the block and warn list from `design_rules.json` and each style's
   content shapes (an edit that adds a block is refused with its message), shared style records
-  with "Apply to this gauge only", the state control and the before-install state strip (Install
-  waits until the strip was shown for each view), and the xy reference run built from one of the
+  with "Apply to this gauge only", the state control and the state strip, and the xy reference
+  run built from one of the
   project's recordings (`recording_series`). The logic is `src/display_studio/designer/`; the
   preview still draws placeholders, through one drawer per kind in
   `src/renderer/preview_draw.ts`, for the styled preview to replace.
-  `scripts/capture_designer.cjs` screenshots the designer's main states. Its install pane (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)) chooses one of
-  the project's Gauges by its stable ID, reads what the Gauge shows (active, fell back, built-in
-  or refused, with the reason), identifies it, compiles the current layout for it and shows the
-  bundle's size, hash and the desk's validation, installs it with progress, cancels, resumes
-  after a disconnect or a cancel, and reinstalls the previous layout.
+  `scripts/capture_designer.cjs` screenshots the designer's main states. The top bar's
+  **Install** button opens the Install dialog (step 7b, see [Layouts on a Gauge](#layouts-on-a-gauge)),
+  the only way to install. While it is open the Console looks for Gauges every 2 s with the
+  existing discovery and lists only units whose `Hello` says they are Gauges: one attached is
+  chosen by itself, several are picked from, none says "Plug a Gauge in over USB". It reads what
+  the chosen Gauge runs (active, fell back, built-in or refused, with the reason) and whether it
+  holds the Console's dictionary, compiles the current layout for it, shows the layout in the six
+  preview states with the state strip's drawers, installs it with progress, cancels, and resumes
+  after a disconnect or a cancel. Its ⋯ menu restores the previous layout and shows IDENTIFY on
+  the Gauge. `scripts/capture_install_dialog.cjs` screenshots the dialog against a simulated
+  Gauge.
 
 The header carries a **device strip** on every tab, at the end of its middle column, beside
 Display Studio's configuration name when that shows (below 840 px it takes its own row). It has
@@ -112,7 +118,7 @@ migration question is the OS's own dialog, not a notice). Every notice that goes
 Dismiss, is kept under "Recent messages" in the status drawer, the last 20, newest first. What
 must not be lost with a notice is never only in one: an install whose commit may have taken
 effect ("may have activated … Read its status", after an unconfirmed commit or a cancel after
-the commit) stays in Display Studio's install pane. The renderer reaches devices and projects only through the typed IPC contract the
+the commit) stays in Display Studio's Install dialog. The renderer reaches devices and projects only through the typed IPC contract the
 main process serves. The same project and provisioning code runs headless in the bench tool,
 `provision_cli`.
 
@@ -146,7 +152,7 @@ safe only when no other Console or `provision_cli` is running.
 |---|---|
 | `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `recorder.ts` is one recording of it; `display_layouts.ts` is the desk's judgement of a layout for one Gauge and a Gauge's layout status in words, `install_link.ts` the watched, cancellable link a layout install runs over, and `layout_store.ts` the project's kept bundles and assignments; `preload.ts` exposes the bridge. `simulated_hub.ts` and `simulated_gauge.ts` are test doubles nothing in the application imports |
 | `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
-| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `display_install_model.ts` what Display Studio's install pane shows and when its controls are offered, `device_strip_model.ts` the header's device strip, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
+| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `display_install_model.ts` what Display Studio's Install dialog shows and when its controls are offered, `device_strip_model.ts` the header's device strip, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
 | `src/recording/` | The recording file (D-095): its format and reader (`recording_format.ts`), the writer that flushes at least once a second (`recording_writer.ts`), the files on disk, listing and export (`recording_files.ts`), and the CSV (`recording_csv.ts`) |
 | `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, the display bundle encoder (`compiler/encode.ts`), and the gauge catalogue (`catalogue/`: `schema/gauge_catalogue/`'s unit table, presets, gauge types and design rules, typed, and its example screens as documents), independent of the window |
 | `src/display_install/` | The Console side of a layout install over USB (D-094): the install plan and manifest, and `DisplayInstallSession`, the object transfer from Hello to the reconnecting Gauge's confirmation |
@@ -206,11 +212,19 @@ was left by a crash or a lost record, and is aborted and replaced without asking
 ### Layouts on a Gauge
 
 Step 7b (D-089, D-094; docs/17 § *Object transfer and layout install*). The Console installs a
-Display Studio layout on a provisioned Gauge attached directly by USB. The Gauge is chosen from the
-open project's records and named by its stable device ID; the main process finds it among the last
-scan's units by the ID its `Hello` gave, never by port, and every call checks `Hello` again: the
-unit must be a Gauge, carry the record's ID, and report the record's hardware. A Gauge the scan did
-not find is `DEVICE_NOT_ATTACHED`.
+Display Studio layout on a provisioned Gauge attached directly by USB, with or without a project
+open. The Gauge is named by its stable device ID; the main process finds it among the last scan's
+units by the ID its `Hello` gave, never by port, and every call checks `Hello` again: the unit must
+be a Gauge, carry that ID, and, for a record of the open project, report the record's hardware. A
+Gauge the open project records is compiled for as its record says and its layouts are kept in the
+project. Any other attached Gauge is compiled for by its own `Hello` (device ID, hardware string)
+and `GetObjectStatus` (panel profile), and its layouts are kept in the Console's own folder
+(`layouts/` under the user-data directory). That needs no project when the Gauge holds the
+dictionary the Console ships: `display_status` reads `GetStatus.dictionary_sha256` and compares it
+with the SHA-256 of `schema/generated/sigdict_canonical_v1.txt`, the same identity the generated
+signal catalogue carries as `SIGDICT_SHA256` (`install_target.ts`). A Gauge holding another one is
+told "This Gauge was provisioned with another dictionary; open its project", and the desk refuses
+its layout as `DICTIONARY_MISMATCH`. A Gauge the scan did not find is `DEVICE_NOT_ATTACHED`.
 
 - **Compile** (`display_install_plan`) sends nothing. The renderer's document is checked field by
   field, then compiled to display bundle format 2 for the record's stable ID and hardware, the project's current dictionary,
@@ -270,12 +284,12 @@ not find is `DEVICE_NOT_ATTACHED`.
   its discovery handle, so a Gauge not yet provisioned can be identified from its card in the scan;
   that one shows the last 6 hex digits of its factory MAC.
 - **Kept bundles.** Every bundle installed is kept in `layouts/bundles/<sha256>.bin` in the project
-  directory, with `<sha256>.json` beside it naming the document, revision, profile and dictionary
+  directory (the Console's own folder for a Gauge outside the project), with `<sha256>.json` beside it naming the document, revision, profile and dictionary
   it was compiled from and its bundle model. `layouts/assignments.json` records per stable device
   ID the document assigned, the bundles installed newest first, and any transfer begun and not
   seen to finish. Its read-change-write runs one at a time per project, so two Gauges installing
-  at once never write over each other's record. A bundle holds no secret. Rollback is a reinstall (D-094 Q9): "Reinstall
-  previous" installs the Gauge's other slot when the project keeps it, otherwise the newest earlier
+  at once never write over each other's record. A bundle holds no secret. Rollback is a reinstall (D-094 Q9): "Restore the
+  previous layout" installs the Gauge's other slot when the project keeps it, otherwise the newest earlier
   bundle the project recorded on that Gauge. A kept bundle is sent only when its bytes hash to its
   name and its model encodes to exactly those bytes, so a file changed on disk is refused
   (`LAYOUT_STORAGE`). A bundle kept in format 1 is refused the same way: this Console no longer
@@ -383,8 +397,9 @@ restart of the Console, boot fallback, identify (by record and by discovery hand
 cancel, and a detail code read only with its status. `simulated_gauge.test.ts` pins the simulated
 Gauge's object refusals to docs/17 and D-090 with hand-built frames, and `layout_store.test.ts`
 two Gauges' records written at once. `src/renderer/display_install.test.ts`
-checks the install pane's view model and its controller, against a scripted bridge and against
-the real main process. `console_service.test.ts` drives every IPC handler without Electron, a window or a
+checks the Install dialog's view model (the Gauge listing, the automatic choice, the dictionary
+words) and its controller, against a scripted bridge and against the real main process, with and
+without a project; `install_target.test.ts` the dictionary match decision. `console_service.test.ts` drives every IPC handler without Electron, a window or a
 port: it checks that the preload lists exactly the contract's methods, that a malformed request
 is `INVALID_REQUEST`, the project, discovery, provisioning and live-view flows, and that no
 answer to the renderer carries one of the project's keys. `recorder.test.ts` drives the

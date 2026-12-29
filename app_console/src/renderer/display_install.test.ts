@@ -1,11 +1,11 @@
-// Display Studio's install pane: its view model, and the controller over the IPC bridge.
+// Display Studio's Install dialog: its view model, and the controller over the IPC bridge.
 //
 // The view model is checked against hand-built states, so each rule is exercised by exactly the
 // state that tests it. The controller is driven twice: against a scripted bridge for the rules it
 // keeps before and after a call, and against the real main process (the IPC router,
 // `ConsoleService`, the project store, provisioning and a `SimulatedGauge` behind the shipped
 // install session) for one operator's whole run: provision, choose, compile, install, edit,
-// reinstall the previous layout, cancel and resume.
+// restore the previous layout, cancel and resume; and for the dialog with no project open.
 
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,6 +40,7 @@ import type { UsbDeviceGroup } from "../serial/serial_types";
 import { ConsoleController } from "./console_controller";
 import type { ConsoleClient } from "./console_controller";
 import {
+    auto_selected_gauge,
     display_gauges,
     document_noted,
     initial_display_state,
@@ -166,27 +167,66 @@ const run = (change: Partial<DisplayInstallRun> = {}): DisplayInstallRun => ({
 
 const chosen = (change: Partial<DisplayPanelState> = {}): DisplayPanelState => ({ ...initial_display_state(), device_id_hex: GAUGE_ID, ...change });
 
-const context = { project: project(), devices: [unit(GAUGE_ID)], operation: null };
+const context = { project: project(), devices: [unit(GAUGE_ID)] };
 
 const failed_with = (code: IpcErrorCode): DisplayInstallRun =>
     run({ state: code === "INSTALL_CANCELLED" ? "cancelled" : "failed", error: describe_ipc_error({ code, message: "m", detail: null }) });
 
-describe("the install pane's view model", () => {
-    it("offers only project Gauges, by stable ID, and says which a scan found", () => {
-        const choices = display_gauges(project(), [unit(GAUGE_ID), unit("", { device_handle: "usb-2" })]);
-        expect(choices.map((choice) => [choice.device_id_hex, choice.attached, choice.provisioned])).toStrictEqual([
-            [GAUGE_ID, true, true],
-            [OTHER_ID, false, false]
+describe("the Install dialog's view model", () => {
+    it("lists only the attached Gauges by Hello, never another port, and names one outside the project by its ID", () => {
+        const hub = unit("aa".repeat(16), { device_handle: "usb-3", hello: { ...unit("").hello!, role: "hub", device_kind: 1, device_id_hex: "aa".repeat(16) } });
+        const slcan = unit("", { device_handle: "usb-4", identification: "slcan_only", hello: null });
+        const factory = unit("", { device_handle: "usb-2", hello: { ...unit("").hello!, provisioning_state: "factory", factory_mac_hex: "021122abcdef" } });
+        const STRANGER_ID = "3d".repeat(16);
+        const stranger = unit(STRANGER_ID, { device_handle: "usb-5", usb: { ...unit("").usb, port_path: "/dev/cu.other" } });
+        const choices = display_gauges(project(), [unit(GAUGE_ID), hub, slcan, factory, stranger]);
+        expect(choices.map((choice) => [choice.device_id_hex, choice.name, choice.provisioned, choice.in_project])).toStrictEqual([
+            [GAUGE_ID, "left", true, true],
+            ["", "Gauge abcdef", false, false],
+            [STRANGER_ID, `Gauge ${STRANGER_ID.slice(0, 8)}`, true, false]
         ]);
-        expect(choices[0]?.label).toBe(`left · ${GAUGE_ID.slice(0, 8)} · attached · /dev/cu.gauge`);
-        expect(install_display(chosen({ device_id_hex: OTHER_ID }), context).gauge_note).toMatch(/not provisioned yet/u);
-        expect(install_display(chosen(), { ...context, devices: [] }).gauge_note).toMatch(/Attach left by USB and scan/u);
-        expect(install_display(chosen(), { ...context, devices: [unit(GAUGE_ID, { busy: true })] }).can_read_status).toBe(false);
+        expect(choices[0]?.label).toBe("left · /dev/cu.gauge");
+        expect(choices[1]?.detail).toBe("not provisioned");
+        expect(display_gauges(null, [unit(GAUGE_ID)])[0]).toMatchObject({ name: `Gauge ${GAUGE_ID.slice(0, 8)}`, in_project: false });
+    });
+
+    it("chooses the only Gauge attached, keeps the operator's choice, and lets the operator pick among several", () => {
+        const one = display_gauges(null, [unit(GAUGE_ID)]);
+        const two = display_gauges(null, [unit(GAUGE_ID), unit(OTHER_ID, { device_handle: "usb-2" })]);
+        expect(auto_selected_gauge(null, one)).toBe(GAUGE_ID);
+        expect(auto_selected_gauge(null, two)).toBeNull();
+        expect(auto_selected_gauge(OTHER_ID, two)).toBe(OTHER_ID);
+        // The chosen one unplugged: the one left is chosen; none left: none.
+        expect(auto_selected_gauge(OTHER_ID, one)).toBe(GAUGE_ID);
+        expect(auto_selected_gauge(GAUGE_ID, [])).toBeNull();
+        // A factory Gauge is listed and never chosen.
+        expect(auto_selected_gauge(null, display_gauges(null, [unit("", { hello: { ...unit("").hello!, provisioning_state: "factory" } })]))).toBeNull();
+
+        expect(install_display(initial_display_state(), { project: null, devices: [] }).gauge_note).toBe("Plug a Gauge in over USB.");
+        expect(install_display(initial_display_state(), { project: null, devices: [unit(GAUGE_ID), unit(OTHER_ID)] }).gauge_note).toBe("Choose the Gauge to install on.");
+        expect(install_display(chosen(), { project: null, devices: [unit(GAUGE_ID)] })).toMatchObject({ gauge_title: `Gauge ${GAUGE_ID.slice(0, 8)}`, selected: GAUGE_ID });
+        expect(install_display(chosen(), { ...context, devices: [unit(GAUGE_ID, { busy: true })] }).can_identify).toBe(false);
+    });
+
+    it("needs no project, and says when the Gauge holds another dictionary", () => {
+        const no_project = { project: null, devices: [unit(GAUGE_ID)] };
+        const elsewhere = layout_status({ in_project: false, active: { ...layout_status().active!, sha256_hex: OLD_SHA } });
+        expect(install_display(chosen({ plan: plan(), status: elsewhere }), no_project)).toMatchObject({
+            can_install: true,
+            dictionary: { tone: "good" }
+        });
+        const other = layout_status({ dictionary: { gauge_sha256_hex: "ee".repeat(32), console_sha256_hex: "dd".repeat(32), match: false, message: "This Gauge was provisioned with another dictionary; open its project." } });
+        const refused = plan({ ok: false, sha256_hex: null, issues: [{ severity: "error", code: "DICTIONARY_MISMATCH", message: "This Gauge was provisioned with another dictionary; open its project." }] });
+        const shown = install_display(chosen({ plan: refused, status: other }), no_project);
+        expect(shown).toMatchObject({ can_install: false, dictionary: { text: "This Gauge was provisioned with another dictionary; open its project.", tone: "bad" } });
+        expect(shown.plan_issues).toStrictEqual([{ tone: "bad", text: "This Gauge was provisioned with another dictionary; open its project." }]);
     });
 
     it("offers Install only for an accepted, current plan for the chosen Gauge, one request at a time", () => {
         expect(install_display(chosen(), context).can_install).toBe(false);
         expect(install_display(chosen({ plan: plan() }), context)).toMatchObject({ can_install: true, install_label: "Install" });
+        // Once the Gauge reports it active, there is nothing to send.
+        expect(install_display(chosen({ plan: plan(), status: layout_status() }), context)).toMatchObject({ can_install: false, install_label: "Installed" });
         expect(install_display(chosen({ plan: plan({ ok: false, sha256_hex: null, issues: [{ severity: "error", code: "LABEL_TOO_LONG", message: "x" }] }) }), context))
             .toMatchObject({ can_install: false, plan_tone: "bad" });
         expect(install_display(chosen({ plan: plan({ device_id_hex: OTHER_ID }) }), context).can_install).toBe(false);
@@ -194,20 +234,13 @@ describe("the install pane's view model", () => {
         expect(install_display(chosen({ plan: plan(), in_flight: "status" }), context).can_install).toBe(false);
         expect(install_display(chosen({ plan: plan() }), { ...context, devices: [] }).can_install).toBe(false);
         const running = install_display(chosen({ plan: plan(), install: run() }), context);
-        expect(running).toMatchObject({ can_install: false, can_cancel: true, can_read_status: false, can_scan: false });
+        expect(running).toMatchObject({ can_install: false, can_cancel: true, can_close: false, can_identify: false, can_restore_previous: false });
         expect(running.progress).toMatchObject({ visible: true, percent: 40 });
         expect(install_display(chosen({ plan: plan(), install: run(), cancelling: true }), context).can_cancel).toBe(false);
     });
 
-    it("holds Install until the state strip was shown for each view, but not a resume", () => {
-        const waiting = { ...context, strip: { ready: false, missing: ["Road", "Track"] } };
-        expect(install_display(chosen({ plan: plan() }), waiting)).toMatchObject({
-            can_install: false,
-            strip_note: "Show the state strip for \"Road\", \"Track\" before installing: it shows each view in every state the Gauge draws."
-        });
-        expect(install_display(chosen({ plan: plan() }), { ...context, strip: { ready: true, missing: [] } }))
-            .toMatchObject({ can_install: true, strip_note: "" });
-        expect(install_display(chosen({ install: failed_with("LINK_LOST") }), waiting)).toMatchObject({ can_install: true, install_label: "Resume install" });
+    it("offers Install without the state strip having been shown", () => {
+        expect(install_display(chosen({ plan: plan() }), context)).toMatchObject({ can_install: true, install_label: "Install" });
     });
 
     it("judges a plan stale after an edit, and only then", () => {
@@ -246,28 +279,32 @@ describe("the install pane's view model", () => {
         expect(install_display(chosen({ install: before }), context).progress.text).toMatch(/Resume continues the transfer\.$/u);
     });
 
-    it("words the Gauge's status, and offers Reinstall previous for a bundle the project keeps", () => {
+    it("says what the Gauge runs now, and offers Restore the previous layout for a bundle kept", () => {
         const shown = install_display(chosen({ status: layout_status() }), context);
-        expect(shown).toMatchObject({ status_heading: "Active", status_tone: "good", can_reinstall_previous: true, reinstall_label: "Reinstall previous: Track" });
-        expect(shown.status_facts.map((fact) => fact.term)).toStrictEqual(["Panel", "Active", "Previous", "Dictionary", "Firmware"]);
+        expect(shown).toMatchObject({
+            current: { label: "Active: Road (revision 1)", tone: "good" },
+            can_restore_previous: true,
+            restore_label: "Restore the previous layout: Track"
+        });
+        expect(shown.status_facts.map((fact) => fact.term)).toStrictEqual(["Panel", "Previous", "Firmware"]);
 
         const fell_back = install_display(chosen({
             status: layout_status({ boot_outcome: "fell_back", boot_detail: "SCALE_INVALID view 0 widget 1", recorded_sha256_hex: "ef".repeat(32) })
         }), context);
-        expect(fell_back).toMatchObject({ status_heading: "Fell back", status_tone: "warn" });
-        expect(fell_back.status_facts.find((fact) => fact.term === "Refused because")?.detail).toBe("SCALE_INVALID view 0 widget 1");
-        expect(fell_back.status_facts.some((fact) => fact.term === "Project recorded")).toBe(true);
+        expect(fell_back.current).toMatchObject({ label: "Fell back: Road (revision 1)", tone: "warn" });
+        expect(fell_back.current?.text).toMatch(/Refused because: SCALE_INVALID view 0 widget 1\.$/u);
+        expect(fell_back.status_facts.some((fact) => fact.term === "Last installed")).toBe(true);
 
         const built_in = install_display(chosen({
             status: layout_status({ boot_outcome: "none", built_in_layout: true, active: null, previous: null, reinstall_previous: null, recorded_sha256_hex: null })
         }), context);
-        expect(built_in).toMatchObject({ status_heading: "Built-in layout", can_reinstall_previous: false });
-        expect(built_in.status_facts.find((fact) => fact.term === "Active")?.detail).toBe("built-in layout");
-        expect(install_display(chosen({ status: layout_status({ boot_outcome: "refused" }) }), context).status_tone).toBe("bad");
+        expect(built_in).toMatchObject({ current: { label: "Built-in layout" }, can_restore_previous: false, restore_label: "Restore the previous layout" });
+        const refused = install_display(chosen({ status: layout_status({ boot_outcome: "refused", built_in_layout: true, boot_detail: "DICTIONARY_MISMATCH" }) }), context);
+        expect(refused.current).toMatchObject({ label: "Refused", tone: "bad" });
         expect(install_display(chosen({ status: layout_status({ panel: null }) }), context).status_facts[0]).toMatchObject({ detail: "display did not start", tone: "bad" });
-        expect(install_display(chosen({ status: layout_status({ dictionary_current: false }) }), context).status_facts[3]?.tone).toBe("warn");
+        expect(install_display(chosen({ status: layout_status({ dictionary_current: false }) }), context).status_facts[2]?.tone).toBe("warn");
         // Another Gauge's status is never shown as this one's.
-        expect(install_display(chosen({ device_id_hex: OTHER_ID, status: layout_status() }), context).status_heading).toBe("Status not read");
+        expect(install_display(chosen({ device_id_hex: OTHER_ID, status: layout_status() }), { ...context, devices: [unit(OTHER_ID)] }).current).toBeNull();
     });
 
     it("applies progress only to the running install it names", () => {
@@ -347,7 +384,7 @@ const document = (label = "RPM"): DisplayDocument => {
     };
 };
 
-describe("the controller's install pane rules", () => {
+describe("the controller's Install dialog rules", () => {
     const opened = async (script: Script): Promise<{ controller: ConsoleController; bridge: ReturnType<typeof scripted> }> => {
         const bridge = scripted({ project_get: () => ({ ok: true, value: project() }), recording_list: () => ({ ok: true, value: { active: null, recordings: [] } }), ...script });
         const controller = new ConsoleController({ client: bridge.client, confirm: () => true });
@@ -403,7 +440,7 @@ describe("the controller's install pane rules", () => {
         expect(controller.state.display.install?.state).toBe("unconfirmed");
         expect(bridge.calls.at(-1)?.method).toBe("display_status");
         expect(controller.state.display.status?.active?.sha256_hex).toBe(SHA);
-        expect(await controller.reinstall_previous_display()).toBe(false);
+        expect(await controller.restore_previous_display()).toBe(false);
         expect(bridge.calls.filter((entry) => entry.method === "display_install").map((entry) => entry.request)).toStrictEqual([
             { device_id_hex: GAUGE_ID, sha256_hex: SHA },
             { device_id_hex: GAUGE_ID, sha256_hex: SHA },
@@ -431,6 +468,41 @@ describe("the controller's install pane rules", () => {
         expect(await installing).toBe(false);
         expect(controller.state.display.install?.state).toBe("cancelled");
         expect(install_display(controller.state.display, context).install_label).toBe("Resume install");
+    });
+
+    it("looks for Gauges quietly while the dialog is open, reads and compiles for the only one, and stops when it closes", async () => {
+        let devices: DiscoveredDevice[] = [];
+        const { controller, bridge } = await opened({
+            devices_discover: () => ({ ok: true, value: devices }),
+            display_status: () => ({ ok: true, value: layout_status({ boot_outcome: "none", built_in_layout: true, active: null }) }),
+            display_install_plan: () => ({ ok: true, value: plan() })
+        });
+        await controller.open_install(document());
+        expect(controller.state.display).toMatchObject({ dialog_open: true, device_id_hex: null });
+        expect(controller.state.operation).toBeNull();
+
+        devices = [unit(GAUGE_ID)];
+        await controller.poll_install_gauges(document());
+        expect(controller.state.display.device_id_hex).toBe(GAUGE_ID);
+        expect(controller.state.display.status?.device_id_hex).toBe(GAUGE_ID);
+        expect(controller.state.display.plan?.sha256_hex).toBe(SHA);
+        expect(install_display(controller.state.display, context).can_install).toBe(true);
+
+        // Polling again asks the Gauge nothing more while it stays chosen.
+        const asked = bridge.calls.length;
+        await controller.poll_install_gauges(document());
+        expect(bridge.calls.slice(asked).map((entry) => entry.method)).toStrictEqual(["devices_discover"]);
+
+        // Unplugged: nothing is chosen.
+        devices = [];
+        await controller.poll_install_gauges(document());
+        expect(controller.state.display.device_id_hex).toBeNull();
+
+        expect(controller.close_install()).toBe(true);
+        const closed = bridge.calls.length;
+        await controller.poll_install_gauges(document());
+        expect(bridge.calls.length).toBe(closed);
+        expect(controller.state.notices).toStrictEqual([]);
     });
 });
 
@@ -481,6 +553,7 @@ const real_console = async (
         list_usb_devices: () => Promise.resolve([group_of("gauge", "/dev/gauge")]),
         make_link: link_of,
         load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
+        console_layouts_root: join(scratch, "console-data"),
         choose_directory: () => Promise.resolve(null),
         emit: (event) => {
             for (const listener of listeners) {
@@ -518,12 +591,12 @@ describe("against the real main process", () => {
             const handle = controller.state.discovery.devices[0]?.device_handle ?? "none";
             expect(await controller.provision(handle, "gauge", "left")).toBe(true);
             const gauge_id = controller.state.project?.devices.find((device) => device.name === "left")?.device_id_hex ?? "";
-            expect(display_gauges(controller.state.project, controller.state.discovery.devices)[0]).toMatchObject({ attached: true, provisioned: true });
+            expect(display_gauges(controller.state.project, controller.state.discovery.devices)[0]).toMatchObject({ name: "left", provisioned: true, in_project: true });
 
             controller.choose_display_gauge(gauge_id);
             expect(await controller.read_display_status()).toBe(true);
-            expect(install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices, operation: null }))
-                .toMatchObject({ status_heading: "Built-in layout", can_reinstall_previous: false });
+            expect(install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices }))
+                .toMatchObject({ current: { label: "Built-in layout" }, can_restore_previous: false });
             expect(await controller.identify_display()).toBe(true);
             expect(controller.state.display.identified?.shown_id).toBe(gauge_id.slice(0, 8));
 
@@ -539,7 +612,7 @@ describe("against the real main process", () => {
             expect(await controller.plan_display_install(document("SECOND"))).toBe(true);
             expect(await controller.install_display()).toBe(true);
             expect(controller.state.display.status?.reinstall_previous?.sha256_hex).toBe(first);
-            expect(await controller.reinstall_previous_display()).toBe(true);
+            expect(await controller.restore_previous_display()).toBe(true);
             expect(controller.state.display.status?.active?.sha256_hex).toBe(first);
 
             // Cancel mid-transfer, then resume from what the Gauge staged. The cancel waits for the
@@ -590,7 +663,7 @@ describe("against the real main process", () => {
             expect(await controller.install_display()).toBe(false);
             expect(gauge.commits).toBe(1);
             expect(controller.state.display.install?.state).toBe("unconfirmed");
-            const shown = install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices, operation: null });
+            const shown = install_display(controller.state.display, { project: controller.state.project, devices: controller.state.discovery.devices });
             expect(shown.progress).toMatchObject({
                 text: "The commit was sent, and the Gauge has not confirmed it: it may have activated Road. Read its status.",
                 tone: "warn"
@@ -606,6 +679,39 @@ describe("against the real main process", () => {
             expect(controller.state.display.status?.active?.sha256_hex).toBe(planned);
         } finally {
             await controller.close_project();
+            controller.dispose();
+        }
+    });
+
+    it("installs from the dialog with no project open, on the Gauge it finds by itself", async () => {
+        const gauge = new SimulatedGauge({ max_chunk_bytes: 64 });
+        const { controller, scratch } = await real_console(gauge);
+        try {
+            await controller.initialize();
+            // Provisioned once by some project, which is then closed.
+            expect(await controller.create_project(join(scratch, "sti"), "STI", 6)).toBe(true);
+            expect(await controller.add_gauge("left")).toBe(true);
+            expect(await controller.discover()).toBe(true);
+            expect(await controller.provision(controller.state.discovery.devices[0]?.device_handle ?? "none", "gauge", "left")).toBe(true);
+            expect(await controller.close_project()).toBe(true);
+            expect(controller.state.project).toBeNull();
+
+            await controller.open_install(document("NOPROJ"));
+            const gauge_id = Buffer.from(gauge.device.device_id).toString("hex");
+            expect(controller.state.display.device_id_hex).toBe(gauge_id);
+            const shown = install_display(controller.state.display, { project: null, devices: controller.state.discovery.devices });
+            expect(shown).toMatchObject({
+                gauge_title: `Gauge ${gauge_id.slice(0, 8)}`,
+                current: { label: "Built-in layout" },
+                dictionary: { tone: "good" },
+                can_install: true
+            });
+            expect(await controller.install_display()).toBe(true);
+            expect(controller.state.display.install?.state).toBe("installed");
+            expect(controller.state.display.status?.in_project).toBe(false);
+            expect(Buffer.from(gauge.active?.sha256 ?? []).toString("hex")).toBe(controller.state.display.plan?.sha256_hex);
+            expect(controller.close_install()).toBe(true);
+        } finally {
             controller.dispose();
         }
     });
