@@ -5,7 +5,9 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is in flight.
+Date of this record: 2026-12-28. `main` is at `0dadd53` and unchanged since 2026-12-26. All work
+since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not pushed. Two agents
+are in flight on it (see *In flight*).
 
 ## Start here
 
@@ -23,6 +25,10 @@ Date of this record: 2026-12-26. `main` is at `f5c721b` or later, and nothing is
    surprised, and what it does not prove. The newest sections sit just above *Cross-cutting
    issues*.
 5. Prove the state with `make ci` (see *Prove the state*).
+6. **For the Gauge v2 work, read [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md)**
+   and work on `feat/gaugev2`. It says where the branch stands, how to build, run and flash it,
+   what bites, and the remaining steps in order. WP1's board run and the rest of MVP's packages
+   are on `main`'s plan, unchanged.
 
 ## Where the work stands
 
@@ -126,20 +132,27 @@ D-098, D-099, D-100.
 
 **The next decision is D-101.**
 
-## Nothing is in flight
+## In flight
 
-Every agent branch of this session was merged and its worktree removed. If
-`git worktree list` shows anything under `.claude/worktrees/`, it is not this session's.
+Two agents work on `feat/gaugev2` in their own worktrees, under `.claude/worktrees/`:
+
+| Work | Scope | Merges |
+|---|---|---|
+| The Console's Install dialog | One Install button opens it. It detects Gauges itself, installs without a project when the Gauge's dictionary matches the Console's, shows the six states to be sent, and offers "Restore the previous layout". It replaces the right column's Install tab and the state-strip gate | Cherry-pick its commits onto `feat/gaugev2` |
+| The Console's UI restructure, steps 1 to 3 of [`execution/console-ux-redesign.md`](execution/console-ux-redesign.md) (the owner approved it on 2026-12-28) | App bar with tabs only; a status bar with OBDuck device badges; collapsible device rows; the Display Studio toolbar with a Layout menu; screens side by side; Look, then Gauge types or Custom on the left; States and Issues panels; Properties without the look | It merges `feat/gaugev2` into its branch before it reports, so it fast-forwards |
+
 `/Users/vazkus/workspace/esp-obd2-ecosystem-r5`, on `r5-parallel`, is an older worktree that is
 not this work's; leave it.
 
-**Merging an agent's branch, when a later session runs agents again:**
+**Merging an agent's branch:**
 
 1. Read its log and diff.
-2. `git cherry-pick` its commits onto `main`. The usual conflicts are in
-   `lib_firmware/CMakeLists.txt` and `tools/ci/idf_compile_check/main/CMakeLists.txt`, where
-   several components add a line at the same place; keep every line.
-3. Run `make ci`.
+2. `git cherry-pick` its commits onto the branch it works for: `feat/gaugev2` for Gauge v2, and
+   `main` otherwise. The usual conflicts are in `lib_firmware/CMakeLists.txt` and
+   `tools/ci/idf_compile_check/main/CMakeLists.txt`, where several components add a line at the
+   same place; keep every line. On `feat/gaugev2` they are in the Console's shared test files.
+3. Rerun its gates in this checkout. Run `npm ci` first if `app_console/package.json` changed.
+   Run `make ci` once per batch.
 4. Tick the plan's boxes and update this file and the notes.
 5. Remove the worktree and delete its branch.
 
@@ -167,7 +180,7 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 | Board | MAC | Runs | State |
 |---|---|---|---|
 | Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` from `ec64e6d` | Provisioned at revision 3. Streams simulated RT on channel 6 and over USB. No TX gate; CTX is held high by firmware only |
-| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from `3084976` | Provisioned as `gauge-1` at revision 3, logical address 0x20 |
+| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from **`feat/gaugev2`** at `01b45f3` (2026-12-28): display bundle format 2 only, with resized display partitions | Provisioned as `gauge-1` at revision 3, logical address 0x20. It refuses its old format 1 layout and shows the built-in layout with the notice, until a format 2 layout is installed |
 | Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge` from `ec64e6d` | Provisioned as `bridge-1` at revision 2, before D-084. A Bridge's bundle carries address 0, which an old bundle reads as, so it boots provisioned and relays the revision-3 Hub |
 
 **Flashed on 2026-12-26** with `tools/flash_board.py`, its first live run since its fix: both
@@ -202,6 +215,19 @@ period**: eight dials will likely overrun, which the dial styling work (colours 
 the owner wants improved) must take into account. The bench project is now `os-protected`:
 `provision_cli` refuses it; `~/.obduck/bench.backup-2026-12-26-rev3` is the last headless copy.
 
+**Gauge v2 on the Gauge** (2026-12-28, `feat/gaugev2`):
+- **The font spike ran** (`tools/fonts/spike`). 4 bpp RLE took 22.6 ms to draw a 140 px value, so
+  the fonts are now raw 4 bpp.
+- **The panel link carries 18.6 MB/s,** but each flush wait cost one 10 ms tick, because esp_lcd's
+  SPI IO ignores the callback's return value. `fw_gauge` now yields from the transfer-done
+  interrupt (`e2979a9`), and a full-screen frame fell from about 100 ms to 29 ms on the spike.
+- **Not yet measured:** the product build's frame time, stack and pool with a format 2 layout.
+  That waits for the owner to install one with the Console.
+
+`gv6-font-spike.md` and the notes have the numbers. To put a Gauge back on `main`'s firmware,
+flash `main`'s `fw_gauge` and reinstall a format 1 layout. `main`'s display partitions are
+smaller, but they start at the same offsets.
+
 Not yet observed: Console recording against the Hub, the Hub on its own power. The touch controller misses an I2C read about every
 4 s (`FT5x06: I2C read error`) while still responding.
 
@@ -212,6 +238,11 @@ exist only on this laptop. Two Waveshare Gauges are on hand; only one has run.
 ## What is left, in order
 
 The task breakdown is in [`execution/`](execution/README.md). Each package's boxes say what is done.
+
+**Gauge v2** (D-100) runs alongside, on `feat/gaugev2`. Its remaining steps are in
+[`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md): GV7's board half (needs
+the owner), the owner's decisions from D-101 on, GV9, GV10 and GV11. Where it falls in the
+rollout is an open row in `MVP-PLAN.md`. The list below is `main`'s.
 
 1. **WP1 §1.7, the board run.** It needs the owner:
    - put the Gauge back on USB;

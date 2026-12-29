@@ -10,7 +10,7 @@ in the entries dated 2026-12-27 and 2026-12-28. This file decides nothing.
 
 ## Where it stands
 
-Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later. Nothing is pushed, and
+Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file was written there). Nothing is pushed, and
 `main` is untouched. Gauges built from this branch run format 2 only.
 
 | Package | State |
@@ -23,10 +23,30 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later. Nothing i
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. **Its decision is not recorded** (step 2) |
 | GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1) |
-| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes |
+| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
 | GV9: the other six styles | Not started |
 | GV10: the 1.75 inch board | Not started. Needs the board |
 | GV11: freeze format 2 and merge | Not started |
+
+**In flight on 2026-12-28:** two agents restructure the Console, to the design the owner approved
+in [`console-ux-redesign.md`](console-ux-redesign.md). One builds the Install dialog:
+- automatic Gauge detection;
+- installing without a project when the dictionaries match;
+- the six states to be sent;
+- "Restore the previous layout".
+
+The other builds:
+- an app bar with tabs only;
+- a status bar with OBDuck device badges;
+- collapsible device rows;
+- a Display Studio toolbar with a Layout menu;
+- the screens side by side, in swipe order;
+- Look, then Gauge types or Custom, mutually exclusive per screen;
+- the States strip as the state control;
+- an Issues panel;
+- Properties without the look.
+
+`HANDOVER.md` § *In flight* says how each merges.
 
 **Gates at `bb94064`:**
 - host ctest: 71 of 71;

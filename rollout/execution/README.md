@@ -16,6 +16,7 @@ These files decide nothing and change no scope:
 | [`03-v1-bridge-courier.md`](03-v1-bridge-courier.md) | V1-B0 to V1-B7: the Bridge as courier. Planned now and built after MVP acceptance |
 | [`04-gauge-v2.md`](04-gauge-v2.md) | GV0 to GV11: display bundle format 2 (D-100), the compiled Gauge styles, the Console's gauge designer and the 1.75 inch board. Built on `feat/gaugev2`; its rollout placement is open |
 | [`04-gauge-v2-handoff.md`](04-gauge-v2-handoff.md) | Where Gauge v2 stands on `feat/gaugev2`, how to build, run and flash it, and the remaining steps in order |
+| [`console-ux-redesign.md`](console-ux-redesign.md) | The Console's UI review and the structure the owner approved on 2026-12-28, being built on `feat/gaugev2` |
 
 ## Order
 
