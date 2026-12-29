@@ -2845,6 +2845,29 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-101's bundle field, end to end — 2026-12-28
+
+An agent carried `brightness_percent` through the schema, class 17, the three validators and the
+firmware (`31b42d7`, `6cb1dd4`). The Gauge takes the active layout's level at boot; since a
+commit restarts the Gauge, that is every activation.
+
+- **What surprised.**
+  - nanopb counts a `uint32` at its widest, so the bundle's size bound grew 6 bytes, to 31,308.
+    The partitions do not move: a slot's 8 sectors and the staging bitmap's 2 still hold it.
+    The bound's other copies moved with it, `usb_object_exchanges_v1.json` included.
+  - `docs/14`'s order within a step named only styles and views. It now says styles, then the
+    bundle's own fields, then views, which is where all three validators already judged
+    `default_view_index`. Three refused cases pin it.
+- **Beyond the brief:** a refused case at 276, which a validator that narrowed to a byte before
+  checking would read as 20. `gauge_ui`'s model check refuses an out-of-range level too, and an
+  invalid or unset level gives the built-in `0xA0`.
+- **Not built:** the Console's project field, its control, and the install compile passing the
+  project's level, so today's Console installs leave the level unset.
+
+Gates in this checkout after the merge: four generators' `--check`; `tools/run_tests.py` 443;
+`schema_validate.sh`; host ctest 71 of 71; `fw_gauge` with no warnings, 1.68 MB; Console tsc,
+eslint and vitest 2,337 in 80 files.
+
 ## D-101: one brightness for a car's Gauges, and the light-face cap applied — 2026-12-28
 
 The owner accepted the brightness recommendation and chose its details: the project holds the

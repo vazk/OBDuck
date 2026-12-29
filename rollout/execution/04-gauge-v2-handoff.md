@@ -22,7 +22,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
-| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and the light-face cap done on the host; the menu and D-101's bundle field remain (step 3) |
+| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and D-101's brightness done, except the Console's project field; the menu remains (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
 | GV9: the other six styles | Not started |
 | GV10: the 1.75 inch board | Not started. Needs the board |
@@ -148,9 +148,10 @@ Each becomes a `D-nnn` (the next is **D-102**; D-101 settled brightness), with t
 
 None of this needs the board or touches the Console.
 
-- **Brightness (D-101).** The light-face cap is applied, as 60 % of the Gauge's level. Still
-  to do: the bundle's `brightness_percent` field end to end (`04-gauge-v2.md` GV7). The
-  Console's project field and its control wait for the Console restructure.
+- **Brightness (D-101).** Built in the firmware and the wire: the light-face cap, and
+  `brightness_percent` from the bundle to the panel. Still to do: the Console's project field,
+  its control and the install compile option (`04-gauge-v2.md` GV7), after the Console
+  restructure.
 - **The 120 ms indicator easing: done on the host** (`04-gauge-v2.md` GV7). Step 1's board run
   should watch whether it reads as smooth at 30 Hz.
 - **The long-press menu, with "Reset peaks".** No menu exists yet: `OPEN_MENU` only logs, in

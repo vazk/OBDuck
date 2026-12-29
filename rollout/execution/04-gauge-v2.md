@@ -99,7 +99,8 @@ What blocks each package:
   reserved 8 channels and a reference run for each of 64 widgets: 108,358 bytes, past its
   64 KB message limit without `PB_FIELD_32BIT`. Now a view owns up to 16 channels and 102
   reference points, and each widget takes the next `channel_count` and
-  `reference_point_count` of them. The largest encoding is 31,302 bytes.
+  `reference_point_count` of them. The largest encoding is 31,308 bytes, 6 more since D-101's
+  `brightness_percent`, which nanopb counts at its widest.
 - [x] State the validator's rule order in `14-wire-format.md`, in format 1's style: eleven
   steps, the first rule broken, named, with view, widget, channel and style indices. Writing
   the vectors found fifteen ambiguities. `docs/14` now states each reading: channels owned by a
@@ -126,7 +127,7 @@ What blocks each package:
 Done by an agent in its own worktree and cherry-picked (`8f3f588`, `2110b76`, `5c01904`), then
 joined to GV4 (`8fbcd1f`).
 
-- [x] Partitions sized for 31,302 bytes:
+- [x] Partitions sized for 31,302 bytes, and still enough for D-101's 31,308:
   - `disp_a` and `disp_b` are 0x8000 each, and `disp_stage` is 0xA000;
   - they are still last in the table.
 
@@ -279,11 +280,20 @@ Gauge on USB.
   panel's maximum (`capped_panel_level()`, host-tested). `lvgl_build_view()` sends the capped
   level after each build, only when it changed. The level is the built-in `0xA0` until the
   bundle carries one.
-- [ ] **D-101's bundle field.** `DisplayBundleV2.brightness_percent` (field 10): 0 unset, 20 to
-  100, refused at step 6 as `BRIGHTNESS_INVALID` otherwise. Needs `display.proto`, class 17
-  cases (accepted at 20 and 100, refused at 1, 19 and 101), the C, TypeScript and Python
-  validators, the firmware applying the active bundle's level, and the Console compiling the
-  project's level in. The project field and its control wait for the Console restructure.
+- [x] **D-101's bundle field** (`31b42d7`, `6cb1dd4`). `DisplayBundleV2.brightness_percent`,
+  field 10, is in `display.proto` and the generated C and TypeScript. Class 17 accepts 20 and
+  100. It refuses 1, 19, 101, 276 (which a validator that narrows to a byte first would read
+  as 20) and 0xFFFFFFFF, and three cases pin the brightness rule's place within step 6:
+  `docs/14` now orders a step as the styles, then the bundle's own fields, then the views. The
+  firmware, Python and Console validators all judge it. `LayoutInterpreter::brightness_percent()`
+  feeds `lvgl_set_brightness_level()` at boot, which is every activation, since a commit
+  restarts the Gauge. The built-in layout keeps `0xA0`. The size bound grew 6 bytes, to 31,308.
+- [ ] **D-101 in the Console.** A brightness field in the project document, a control for it,
+  and the project's level passed into the install compile. `compile_display_bundle()` already
+  takes `brightness_percent`. It is called by `plan_layout()` (`src/main/display_layouts.ts`),
+  which `console_service.ts` calls; a `PlanTarget` field would carry the level.
+  `bundle_rules.ts` exports `brightness_percent_valid()` for the control. Wait for the Console
+  restructure.
 - [x] `gauge_render_golden`, a ctest of about 3 s:
   - it renders every `rounded_ring` golden case and the three system screens into an RGB565
     buffer;
