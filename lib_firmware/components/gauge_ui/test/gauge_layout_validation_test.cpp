@@ -344,6 +344,26 @@ OBDUCK_TEST(a_brightness_percent_is_sent_as_a_rounded_panel_level_and_unset_keep
     OBDUCK_CHECK_EQ(static_cast<unsigned>(DisplayLayout().brightness_percent), 0u);
 }
 
+OBDUCK_TEST(the_interpreter_carries_the_active_layouts_brightness) {
+    LayoutInterpreter interpreter;
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.brightness_percent()), 0u);
+
+    DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
+    layout.brightness_percent = 40;
+    OBDUCK_CHECK(interpreter.set_layout(layout).ok());
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.brightness_percent()), 40u);
+
+    // A refused layout leaves the active one, and its level, in place.
+    DisplayLayout invalid = layout;
+    invalid.brightness_percent = 19;
+    OBDUCK_CHECK(interpreter.set_layout(invalid).error == LayoutValidationError::BRIGHTNESS_INVALID);
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.brightness_percent()), 40u);
+
+    // A layout that leaves it unset, as the built-in one does.
+    OBDUCK_CHECK(interpreter.set_layout(every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601)).ok());
+    OBDUCK_CHECK_EQ(static_cast<unsigned>(interpreter.brightness_percent()), 0u);
+}
+
 OBDUCK_TEST(the_interpreter_selects_the_default_view_and_wraps_local_navigation) {
     DisplayLayout layout = every_kind_layout(DisplayProfileId::WAVESHARE_143_SH8601);
     layout.default_view_index = 1;

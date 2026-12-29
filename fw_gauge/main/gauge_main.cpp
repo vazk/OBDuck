@@ -588,6 +588,11 @@ extern "C" void app_main(void) {
              static_cast<unsigned>(g_interpreter->current_view().widget_count));
 
     if (g_display_ready) {
+        // D-101: the installed layout's level, or the built-in one when it leaves it unset and
+        // for the built-in layout. A commit restarts the Gauge, so this is every activation.
+        // The view build sends it.
+        obduck_gauge::display::lvgl_set_brightness_level(obduck::gauge_ui::brightness_level(
+            g_interpreter->brightness_percent(), obduck_gauge::board::DEFAULT_BRIGHTNESS));
         const esp_err_t view_status = build_current_view();
         if (view_status != ESP_OK) {
             ESP_LOGE(TAG, "building the view failed: %s", esp_err_to_name(view_status));

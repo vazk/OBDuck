@@ -87,6 +87,10 @@ void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = n
 // light-face palette (docs/18 "Panel rules"). lvgl_build_view() sends the panel the capped level.
 uint8_t lvgl_brightness_cap_percent();
 
+// The Gauge's brightness level (DCS 0x51, 0 to 255), the active layout's (D-101): gauge_ui's
+// brightness_level(). Sends nothing; the next lvgl_build_view() sends it under the view's cap.
+void lvgl_set_brightness_level(uint8_t level);
+
 // Touch callbacks only queue an action. The application consumes it after lv_timer_handler()
 // returns, so rebuilding a view can never delete the object currently dispatching its event.
 bool lvgl_take_action(DisplayAction& action_out);

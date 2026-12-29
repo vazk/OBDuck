@@ -230,6 +230,11 @@ public:
     bool follows_group() const {
         return has_layout_ && layout_.follow_group;
     }
+    // The active layout's brightness (D-101), or unset with none: brightness_level() turns it
+    // into the level the panel is sent.
+    uint8_t brightness_percent() const {
+        return has_layout_ ? layout_.brightness_percent : BRIGHTNESS_PERCENT_UNSET;
+    }
     const View& current_view() const {
         return view_;
     }

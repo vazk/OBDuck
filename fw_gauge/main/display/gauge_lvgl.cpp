@@ -58,8 +58,9 @@ SemaphoreHandle_t g_flush_done = nullptr;
 obduck::gauge_render::GaugeRenderer* g_renderer = nullptr;
 char g_notice_text[64] = {};
 bool g_built_in = false;
-// The Gauge's brightness level (DCS 0x51, 0 to 255) and the level last sent to the panel, which
-// panel_init() set to the same default; -1 once a send has failed, so the next view sends again.
+// The Gauge's brightness level (DCS 0x51, 0 to 255), the active layout's, and the level last
+// sent to the panel, which panel_init() set to the built-in default; -1 once a send has failed,
+// so the next view sends again.
 uint8_t g_brightness_level = board::DEFAULT_BRIGHTNESS;
 int16_t g_panel_level = board::DEFAULT_BRIGHTNESS;
 // IdentifyGauge's pattern, made the first time it is shown and then only hidden and shown.
@@ -414,6 +415,10 @@ void lvgl_apply(const RenderPlan& plan, const char* reason) {
 
 uint8_t lvgl_brightness_cap_percent() {
     return g_renderer == nullptr ? 100 : g_renderer->brightness_cap_percent();
+}
+
+void lvgl_set_brightness_level(uint8_t level) {
+    g_brightness_level = level;
 }
 
 bool lvgl_take_action(DisplayAction& action_out) {
