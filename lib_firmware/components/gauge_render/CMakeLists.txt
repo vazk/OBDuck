@@ -72,13 +72,12 @@ obduck_add_host_test(gauge_render_budget
 )
 target_include_directories(gauge_render_budget SYSTEM PRIVATE "${OBDUCK_GAUGE_STYLES_DIR}")
 
-# The golden render harness: every case of rounded_ring's renders/index.json, drawn here and
-# compared with its golden PNG by docs/18's acceptance rules (test/golden_harness.cpp says how).
-# The cases are built from index.json and the generator's own sample channels and histories by
+# The golden render harness: every case of a style's renders/index.json, drawn here and compared
+# with its golden PNG by docs/18's acceptance rules (test/golden_harness.cpp says how). The cases
+# are built from index.json and the generator's own sample channels and histories by
 # tools/gauge_render_cases.py, at configure time; without Python 3 the harness is skipped.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 get_filename_component(OBDUCK_REPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
-set(OBDUCK_GOLDEN_RENDERS "${OBDUCK_REPO_DIR}/schema/gauge_styles/rounded_ring/renders")
 add_executable(gauge_render_golden test/golden_harness.cpp)
 target_link_libraries(gauge_render_golden PRIVATE obduck_gauge_render obduck_gauge_render_host_display)
 target_include_directories(gauge_render_golden PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -86,25 +85,44 @@ target_include_directories(gauge_render_golden SYSTEM PRIVATE "${OBDUCK_GAUGE_ST
 # Optimised in a Debug build too: it compares eight colour masks of over a hundred faces.
 target_compile_options(gauge_render_golden PRIVATE ${OBDUCK_HOST_WARNINGS} -O2)
 target_compile_features(gauge_render_golden PRIVATE cxx_std_17)
-if(Python3_Interpreter_FOUND)
-    set(OBDUCK_GOLDEN_CASES "${CMAKE_CURRENT_BINARY_DIR}/rounded_ring_cases.txt")
+
+# One golden ctest, `name`, for `style`: its cases written now, its failures allowed by `expect`
+# (in test/, one PNG name and its reason a line), its diff maps in golden_<style>/. Further
+# arguments go to the harness.
+function(obduck_add_golden_test name style expect)
+    set(renders "${OBDUCK_REPO_DIR}/schema/gauge_styles/${style}/renders")
+    set(cases "${CMAKE_CURRENT_BINARY_DIR}/${style}_cases.txt")
     execute_process(
-        COMMAND "${Python3_EXECUTABLE}" "${OBDUCK_REPO_DIR}/tools/gauge_render_cases.py" rounded_ring
-                "${OBDUCK_GOLDEN_CASES}"
-        RESULT_VARIABLE OBDUCK_GOLDEN_CASES_STATUS
+        COMMAND "${Python3_EXECUTABLE}" "${OBDUCK_REPO_DIR}/tools/gauge_render_cases.py" ${style} "${cases}"
+        RESULT_VARIABLE status
     )
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
         "${OBDUCK_REPO_DIR}/tools/gauge_render_cases.py"
         "${OBDUCK_REPO_DIR}/tools/gauge_gen/gen.py"
-        "${OBDUCK_GOLDEN_RENDERS}/index.json")
-    if(NOT OBDUCK_GOLDEN_CASES_STATUS EQUAL 0)
-        message(FATAL_ERROR "tools/gauge_render_cases.py failed")
+        "${renders}/index.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/test/${expect}")
+    if(NOT status EQUAL 0)
+        message(FATAL_ERROR "tools/gauge_render_cases.py failed for ${style}")
     endif()
-    add_test(NAME gauge_render_golden
-        COMMAND gauge_render_golden --cases "${OBDUCK_GOLDEN_CASES}" --renders "${OBDUCK_GOLDEN_RENDERS}"
-                --system "${OBDUCK_REPO_DIR}/schema/gauge_styles/_system"
-                --expect "${CMAKE_CURRENT_SOURCE_DIR}/test/golden_expected_failures.txt"
-                --out "${CMAKE_CURRENT_BINARY_DIR}/golden")
+    add_test(NAME ${name}
+        COMMAND gauge_render_golden --cases "${cases}" --renders "${renders}"
+                --expect "${CMAKE_CURRENT_SOURCE_DIR}/test/${expect}"
+                --out "${CMAKE_CURRENT_BINARY_DIR}/golden_${style}" ${ARGN})
+endfunction()
+
+# A GV9 style, one line each: gauge_render_golden_<style>, allowed the failures in
+# test/golden_expected_failures_<style>.txt.
+function(obduck_add_style_golden_test style)
+    obduck_add_golden_test(gauge_render_golden_${style} ${style} golden_expected_failures_${style}.txt)
+endfunction()
+
+if(Python3_Interpreter_FOUND)
+    # rounded_ring, with the system screens.
+    obduck_add_golden_test(gauge_render_golden rounded_ring golden_expected_failures.txt
+        --system "${OBDUCK_REPO_DIR}/schema/gauge_styles/_system")
+    obduck_add_style_golden_test(glow_arc)
+    obduck_add_style_golden_test(flat_block)
+    obduck_add_style_golden_test(fine_line)
 else()
     message(WARNING "SKIPPED: no Python 3, so the golden render harness has no cases and does not run")
 endif()
