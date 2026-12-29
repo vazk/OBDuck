@@ -2869,6 +2869,30 @@ that this firmware drives the board: the profile names a board and controller, a
 `board_pins.hpp` is the 1.43 inch SKU's. The 1.75 inch board stays a target (D-100) and is no
 longer a blocker of GV11.
 
+## D-103 and larger neighbouring screens in the designer — 2026-12-29
+
+The owner asked for two designer changes, and an agent built them: the screen strip, then
+D-103.
+
+- **Neighbouring screens** are a share of the selected screen's full size: two each side only at
+  half size, one each side from half down to a third (never under 80 px), and none below that,
+  where the counts stand for them. The selected screen keeps its full size and stays centred. At
+  1440 px a neighbour is 147 px, against 72 px before. At 1280 px and narrower with the 1.43 inch
+  target, no neighbour fits beside a 381 px screen, so only the counts show; one neighbour there
+  would cost the editable screen about 20 %.
+- **One style and one palette per layout (D-103).** The Look column restyles every gauge on every
+  screen in one undo step, and every new gauge takes the layout's record. A document with more
+  than one is brought to its first gauge's look when opened, with a 9 s notice naming each gauge
+  that changed. Removed: the per-screen restyle, "apply to this gauge only", the styles counter,
+  and the BORROWED_PALETTE issue, since the Look column already notes a borrowed palette where it
+  is chosen.
+- **What surprised.** `schema/gauge_catalogue/EDITOR_NOTES.md` is written from
+  `tools/gauge_gen/EDITOR_NOTES.md` by `catalogue.py`, and no check compares them. The agent
+  edited the schema copy only; the main session copied it back, so a regeneration keeps it.
+
+Gates after the merge: Console build, tsc, eslint, vitest 2,343 in 80 files;
+`tools/run_tests.py` 452.
+
 ## D-102: the value fonts in TrueType — 2026-12-28
 
 The owner chose TrueType after the spike's figures were read again, and an agent built it
