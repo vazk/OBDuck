@@ -727,7 +727,6 @@ const render_editor = (): void => {
     designer.render_library();
     render_screens();
     render_layers();
-    designer.render_state_bar();
     render_canvas();
     designer.render_strip();
     render_inspector();

@@ -58,6 +58,10 @@ SemaphoreHandle_t g_flush_done = nullptr;
 obduck::gauge_render::GaugeRenderer* g_renderer = nullptr;
 char g_notice_text[64] = {};
 bool g_built_in = false;
+// The Gauge's brightness level (DCS 0x51, 0 to 255) and the level last sent to the panel, which
+// panel_init() set to the same default; -1 once a send has failed, so the next view sends again.
+uint8_t g_brightness_level = board::DEFAULT_BRIGHTNESS;
+int16_t g_panel_level = board::DEFAULT_BRIGHTNESS;
 // IdentifyGauge's pattern, made the first time it is shown and then only hidden and shown.
 lv_obj_t* g_identify = nullptr;
 lv_obj_t* g_identify_code = nullptr;
@@ -198,6 +202,25 @@ void on_long_press(lv_event_t* event) {
     (void)event;
 }
 
+// Sends the panel the Gauge's level under the view's cap: a light face gets a share of the
+// level (docs/18 "Panel rules"). A command only when the level changes, at a view build.
+void apply_brightness() {
+    const uint8_t level =
+        obduck::gauge_render::capped_panel_level(g_brightness_level, g_renderer->brightness_cap_percent());
+    if (level == g_panel_level) {
+        return;
+    }
+    const esp_err_t status = panel_set_brightness(level);
+    if (status != ESP_OK) {
+        ESP_LOGW(TAG, "brightness %u not sent: %s", static_cast<unsigned>(level), esp_err_to_name(status));
+        g_panel_level = -1;
+        return;
+    }
+    g_panel_level = level;
+    ESP_LOGI(TAG, "panel brightness %u of 255 (level %u, cap %u%%)", static_cast<unsigned>(level),
+             static_cast<unsigned>(g_brightness_level), static_cast<unsigned>(g_renderer->brightness_cap_percent()));
+}
+
 void set_text(lv_obj_t* label, const char* text) {
     // Setting a label invalidates it even when the text is the same.
     if (label != nullptr && std::strcmp(lv_label_get_text(label), text) != 0) {
@@ -309,6 +332,7 @@ esp_err_t lvgl_build_view(const View& view,
     lv_obj_set_gesture_bubble(root, false);
     lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, nullptr);
     lv_obj_add_event_cb(root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
+    apply_brightness();
 
     ESP_LOGI(TAG, "view built: %u widgets, brightness cap %u%%", static_cast<unsigned>(view.widget_count),
              static_cast<unsigned>(g_renderer->brightness_cap_percent()));

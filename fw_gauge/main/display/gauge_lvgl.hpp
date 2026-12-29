@@ -60,7 +60,8 @@ esp_err_t lvgl_init();
 
 // Builds the object tree for one view, each widget in its style record (LayoutInterpreter's
 // style_for_widget()). Called again on a swipe and when a new display bundle activates; the
-// previous tree is deleted whole, never patched.
+// previous tree is deleted whole, never patched. Then sends the panel the brightness the view's
+// cap allows, if it changed.
 esp_err_t lvgl_build_view(const obduck::gauge_ui::View& view,
                           const obduck::gauge_ui::GaugeStyle* const (&widget_styles)[obduck::gauge_ui::MAX_WIDGETS_PER_VIEW]);
 
@@ -82,8 +83,8 @@ void lvgl_hide_identify();
 // screen: why nothing is renderable (RADIO OFF, OUT OF SYNC).
 void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = nullptr);
 
-// The brightness the panel may use, in percent: capped while the view has a light-face palette
-// (docs/18 "Panel rules"). The panel code calls this; nothing applies it yet.
+// The view's brightness cap, in percent of the Gauge's level: below 100 while the view has a
+// light-face palette (docs/18 "Panel rules"). lvgl_build_view() sends the panel the capped level.
 uint8_t lvgl_brightness_cap_percent();
 
 // Touch callbacks only queue an action. The application consumes it after lv_timer_handler()

@@ -4,8 +4,11 @@ import type { DisplayView, GaugeInstance } from "../domain/model";
 import {
     DEFAULT_PREVIEW_CONTROL,
     preview_value_of,
+    select_strip_state,
+    slide_to,
     STRIP_STATES,
     strip_frames,
+    strip_state_of,
     view_preview,
     widget_preview
 } from "./preview_state";
@@ -90,5 +93,38 @@ describe("the strip before install", () => {
         expect(preview_value_of(oil!, 0, { kind: "warning" })).toBeCloseTo(0.5);
         const plain = { ...oil!, channels: [{ ...oil!.channels[0]!, warn_lo: null }] };
         expect(widget_preview(plain, "value", (index) => preview_value_of(plain, index, { kind: "warning" }), true).warning).toBe(false);
+    });
+});
+
+describe("the strip as the state control", () => {
+    it("draws the value frame at the slider's position", () => {
+        const frames = strip_frames(view_of([BOOST!]), 0.95);
+        expect(frames[0]!.preview.widgets[0]!.warning).toBe(true);
+        expect(strip_frames(view_of([BOOST!]))[0]!.preview.widgets[0]!.channels[0]!.value).toBeCloseTo(0.5);
+    });
+
+    it("highlights the tile of the state shown, the slider's values all under Value", () => {
+        expect(strip_state_of(DEFAULT_PREVIEW_CONTROL)).toBe("value_mid");
+        expect(strip_state_of(at(1.1))).toBe("value_mid");
+        for (const state of STRIP_STATES) {
+            expect(strip_state_of(state.control)).toBe(state.id);
+        }
+    });
+
+    it("selects a tile's state, keeping the toggles and the slider's position for Value", () => {
+        const start = { ...at(0.8), degraded_badge: true, built_in_notice: true };
+        const no_data = select_strip_state(start, "no_data");
+        expect(no_data).toStrictEqual({ ...start, mode: "no_data" });
+        const warning = select_strip_state(no_data, "warning");
+        expect(warning).toStrictEqual({ ...start, mode: "value", value: { kind: "warning" } });
+        expect(select_strip_state(warning, "value_mid")).toStrictEqual({ ...start, value: DEFAULT_PREVIEW_CONTROL.value });
+        expect(select_strip_state(no_data, "value_mid")).toStrictEqual(start);
+        expect(select_strip_state(warning, "blocked")).toStrictEqual({ ...start, mode: "blocked", value: DEFAULT_PREVIEW_CONTROL.value });
+    });
+
+    it("moves to the Value tile when the slider moves", () => {
+        const moved = slide_to(select_strip_state({ ...DEFAULT_PREVIEW_CONTROL, degraded_badge: true }, "unavailable"), 0.3);
+        expect(moved).toStrictEqual({ ...DEFAULT_PREVIEW_CONTROL, degraded_badge: true, value: { kind: "position", position: 0.3 } });
+        expect(strip_state_of(moved)).toBe("value_mid");
     });
 });

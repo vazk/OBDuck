@@ -3,8 +3,11 @@
 The fixture dictionary is canonical `obduck/sigdict-canonical/v1` text written here, never read
 from `signals.yaml`, for the reason display_fixture.py gives: these are hand-authored vectors,
 and `schema/README.md` says they must not move when the project's dictionary does. It holds the
-five signals D-100's vectors need: three f32 signals with units (one of them `map_kpa`, for the
-boost-in-bar conversion), one bool, and one retired name. It is not format 1's fixture, whose
+signals D-100's vectors need: three f32 signals with units (one of them `map_kpa`, for the
+boost-in-bar conversion), one bool, and one retired name; then, appended as slots 5 to 8, the
+four f32 signals the catalogue's rounded_ring screens also read (`vehicle_speed` kph,
+`throttle_pct` pct, `intake_air_c` degC, `control_module_voltage_v` V), so each of those screens
+installs on the fixture Gauge with every channel resolved. It is not format 1's fixture, whose
 text stays as class 14 pins it.
 
 A bundle model is a dict shaped like `obduck.display.DisplayBundleV2`, with proto field names,
@@ -69,6 +72,38 @@ FIXTURE_DICTIONARY = (
     "slot.004.name=old_boost\n"
     "slot.004.unit=kPa\n"
     "slot.004.type=f32\n"
+    "slot.005.status=active\n"
+    "slot.005.name=vehicle_speed\n"
+    "slot.005.unit=kph\n"
+    "slot.005.type=f32\n"
+    "slot.005.group=engine\n"
+    "slot.005.max_age_ms=200\n"
+    "slot.005.log_hz=20\n"
+    "slot.005.source=obd_pid:01.0d\n"
+    "slot.006.status=active\n"
+    "slot.006.name=throttle_pct\n"
+    "slot.006.unit=pct\n"
+    "slot.006.type=f32\n"
+    "slot.006.group=engine\n"
+    "slot.006.max_age_ms=200\n"
+    "slot.006.log_hz=50\n"
+    "slot.006.source=obd_pid:01.11\n"
+    "slot.007.status=active\n"
+    "slot.007.name=intake_air_c\n"
+    "slot.007.unit=degC\n"
+    "slot.007.type=f32\n"
+    "slot.007.group=engine\n"
+    "slot.007.max_age_ms=2000\n"
+    "slot.007.log_hz=2\n"
+    "slot.007.source=obd_pid:01.0f\n"
+    "slot.008.status=active\n"
+    "slot.008.name=control_module_voltage_v\n"
+    "slot.008.unit=V\n"
+    "slot.008.type=f32\n"
+    "slot.008.group=engine\n"
+    "slot.008.max_age_ms=2000\n"
+    "slot.008.log_hz=2\n"
+    "slot.008.source=obd_pid:01.42\n"
 )
 
 # Another dictionary: the fixture at revision 2. Only its identity is used.

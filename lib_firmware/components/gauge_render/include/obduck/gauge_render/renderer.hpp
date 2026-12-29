@@ -57,10 +57,16 @@ namespace gauge_render {
 
 class PrimList;
 
-// The brightness a light-face palette is capped at, in percent of the panel's maximum (docs/18
-// "Panel rules": "The firmware caps brightness on light palettes at a compiled level"; the level
-// is not given, so this is the firmware's choice, to be judged on the board).
+// The brightness a light-face palette is capped at, in percent of the Gauge's brightness level,
+// not of the panel's maximum, so a light face stays dimmer than a dark one at every level
+// (docs/18 "Panel rules"). The share is the firmware's choice, to be judged on the board.
 constexpr uint8_t LIGHT_FACE_BRIGHTNESS_CAP_PERCENT = 60;
+
+// The level to send the panel (DCS 0x51, 0 to 255) for the Gauge's brightness `level` under a
+// view's `cap_percent` (GaugeRenderer::brightness_cap_percent()), rounded to nearest.
+constexpr uint8_t capped_panel_level(uint8_t level, uint8_t cap_percent) {
+    return static_cast<uint8_t>((static_cast<uint32_t>(level) * (cap_percent > 100u ? 100u : cap_percent) + 50u) / 100u);
+}
 
 // LVGL keeps 32 invalidated areas a refresh (LV_INV_BUF_SIZE) and refreshes the whole screen past
 // that; one apply hands it at most this many. A ring in slices would take about 40 at

@@ -979,8 +979,15 @@ message WidgetV2 { WidgetKind kind = 1; uint32 style_index = 2; reserved 3, 4, 5
 message ViewV2   { string name = 1; repeated WidgetV2 widgets = 2;
                    repeated Channel channels = 3; repeated Point reference_points = 4; }
 message DisplayBundleV2 { /* fields 1 to 7 as format 1's, format_version 2 */
-                   repeated StyleV2 styles = 8; repeated ViewV2 views = 9; }
+                   repeated StyleV2 styles = 8; repeated ViewV2 views = 9;
+                   uint32 brightness_percent = 10; }
 ```
+
+**Brightness** is one level for the whole Gauge (D-101): `brightness_percent` from 20 to 100,
+or 0 for unset, when the Gauge uses its built-in level, 63 %. The Console writes the project's one
+level into every bundle it compiles, so a car's Gauges match. The Gauge sends the panel
+`round(brightness_percent × 255 / 100)` when the bundle activates, and a view with a light-face
+style gets 60 % of that level. The built-in layout uses the built-in level.
 
 **A view owns its channels and reference points.** Widget *k*'s channels are the
 `channel_count` entries that follow widget *k − 1*'s in the view's `channels`, and its reference
@@ -1066,6 +1073,7 @@ order. The Console's validator reports every issue.
    - a widget kind that is not 1 to 9: `WIDGET_KIND_INVALID`;
    - a display unit the image's unit table lacks: `DISPLAY_UNIT_INVALID`;
    - a flag bit that is not defined: `FLAGS_INVALID`;
+   - a `brightness_percent` from 1 to 19, or above 100: `BRIGHTNESS_INVALID`;
    - a default view above 255, a style index above 255, decimals above 255, or bounds
      wider than format 1 allows: format 1's names.
 7. The structure:
@@ -1124,11 +1132,12 @@ apply. Steps 4 and 11 do not. A bundle compiled against another dictionary is ke
 `dictionary_current = false`, as in format 1. A channel that step 11 would refuse is
 `UNAVAILABLE` instead.
 
-**Producer rules** are format 1's, plus three:
+**Producer rules** are format 1's, plus four:
 - Write each view's channels and reference points in widget order.
 - Compute `flags` from the user's choices. It has no default: 0, which the wire omits, shows
   neither value nor label.
 - Leave every numeric field of a `lamp` channel unset.
+- Write the project's brightness in `brightness_percent`, or 0 when no project is open.
 
 ECU packages add a target ECU identity and an ECU-image-key signature over the canonical
 manifest and content hash. B transports the object but cannot authorize it. A accepts an ECU
@@ -1919,11 +1928,12 @@ documented rather than papered over; see [`05-security.md`](05-security.md).
     [`../schema/testvectors/join_proof_v1.json`](../schema/testvectors/join_proof_v1.json).
 17. **Display bundle format 2** — byte-exact bundles an encoder must produce from their model,
     one of each of the nine widget kinds, per-view channel and reference-point lists at their
-    bounds and a maximal bundle; decode-only bundles (an unknown field, -0.0, fields out of
-    order); refused bundles with the first rule, its step, its view, widget, channel and style
-    indices and the commit's answer at install and at boot; and the dictionary verdicts per
-    channel at both stages, against a fixture dictionary and Gauge image the file carries
-    (D-100). Written by `tools/vectors/gen_display_v2_vectors.py`.
+    bounds, a maximal bundle, and each of the catalogue's `rounded_ring` example screens
+    (`schema/gauge_catalogue/screens/rounded_ring/`); decode-only bundles (an unknown field,
+    -0.0, fields out of order); refused bundles with the first rule, its step, its view,
+    widget, channel and style indices and the commit's answer at install and at boot; and the
+    dictionary verdicts per channel at both stages, against a fixture dictionary and Gauge
+    image the file carries (D-100). Written by `tools/vectors/gen_display_v2_vectors.py`.
     [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json).
 
 Every production endpoint that implements a format must pass that format's vectors. For MVP

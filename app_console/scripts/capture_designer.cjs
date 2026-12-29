@@ -3,7 +3,7 @@
 //   npx electron scripts/capture_designer.cjs OUTPUT_DIRECTORY [light|dark] [main|ux|model]
 //
 // It opens the window hidden, switches to Display Studio, drives the designer through its main
-// states by clicking its own controls (the styled preview in each preview state, the state strip,
+// states by clicking its own controls (the styled preview in each state of the States strip, the strip collapsed,
 // the sample screens in several styles, the toolbox's thumbnails, the Install dialog and a new
 // layout), and writes one PNG per state. `ux` runs the library's replace and add, the left
 // panel's restyle, the issue list, a predefined gauge's fixed fields and the undo and redo
@@ -64,23 +64,23 @@ const STEPS = [
         slider.dispatchEvent(new Event('input'));
     `],
     ["05-no-data", `
-        document.querySelector('[data-preview-mode="no_data"]').click();
+        document.querySelector('[data-strip-state="no_data"]').click();
     `],
     ["06-unavailable", `
-        document.querySelector('[data-preview-mode="unavailable"]').click();
+        document.querySelector('[data-strip-state="unavailable"]').click();
     `],
     ["07-blocked", `
-        document.querySelector('[data-preview-mode="blocked"]').click();
+        document.querySelector('[data-strip-state="blocked"]').click();
     `],
-    ["08-state-strip", `
-        document.querySelector('[data-preview-mode="value"]').click();
+    ["08-states-collapsed", `
+        document.querySelector('[data-strip-state="value_mid"]').click();
         const slider = document.getElementById('state_value');
         slider.value = '0.5';
         slider.dispatchEvent(new Event('input'));
-        document.getElementById('strip_button').click();
+        document.getElementById('states_toggle').click();
     `],
     ["09-examples-menu", `
-        document.getElementById('strip_button').click();
+        document.getElementById('states_toggle').click();
         document.getElementById('examples_button').click();
     `],
     ["10-example-history-mix", `
@@ -146,7 +146,7 @@ const escape = "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Esca
 const UX_STEPS = [
     ["ux-01-gauge-selected-replace-scope", `
         document.querySelector('[data-mode="studio"]').click();
-        document.querySelectorAll('.view-tab')[1].click();
+        document.querySelector('.screen-thumb').click();
         document.querySelector('.gauge-widget').click();
     `],
     ["ux-02-type-replaces-selected", `
@@ -171,19 +171,19 @@ const UX_STEPS = [
         document.querySelector('[data-designer-mode="types"]').click();
         document.querySelector('[data-type-id="sweep_arc"]').click();
         ${escape}
-        document.getElementById('issues_toggle').click();
+        document.getElementById('issues_count_button').click();
     `],
     ["ux-07-issue-select-button-selects-gauge", `
         document.querySelector('.issue-select').click();
     `],
     ["ux-08-predefined-fixed-fields", `
-        document.getElementById('issues_toggle').click();
+        document.getElementById('issues_count_button').click();
         document.querySelector('.gauge-widget[data-widget-id^="sweep_arc"]').click();
         document.querySelector('.is-fixed-group').scrollIntoView({ block: 'start' });
     `],
     ["ux-09-undo-redo-icons", `
         document.getElementById('undo_button').click();
-    `, ".editor-toolbar"]
+    `, ".studio-toolbar"]
 ];
 
 /** The editing model: one gauge type per screen, samples as predefined gauges, plain issues. */
@@ -207,7 +207,7 @@ const MODEL_STEPS = [
     ["model-05-issue-list-text-selected", `
         document.querySelector('[data-type-id="sweep_arc"]').click();
         ${escape}
-        document.getElementById('issues_toggle').click();
+        document.getElementById('issues_count_button').click();
         const range = document.createRange();
         range.selectNodeContents(document.getElementById('issue_list'));
         const selection = window.getSelection();

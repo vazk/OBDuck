@@ -12,11 +12,18 @@ a codec; tools/tests/test_display_v2_vector.py replays every one through a decod
 of its own, written from the same section. Format 1's class 14 (gen_display_vectors.py) is the
 model this follows, and its docs/17 mapping of rules to commit answers is reused unchanged.
 
-Nothing is read from the repository but display.proto, through protoc.
+Besides display.proto, through protoc, the generator reads the catalogue's rounded_ring example
+screens, `schema/gauge_catalogue/screens/rounded_ring/*.json`, and each screen's palette face from
+`schema/gauge_styles/<style_id>/style.json`. Every screen becomes one encode case, so `--check`
+goes stale when the catalogue changes. A screen is converted to a bundle model here, from docs/14
+and the screen notation, never by the Console's `catalogue/screens.ts`: these vectors check that
+code, so they must not be written by it. Each screen's verdict is written by hand in
+CATALOGUE_VERDICTS, and a screen without one stops the generator.
 """
 
 import argparse
 import hashlib
+import json
 import os
 import sys
 
@@ -26,14 +33,17 @@ import display_fixture as fx1  # noqa: E402
 import display_v2_fixture as fx  # noqa: E402
 from gen_display_vectors import COMMIT_FOR_RULE, DETAIL, STATUS  # noqa: E402
 from vector_common import (  # noqa: E402
-    EXIT_FAILED, GeneratorError, VECTORS_DIR, f32, f32_bits, length_delimited,
-    protoc_encode, varint, write_or_check)
+    EXIT_FAILED, GeneratorError, REPO_ROOT, SCHEMA_DIR, VECTORS_DIR, f32, f32_bits,
+    length_delimited, protoc_encode, varint, write_or_check)
 
 OUT = os.path.join(VECTORS_DIR, "display_bundle_v2.json")
 MESSAGE = "obduck.display.DisplayBundleV2"
 FORMAT_1_MESSAGE = "obduck.display.DisplayBundle"
 PROTO = "display.proto"
 MAX_ENCODED_BYTES = 31302
+CATALOGUE_STYLE = "rounded_ring"
+SCREENS_DIR = os.path.join(SCHEMA_DIR, "gauge_catalogue", "screens", CATALOGUE_STYLE)
+STYLES_DIR = os.path.join(SCHEMA_DIR, "gauge_styles")
 
 
 # --- Verdicts --------------------------------------------------------------------------------
@@ -999,6 +1009,177 @@ def dictionary_cases():
     return cases
 
 
+# --- The catalogue's screens ----------------------------------------------------------------
+#
+# A screen is the catalogue's notation for one bundle's styles and views. It names no device, so
+# each is judged on the MVP board, gauge_143_co5300, in that board's own envelope: format 2, its
+# id, hardware and panel, and the fixture dictionary. A screen has no follow_group and no default
+# view, so they are the proto defaults: false, and view 0.
+
+# The verdicts, by hand from docs/14's format 2 list, on the fixture with its slots 5 to 8.
+# Every screen is accepted at install and at boot with no channel UNAVAILABLE: every bound is
+# inside 466 x 466; every scale's widest value is at most 5 characters (-1.00, 16.0, 9000, 300);
+# every threshold and origin is inside its scale, with warn_lo below warn_hi; the only origin is
+# on a dial; no threshold is on a lamp or a gforce; dial variants are 0 or 1 and the strip's
+# window is 30 s; the xy run's 51 points rise in x from 2000 to 7000 rpm, within channel 0's
+# scale, and keep y within channel 1's -1 to 2 bar; and every signal is an active fixture slot
+# whose type the kind takes and whose unit is the channel's source_unit (mil_on bool on the
+# lamp, the others f32).
+CATALOGUE_VERDICTS = {
+    "01_big_dial.json": accepted(),
+    "02_two_up.json": accepted(),
+    "03_quad_split.json": accepted(),
+    "04_rim_ring.json": accepted(),
+    "05_history_mix.json": accepted(),
+    "06_xy_pull.json": accepted(),
+}
+
+WIDGET_KINDS = ("WIDGET_KIND_UNSPECIFIED", "WIDGET_KIND_DIAL", "WIDGET_KIND_NUMBER",
+                "WIDGET_KIND_BAR", "WIDGET_KIND_LAMP", "WIDGET_KIND_DUAL", "WIDGET_KIND_COLUMNS",
+                "WIDGET_KIND_GFORCE", "WIDGET_KIND_STRIP", "WIDGET_KIND_XY")
+SCREEN_KEYS = {"format", "panel", "styles", "views", "channel_count", "note"}
+SCREEN_STYLE_KEYS = {"style_id", "palette_id", "font_id", "roles"}
+SCREEN_WIDGET_KEYS = {"kind", "style", "bounds", "type_ref", "channels", "flags", "variant",
+                      "param", "reference_run"}
+SCREEN_CHANNEL_KEYS = {"label", "signal", "source_unit", "unit", "gain", "offset", "min", "max",
+                       "decimals", "dirty_epsilon", "warn_lo", "warn_hi", "target", "origin"}
+SCREEN_NUMBERS = ("gain", "offset", "min", "max", "decimals", "dirty_epsilon")
+SCREEN_OPTIONALS = ("warn_lo", "warn_hi", "target", "origin")
+SCREEN_FLAGS = {"show_value": fx.SHOW_VALUE, "show_label": fx.SHOW_LABEL,
+                "show_peak": fx.SHOW_PEAK, "show_level_bar": fx.SHOW_LEVEL_BAR}
+
+
+def read_json(path):
+    with open(path, "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def screen_enum(prefix, names, value, where):
+    """An id in the notation as the enum value display.proto names for it."""
+    name = prefix + str(value).upper()
+    if name not in names:
+        raise GeneratorError("{0}: {1!r} has no {2}* value".format(where, value, prefix))
+    return name
+
+
+def only_keys(item, allowed, where):
+    """Stop on a key the conversion does not know, rather than drop it silently."""
+    unknown = set(item) - allowed
+    if unknown:
+        raise GeneratorError("{0}: keys this generator does not convert: {1}".format(
+            where, ", ".join(sorted(unknown))))
+
+
+def palette_face(style_id, palette_id, where):
+    """Whether a palette is a light face: its `face` in the style's source (docs/18)."""
+    source = read_json(os.path.join(STYLES_DIR, style_id, "style.json"))
+    for palette in source["palettes"]:
+        if palette["palette_id"] == palette_id:
+            if palette["face"] not in ("dark", "light"):
+                raise GeneratorError("{0}: palette face {1!r}".format(where, palette["face"]))
+            return palette["face"] == "light"
+    raise GeneratorError("{0}: {1} has no palette {2}".format(where, style_id, palette_id))
+
+
+def screen_style(item, where):
+    only_keys(item, SCREEN_STYLE_KEYS, where)
+    roles = item["roles"]
+    names = [field[:-len("_rgb")] for field in fx.COLOR_FIELDS]
+    if sorted(roles) != sorted(names):
+        raise GeneratorError("{0}: roles {1}, not ColorsV2's seven".format(where, sorted(roles)))
+    colors = {}
+    for name in names:
+        text = roles[name]
+        if len(text) != 7 or text[0] != "#":
+            raise GeneratorError("{0}: role {1} is {2!r}, not #RRGGBB".format(where, name, text))
+        colors[name + "_rgb"] = int(text[1:], 16)
+    return fx.style(screen_enum("GAUGE_STYLE_", fx.GAUGE_STYLES, item["style_id"], where),
+                    screen_enum("VALUE_FONT_", fx.VALUE_FONTS, item["font_id"], where),
+                    colors, palette_face(item["style_id"], item["palette_id"], where))
+
+
+def screen_channel(item, kind, where):
+    only_keys(item, SCREEN_CHANNEL_KEYS, where)
+    if kind == "WIDGET_KIND_LAMP":
+        # docs/14: a lamp channel's unit is unspecified and every numeric field is unset. The
+        # notation writes that as null; a number here is a screen this generator will not guess.
+        for name in ("unit",) + SCREEN_NUMBERS + SCREEN_OPTIONALS:
+            if item.get(name) is not None:
+                raise GeneratorError("{0}: a lamp channel with {1} set".format(where, name))
+        return {"label": item.get("label", ""), "signal_name": item["signal"],
+                "source_unit": item["source_unit"], "unit": "DISPLAY_UNIT_UNSPECIFIED",
+                "gain": 0.0, "offset": 0.0, "minimum": 0.0, "maximum": 0.0, "decimals": 0,
+                "dirty_epsilon": 0.0}
+    for name in ("unit",) + SCREEN_NUMBERS:
+        if item.get(name) is None:
+            raise GeneratorError("{0}: {1} is unset on a {2} channel".format(where, name, kind))
+    return fx.channel(item["signal"], item["source_unit"],
+                      screen_enum("DISPLAY_UNIT_", fx.DISPLAY_UNITS, item["unit"], where),
+                      item["min"], item["max"], item["decimals"], item["dirty_epsilon"],
+                      gain=item["gain"], offset=item["offset"], label=item.get("label", ""),
+                      **{name: item.get(name) for name in SCREEN_OPTIONALS})
+
+
+def screen_widget(item, where):
+    only_keys(item, SCREEN_WIDGET_KEYS, where)
+    kind = screen_enum("WIDGET_KIND_", WIDGET_KINDS, item["kind"], where)
+    x, y, width, height = item["bounds"]
+    flags = 0
+    for name in item.get("flags", []):
+        if name not in SCREEN_FLAGS:
+            raise GeneratorError("{0}: flag {1!r} is not a WidgetFlag".format(where, name))
+        flags |= SCREEN_FLAGS[name]
+    channels = [screen_channel(entry, kind, "{0}.channels[{1}]".format(where, index))
+                for index, entry in enumerate(item["channels"])]
+    points = [fx.point(x_value, y_value) for x_value, y_value in item.get("reference_run", [])]
+    return fx.widget(kind, item["style"], x, y, width, height, channels,
+                     variant=item.get("variant", 0), flags=flags, param=item.get("param", 0),
+                     reference_points=points)
+
+
+def screen_model(screen, where, device="gauge_143_co5300"):
+    """A catalogue screen as a DisplayBundleV2 model, in `device`'s envelope."""
+    only_keys(screen, SCREEN_KEYS, where)
+    if screen["format"] != 2:
+        raise GeneratorError("{0}: format {1}".format(where, screen["format"]))
+    panel = fx.DEVICES[device]["panel"]
+    if [screen["panel"]["width"], screen["panel"]["height"]] != fx.PANEL_EXTENTS[panel]:
+        raise GeneratorError("{0}: a panel of {1}, not {2}'s".format(where, screen["panel"], panel))
+    bundle = fx.envelope(device)
+    bundle["styles"] = [screen_style(item, "{0}.styles[{1}]".format(where, index))
+                        for index, item in enumerate(screen["styles"])]
+    for view_index, item in enumerate(screen["views"]):
+        widgets = [screen_widget(entry, "{0}.views[{1}].widgets[{2}]".format(
+            where, view_index, index)) for index, entry in enumerate(item["widgets"])]
+        bundle["views"].append(fx.view(item["name"], widgets))
+    channels = sum(len(view["channels"]) for view in bundle["views"])
+    if channels != screen["channel_count"]:
+        raise GeneratorError("{0}: {1} channels, and the screen says {2}".format(
+            where, channels, screen["channel_count"]))
+    return bundle
+
+
+def catalogue_cases():
+    files = sorted(name for name in os.listdir(SCREENS_DIR) if name.endswith(".json"))
+    if files != sorted(CATALOGUE_VERDICTS):
+        raise GeneratorError("the {0} screens are {1}, and CATALOGUE_VERDICTS judges {2}: write "
+                             "a verdict by hand for each".format(
+                                 CATALOGUE_STYLE, files, sorted(CATALOGUE_VERDICTS)))
+    cases = []
+    for name in files:
+        path = os.path.join(SCREENS_DIR, name)
+        relative = os.path.relpath(path, REPO_ROOT).replace(os.sep, "/")
+        screen = read_json(path)
+        stem = name[:-len(".json")]
+        cases.append(case(
+            "catalogue_{0}_{1}".format(CATALOGUE_STYLE, stem),
+            "The catalogue's {0} screen {1}, on the MVP board. {2}".format(
+                CATALOGUE_STYLE, stem, screen["note"]),
+            screen_model(screen, relative), CATALOGUE_VERDICTS[name],
+            extra={"catalogue_screen": relative}))
+    return cases
+
+
 def build():
     return {
         "spec": "OBDuck display bundle format 2: wire-format class 17",
@@ -1028,6 +1209,15 @@ def build():
                       "10 of docs/14's format 2 list; steps 4 and 11 are install only.",
             "encode": "The Console encoder produces exactly hex from model. The firmware "
                       "decoder decodes hex to model, and both stages accept it.",
+            "catalogue_screen": "An encode case that names a catalogue_screen is that example "
+                                "screen, converted to model by the generator from docs/14: its "
+                                "style and font ids as GaugeStyle and ValueFont, its roles as "
+                                "the seven colours, its palette's face as light_face, each "
+                                "widget's flags as WidgetFlag bits and an absent variant or "
+                                "param as 0, each channel's unit as DisplayUnit and its numbers "
+                                "as binary32, a lamp channel with every numeric field unset, and "
+                                "each reference run as the view's points. type_ref has no field. "
+                                "The Console compiles the screen to exactly hex.",
             "decode_only": "Decoders decode hex to model, and both stages accept it. No encoder "
                            "is asked to produce these bytes.",
             "refused": "The firmware reports `rule` as the first rule broken, from list step "
@@ -1050,8 +1240,10 @@ def build():
                 "canonical_text": fx.FIXTURE_DICTIONARY,
                 "sha256_hex": fx.FIXTURE_SHA256,
                 "note": "Written in the generator, never read from signals.yaml. engine_rpm f32 "
-                        "rpm, coolant_c f32 degC, map_kpa f32 kPa, mil_on bool, and old_boost "
-                        "retired.",
+                        "rpm, coolant_c f32 degC, map_kpa f32 kPa, mil_on bool, old_boost "
+                        "retired, then, for the catalogue's screens, vehicle_speed f32 kph, "
+                        "throttle_pct f32 pct, intake_air_c f32 degC and "
+                        "control_module_voltage_v f32 V.",
             },
             "other_dictionary_sha256_hex": fx.OTHER_SHA256,
             "devices": fx.DEVICES,
@@ -1060,7 +1252,7 @@ def build():
             "panel_extents": fx.PANEL_EXTENTS,
             "max_encoded_bytes": MAX_ENCODED_BYTES,
         },
-        "encode": encode_cases(),
+        "encode": encode_cases() + catalogue_cases(),
         "decode_only": decode_only_cases(),
         "refused": refused_cases(),
         "dictionary": dictionary_cases(),

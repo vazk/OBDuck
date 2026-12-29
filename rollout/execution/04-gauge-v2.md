@@ -111,16 +111,15 @@ What blocks each package:
   27,674 bytes. `tools/tests/test_display_v2_vector.py` replays every case through its own
   decoder and validator, written from `docs/14`, and reads the rule list from the doc's text.
   Class 14 retires at GV11.
-- [ ] Build the catalogue's `rounded_ring` screens into class 17 encode cases. GV4's compiler
-  exists, and `gauge_catalogue.test.ts` already compiles and encodes all six screens, but no
-  vector pins their bytes. What stops it: the six screens read eight signals, and the class 17
-  fixture dictionary has four (`engine_rpm`, `coolant_c`, `map_kpa`, `mil_on`).
-  `vehicle_speed`, `throttle_pct`, `intake_air_c` and `control_module_voltage_v` are missing, so
-  a screen as written would boot with those channels `UNAVAILABLE`. Add the four to the fixture,
-  which changes its hash and so every case's bytes, or add a second fixture dictionary for these
-  cases. The generator also turns the screen notation into a bundle model itself, from
-  `docs/14`, not by copying `screens.ts`; where `docs/14` is silent, as on a lamp's null numbers,
-  the choice is a question, not a copy.
+- [x] The catalogue's six `rounded_ring` screens are class 17 encode cases (`45ee14b`), 25 in
+  all. The owner chose to grow the fixture dictionary rather than add a second one: slots 005 to
+  008 add `vehicle_speed`, `throttle_pct`, `intake_air_c` and `control_module_voltage_v`, which
+  regenerated `display_bundle_v2.json` and `usb_object_exchanges_v1.json`. The generator turns a
+  screen into its model itself, from `docs/14`, and the Console's `document_from_screen` plus its
+  compiler produce the same bytes for all six. The generator now reads the screens and
+  `style.json`, so a catalogue edit makes its `--check` stale. The screens carry no
+  `light_face`, `follow_group` or `default_view_index`: the generator takes the palette's `face`
+  from `style.json`, and false and view 0 for the other two.
 
 ## GV2: the firmware decoder and store
 
@@ -276,10 +275,15 @@ Gauge on USB.
   sign. The sources are committed, with a `--check`. Montserrat's kerning is flattened into a
   kern table, because lv_font_conv dropped it.
 - [x] Light-face brightness capped through a hook, at 60 % (the level is unspecified).
-- [ ] Apply the cap to the panel. `GaugeRenderer::brightness_cap_percent()` computes it at each
-  view build and `lvgl_brightness_cap_percent()` returns it, but nothing calls
-  `panel_set_brightness()` with it: the panel stays at `DEFAULT_BRIGHTNESS` from `panel_init()`.
-  Until this is done, the board run cannot judge the cap.
+- [x] Apply the cap to the panel, as D-101 decided: 60 % of the Gauge's level, not of the
+  panel's maximum (`capped_panel_level()`, host-tested). `lvgl_build_view()` sends the capped
+  level after each build, only when it changed. The level is the built-in `0xA0` until the
+  bundle carries one.
+- [ ] **D-101's bundle field.** `DisplayBundleV2.brightness_percent` (field 10): 0 unset, 20 to
+  100, refused at step 6 as `BRIGHTNESS_INVALID` otherwise. Needs `display.proto`, class 17
+  cases (accepted at 20 and 100, refused at 1, 19 and 101), the C, TypeScript and Python
+  validators, the firmware applying the active bundle's level, and the Console compiling the
+  project's level in. The project field and its control wait for the Console restructure.
 - [x] `gauge_render_golden`, a ctest of about 3 s:
   - it renders every `rounded_ring` golden case and the three system screens into an RGB565
     buffer;

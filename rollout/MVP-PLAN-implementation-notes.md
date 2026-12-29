@@ -2845,6 +2845,38 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-101: one brightness for a car's Gauges, and the light-face cap applied — 2026-12-28
+
+The owner accepted the brightness recommendation and chose its details: the project holds the
+level, the floor is 20 %, an out-of-range value is refused, and unset keeps the built-in 63 %.
+D-101 records it, and `docs/14`, `docs/18` and `docs/10` say it.
+
+The firmware half is built. `capped_panel_level()` gives a light-face view 60 % of the Gauge's
+level, and `lvgl_build_view()` sends the panel the capped level after each build, when it
+changed. A host test covers every level, and fails when the cap is ignored. `fw_gauge` builds
+with no warnings. The level stays at the built-in `0xA0` until the bundle carries one.
+
+- **Not built:** `brightness_percent` in `display.proto`, its class 17 cases and validators, the
+  firmware taking the level from the active bundle, and the Console's project field, control and
+  compile option. The last three wait in part for the Console restructure.
+- **Not proven:** how 60 % of 63 % looks on a light face on the panel.
+
+## GV1's leftover: the catalogue screens pinned as class 17 cases — 2026-12-28
+
+An agent added the six `rounded_ring` catalogue screens to class 17 as encode cases, after the
+owner chose to grow the fixture dictionary by the four signals they read. The generator turns a
+screen into its model from `docs/14` alone, and its verdicts are written by hand. The Console's
+`document_from_screen` and compiler reach the same bytes on every screen, and so does the
+firmware's decoder: encode 25 of 25. A one-byte change to one case failed the firmware, Python
+and Console runners. Where `docs/14` says nothing, the screens being silent on `light_face`,
+`follow_group` and the default view, the generator reads the palette's `face` from `style.json`
+and uses false and view 0. The agent also brought `docs/14`'s list of class 17's contents up to
+date.
+
+Gates in this checkout after the merge: both generators' `--check`; `tools/run_tests.py` 443;
+`schema_validate.sh`; host ctest 71 of 71; vitest 861 in the compiler, catalogue, install and
+object-message suites.
+
 ## GV7: the indicator easing, on the host — 2026-12-28
 
 An arc end or a bar end now moves to a new value over the style's 120 ms; the text, colours,

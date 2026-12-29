@@ -1,6 +1,6 @@
 // Display Studio's gauge designer: the library's two modes and toolbox, the inspector's three
-// steps, the counters, the block and warn list, the preview's state control and the state strip,
-// and the xy reference run (EDITOR_NOTES.md).
+// steps, the counters, the Issues panel, the States strip (the preview's state control), and the
+// xy reference run (EDITOR_NOTES.md).
 //
 // It draws and binds; every rule is `display_studio/designer/`'s. Edits go through the editor
 // session, whose guard refuses what the designer blocks, and the host renders after each.
@@ -42,10 +42,14 @@ import { mode_switch, screen_look, screen_mode, type ScreenLook, type ScreenMode
 import {
     DEFAULT_PREVIEW_CONTROL,
     SLIDER_RANGE,
+    select_strip_state,
+    slide_to,
+    STRIP_STATES,
     strip_frames,
+    strip_state_of,
     view_preview,
     type PreviewControl,
-    type PreviewMode,
+    type StripState,
     type ViewPreview
 } from "../display_studio/designer/preview_state";
 import {
@@ -213,7 +217,7 @@ export class GaugeDesigner {
     /** The look an empty screen shows, and its first gauge or component takes. */
     #new_look: ScreenLook = { gauge_style: "rounded_ring", palette_id: default_palette_of(CONTEXT.styles, "rounded_ring") };
     #control: PreviewControl = { ...DEFAULT_PREVIEW_CONTROL };
-    #strip_open = false;
+    #states_open = true;
     #issues_open = false;
     /** What the toolbox was last drawn for; its thumbnails are redrawn only when it changes. */
     #toolbox_key = "";
@@ -340,16 +344,14 @@ export class GaugeDesigner {
         by_id<HTMLSelectElement>("new_palette").addEventListener("change", (event) => {
             this.#restyle(this.#look().gauge_style, (event.currentTarget as HTMLSelectElement).value);
         });
-        document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
+        document.querySelectorAll<HTMLButtonElement>("[data-strip-state]").forEach((button) => {
             button.addEventListener("click", () => {
-                const mode = button.dataset.previewMode as PreviewMode;
-                this.#control = { ...this.#control, mode, value: this.#control.value.kind === "position" ? this.#control.value : { kind: "position", position: 0.5 } };
+                this.#control = select_strip_state(this.#control, button.dataset.stripState as StripState["id"]);
                 this.#host.render();
             });
         });
         by_id<HTMLInputElement>("state_value").addEventListener("input", (event) => {
-            const position = Number((event.currentTarget as HTMLInputElement).value);
-            this.#control = { ...this.#control, mode: "value", value: { kind: "position", position } };
+            this.#control = slide_to(this.#control, Number((event.currentTarget as HTMLInputElement).value));
             this.#host.render();
         });
         by_id<HTMLInputElement>("state_badge").addEventListener("change", (event) => {
@@ -360,16 +362,19 @@ export class GaugeDesigner {
             this.#control = { ...this.#control, built_in_notice: (event.currentTarget as HTMLInputElement).checked };
             this.#host.render();
         });
-        by_id<HTMLButtonElement>("strip_button").addEventListener("click", () => {
-            this.#strip_open = !this.#strip_open;
+        by_id<HTMLButtonElement>("states_toggle").addEventListener("click", () => {
+            this.#states_open = !this.#states_open;
             this.#host.render();
         });
         const toggle_issues = (): void => {
             this.#issues_open = !this.#issues_open;
             this.render_issues();
         };
-        by_id<HTMLButtonElement>("issues_toggle").addEventListener("click", toggle_issues);
+        by_id<HTMLButtonElement>("issues_panel_toggle").addEventListener("click", toggle_issues);
         by_id<HTMLButtonElement>("issues_count_button").addEventListener("click", toggle_issues);
+        window.document.querySelectorAll<HTMLElement>(".panel-chevron").forEach((holder) => {
+            holder.replaceChildren(toolbar_icon(window.document, "chevron", 14));
+        });
     }
 
     /** A record in `gauge_style` and `palette_id`: the document's own when it has one that
@@ -710,36 +715,27 @@ export class GaugeDesigner {
             .filter((issue) => issue.severity === "error" && !known.has(issue.message));
         const blocks = issues.filter((issue) => issue.severity === "block");
         const warnings = issues.filter((issue) => issue.severity === "warn");
-        const banner = by_id("validation_banner");
-        const symbol = banner.querySelector<HTMLElement>(".status-symbol")!;
-        banner.classList.toggle("has-errors", blocks.length + errors.length > 0);
-        banner.classList.toggle("has-warnings", blocks.length + errors.length === 0 && warnings.length > 0);
-        symbol.textContent = blocks.length + errors.length > 0 ? "!" : warnings.length > 0 ? "△" : "✓";
-        const text = by_id("validation_text");
-        if (blocks.length > 0) {
-            text.textContent = `${String(blocks.length)} blocked · ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}: ${blocks[0]!.message}`;
-        } else if (errors.length > 0) {
-            text.textContent = `${String(errors.length)} to fix before compiling: ${errors[0]!.message}`;
-        } else if (warnings.length > 0) {
-            text.textContent = `Layout valid · ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
-        } else {
-            text.textContent = "Layout valid";
-        }
-        const toggle = by_id<HTMLButtonElement>("issues_toggle");
         const count = blocks.length + errors.length + warnings.length;
+        const blocked = blocks.length + errors.length;
+        const summary = count === 0 ? "None" : [
+            blocked > 0 ? `${String(blocked)} blocked` : null,
+            warnings.length > 0 ? `${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}` : null
+        ].filter((part): part is string => part !== null).join(" · ");
         const counted = by_id<HTMLButtonElement>("issues_count_button");
         by_id("issues_count_text").textContent = String(count);
-        counted.classList.toggle("has-blocks", blocks.length + errors.length > 0);
-        counted.classList.toggle("has-warnings", blocks.length + errors.length === 0 && warnings.length > 0);
+        counted.classList.toggle("has-blocks", blocked > 0);
+        counted.classList.toggle("has-warnings", blocked === 0 && warnings.length > 0);
         counted.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
         counted.setAttribute("aria-label", count === 0 ? "No issues" : `${String(count)} issue${count === 1 ? "" : "s"}: ${this.#issues_open ? "hide" : "show"} them`);
-        counted.title = count === 0 ? "No issues" : `${String(blocks.length + errors.length)} blocked, ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
-        toggle.hidden = count === 0;
-        toggle.textContent = this.#issues_open ? "Hide" : `Show ${String(count)}`;
-        toggle.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
+        counted.title = count === 0 ? "No issues" : `${String(blocked)} blocked, ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
+        by_id<HTMLButtonElement>("issues_panel_toggle").setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
+        const panel = by_id("issues_panel");
+        panel.classList.toggle("has-blocks", blocked > 0);
+        panel.classList.toggle("has-warnings", blocked === 0 && warnings.length > 0);
+        by_id("issues_summary").textContent = summary;
         const list = by_id("issue_list");
-        list.hidden = !this.#issues_open || count === 0;
-        window.document.querySelector(".workspace")?.classList.toggle("issues-open", !list.hidden);
+        list.hidden = !this.#issues_open;
+        window.document.querySelector(".workspace")?.classList.toggle("issues-open", this.#issues_open);
         const lines: IssueLine[] = [
             ...blocks.map((issue): IssueLine => ({ severity: "block", label: "Blocked", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message })),
             ...errors.map((issue): IssueLine => ({ severity: "block", label: "To fix", view_id: null, widget_ids: [], message: issue.message })),
@@ -748,6 +744,10 @@ export class GaugeDesigner {
         const views = new Map(document.views.map((view) => [view.id, view.name] as const));
         // Plain text: select it and copy it as any text. Only the row's own button selects the gauge,
         // so a drag across the text never changes the selection.
+        if (lines.length === 0) {
+            list.replaceChildren(element("li", "issue-none", "No issues on any screen."));
+            return;
+        }
         list.replaceChildren(...lines.map((issue) => {
             const item = element("li", `issue-line issue-${issue.severity}`);
             const text = element("span", "issue-text");
@@ -782,47 +782,42 @@ export class GaugeDesigner {
         }));
     }
 
-    // --- the state control and the strip --------------------------------------------------------
+    // --- the states strip: the state control -------------------------------------------------------
 
-    render_state_bar(): void {
-        document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
-            button.setAttribute("aria-pressed", button.dataset.previewMode === this.#control.mode ? "true" : "false");
-        });
+    /** The strip below the screens: the view in each state, the one previewed highlighted. Only the
+     * faces are redrawn; the tiles, the slider and the toggles stay, so a drag on the slider holds. */
+    render_strip(): void {
+        const open = this.#states_open;
+        by_id<HTMLButtonElement>("states_toggle").setAttribute("aria-expanded", open ? "true" : "false");
+        by_id("states_body").hidden = !open;
+        window.document.querySelector(".workspace")?.classList.toggle("states-closed", !open);
+        const current = strip_state_of(this.#control);
+        const position = this.#control.value.kind === "position" ? this.#control.value.position : 0.5;
+        const label = (id: StripState["id"]): string => id === "value_mid" ? "Value" : STRIP_STATES.find((state) => state.id === id)!.label;
+        by_id("states_current").textContent = open ? "" : label(current);
         const slider = by_id<HTMLInputElement>("state_value");
         slider.min = String(SLIDER_RANGE.minimum);
         slider.max = String(SLIDER_RANGE.maximum);
-        const position = this.#control.value.kind === "position" ? this.#control.value.position : 0.5;
         slider.value = String(position);
-        slider.disabled = this.#control.mode !== "value";
         by_id("state_value_text").textContent = position < 0 ? "below min" : position > 1 ? "above max" : `${String(Math.round(position * 100))} %`;
         by_id<HTMLInputElement>("state_badge").checked = this.#control.degraded_badge;
         by_id<HTMLInputElement>("state_notice").checked = this.#control.built_in_notice;
-        const selected = this.#selected();
-        by_id("state_target").textContent = selected.length === 0 ? "Applies to the whole view" : `Applies to the ${String(selected.length)} selected`;
-        const strip_button = by_id<HTMLButtonElement>("strip_button");
-        strip_button.setAttribute("aria-pressed", this.#strip_open ? "true" : "false");
-        strip_button.textContent = this.#strip_open ? "Hide state strip" : "State strip";
-    }
-
-    render_strip(): void {
-        const strip = by_id("state_strip");
-        strip.hidden = !this.#strip_open;
-        window.document.querySelector(".workspace")?.classList.toggle("strip-open", this.#strip_open);
-        if (!this.#strip_open) {
+        const buttons = new Map<string, HTMLButtonElement>();
+        window.document.querySelectorAll<HTMLButtonElement>("[data-strip-state]").forEach((button) => {
+            buttons.set(button.dataset.stripState!, button);
+            button.setAttribute("aria-pressed", button.dataset.stripState === current ? "true" : "false");
+        });
+        if (!open) {
             return;
         }
         const state = this.#state();
         const view = this.#view();
         const panel = this.#host.panel();
-        by_id("strip_title").textContent = `"${view.name}" in every state`;
-        by_id("strip_frames").replaceChildren(...strip_frames(view).map(({ state: strip_state, preview }) => {
-            const frame = element("figure", "strip-frame");
-            const face = element("div", "strip-panel circle");
+        for (const { state: strip_state, preview } of strip_frames(view, position)) {
             // The same drawers as the canvas, the whole face as one drawing.
-            face.appendChild(face_svg(view.widgets, preview, (widget) => this.#style_of(state.document, widget), panel, "strip-face"));
-            frame.append(face, element("figcaption", null, strip_state.label));
-            return frame;
-        }));
+            buttons.get(strip_state.id)?.querySelector(".strip-panel")?.replaceChildren(
+                face_svg(view.widgets, preview, (widget) => this.#style_of(state.document, widget), panel, "strip-face"));
+        }
     }
 
     // --- the inspector --------------------------------------------------------------------------

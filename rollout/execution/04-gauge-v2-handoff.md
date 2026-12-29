@@ -22,7 +22,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
-| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing done on the host; the menu and the brightness cap remain (step 3) |
+| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and the light-face cap done on the host; the menu and D-101's bundle field remain (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
 | GV9: the other six styles | Not started |
 | GV10: the 1.75 inch board | Not started. Needs the board |
@@ -105,8 +105,6 @@ Run each command from the repository root, on one line.
 
 ### 1. The board half of GV7 (needs the owner)
 
-0. **First, apply the light-face brightness cap to the panel** (step 3). Without it, 4's third
-   question cannot be answered.
 1. **Owner:** in the Console, load *Sample screens → Two up* (or pick one Rounded ring type),
    then *Install on Gauge* to gauge-1. Use only Rounded ring until GV9. These are the names
    before the Console restructure; once it merges, Sample screens is in the Layout menu and
@@ -128,7 +126,7 @@ Run each command from the repository root, on one line.
 4. Look at the panel with the owner:
    - Is the warning edge band, 2 to 9 px from the edge, visible on the glass?
    - Do the gauges match the golden images?
-   - Is the light-face brightness cap (60 %) right? Only once step 0 has wired it.
+   - Is the light-face brightness cap (60 % of the level) right? Is the built-in 63 % right?
 5. Reflash the product build. Record it in the notes, and tick GV7's board boxes.
 6. **Watch for:**
    - the yield fix in `on_color_trans_done` (`e2979a9`), the most likely place for a surprise
@@ -137,7 +135,7 @@ Run each command from the repository root, on one line.
 
 ### 2. Decisions for the owner
 
-Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites it implies.
+Each becomes a `D-nnn` (the next is **D-102**; D-101 settled brightness), with the current-state rewrites it implies.
 
 | Question | Recommendation | Where it is argued |
 |---|---|---|
@@ -150,13 +148,9 @@ Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites 
 
 None of this needs the board or touches the Console.
 
-- **Apply the light-face brightness cap.** `GaugeRenderer` computes it at each view build, and
-  `lvgl_brightness_cap_percent()` returns it, but nothing sends it to the panel:
-  `panel_set_brightness()` runs only once, in `panel_init()`, at `DEFAULT_BRIGHTNESS`. Call it
-  after each view build, with the smaller of the cap and the panel's brightness. Note that
-  `DEFAULT_BRIGHTNESS` is `0xA0`, 63 % of the maximum, so a 60 % cap of the maximum barely
-  dims a light face. Whether the cap is a share of the maximum or of the current brightness is
-  the owner's call, on the panel.
+- **Brightness (D-101).** The light-face cap is applied, as 60 % of the Gauge's level. Still
+  to do: the bundle's `brightness_percent` field end to end (`04-gauge-v2.md` GV7). The
+  Console's project field and its control wait for the Console restructure.
 - **The 120 ms indicator easing: done on the host** (`04-gauge-v2.md` GV7). Step 1's board run
   should watch whether it reads as smooth at 30 Hz.
 - **The long-press menu, with "Reset peaks".** No menu exists yet: `OPEN_MENU` only logs, in
@@ -239,9 +233,8 @@ carry over unchanged.
    - vector class 14 and `display_bundle_v1.json`;
    - `display_layout_ir_v1.json`, which `gauge_layout_validation_test.cpp` and
      `gen_display_vectors.py` still read.
-3. GV1's leftover: build the catalogue's `rounded_ring` screens into class 17 encode cases.
-   It need not wait for the freeze, but the fixture dictionary lacks four of the screens'
-   eight signals (`04-gauge-v2.md` GV1).
+3. GV1's leftover: done (`45ee14b`). The catalogue's six `rounded_ring` screens are class 17
+   encode cases.
 4. GV0's leftover: rebuild the PNGs once with Playwright 1.63.0's Chromium, and record how far
    they differ.
 5. Rewrite `docs/10-display-ui.md` and `docs/17-mvp-usb-protocol.md` to the built state.

@@ -255,7 +255,7 @@ Six rules from the original prompt are kept, three are changed, and the design g
 | Static chrome must be dim | Changed | Applies to dark palettes: static parts use `muted` or `track`. Exempt: `needle_dial` scale and numerals, and all light faces. | On a needle dial the printed scale is the reading. On a light face the whole panel is lit, so wear is even across the face. |
 | No whole-face repaint | Changed | Forbidden for effects that follow the value. Allowed when the state changes (value, warning, no data, unavailable, blocked). | A state change is rare, and warning must be visible in peripheral vision. The two rules conflicted as written. |
 
-Light faces cost power and panel life, and glare at night. Each palette carries `face`. The firmware caps brightness on light palettes at a compiled level, and the first palette of every style is dark. There is no automatic night switch, because the Gauge has no ambient-light sensor.
+Light faces cost power and panel life, and glare at night. Each palette carries `face`. A view with a light-face palette is shown at 60 % of the Gauge's brightness level, so it stays dimmer than a dark face at every level, and the first palette of every style is dark. The level itself is one project setting, carried in the display bundle (D-101). There is no automatic night switch, because the Gauge has no ambient-light sensor.
 
 Every part drawn at less than full opacity is listed in `style.json` as one blended colour against the part beneath it, so the acceptance check compares exact values. The draw order is fixed so that no part is blended twice.
 
@@ -380,7 +380,7 @@ The implementation order is [`../rollout/execution/04-gauge-v2.md`](../rollout/e
 | Reference run | Built by the Console from a recorded session and carried in the bundle. |
 | Peak hold reset | From the menu and at power-on. Not on a view change, and not by a long press, which opens the menu. |
 | Channel limit | 8 per widget, 16 per view. |
-| Light faces | Brightness is capped by the firmware. No automatic night switch. |
+| Light faces | Shown at 60 % of the Gauge's brightness level. No automatic night switch. |
 | Strip sample period | 2 samples per second over a 30 s window by default. `param` sets the window. |
 | Console fonts | The Console ships the same font files, each with its licence file. The same files feed the firmware’s font converter. |
 | Displays | Two round panels, 1.43 inch and 1.75 inch, both 466 × 466. The 1.43 inch panel sets the legibility floor. |
