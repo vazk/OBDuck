@@ -241,6 +241,49 @@ OBDUCK_TEST(an_endpoint_that_leaves_the_network_stops_receiving) {
     OBDUCK_CHECK_EQ(network.undeliverable_count(), static_cast<std::size_t>(1));
 }
 
+OBDUCK_TEST(a_frame_stays_in_flight_until_the_network_carries_it_lost_or_not) {
+    // ESP-NOW's send callback, simulated: the layer above sends its next ctl frame only once
+    // the last has left (D-109).
+    LoopbackNetwork network;
+    LoopbackLink hub(network, HUB_ADDRESS);
+    LoopbackLink gauge_one(network, GAUGE_ONE_ADDRESS);
+    const Link& as_link = hub;
+    OBDUCK_CHECK_EQ(as_link.frames_in_flight(), 0u);
+    OBDUCK_CHECK_EQ(status_text(send_text(hub, GAUGE_ONE_ADDRESS, "one")), std::string("OK"));
+    OBDUCK_CHECK_EQ(status_text(send_text(hub, ABSENT_ADDRESS, "refused")),
+                    std::string("UNKNOWN_PEER"));
+    OBDUCK_CHECK_EQ(status_text(send_text(hub, obduck::link::ADDRESS_BROADCAST, "two")),
+                    std::string("OK"));
+    // A refused frame was never in flight.
+    OBDUCK_CHECK_EQ(as_link.frames_in_flight(), 2u);
+    OBDUCK_CHECK_EQ(gauge_one.frames_in_flight(), 0u);
+
+    obduck::link_loopback::FaultConfig faults;
+    faults.loss_ppm = obduck::link_loopback::FAULT_PPM_ALWAYS;
+    network.set_faults(faults);
+    network.pump();
+    OBDUCK_CHECK_EQ(as_link.frames_in_flight(), 0u);
+
+    // A driver whose callback never comes: the count stays until the layer above forgets it,
+    // and never goes below zero.
+    hub.withhold_send_completion(true);
+    send_text(hub, GAUGE_ONE_ADDRESS, "three");
+    network.pump();
+    OBDUCK_CHECK_EQ(as_link.frames_in_flight(), 1u);
+    hub.forget_frame_in_flight();
+    hub.forget_frame_in_flight();
+    OBDUCK_CHECK_EQ(as_link.frames_in_flight(), 0u);
+    hub.withhold_send_completion(false);
+
+    // A sender that leaves before its frame crosses is not told about it.
+    {
+        LoopbackLink brief(network, GAUGE_TWO_ADDRESS);
+        send_text(brief, HUB_ADDRESS, "four");
+        OBDUCK_CHECK_EQ(brief.frames_in_flight(), 1u);
+    }
+    network.pump();
+}
+
 OBDUCK_TEST(a_caller_holding_only_the_link_interface_can_publish) {
     // Invariant 9 in executable form: this test never names LoopbackLink after
     // construction, so nothing here could depend on which link is underneath.

@@ -7,9 +7,12 @@
 //   1. received frames, taken from the link's lanes (D-080), into RadioSession::receive(). A
 //      ctl frame among them goes to the transport, which queues its answer and sends nothing;
 //   2. RT, when the device publishes and RT is due, then CtlTransport::on_rt_sent();
-//   3. CtlTransport::poll(), the only place a ctl frame is sent.
+//   3. CtlTransport::poll(), the only place a ctl frame is sent, and only when the link has no
+//      frame in flight (D-109).
 //
-// So RT is checked, and sent when due, before any ctl leaves on that cycle (invariant 4). At
+// So RT is checked, and sent when due, before any ctl leaves on that cycle (invariant 4). RT
+// goes whatever the link has in flight; ctl waits for the link's report of its last frame, so
+// RT waits behind one ctl frame at most. A device wakes the runner on that report. At
 // most MAX_FRAMES_PER_CYCLE received frames are handled per cycle, so a flood of received
 // frames delays RT by a bounded amount; the rest wait in their lanes for the next cycle.
 //

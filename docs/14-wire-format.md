@@ -691,9 +691,16 @@ Invariant 4. The transmitter sends RT first: a due RT frame leaves before any `c
   its last RT frame left less than 250 ms ago. A device that publishes no RT, a Gauge or the
   Bridge, always has this rate.
 
-A `ctl` frame waiting for budget waits; an RT frame never waits for `ctl`. The radio stays at
-ESP-NOW's 1 Mbps, for range. The budget is each device's own: nothing coordinates one device's
-`ctl` with another device's RT.
+A device also keeps one frame in flight on its link (D-109): it hands ESP-NOW its next `ctl`
+frame only once the send callback for the last frame, of any plane, has come, as ESP-IDF
+advises. RT is never held for that. A due RT frame goes to the driver at once and waits there
+behind one `ctl` frame at most, and a `ctl` frame never waits behind RT. A callback that has
+not come within 50 ms is given up on: the frame counts as a send failure, and its stream's own
+retransmission and deadline deal with it as with any lost frame.
+
+A `ctl` frame waiting for budget or for the link waits; an RT frame never waits for `ctl`. The
+radio stays at ESP-NOW's 1 Mbps, for range. The budget is each device's own: nothing
+coordinates one device's `ctl` with another device's RT.
 
 ### `ctl` terminates. It does not retry forever.
 

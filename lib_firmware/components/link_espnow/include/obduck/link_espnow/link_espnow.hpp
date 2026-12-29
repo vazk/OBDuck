@@ -19,6 +19,10 @@
 //     optional native LMK. The primary master key that native LMK encryption uses is set
 //     explicitly at every start, to the public constant ESPNOW_PMK (D-076), so two builds
 //     agree whatever ESP-IDF's own default is.
+//   - The send callback runs in the Wi-Fi task too. It counts the frame done, so the layer
+//     above sees frames_in_flight() fall and sends its next ctl frame only then (D-109), and
+//     it wakes the radio runner's task, when there is one, so that next frame need not wait
+//     for the runner's tick.
 //   - The receive callback runs in the Wi-Fi task. It files the frame into a receive lane
 //     (D-080) and returns. Either a task this layer owns delivers it to the handler, or the
 //     radio runner's task takes it with take(). The delivery task, when there is one, is
@@ -90,6 +94,8 @@ struct Stats {
     // The send callback. For a unicast frame, failure means no MAC-layer acknowledgement.
     uint32_t tx_done_ok = 0;
     uint32_t tx_done_fail = 0;
+    // Frames the layer above stopped waiting for: their send callback had not come.
+    uint32_t tx_in_flight_forgotten = 0;
 
     // Frames the radio handed up, and what became of them.
     uint32_t rx_frames = 0;
@@ -126,6 +132,10 @@ public:
     link::Status send(const link::Address& destination, const uint8_t* payload,
                       std::size_t length) override;
     void set_receive_handler(link::ReceiveHandler handler, void* context) override;
+
+    // Frames esp_now_send() accepted whose send callback has not come yet.
+    uint32_t frames_in_flight() const override;
+    void forget_frame_in_flight() override;
 
     // A unicast peer. `lmk` is 16 bytes or nullptr for an unencrypted peer.
     esp_err_t add_peer(const link::Address& mac, const uint8_t* lmk);
@@ -194,6 +204,11 @@ private:
     mutable portMUX_TYPE lanes_lock_ = portMUX_INITIALIZER_UNLOCKED;
     TaskHandle_t volatile notify_task_ = nullptr;
     bool own_delivery_task_ = true;
+
+    // Counted up before esp_now_send(), so a send callback that races ahead never finds it
+    // zero, and down in the send callback. One short critical section each.
+    uint32_t in_flight_ = 0;
+    mutable portMUX_TYPE in_flight_lock_ = portMUX_INITIALIZER_UNLOCKED;
 
     // Only with Config::own_delivery_task: created once in start(), from internal RAM. Not a
     // member array, so a link the radio runner drives carries no unused stack.

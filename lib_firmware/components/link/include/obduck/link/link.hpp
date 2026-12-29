@@ -77,6 +77,21 @@ public:
     // Install the receive callback. Passing nullptr detaches the current handler.
     virtual void set_receive_handler(ReceiveHandler handler, void* context) = 0;
 
+    // SEND COMPLETION. A driver that reports when each frame has left, as ESP-NOW's send
+    // callback does, lets the layer above keep one frame in flight and send the next only
+    // after that report, as ESP-IDF advises (D-109). This is how many frames send() accepted
+    // that the driver has not reported yet. A link whose driver reports nothing returns 0,
+    // and is never busy.
+    virtual uint32_t frames_in_flight() const {
+        return 0;
+    }
+
+    // Forgets one frame in flight whose report never came, so a lost callback cannot hold the
+    // link forever. The caller decides how long it waited. A report that arrives after all is
+    // absorbed: the count never goes below zero.
+    virtual void forget_frame_in_flight() {
+    }
+
     virtual std::size_t max_payload_bytes() const {
         return LINK_MAX_PAYLOAD_BYTES;
     }

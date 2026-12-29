@@ -40,12 +40,28 @@ link::Status LoopbackLink::send(const link::Address& destination, const uint8_t*
     frame.length = length;
     std::memcpy(frame.payload.data(), payload, length);
 
-    return network.enqueue(frame);
+    const link::Status status = network.enqueue(frame, this);
+    if (status == link::Status::OK) {
+        in_flight = in_flight + 1;
+    }
+    return status;
 }
 
 void LoopbackLink::set_receive_handler(link::ReceiveHandler handler, void* context) {
     receive_handler = handler;
     receive_context = context;
+}
+
+void LoopbackLink::forget_frame_in_flight() {
+    if (in_flight > 0) {
+        in_flight = in_flight - 1;
+    }
+}
+
+void LoopbackLink::complete_send() {
+    if (!withhold_completion && in_flight > 0) {
+        in_flight = in_flight - 1;
+    }
 }
 
 void LoopbackLink::accept(const link::Frame& frame) {
@@ -72,6 +88,19 @@ void LoopbackNetwork::attach(LoopbackLink& endpoint) {
 void LoopbackNetwork::detach(const LoopbackLink& endpoint) {
     const auto removed = std::remove(endpoints.begin(), endpoints.end(), &endpoint);
     endpoints.erase(removed, endpoints.end());
+    // Its frames still cross; nobody is left to tell they did.
+    for (Queued& queued : queue) {
+        if (queued.sender == &endpoint) {
+            queued.sender = nullptr;
+        }
+    }
+    if (carrying != nullptr) {
+        for (Queued& queued : *carrying) {
+            if (queued.sender == &endpoint) {
+                queued.sender = nullptr;
+            }
+        }
+    }
 }
 
 bool LoopbackNetwork::has_endpoint(const link::Address& address) const {
@@ -84,18 +113,22 @@ bool LoopbackNetwork::has_endpoint(const link::Address& address) const {
     return false;
 }
 
-link::Status LoopbackNetwork::enqueue(const link::Frame& frame) {
+link::Status LoopbackNetwork::enqueue(const link::Frame& frame, LoopbackLink* sender) {
     if (queue.size() >= LOOPBACK_QUEUE_CAPACITY) {
         return link::Status::QUEUE_FULL;
     }
 
-    queue.push_back(frame);
+    Queued queued;
+    queued.frame = frame;
+    queued.sender = sender;
+    queue.push_back(queued);
     return link::Status::OK;
 }
 
 std::size_t LoopbackNetwork::pump() {
-    std::deque<link::Frame> in_flight;
+    std::deque<Queued> in_flight;
     in_flight.swap(queue);
+    carrying = &in_flight;
 
     // Reordering is a property of the medium, decided once per frame before anyone
     // receives, so every receiver sees the same order. A swapped pair is not reconsidered:
@@ -113,9 +146,16 @@ std::size_t LoopbackNetwork::pump() {
 
     std::size_t delivery_count = 0;
 
-    for (const link::Frame& frame : in_flight) {
+    for (Queued& queued : in_flight) {
+        const link::Frame& frame = queued.frame;
         bool addressed_to_anyone = false;
         bool delivered_to_anyone = false;
+
+        // The frame has left its sender, whether or not anyone hears it, as ESP-NOW reports a
+        // unicast frame nobody acknowledged as sent too. A sender detached since is not told.
+        if (queued.sender != nullptr) {
+            queued.sender->complete_send();
+        }
 
         // Copy the endpoint list: a receive handler may attach or detach an endpoint, and
         // iterating the live vector while that happens is undefined behaviour.
@@ -175,6 +215,7 @@ std::size_t LoopbackNetwork::pump() {
         }
     }
 
+    carrying = nullptr;
     return delivery_count;
 }
 

@@ -177,6 +177,14 @@ public:
         inner_.set_receive_handler(handler, context);
     }
 
+    uint32_t frames_in_flight() const override {
+        return inner_.frames_in_flight();
+    }
+
+    void forget_frame_in_flight() override {
+        inner_.forget_frame_in_flight();
+    }
+
     uint32_t refused = 0;
 
 private:

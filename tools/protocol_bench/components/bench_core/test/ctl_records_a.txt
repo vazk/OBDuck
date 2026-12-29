@@ -1,21 +1,21 @@
 # Written by bench_ctl_test from the ctl driver over link_loopback. tools/tests/test_protocol_bench.py feeds it to bench.py.
-OBB1 ctl_open t=1379000 peer=16 sid=15802 kind=echo bytes=0 drop=0 keys=good
-OBB1 ctl_end t=1381000 peer=16 sid=15802 kind=echo bytes=0 drop=0 keys=good close=COMPLETE us=2000 rtx=0 app=- check=1
-OBB1 ctl_open t=1483000 peer=16 sid=12753 kind=echo bytes=64 drop=0 keys=good
-OBB1 ctl_end t=1485000 peer=16 sid=12753 kind=echo bytes=64 drop=0 keys=good close=COMPLETE us=2000 rtx=0 app=- check=1
-OBB1 ctl_open t=1587000 peer=16 sid=16636 kind=echo bytes=200 drop=0 keys=good
-OBB1 ctl_end t=1589000 peer=16 sid=16636 kind=echo bytes=200 drop=0 keys=good close=COMPLETE us=2000 rtx=0 app=- check=1
-OBB1 ctl_open t=1691000 peer=16 sid=10283 kind=echo bytes=211 drop=0 keys=good
-OBB1 ctl_end t=1695000 peer=16 sid=10283 kind=echo bytes=211 drop=0 keys=good close=COMPLETE us=4000 rtx=0 app=- check=1
-OBB1 ctl_open t=1797000 peer=16 sid=8078 kind=echo bytes=212 drop=0 keys=good
-OBB1 ctl_end t=1801000 peer=16 sid=8078 kind=echo bytes=212 drop=0 keys=good close=COMPLETE us=4000 rtx=0 app=- check=1
-OBB1 ctl_open t=1903000 peer=16 sid=8597 kind=echo bytes=600 drop=0 keys=good
-OBB1 ctl_end t=1907000 peer=16 sid=8597 kind=echo bytes=600 drop=0 keys=good close=COMPLETE us=4000 rtx=0 app=- check=1
-OBB1 ctl_open t=2009000 peer=16 sid=1520 kind=echo bytes=1024 drop=0 keys=good
-OBB1 ctl_end t=2043000 peer=16 sid=1520 kind=echo bytes=1024 drop=0 keys=good close=COMPLETE us=34000 rtx=0 app=- check=1
-OBB1 ctl_open t=3349000 peer=16 sid=24719 kind=echo bytes=600 drop=200000 keys=good
-OBB1 ctl_end t=3369000 peer=16 sid=24719 kind=echo bytes=600 drop=200000 keys=good close=COMPLETE us=20000 rtx=0 app=- check=1
-OBB1 ctl_open t=3449000 peer=16 sid=21666 kind=echo bytes=600 drop=200000 keys=good
-OBB1 ctl_end t=3539000 peer=16 sid=21666 kind=echo bytes=600 drop=200000 keys=good close=COMPLETE us=90000 rtx=0 app=- check=1
-OBB1 ctl_open t=3549000 peer=16 sid=19353 kind=echo bytes=600 drop=200000 keys=good
-OBB1 ctl_end t=4512000 peer=16 sid=19353 kind=echo bytes=600 drop=200000 keys=good close=RETRY_EXHAUSTED us=963000 rtx=4 app=- check=-
+OBB1 ctl_open t=1431000 peer=16 sid=15802 kind=echo bytes=0 drop=0 keys=good
+OBB1 ctl_end t=1433000 peer=16 sid=15802 kind=echo bytes=0 drop=0 keys=good close=COMPLETE us=2000 rtx=0 app=- check=1
+OBB1 ctl_open t=1535000 peer=16 sid=12753 kind=echo bytes=64 drop=0 keys=good
+OBB1 ctl_end t=1537000 peer=16 sid=12753 kind=echo bytes=64 drop=0 keys=good close=COMPLETE us=2000 rtx=0 app=- check=1
+OBB1 ctl_open t=1639000 peer=16 sid=16636 kind=echo bytes=200 drop=0 keys=good
+OBB1 ctl_end t=1642000 peer=16 sid=16636 kind=echo bytes=200 drop=0 keys=good close=COMPLETE us=3000 rtx=0 app=- check=1
+OBB1 ctl_open t=1744000 peer=16 sid=10283 kind=echo bytes=211 drop=0 keys=good
+OBB1 ctl_end t=1749000 peer=16 sid=10283 kind=echo bytes=211 drop=0 keys=good close=COMPLETE us=5000 rtx=0 app=- check=1
+OBB1 ctl_open t=1851000 peer=16 sid=8078 kind=echo bytes=212 drop=0 keys=good
+OBB1 ctl_end t=1856000 peer=16 sid=8078 kind=echo bytes=212 drop=0 keys=good close=COMPLETE us=5000 rtx=0 app=- check=1
+OBB1 ctl_open t=1958000 peer=16 sid=8597 kind=echo bytes=600 drop=0 keys=good
+OBB1 ctl_end t=1974000 peer=16 sid=8597 kind=echo bytes=600 drop=0 keys=good close=COMPLETE us=16000 rtx=0 app=- check=1
+OBB1 ctl_open t=2076000 peer=16 sid=1520 kind=echo bytes=1024 drop=0 keys=good
+OBB1 ctl_end t=2112000 peer=16 sid=1520 kind=echo bytes=1024 drop=0 keys=good close=COMPLETE us=36000 rtx=0 app=- check=1
+OBB1 ctl_open t=3417000 peer=16 sid=24719 kind=echo bytes=600 drop=200000 keys=good
+OBB1 ctl_end t=3438000 peer=16 sid=24719 kind=echo bytes=600 drop=200000 keys=good close=COMPLETE us=21000 rtx=0 app=- check=1
+OBB1 ctl_open t=3517000 peer=16 sid=21666 kind=echo bytes=600 drop=200000 keys=good
+OBB1 ctl_end t=3610000 peer=16 sid=21666 kind=echo bytes=600 drop=200000 keys=good close=COMPLETE us=93000 rtx=0 app=- check=1
+OBB1 ctl_open t=3617000 peer=16 sid=19353 kind=echo bytes=600 drop=200000 keys=good
+OBB1 ctl_end t=4581000 peer=16 sid=19353 kind=echo bytes=600 drop=200000 keys=good close=RETRY_EXHAUSTED us=964000 rtx=4 app=- check=-

@@ -150,13 +150,28 @@ public:
         frame.length = length;
         std::memcpy(frame.payload.data(), payload, length);
         sent.push_back(frame);
+        if (reports_completion) {
+            in_flight = in_flight + 1;
+        }
         return Status::OK;
     }
 
     void set_receive_handler(obduck::link::ReceiveHandler, void*) override {
     }
 
+    // With reports_completion, a frame stays in flight until complete_all(), as ESP-NOW's send
+    // callback reports it.
+    uint32_t frames_in_flight() const override {
+        return in_flight;
+    }
+
+    void complete_all() {
+        in_flight = 0;
+    }
+
     std::vector<Frame> sent;
+    bool reports_completion = false;
+    uint32_t in_flight = 0;
 
 private:
     Address address_;
@@ -406,6 +421,38 @@ OBDUCK_TEST(an_rt_send_adds_one_ctl_frame_to_the_budget_on_the_same_cycle) {
             OBDUCK_CHECK(rig.hub_link.sent.empty());
         }
     }
+}
+
+OBDUCK_TEST(rt_is_never_held_for_the_link_and_ctl_waits_for_its_last_frame) {
+    // D-109: one frame in flight per link. A ctl frame goes only once the link has reported the
+    // last frame done; RT goes when due whatever is in flight, so it waits behind one ctl frame
+    // at most, and ctl never queues behind RT.
+    Rig rig;
+    rig.hub_link.reports_completion = true;
+    for (uint16_t stream = 0; stream < 8; ++stream) {
+        rig.gauge_sends_unknown_stream(static_cast<uint16_t>(0x8100 + stream));
+    }
+    rig.carry(100);
+    rig.hub_runner.run_once(0);
+    // Eight bare CLOSEs owed and budget for four: one leaves.
+    OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(1));
+    rig.hub_runner.run_once(1000);
+    OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(1));
+
+    rig.publisher.due = true;
+    rig.hub_runner.run_once(2000);
+    OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(2));
+    OBDUCK_CHECK_EQ(static_cast<int>(plane_of(rig.hub_link.sent[1])), static_cast<int>(PLANE_RT));
+
+    // The ctl frame's report, but not RT's: ctl still waits.
+    rig.hub_link.in_flight = 1;
+    rig.hub_runner.run_once(3000);
+    OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(2));
+    rig.hub_link.complete_all();
+    rig.hub_runner.run_once(4000);
+    OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(3));
+    OBDUCK_CHECK_EQ(static_cast<int>(plane_of(rig.hub_link.sent[2])), static_cast<int>(PLANE_CTL));
+    OBDUCK_CHECK(rig.hub_ctl.counters().link_waits > 0u);
 }
 
 // --- Installing a peer in the session and the link together -------------------------------

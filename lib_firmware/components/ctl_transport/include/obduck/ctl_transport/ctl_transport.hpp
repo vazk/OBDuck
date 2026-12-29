@@ -27,7 +27,10 @@
 // the task that owns the radio decides the order once: received frames, then RT, then poll().
 // Frames leave through a bucket of 4 (D-109). While the device sends RT, each RT frame,
 // reported by on_rt_sent(), adds one, so ctl is held to RT's own frame rate after a burst of 4;
-// while it sends none, the bucket refills to 4 every 1/60 s (D-077 rule 10).
+// while it sends none, the bucket refills to 4 every 1/60 s (D-077 rule 10). And one frame
+// is in flight on the link at a time: the next ctl frame goes only once the link reports the
+// last frame of any plane done (D-109). RT is never held for the link, so a due RT frame waits
+// behind one ctl frame at most, and ctl never queues behind RT.
 //
 // ALLOCATION. None. Stream state lives in slots the caller provides, so the Hub can afford
 // more than a Gauge; the peer table and the queue of bare CLOSEs are fixed.
@@ -74,6 +77,12 @@ constexpr uint64_t MAX_STREAM_US = 60000000;
 constexpr uint32_t BUDGET_FRAMES = 4;
 constexpr uint64_t BUDGET_REFILL_US = 16667;
 constexpr uint64_t RT_RUNNING_US = 250000;
+
+// D-109: how long the link may report a frame in flight, at every look, before the transport
+// stops waiting for its report, forgets it and counts a send failure. Longer than ESP-NOW's MAC
+// retries of one frame and shorter than the first retransmission, so a lost report costs the
+// stream nothing its own timers would not.
+constexpr uint64_t SEND_REPORT_WAIT_US = 50000;
 
 // D-077 rule 6.
 constexpr std::size_t CLOSED_MEMORY_PER_PEER = 8;
@@ -278,6 +287,11 @@ struct TransportCounters {
     uint32_t pending_close_drops = 0;
     // A frame was due and the budget was empty.
     uint32_t budget_waits = 0;
+    // A frame was due and the link still had one in flight.
+    uint32_t link_waits = 0;
+    // The link's send report never came within SEND_REPORT_WAIT_US, so the frame was forgotten
+    // and counted in send_failures too.
+    uint32_t send_reports_lost = 0;
     uint32_t peer_restarts = 0;
 
     uint32_t closed_with(CloseCode code) const {
@@ -415,6 +429,9 @@ private:
 
     void run_timers(uint64_t now_us);
     void service(uint64_t now_us);
+    // True when the link has no frame in flight, after forgetting one whose report is overdue.
+    bool link_free(uint64_t now_us);
+    bool work_waiting() const;
     bool send_frame(uint8_t peer_address, std::size_t length);
     bool send_control(StreamSlot& slot);
     bool send_due_fragment(StreamSlot& slot, uint64_t now_us, bool& sent_out);
@@ -434,6 +451,9 @@ private:
     uint64_t last_refill_us_ = 0;
     bool rt_sent_ = false;
     uint64_t last_rt_us_ = 0;
+    // Since when every look has found a frame in flight.
+    bool link_busy_ = false;
+    uint64_t link_busy_since_us_ = 0;
     std::size_t next_slot_ = 0;
 
     TransportCounters counters_;

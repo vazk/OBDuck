@@ -24,6 +24,11 @@ secure and manager layers be unit-tested on a laptop. See
 guarantee: `rt` is lossy by design and no link implementation retransmits on its own
 (invariant 3).
 
+`frames_in_flight()` says how many accepted frames the driver has not yet reported sent, and
+`forget_frame_in_flight()` gives one up whose report never came. The ctl transport sends its
+next frame only when none is in flight (D-109). A link whose driver reports nothing keeps the
+defaults, 0 and nothing, and is never busy.
+
 ## Implementations
 
 [`link_loopback`](../link_loopback) exists today. `link_espnow` and `link_usb` do not, and

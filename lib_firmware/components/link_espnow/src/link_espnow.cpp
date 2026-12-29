@@ -136,8 +136,17 @@ link::Status EspNowLink::send(const link::Address& destination, const uint8_t* p
         return link::Status::UNKNOWN_PEER;
     }
 
+    taskENTER_CRITICAL(&in_flight_lock_);
+    in_flight_ = in_flight_ + 1;
+    taskEXIT_CRITICAL(&in_flight_lock_);
     const esp_err_t err = esp_now_send(destination.data(), payload, length);
     if (err != ESP_OK) {
+        // Refused, so no callback will come for it.
+        taskENTER_CRITICAL(&in_flight_lock_);
+        if (in_flight_ > 0) {
+            in_flight_ = in_flight_ - 1;
+        }
+        taskEXIT_CRITICAL(&in_flight_lock_);
         stats_.tx_refused = stats_.tx_refused + 1;
         if (err == ESP_ERR_ESPNOW_NO_MEM) {
             stats_.tx_no_mem = stats_.tx_no_mem + 1;
@@ -146,6 +155,22 @@ link::Status EspNowLink::send(const link::Address& destination, const uint8_t* p
     }
     stats_.tx_accepted = stats_.tx_accepted + 1;
     return link::Status::OK;
+}
+
+uint32_t EspNowLink::frames_in_flight() const {
+    taskENTER_CRITICAL(&in_flight_lock_);
+    const uint32_t count = in_flight_;
+    taskEXIT_CRITICAL(&in_flight_lock_);
+    return count;
+}
+
+void EspNowLink::forget_frame_in_flight() {
+    taskENTER_CRITICAL(&in_flight_lock_);
+    if (in_flight_ > 0) {
+        in_flight_ = in_flight_ - 1;
+    }
+    taskEXIT_CRITICAL(&in_flight_lock_);
+    stats_.tx_in_flight_forgotten = stats_.tx_in_flight_forgotten + 1;
 }
 
 void EspNowLink::set_receive_handler(link::ReceiveHandler handler, void* context) {
@@ -303,6 +328,19 @@ void EspNowLink::on_send_done(const esp_now_send_info_t* info, esp_now_send_stat
         self->stats_.tx_done_ok = self->stats_.tx_done_ok + 1;
     } else {
         self->stats_.tx_done_fail = self->stats_.tx_done_fail + 1;
+    }
+    // Either way the frame has left the driver: the next may go (D-109). A callback for a
+    // frame the layer above already forgot finds nothing to count down.
+    taskENTER_CRITICAL(&self->in_flight_lock_);
+    if (self->in_flight_ > 0) {
+        self->in_flight_ = self->in_flight_ - 1;
+    }
+    taskEXIT_CRITICAL(&self->in_flight_lock_);
+    // The radio runner's task, when it takes the frames, sends that next frame now rather than
+    // at its next tick. A delivery task of this link's own has nothing to send.
+    TaskHandle_t const task = self->notify_task_;
+    if (!self->own_delivery_task_ && task != nullptr) {
+        xTaskNotifyGive(task);
     }
 }
 

@@ -25,6 +25,7 @@ network.pump();   // one broadcast frame, delivered to every other endpoint
 | Payload over 250 bytes, or empty, or null | Rejected at `send()`; nothing is queued |
 | Queue | `LOOPBACK_QUEUE_CAPACITY` frames, then `QUEUE_FULL`. A real link has a bounded driver queue and pretending otherwise hides backpressure bugs |
 | Sending from inside a receive handler | Lands in the **next** `pump()`. A responder cannot make `pump()` loop forever |
+| Send completion | A sent frame is in flight until `pump()` carries it, delivered or lost, as ESP-NOW's send callback reports it. `withhold_send_completion(true)` makes one endpoint's reports never come |
 | Destroying an endpoint | Detaches it from the network |
 | Faults | Off by default; see *Faults* below |
 

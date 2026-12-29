@@ -993,8 +993,36 @@ bool CtlTransport::send_due_fragment(StreamSlot& slot, uint64_t now_us, bool& se
     return true;
 }
 
+bool CtlTransport::link_free(uint64_t now_us) {
+    if (session_.link_frames_in_flight() == 0) {
+        link_busy_ = false;
+        return true;
+    }
+    if (!link_busy_) {
+        link_busy_ = true;
+        link_busy_since_us_ = now_us;
+        return false;
+    }
+    if (now_us - link_busy_since_us_ < SEND_REPORT_WAIT_US) {
+        return false;
+    }
+    // The report never came. The frame is counted a send failure; if it was a ctl frame, its
+    // stream's retransmission and deadline deal with it as with any lost frame.
+    session_.forget_link_frame_in_flight();
+    counters_.send_reports_lost = counters_.send_reports_lost + 1;
+    counters_.send_failures = counters_.send_failures + 1;
+    link_busy_since_us_ = now_us;
+    if (session_.link_frames_in_flight() != 0) {
+        return false;
+    }
+    link_busy_ = false;
+    return true;
+}
+
 void CtlTransport::service(uint64_t now_us) {
-    while (budget_ > 0) {
+    // One frame in flight per link (D-109): each pass sends at most one, and the next waits
+    // for the link's report of it.
+    while (budget_ > 0 && link_free(now_us)) {
         bool sent = false;
 
         for (PendingClose& pending : pending_) {
@@ -1043,11 +1071,21 @@ void CtlTransport::service(uint64_t now_us) {
         }
     }
 
-    // The budget ran out. Count it only when something was still waiting.
+    // The budget ran out, or the link is busy. Count it only when something was still waiting.
+    if (!work_waiting()) {
+        return;
+    }
+    if (budget_ == 0) {
+        counters_.budget_waits = counters_.budget_waits + 1;
+    } else {
+        counters_.link_waits = counters_.link_waits + 1;
+    }
+}
+
+bool CtlTransport::work_waiting() const {
     for (const PendingClose& pending : pending_) {
         if (pending.in_use) {
-            counters_.budget_waits = counters_.budget_waits + 1;
-            return;
+            return true;
         }
     }
     for (std::size_t index = 0; index < slot_count_; ++index) {
@@ -1063,10 +1101,10 @@ void CtlTransport::service(uint64_t now_us) {
                        slot.phase == StreamPhase::RESPONDING);
         }
         if (waiting) {
-            counters_.budget_waits = counters_.budget_waits + 1;
-            return;
+            return true;
         }
     }
+    return false;
 }
 
 }  // namespace ctl_transport

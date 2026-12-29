@@ -95,6 +95,15 @@ public:
         return inner_.max_payload_bytes();
     }
 
+    // The radio's own count: a duplicated or replayed frame is in flight there too.
+    uint32_t frames_in_flight() const override {
+        return inner_.frames_in_flight();
+    }
+
+    void forget_frame_in_flight() override {
+        inner_.forget_frame_in_flight();
+    }
+
 private:
     struct Stored {
         link::Address destination = {};

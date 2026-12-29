@@ -330,6 +330,17 @@ public:
     // One protected ctl frame to a peer, under ctl(own, peer). The body is opaque here.
     SendStatus send_ctl_frame(uint8_t peer_address, const uint8_t* body, std::size_t length);
 
+    // The link's frames sent and not yet reported done, every plane together, and forgetting
+    // one whose report never came (link::Link, D-109). The ctl transport sends its next frame
+    // only when none is in flight.
+    uint32_t link_frames_in_flight() const {
+        return link_.frames_in_flight();
+    }
+
+    void forget_link_frame_in_flight() {
+        link_.forget_frame_in_flight();
+    }
+
     // The receive path. The link handler calls it; a test may call it directly.
     void receive(const link::Frame& frame);
 

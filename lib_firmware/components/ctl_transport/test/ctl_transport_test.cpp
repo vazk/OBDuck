@@ -649,8 +649,11 @@ OBDUCK_TEST(at_ten_percent_loss_with_reorder_and_duplication_every_stream_ends_e
                 complete = complete + 1;
                 OBDUCK_CHECK(outcome.response == message);
             } else {
+                // BUSY when the Hub still holds two earlier responses whose acknowledgements
+                // were lost, each until its own CLOSE or deadline.
                 OBDUCK_CHECK(outcome.code == code_of(CloseCode::TIMEOUT) ||
-                             outcome.code == code_of(CloseCode::RETRY_EXHAUSTED));
+                             outcome.code == code_of(CloseCode::RETRY_EXHAUSTED) ||
+                             outcome.code == code_of(CloseCode::BUSY));
             }
             rig.settle(30 * MS);
         }
@@ -680,8 +683,9 @@ OBDUCK_TEST(a_gap_is_answered_by_a_nack_before_any_timeout_fires) {
     OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
     OBDUCK_CHECK(rig.hub_ctl.counters().nacks_sent >= 1u);
     OBDUCK_CHECK_EQ(outcome.retransmissions, 1u);
-    // Well inside the first 60 ms retransmission timer.
-    OBDUCK_CHECK(outcome.closed_at_us - outcome.opened_at_us < 20 * MS);
+    // Before the first 60 ms retransmission timer could have fired, with every frame waiting
+    // for the last one's send report.
+    OBDUCK_CHECK(outcome.closed_at_us - outcome.opened_at_us < 50 * MS);
 }
 
 OBDUCK_TEST(the_initiator_sends_only_its_open_until_it_is_acknowledged) {
@@ -782,8 +786,11 @@ OBDUCK_TEST(a_request_that_waits_for_budget_still_ends_500_ms_after_it_was_queue
     for (uint16_t stream = 0; stream < 4; ++stream) {
         rig.gauge_sends_data(static_cast<uint16_t>(0x8100 + stream), 1, 2, false, 10);
     }
-    rig.network.pump();
-    rig.hub_ctl.poll(rig.now);
+    // One frame in flight at a time: each poll sends one, and each pump reports it sent.
+    for (int frame = 0; frame < 6; ++frame) {
+        rig.network.pump();
+        rig.hub_ctl.poll(rig.now);
+    }
     OBDUCK_CHECK_EQ(rig.hub_ctl.counters().frames_sent, 4u);
 
     FaultConfig faults;
@@ -1621,6 +1628,71 @@ OBDUCK_TEST(with_no_rt_the_budget_refills_every_sixtieth_of_a_second) {
     const uint64_t windows = (rig.now - start) / 16667 + 1;
     OBDUCK_CHECK(rig.gauge_ctl.counters().frames_sent <= 4 * windows);
     OBDUCK_CHECK(rig.hub_ctl.counters().frames_sent <= 4 * windows);
+}
+
+// --- One frame in flight (D-109 part 4) ------------------------------------------------------
+
+OBDUCK_TEST(only_one_ctl_frame_is_in_flight_on_a_link_at_a_time) {
+    // Five fragments each way with nothing lost. However often a side polls, it hands the link
+    // its next frame only once the last has left.
+    Rig rig;
+    rig.hub_responder.use_fixed = true;
+    rig.hub_responder.fixed = pattern(1024, 3);
+    Outcome outcome;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(1051, 1), outcome) == OpenStatus::OK);
+    uint32_t most_hub = 0;
+    uint32_t most_gauge = 0;
+    while (!outcome.done() && rig.now < 2000 * MS) {
+        rig.now = rig.now + MS;
+        for (int again = 0; again < 3; ++again) {
+            rig.hub_ctl.poll(rig.now);
+            rig.gauge_ctl.poll(rig.now);
+        }
+        const uint32_t hub_in_flight = rig.hub_link.frames_in_flight();
+        const uint32_t gauge_in_flight = rig.gauge_link.frames_in_flight();
+        most_hub = hub_in_flight > most_hub ? hub_in_flight : most_hub;
+        most_gauge = gauge_in_flight > most_gauge ? gauge_in_flight : most_gauge;
+        rig.network.pump();
+    }
+    OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
+    OBDUCK_CHECK(outcome.response == rig.hub_responder.fixed);
+    OBDUCK_CHECK_EQ(most_hub, 1u);
+    OBDUCK_CHECK_EQ(most_gauge, 1u);
+    OBDUCK_CHECK(rig.hub_ctl.counters().link_waits > 0u);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().send_reports_lost, 0u);
+}
+
+OBDUCK_TEST(a_send_report_that_never_comes_holds_the_link_50_ms_then_counts_a_failure) {
+    // The Gauge's driver never reports a frame done. Nothing deadlocks: each frame holds the
+    // link 50 ms, is counted a send failure, and the stream's own timers do the rest.
+    Rig rig;
+    rig.gauge_link.withhold_send_completion(true);
+    Outcome outcome;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(20, 1), outcome) == OpenStatus::OK);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().frames_sent, 1u);
+    const uint64_t opened = rig.now;
+    // The response arrives at once and completes the stream, but the CLOSE that acknowledges it
+    // waits for the link.
+    OBDUCK_CHECK(rig.run_until_done(outcome, 100 * MS));
+    OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
+    while (rig.gauge_ctl.counters().frames_sent < 2u && rig.now < opened + 1000 * MS) {
+        rig.step();
+    }
+    OBDUCK_CHECK(rig.now - opened >= 50 * MS);
+    OBDUCK_CHECK(rig.now - opened < 60 * MS);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().send_reports_lost, 1u);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().send_failures, 1u);
+    rig.settle(1000 * MS);
+    OBDUCK_CHECK_EQ(rig.hub_ctl.counters().closed_with(CloseCode::COMPLETE), 1u);
+    OBDUCK_CHECK_EQ(rig.hub_ctl.open_streams(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.open_streams(), static_cast<std::size_t>(0));
+
+    // A request whose every send report is lost still ends inside its deadline.
+    Outcome second;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(600, 2), second) == OpenStatus::OK);
+    OBDUCK_CHECK(rig.run_until_done(second, 3000 * MS));
+    OBDUCK_CHECK_EQ(second.code, code_of(CloseCode::COMPLETE));
+    OBDUCK_CHECK(second.closed_at_us - second.opened_at_us < 2300 * MS);
 }
 
 // --- Allocation ------------------------------------------------------------------------------

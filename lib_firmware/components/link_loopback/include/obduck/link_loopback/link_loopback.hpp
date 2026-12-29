@@ -20,6 +20,10 @@
 // Each fault draws from its own stream, and every stream is drawn for every opportunity
 // whether or not its fault is enabled. Turning duplication on therefore does not move which
 // frames are lost: a test can add one fault to a scenario and see only that fault change.
+//
+// SEND COMPLETION. Each frame a link sends stays in flight until pump() carries it, lost or
+// delivered, as ESP-NOW reports every frame once it has left. A test can withhold those
+// reports from one link, as a driver whose send callback never comes.
 
 #include "obduck/link/link.hpp"
 
@@ -104,15 +108,32 @@ public:
 
     void set_receive_handler(link::ReceiveHandler handler, void* context) override;
 
+    uint32_t frames_in_flight() const override {
+        return in_flight;
+    }
+
+    void forget_frame_in_flight() override;
+
+    // True: pump() no longer reports this link's frames as sent, as a driver whose send
+    // callback never comes. Frames are still carried.
+    void withhold_send_completion(bool withhold) {
+        withhold_completion = withhold;
+    }
+
     // Hands a frame to this endpoint's receive handler. Called by LoopbackNetwork::pump();
     // tests drive the network, not this.
     void accept(const link::Frame& frame);
+
+    // One of this link's frames has left. Called by LoopbackNetwork::pump().
+    void complete_send();
 
 private:
     LoopbackNetwork& network;
     link::Address address = {};
     link::ReceiveHandler receive_handler = nullptr;
     void* receive_context = nullptr;
+    uint32_t in_flight = 0;
+    bool withhold_completion = false;
 };
 
 class LoopbackNetwork {
@@ -128,8 +149,9 @@ public:
 
     bool has_endpoint(const link::Address& address) const;
 
-    // Accepts one frame into the shared medium. Nothing is delivered yet.
-    link::Status enqueue(const link::Frame& frame);
+    // Accepts one frame into the shared medium. Nothing is delivered yet. `sender`, when
+    // given, is told when pump() carries it.
+    link::Status enqueue(const link::Frame& frame, LoopbackLink* sender = nullptr);
 
     // Delivers every frame queued at the moment of the call and returns the number of
     // endpoint deliveries performed - a broadcast to three peers counts as three, and a
@@ -159,8 +181,16 @@ public:
     }
 
 private:
+    struct Queued {
+        link::Frame frame;
+        LoopbackLink* sender = nullptr;
+    };
+
     std::vector<LoopbackLink*> endpoints;
-    std::deque<link::Frame> queue;
+    std::deque<Queued> queue;
+    // The frames pump() is carrying, so a link detached from inside a receive handler is not
+    // told about a frame after it is gone.
+    std::deque<Queued>* carrying = nullptr;
     std::size_t delivered = 0;
     std::size_t undeliverable = 0;
 
