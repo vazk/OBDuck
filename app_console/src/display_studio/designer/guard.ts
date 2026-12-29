@@ -4,7 +4,7 @@
 // a widget below its minimum size, a limit, a label, a scale, a value outside it) is refused with
 // that block's message. A style or palette change is the one exception for size: a widget the new
 // style's larger minimum leaves too small is flagged, not refused and not resized (EDITOR_NOTES,
-// "Changing the style or palette").
+// "One style and one palette").
 //
 // And a predefined gauge keeps its type's geometry, flags, variant, param and slots: the user may
 // move the whole gauge, and edit the measurement, unit, label, scale and thresholds, but resizing

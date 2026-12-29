@@ -326,32 +326,6 @@ export class EditorSession {
         }, this.#selected_widget_ids, "style");
     }
 
-    /**
-     * Points widgets of the current view at `record`, adding it when the document has no record of
-     * its ID: "Apply to this gauge only" (EDITOR_NOTES). No other widget field changes.
-     */
-    assign_style(record: GaugeStyle, widget_ids: readonly string[]): EditorEditResult {
-        const view = this.#required_view();
-        const targets = new Set(widget_ids);
-        if (!view.widgets.some((widget) => targets.has(widget.id))) {
-            return { changed: false, reason: "widget_not_found" };
-        }
-        const existing = this.#document.styles.find((style) => style.id === record.id);
-        if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(record)) {
-            return { changed: false, reason: "style_not_found" };
-        }
-        const widgets = view.widgets.map((widget) =>
-            targets.has(widget.id) ? { ...clone_widget(widget), style_id: record.id } : clone_widget(widget));
-        if (existing !== undefined && widgets.every((widget, index) => widget.style_id === view.widgets[index]?.style_id)) {
-            return { changed: false, reason: "no_change" };
-        }
-        const document = this.#replace_view({ ...view, widgets });
-        return this.#commit({
-            ...document,
-            styles: existing === undefined ? [...document.styles, { ...record, colors: { ...record.colors } }] : document.styles
-        }, this.#selected_widget_ids, "style");
-    }
-
     /** Adds several widgets in one step, as a predefined gauge's recipe does, and selects them,
      * with the style records they need that the document does not have yet. */
     add_widgets(widgets: readonly GaugeInstance[], new_styles: readonly GaugeStyle[] = []): EditorEditResult {
@@ -415,49 +389,19 @@ export class EditorSession {
     }
 
     /**
-     * Restyles in one step: each update is applied to its record, as `update_style` does, and then
-     * `assign` points widgets of the current view at a record, adding it when the document has no
-     * record of its ID. The left panel's style and palette with nothing selected restyle a whole
-     * view this way (EDITOR_NOTES, "Changing the style or palette").
+     * Gives the layout one style record in one step: `record` replaces every record, and every
+     * widget on every screen points at it. No other widget field changes. The Design column's Look
+     * restyles this way (D-103; EDITOR_NOTES, "One style and one palette").
      */
-    restyle(updates: readonly { style_id: string; update: EditorStyleUpdate }[], assign: { record: GaugeStyle; widget_ids: readonly string[] } | null = null): EditorEditResult {
-        let styles = this.#document.styles.map((style) => ({ ...style, colors: { ...style.colors } }));
-        for (const { style_id, update } of updates) {
-            const current = styles.find((style) => style.id === style_id);
-            if (current === undefined) {
-                return { changed: false, reason: "style_not_found" };
-            }
-            const colors = { ...current.colors, ...update.colors };
-            if (Object.values(colors).some((color) => !Number.isInteger(color) || color < 0 || color > 0xffffff)) {
-                return { changed: false, reason: "color_invalid" };
-            }
-            const next: GaugeStyle = {
-                ...current,
-                ...(update.name === undefined ? {} : { name: update.name }),
-                ...(update.gauge_style === undefined ? {} : { gauge_style: update.gauge_style }),
-                ...(update.palette_id === undefined ? {} : { palette_id: update.palette_id }),
-                ...(update.font_id === undefined ? {} : { font_id: update.font_id }),
-                ...(update.light_face === undefined ? {} : { light_face: update.light_face }),
-                colors
-            };
-            styles = styles.map((style) => style.id === style_id ? next : style);
+    restyle_layout(record: GaugeStyle): EditorEditResult {
+        if (Object.values(record.colors).some((color) => !Number.isInteger(color) || color < 0 || color > 0xffffff)) {
+            return { changed: false, reason: "color_invalid" };
         }
-        let document: DisplayDocument = { ...this.#document, styles };
-        if (assign !== null && assign.widget_ids.length > 0) {
-            const existing = styles.find((style) => style.id === assign.record.id);
-            if (existing !== undefined && JSON.stringify(existing) !== JSON.stringify(assign.record)) {
-                return { changed: false, reason: "style_not_found" };
-            }
-            const view = this.#required_view();
-            const targets = new Set(assign.widget_ids);
-            const widgets = view.widgets.map((widget) => targets.has(widget.id) ? { ...clone_widget(widget), style_id: assign.record.id } : clone_widget(widget));
-            const views = document.views.map((candidate) => candidate.id === view.id ? { ...view, widgets } : candidate);
-            document = {
-                ...document,
-                views,
-                styles: existing === undefined ? [...styles, { ...assign.record, colors: { ...assign.record.colors } }] : styles
-            };
-        }
+        const document: DisplayDocument = {
+            ...this.#document,
+            views: this.#document.views.map((view) => ({ ...view, widgets: view.widgets.map((widget) => ({ ...clone_widget(widget), style_id: record.id })) })),
+            styles: [{ ...record, colors: { ...record.colors } }]
+        };
         if (JSON.stringify(document) === JSON.stringify(this.#document)) {
             return { changed: false, reason: "no_change" };
         }
@@ -677,7 +621,9 @@ export class EditorSession {
         return this.#clipboard.length;
     }
 
-    paste(): EditorEditResult {
+    /** Pastes the copied widgets, pointed at the record `style_id` when one is given and the
+     * document has it: the designer's layout has one (D-103). */
+    paste(style_id?: string): EditorEditResult {
         if (this.#clipboard.length === 0) {
             return { changed: false, reason: "clipboard_empty" };
         }
@@ -692,6 +638,7 @@ export class EditorSession {
         );
         // A pasted predefined gauge is a gauge of its own: its widgets share a new group ID.
         const group_ids = new Map<string, string>();
+        const record = this.#document.styles.find((style) => style.id === style_id);
         const pasted = this.#clipboard.map((widget) => {
             const group = widget.type_group;
             if (group !== undefined && !group_ids.has(group.id)) {
@@ -701,6 +648,7 @@ export class EditorSession {
                 ...clone_widget(widget),
                 id: this.#next_copy_id(widget.id),
                 bounds: translate_bounds(widget.bounds, movement.delta_x, movement.delta_y),
+                ...(record === undefined ? {} : { style_id: record.id }),
                 ...(group === undefined ? {} : { type_group: { id: group_ids.get(group.id)!, type_channels: [...group.type_channels] } })
             };
         });

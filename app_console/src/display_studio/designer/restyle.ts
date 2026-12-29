@@ -1,71 +1,133 @@
-// What a style or palette change restyles (EDITOR_NOTES, "Changing the style or palette").
+// A layout's one style and one palette (D-103; EDITOR_NOTES, "One style and one palette").
 //
-// The look belongs to the screen, and only the Design column's Look sets it, whatever is
-// selected: `view_restyle()` restyles every gauge and component in the view in one step. A record
-// only this view's widgets use is changed in place; the widgets of a record that other views share
-// are pointed at one record in the new style, so the other views keep theirs.
+// Every gauge and component on every screen points at one style record, so the layout has one
+// look. The Design column's Look shows it and sets it, whatever is selected: `layout_record()` is
+// the record in the new look, keeping the record's ID, and the editor session points every widget
+// at it in one step. A gauge added later takes the same record (`record_for_new_gauge()`, and
+// `layout_record_id()` for a pasted one). A document that holds more than one record is brought to
+// its first gauge's when it is opened: `unify_look()` does that, and `unify_notice()` names what
+// changed.
 //
-// No widget field is changed. Both are pure: the editor session commits the plan.
+// No widget field but `style_id` is changed. Every function is pure.
 
 import type { GaugeStyleBook } from "../catalogue/gauge_styles";
 import type { GaugeStyleId } from "../domain/gauge_enums";
 import type { DisplayDocument, GaugeStyle } from "../domain/model";
-import type { EditorStyleUpdate } from "../editor/editor_session";
+import { compiled_style_key } from "../domain/validation";
 import { matching_record, next_free_id, style_record_for } from "./flow";
+import { view_gauges } from "./placement";
 
-/** The records to change, and the widgets of the current view to point at another record. */
-export interface RestylePlan {
-    updates: { style_id: string; update: EditorStyleUpdate }[];
-    assign: { record: GaugeStyle; widget_ids: string[] } | null;
+/** A look: a style and one of the palettes. */
+export interface LayoutLook {
+    gauge_style: GaugeStyleId;
+    palette_id: string;
 }
 
-/** A record's fields for `gauge_style` in `palette_id`: everything but its ID. */
-export const restyle_update = (book: GaugeStyleBook, gauge_style: GaugeStyleId, palette_id: string): EditorStyleUpdate => {
-    const next = style_record_for(book, gauge_style, palette_id, "");
+/** The record of the layout's first widget that has one, in screen and layer order. */
+const first_record = (document: DisplayDocument): GaugeStyle | undefined => {
+    for (const widget of document.views.flatMap((view) => view.widgets)) {
+        const record = document.styles.find((style) => style.id === widget.style_id);
+        if (record !== undefined) {
+            return record;
+        }
+    }
+    return undefined;
+};
+
+/** The ID of the record every gauge of the layout points at, which a pasted gauge takes too; none
+ * while it has no gauge. */
+export const layout_record_id = (document: DisplayDocument): string | undefined => first_record(document)?.id;
+
+/** The layout's look: its first gauge's record's, or `fallback` while it has no gauge. */
+export const layout_look = (document: DisplayDocument, fallback: LayoutLook): LayoutLook => {
+    const record = first_record(document);
+    return record === undefined ? fallback : { gauge_style: record.gauge_style, palette_id: record.palette_id };
+};
+
+/**
+ * The record a gauge added to the layout points at: the layout's own while it has a gauge, so the
+ * new gauge takes its look. With no gauge, a record in `look`: the document's own when one compiles
+ * the same, else a new one.
+ */
+export const record_for_new_gauge = (document: DisplayDocument, book: GaugeStyleBook, look: LayoutLook): { style: GaugeStyle; is_new: boolean } => {
+    const own = first_record(document);
+    if (own !== undefined) {
+        return { style: own, is_new: false };
+    }
+    const record = style_record_for(book, look.gauge_style, look.palette_id, next_free_id(document, `${look.gauge_style}-${look.palette_id}`));
+    const existing = matching_record(document, record);
+    return existing === undefined ? { style: record, is_new: true } : { style: existing, is_new: false };
+};
+
+/** The layout's one record in `gauge_style` and `palette_id`: its first gauge's record with the
+ * new look's fields, so its ID stays; a new record when the layout has no gauge. */
+export const layout_record = (document: DisplayDocument, book: GaugeStyleBook, gauge_style: GaugeStyleId, palette_id: string): GaugeStyle =>
+    style_record_for(book, gauge_style, palette_id, first_record(document)?.id ?? next_free_id(document, `${gauge_style}-${palette_id}`));
+
+/** Gauges of one screen that were drawn in another record before the layout was given one. */
+export interface LookChange {
+    view_name: string;
+    gauges: number;
+    /** The record they had. */
+    from: GaugeStyle;
+}
+
+export interface UnifiedLook {
+    /** The document with one record; the same object when it already had one. */
+    document: DisplayDocument;
+    changes: LookChange[];
+}
+
+/**
+ * `document` with one record: its first gauge's, which every widget on every screen then points
+ * at, the other records dropped. `changes` lists, by screen and the record they had, the gauges
+ * that were drawn differently; a record that compiles the same in the same palette is no change.
+ * A layout with no gauge is left as it is.
+ */
+export const unify_look = (document: DisplayDocument): UnifiedLook => {
+    const record = first_record(document);
+    if (record === undefined) {
+        return { document, changes: [] };
+    }
+    const key = compiled_style_key(record);
+    const records = new Map(document.styles.map((style) => [style.id, style] as const));
+    const changes: LookChange[] = [];
+    for (const view of document.views) {
+        const counts = new Map<GaugeStyle, number>();
+        for (const gauge of view_gauges(view)) {
+            const other = gauge.map((widget) => records.get(widget.style_id))
+                .find((style) => style !== undefined && (compiled_style_key(style) !== key || style.palette_id !== record.palette_id));
+            if (other !== undefined) {
+                counts.set(other, (counts.get(other) ?? 0) + 1);
+            }
+        }
+        changes.push(...[...counts].map(([from, gauges]) => ({ view_name: view.name, gauges, from })));
+    }
+    const unified = document.styles.length === 1 && document.views.every((view) => view.widgets.every((widget) => widget.style_id === record.id));
+    if (unified) {
+        return { document, changes };
+    }
     return {
-        name: next.name,
-        gauge_style: next.gauge_style,
-        palette_id: next.palette_id,
-        font_id: next.font_id,
-        light_face: next.light_face,
-        colors: next.colors
+        document: {
+            ...document,
+            views: document.views.map((view) => ({ ...view, widgets: view.widgets.map((widget) => ({ ...widget, style_id: record.id })) })),
+            styles: [record]
+        },
+        changes
     };
 };
 
-/** Every gauge of the view in the style and palette; other views keep their look. */
-export const view_restyle = (
-    document: DisplayDocument,
-    view_id: string,
-    book: GaugeStyleBook,
-    gauge_style: GaugeStyleId,
-    palette_id: string
-): RestylePlan => {
-    const view = document.views.find((candidate) => candidate.id === view_id);
-    if (view === undefined || view.widgets.length === 0) {
-        return { updates: [], assign: null };
+/** The notice for a layout brought to one look, naming it and what had another; null when no
+ * gauge looks different. */
+export const unify_notice = (unified: UnifiedLook): string | null => {
+    const record = unified.document.styles[0];
+    if (record === undefined || unified.changes.length === 0) {
+        return null;
     }
-    const update = restyle_update(book, gauge_style, palette_id);
-    const in_place: string[] = [];
-    const moved: string[] = [];
-    for (const style_id of new Set(view.widgets.map((widget) => widget.style_id))) {
-        const elsewhere = document.views.some((other) => other.id !== view.id && other.widgets.some((widget) => widget.style_id === style_id));
-        if (!elsewhere && document.styles.some((style) => style.id === style_id)) {
-            in_place.push(style_id);
-        } else {
-            moved.push(...view.widgets.filter((widget) => widget.style_id === style_id).map((widget) => widget.id));
-        }
-    }
-    const updates = in_place.map((style_id) => ({ style_id, update }));
-    if (moved.length === 0) {
-        return { updates, assign: null };
-    }
-    // The shared records' widgets join a record this view now has in the new style, or one the
-    // layout already has, or a new one.
-    const first_in_place = in_place[0];
-    if (first_in_place !== undefined) {
-        const record = document.styles.find((style) => style.id === first_in_place)!;
-        return { updates, assign: { record: { ...record, ...update, colors: { ...record.colors, ...update.colors } } as GaugeStyle, widget_ids: moved } };
-    }
-    const candidate = style_record_for(book, gauge_style, palette_id, next_free_id(document, `${gauge_style}-${palette_id}`));
-    return { updates, assign: { record: matching_record(document, candidate) ?? candidate, widget_ids: moved } };
+    const changed = unified.changes.map(({ view_name, gauges, from }) => {
+        const was = gauges === 1 ? "was" : "were";
+        const look = from.name === record.name ? "drawn in other colours" : from.name;
+        return `${String(gauges)} gauge${gauges === 1 ? "" : "s"} on "${view_name}" ${was} ${look}`;
+    });
+    return `A layout has one style and one palette: every gauge is now ${record.name}. ${changed.join("; ")}.`;
 };

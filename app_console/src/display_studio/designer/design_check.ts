@@ -9,10 +9,13 @@
 //           target or origin outside the scale; `columns` channels of different unit or
 //           conversion.
 //   warn    an overlap that is not the allowed one; a gap under 6 px between content shapes; a
-//           light palette; a palette borrowed from another style; a proposed signal; a widget
-//           smaller than its type draws it (a custom widget: below its kind's largest size step),
-//           with the parts it drops; `dual`, or an `xy` reference run, in a single-hue palette; a
-//           content shape in the degraded-badge zone (a dial's open bottom is not in its shape).
+//           light palette; a proposed signal; a widget smaller than its type draws it (a custom
+//           widget: below its kind's largest size step), with the parts it drops; `dual`, or an
+//           `xy` reference run, in a single-hue palette; a content shape in the degraded-badge zone
+//           (a dial's open bottom is not in its shape).
+//
+// A palette from another style is the layout's one Look (D-103), so the Look marks it where it is
+// chosen, not here.
 //
 // The layout rules come from `design_rules.json` and the content shapes, size steps and palettes
 // from each style's `style.json`. The rules a bundle has a field for (labels, scales, thresholds,
@@ -65,7 +68,6 @@ export type DesignIssueCode =
     | "OVERLAP"
     | "GAP_TOO_SMALL"
     | "LIGHT_PALETTE"
-    | "BORROWED_PALETTE"
     | "PROPOSED_SIGNAL"
     | "SIZE_STEP"
     | "SINGLE_HUE"
@@ -392,11 +394,6 @@ export const check_design = (document: DisplayDocument, context: DesignerContext
         if (style.light_face) {
             add("warn", "LIGHT_PALETTE", null, widget_ids,
                 `${style.name} has a light face: it glares at night, and the Gauge caps its brightness.`, style.id);
-        }
-        const palette = palette_sheet_of(context.styles, style.palette_id);
-        if (palette !== undefined && palette.home_style !== style.gauge_style) {
-            add("warn", "BORROWED_PALETTE", null, widget_ids,
-                `${style.name}: ${palette.name} is ${palette.home_style}'s palette, not tuned for ${style.gauge_style}.`, style.id);
         }
     }
 

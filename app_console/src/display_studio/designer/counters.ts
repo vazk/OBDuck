@@ -1,11 +1,12 @@
 // The designer's counters against the limits (EDITOR_NOTES, "Counters").
 //
 // The view header counts widgets (n of 8) and channels (n of 16); the bundle header counts views
-// (n of 8) and style records (n of 16). A counter turns to the warning colour at its limit, and an
-// action that would pass a limit is blocked with a message that names it. A signal bound to two
-// widgets counts as two channels, so the rim-ring recipe uses three. Style records are counted as
-// the bundle carries them: the distinct compiled styles the widgets use, which is what
-// `STYLE_LIMIT_EXCEEDED` counts. A record no widget uses is not in the bundle.
+// (n of 8). Style records (n of 16) are counted for the limit but not shown: the designer gives a
+// layout one (D-103). A counter turns to the warning colour at its limit, and an action that would
+// pass a limit is blocked with a message that names it. A signal bound to two widgets counts as
+// two channels, so the rim-ring recipe uses three. Style records are counted as the bundle carries
+// them: the distinct compiled styles the widgets use, which is what `STYLE_LIMIT_EXCEEDED` counts.
+// A record no widget uses is not in the bundle.
 
 import type { DesignRules } from "../catalogue/gauge_catalogue";
 import type { DisplayDocument, DisplayView, GaugeStyle } from "../domain/model";

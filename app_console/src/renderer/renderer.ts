@@ -39,6 +39,7 @@ import { ConsoleController } from "./console_controller";
 import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
 import { DESIGNER_CONTEXT, EXAMPLE_SCREENS } from "./designer_data";
+import { layout_record_id, unify_look, unify_notice } from "../display_studio/designer/restyle";
 import {
     adjacent_screen,
     fit_strip,
@@ -204,13 +205,23 @@ const load_local_document = (profile_id: DisplayProfileId): DisplayDocument | nu
     }
 };
 
+/** `document` with one style and one palette (D-103), and the notice naming what that changed, or
+ * null when it already had one. */
+const one_look = (document: DisplayDocument): { document: DisplayDocument; notice: string | null } => {
+    const unified = unify_look(document);
+    return { document: unified.document, notice: unify_notice(unified) };
+};
+
 const session_for_profile = (profile_id: DisplayProfileId): EditorSession => {
     const existing = sessions.get(profile_id);
     if (existing !== undefined) {
         return existing;
     }
     const draft = load_local_document(profile_id);
-    const document = draft ?? make_sample_document(profile_id);
+    const { document, notice } = one_look(draft ?? make_sample_document(profile_id));
+    if (notice !== null) {
+        show_toast(notice, NOTICE_MS);
+    }
     const session = new_session(document);
     sessions.set(profile_id, session);
     // A sample the Console just made is no one's work; an autosaved draft may be.
@@ -240,7 +251,11 @@ const persist_local_draft = (): void => {
     status.textContent = "Autosaved locally";
 };
 
-const show_toast = (message: string): void => {
+/** How long a toast shows; a notice of what opening a layout changed shows longer. */
+const TOAST_MS = 3600;
+const NOTICE_MS = 9000;
+
+const show_toast = (message: string, shown_ms = TOAST_MS): void => {
     const toast = required_element<HTMLElement>("toast");
     toast.textContent = message;
     toast.hidden = false;
@@ -249,7 +264,7 @@ const show_toast = (message: string): void => {
     }
     toast_timeout = setTimeout(() => {
         toast.hidden = true;
-    }, 3600);
+    }, shown_ms);
 };
 
 const apply_edit = (result: EditorEditResult, success_message?: string): boolean => {
@@ -738,7 +753,7 @@ const render_editor = (): void => {
     // An edit makes a layout compiled for a Gauge from the earlier document stale.
     console_controller?.note_display_document(active_state().document);
     render_controls();
-    // The library shows the selected gauge's style, or the view's next, and draws in it.
+    // The library shows the layout's look, and draws in it.
     designer.render_library();
     render_screens();
     render_layers();
@@ -804,13 +819,14 @@ const import_document = async (file: File): Promise<void> => {
             show_toast(first_error?.message ?? "This project uses an unknown display profile");
             return;
         }
+        const { document: imported, notice } = one_look(candidate);
         const replaced = replace_local_draft(
             {
                 get_item: (key) => window.localStorage.getItem(key),
                 set_item: (key, value) => window.localStorage.setItem(key, value)
             },
             local_draft_key(profile.id),
-            candidate,
+            imported,
             () => window.confirm(
                 "Replace the autosaved draft for this display profile? This cannot be undone."
             )
@@ -820,13 +836,17 @@ const import_document = async (file: File): Promise<void> => {
             return;
         }
         active_profile_id = profile.id;
-        active_session = new_session(candidate);
+        active_session = new_session(imported);
         sessions.set(profile.id, active_session);
-        designer.follow_layout(candidate);
+        designer.follow_layout(imported);
         mark_baseline();
         required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
         render_editor();
-        show_toast("Editable project imported");
+        if (notice === null) {
+            show_toast("Editable project imported");
+        } else {
+            show_toast(`Editable project imported. ${notice}`, NOTICE_MS);
+        }
     } catch (error: unknown) {
         show_toast(`Import failed: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -834,9 +854,11 @@ const import_document = async (file: File): Promise<void> => {
 
 /**
  * Puts `document` on screen in place of the active layout, asking first when that loses work
- * (`replacing_loses_work`). The draft is autosaved; undo starts afresh.
+ * (`replacing_loses_work`), with one style and one palette. The draft is autosaved; undo starts
+ * afresh.
  */
-const replace_layout = (document: DisplayDocument, message: string): boolean => {
+const replace_layout = (opened: DisplayDocument, message: string): boolean => {
+    const { document, notice } = one_look(opened);
     const current = active_state().document;
     if (replacing_loses_work(current, baselines.get(active_profile_id) ?? null) && !window.confirm(
         `Replace "${current.name}"? Its changes since it was last saved or exported are lost; undo does not bring them back.`
@@ -851,7 +873,11 @@ const replace_layout = (document: DisplayDocument, message: string): boolean => 
     persist_local_draft();
     mark_baseline();
     render_editor();
-    show_toast(message);
+    if (notice === null) {
+        show_toast(message);
+    } else {
+        show_toast(`${message}. ${notice}`, NOTICE_MS);
+    }
     return true;
 };
 
@@ -1077,7 +1103,8 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
     }
     if (modifier && event.key.toLowerCase() === "v") {
         event.preventDefault();
-        apply_edit(active_session.paste(), "Gauge selection pasted");
+        // A pasted gauge takes the layout's look (D-103).
+        apply_edit(active_session.paste(layout_record_id(active_state().document)), "Gauge selection pasted");
         return;
     }
     if (event.key === "Backspace" || event.key === "Delete") {

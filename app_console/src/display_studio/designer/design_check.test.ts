@@ -230,11 +230,11 @@ describe("check_design", () => {
         expect(codes([left, near], style)).not.toContain("OVERLAP");
     });
 
-    it("warns about a light palette, a borrowed palette and a single-hue palette on dual or an xy run", () => {
+    it("warns about a light palette and a single-hue palette on dual or an xy run", () => {
         expect(codes(gauge_of("big_number", record_of("rounded_ring", "ice")), record_of("rounded_ring", "ice"))).toContain("LIGHT_PALETTE");
+        // A palette from another style is the layout's Look, marked there, not an issue of each gauge.
         const borrowed = record_of("rounded_ring", "flieger");
-        expect(codes(gauge_of("big_number", borrowed), borrowed)).toContain("BORROWED_PALETTE");
-        expect(codes(gauge_of("big_number", record_of("needle_dial", "flieger")), record_of("needle_dial", "flieger"))).not.toContain("BORROWED_PALETTE");
+        expect(codes(gauge_of("big_number", borrowed), borrowed)).toStrictEqual(codes(gauge_of("big_number", record_of("rounded_ring")), record_of("rounded_ring")));
         // tick_scale's exception note makes its palettes single-hue; lcd_retro is single-hue itself.
         const tick = record_of("tick_scale");
         expect(codes(gauge_of("dual_arcs", tick), tick)).toContain("SINGLE_HUE");

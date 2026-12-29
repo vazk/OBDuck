@@ -22,7 +22,6 @@ import {
     edited_fields,
     gauge_members,
     gauge_type_for,
-    matching_record,
     next_free_id,
     presets_for_quantity,
     quantities_for_kind,
@@ -37,8 +36,8 @@ import {
 import { issue_gauges, issue_subject, type IssueLine } from "../display_studio/designer/issue_text";
 import { KIND_NAMES } from "../display_studio/designer/names";
 import { add_gauge, centre_at, library_action, replace_view, type LibraryChoice } from "../display_studio/designer/placement";
-import { view_restyle } from "../display_studio/designer/restyle";
-import { mode_switch, screen_look, screen_mode, type ScreenLook, type ScreenMode } from "../display_studio/designer/screen_mode";
+import { layout_look, layout_record, record_for_new_gauge, type LayoutLook } from "../display_studio/designer/restyle";
+import { mode_switch, screen_mode, type ScreenMode } from "../display_studio/designer/screen_mode";
 import {
     DEFAULT_PREVIEW_CONTROL,
     SLIDER_RANGE,
@@ -213,8 +212,8 @@ export class GaugeDesigner {
     readonly #host: DesignerHost;
     /** The mode the user chose for each empty screen; a screen that holds anything shows its own. */
     readonly #chosen_mode = new Map<string, ScreenMode>();
-    /** The look an empty screen shows, and its first gauge or component takes. */
-    #new_look: ScreenLook = { gauge_style: "rounded_ring", palette_id: default_palette_of(CONTEXT.styles, "rounded_ring") };
+    /** The look a layout with no gauge shows, and its first gauge or component takes. */
+    #new_look: LayoutLook = { gauge_style: "rounded_ring", palette_id: default_palette_of(CONTEXT.styles, "rounded_ring") };
     #control: PreviewControl = { ...DEFAULT_PREVIEW_CONTROL };
     #states_open = true;
     #issues_open = false;
@@ -258,9 +257,9 @@ export class GaugeDesigner {
         return screen_mode(view, this.#chosen_mode.get(view.id));
     }
 
-    /** The current screen's look. */
-    #look(): ScreenLook {
-        return screen_look(this.#state().document, this.#view(), this.#new_look);
+    /** The layout's look (D-103): every gauge on every screen has it. */
+    #look(): LayoutLook {
+        return layout_look(this.#state().document, this.#new_look);
     }
 
     /** Clicking a widget of a predefined gauge selects the whole gauge: it moves as one. */
@@ -376,21 +375,12 @@ export class GaugeDesigner {
         });
     }
 
-    /** A record in `gauge_style` and `palette_id`: the document's own when it has one that
-     * compiles the same, else a new one. */
-    #candidate_record(document: DisplayDocument, look: ScreenLook): { style: GaugeStyle; is_new: boolean } {
-        const record = style_record_for(CONTEXT.styles, look.gauge_style, look.palette_id, next_free_id(document, `${look.gauge_style}-${look.palette_id}`));
-        const existing = matching_record(document, record);
-        return existing === undefined ? { style: record, is_new: true } : { style: existing, is_new: false };
-    }
-
-    /** A layout was put on screen (a sample, a new layout, a file): an empty screen shows the look
-     * of its first gauge. An empty layout keeps the current one. */
+    /** A layout was put on screen (a sample, a new layout, a file): its look stays the one a gauge
+     * takes should every gauge be deleted. An empty layout keeps the current one. */
     follow_layout(document: DisplayDocument): void {
-        const first = document.views.flatMap((view) => view.widgets)[0];
-        const record = first === undefined ? undefined : this.#style_of(document, first);
-        if (record !== undefined && palette_sheet_of(CONTEXT.styles, record.palette_id) !== undefined) {
-            this.#new_look = { gauge_style: record.gauge_style, palette_id: record.palette_id };
+        const look = layout_look(document, this.#new_look);
+        if (palette_sheet_of(CONTEXT.styles, look.palette_id) !== undefined) {
+            this.#new_look = look;
         }
     }
 
@@ -432,8 +422,9 @@ export class GaugeDesigner {
         const panel = this.#host.panel();
         const look = this.#look();
         const action = library_action(view, this.mode());
+        // Whatever is added takes the layout's record, so its look.
+        const { style, is_new } = record_for_new_gauge(document, CONTEXT.styles, look);
         if (action.action === "replace_view") {
-            const { style, is_new } = this.#candidate_record(document, look);
             const widgets = replace_view(CONTEXT, document, view, choice, style, panel);
             const blocked = limit_block(document, {
                 view_id: view.id,
@@ -451,7 +442,6 @@ export class GaugeDesigner {
                     : `"${view.name}" is now ${name} · undo brings back its ${String(action.gauges)} gauges`);
             return;
         }
-        const { style, is_new } = this.#candidate_record(document, look);
         const added = add_gauge(CONTEXT, document, view, choice, style, panel);
         const placement = at === undefined ? added.placement : "dropped";
         const widgets = at === undefined ? added.widgets : added.widgets.map((widget) => centre_at(widget, at.x, at.y, panel));
@@ -479,28 +469,17 @@ export class GaugeDesigner {
     }
 
     /**
-     * The Look changed: every gauge and component of the screen is restyled in one undo step,
-     * whatever is selected, and an empty screen's next gauge takes it.
+     * The Look changed: every gauge and component on every screen is restyled in one undo step,
+     * whatever is selected, and a layout with no gauge gives its first gauge the look (D-103).
      */
     #restyle(gauge_style: GaugeStyleId, palette_id: string): void {
         const document = this.#state().document;
-        const view = this.#view();
         this.#new_look = { gauge_style, palette_id };
-        const plan = view_restyle(document, view.id, CONTEXT.styles, gauge_style, palette_id);
-        const message = `Restyled "${view.name}"`;
-        if (plan.updates.length === 0 && plan.assign === null) {
+        if (document.views.every((view) => view.widgets.length === 0)) {
             this.render_library();
             return;
         }
-        if (plan.assign !== null) {
-            const blocked = limit_block(document, { styles: [plan.assign.record] }, RULES.limits);
-            if (blocked !== null) {
-                this.#host.notify(blocked);
-                this.render_library();
-                return;
-            }
-        }
-        this.#host.apply(this.#host.session().restyle(plan.updates, plan.assign), message);
+        this.#host.apply(this.#host.session().restyle_layout(layout_record(document, CONTEXT.styles, gauge_style, palette_id)), "Restyled every screen");
     }
 
     /** "+" after the last screen: an empty screen, selected. */
@@ -537,7 +516,7 @@ export class GaugeDesigner {
         document.querySelectorAll<HTMLButtonElement>("[data-designer-mode]").forEach((button) => {
             button.setAttribute("aria-pressed", button.dataset.designerMode === mode ? "true" : "false");
         });
-        // The screen's look: its gauges', or with an empty screen the one its first gauge takes.
+        // The layout's look: its gauges', or with no gauge the one its first gauge takes.
         const { gauge_style, palette_id } = this.#look();
         const style_select = by_id<HTMLSelectElement>("new_style");
         style_select.replaceChildren(...CONTEXT.styles.styles.map((sheet) => option(sheet.style_id, sheet.name, sheet.style_id === gauge_style)));
@@ -559,7 +538,7 @@ export class GaugeDesigner {
         note.hidden = notes.length === 0;
         by_id("gauge_group_hint").textContent = mode === "types" ? "One gauge fills the screen" : "Click or drag components onto the screen";
 
-        // Each entry shows what it builds: drawn by the preview's own drawers, in the screen's
+        // Each entry shows what it builds: drawn by the preview's own drawers, in the layout's
         // look, at the sample readings. Redrawn only when what it draws changes.
         const panel = this.#host.panel();
         const key = `${mode}|${gauge_style}|${palette_id}|${String(panel.width_px)}x${String(panel.height_px)}`;
@@ -694,7 +673,6 @@ export class GaugeDesigner {
         line.setAttribute("aria-label", "Counters");
         line.append(
             counter_text("Screens", bundle.views),
-            counter_text("Styles", bundle.styles),
             counter_text("Components", counters.widgets),
             counter_text("Channels", counters.channels)
         );

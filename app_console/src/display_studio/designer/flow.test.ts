@@ -236,18 +236,6 @@ describe("the editor session in the designer's steps", () => {
         expect(session.state().document.views[0]!.widgets.every((widget) => widget.type_group !== undefined)).toBe(true);
     });
 
-    it("shares a style record, or points a gauge at a new one", () => {
-        const session = session_with(gauge_of("big_number", STYLE));
-        const [widget] = session.state().document.views[0]!.widgets;
-        const ice = style_record_for(CONTEXT.styles, "rounded_ring", "ice", "rounded_ring-ice-1");
-        expect(session.assign_style(ice, [widget!.id])).toStrictEqual({ changed: true });
-        const state = session.state().document;
-        expect(state.styles.map((style) => style.id)).toStrictEqual([STYLE.id, "rounded_ring-ice-1"]);
-        expect(state.views[0]!.widgets[0]!.style_id).toBe("rounded_ring-ice-1");
-        expect(session.update_style("rounded_ring-ice-1", { palette_id: "soft_slate", light_face: false })).toStrictEqual({ changed: true });
-        expect(session.state().document.styles[1]).toMatchObject({ palette_id: "soft_slate", light_face: false });
-    });
-
     it("re-IDs a pasted predefined gauge's group, so it is a gauge of its own", () => {
         const session = session_with(gauge_of("status_lamp", STYLE));
         session.select_widgets([session.state().document.views[0]!.widgets[0]!.id]);
