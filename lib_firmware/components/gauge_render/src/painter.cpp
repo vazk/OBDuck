@@ -28,6 +28,12 @@ constexpr uint16_t GFORCE_UNIT_PX = 28;
 constexpr uint16_t XY_AXIS_LABEL_PX = 24;
 constexpr uint16_t SYSTEM_NOTICE_PX = 14;
 constexpr float SYSTEM_NOTICE_BASELINE = 362.0f;
+// gen.py's REF: the bar's glow is widened by a ratio of the panel, not of the bar.
+constexpr float REF_PX = 466.0f;
+// fine_line's pointer over a thin bar's value: gen.py's fixed pixel sizes.
+constexpr float POINTER_GAP_PX = 3.0f;
+constexpr float POINTER_HEIGHT_PX = 16.0f;
+constexpr float POINTER_HALF_WIDTH_PX = 9.0f;
 
 float clamp01(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
@@ -93,8 +99,14 @@ public:
         return (show & bit) != 0;
     }
     bool round_caps() const {
-        // EndCaps is per kind geometry for dial, bar and dual; every rounded_ring part is round.
+        // The style's caps on arcs and straight ends (gen.py's ST['caps']). EndCaps is per kind
+        // geometry for dial, bar and dual, and every style gives the three kinds the same.
         return t.dial_geometry.end_caps == gauge_styles::EndCaps::ROUND;
+    }
+    bool round_ends() const {
+        // Whether a bar or a column is inset by its caps: round caps, in the fill mode only
+        // (gen.py's rnd).
+        return round_caps() && t.dial_geometry.indicator_mode == gauge_styles::IndicatorMode::FILL;
     }
 
     uint32_t role(Role r) const {
@@ -205,9 +217,9 @@ public:
         out.triangle(part, instance, tx, ty, bx + px, by + py, bx - px, by - py, c);
     }
 
-    // gen.py's hbar: a round-capped bar from x0 to x1, inset by its caps.
+    // gen.py's hbar: a bar from x0 to x1, inset by round caps.
     void hbar(Part part, uint8_t instance, float x0, float x1, float y, float th, uint32_t c) {
-        const float ins = round_caps() ? th / 2.0f : 0.0f;
+        const float ins = round_ends() ? th / 2.0f : 0.0f;
         const float a = x0 + ins;
         const float b = x1 - ins > a ? x1 - ins : a;
         seg(part, instance, a, y, b, y, c, th);
@@ -219,6 +231,58 @@ public:
             return;
         }
         out.line(part, instance, x0, y0, x1, y1, c, w, round_caps());
+    }
+
+    // A glow layer's part: glow_outer or glow_inner by the layer's name, or `part` itself when it
+    // is dual's per-ring part (outer_glow, inner_glow), which holds both layers.
+    Part glow_part(Part part, const gauge_styles::DialGeometryGlowLayers& layer) const {
+        if (part != Part::GLOW_OUTER) {
+            return part;
+        }
+        return std::strcmp(layer.part, "glow_inner") == 0 ? Part::GLOW_INNER : Part::GLOW_OUTER;
+    }
+
+    // A glow layer's colour: the indicator's role blended over the background at the layer's
+    // opacity, as the palette lists it (glow_outer_accent and so on), or by the same rule for a
+    // layer it does not name.
+    uint32_t glow_color(const gauge_styles::DialGeometryGlowLayers& layer, Role r) const {
+        using gauge_styles::Blend;
+        const uint8_t of_role = r == Role::ACCENT2 ? 1 : (r == Role::WARNING ? 2 : 0);
+        if (std::strcmp(layer.part, "glow_outer") == 0) {
+            return s.palette.blends[static_cast<uint8_t>(Blend::GLOW_OUTER_ACCENT) + of_role];
+        }
+        if (std::strcmp(layer.part, "glow_inner") == 0) {
+            return s.palette.blends[static_cast<uint8_t>(Blend::GLOW_INNER_ACCENT) + of_role];
+        }
+        return blend_rgb(role(r), role(Role::BACKGROUND), layer.opacity);
+    }
+
+    // gen.py's glow_arcs: the style's glow layers behind an indicator arc from a0 to a1, each
+    // widened by its ratio of S, round-capped. Drawn first, under the track, by the draw order.
+    void glow_arcs(Part part, float cx, float cy, float r, float a0, float a1, float w, Role of, float S) {
+        if (a1 - a0 <= 0.3f) {
+            return;
+        }
+        const auto& g = t.dial_geometry;
+        for (uint8_t i = 0; i < g.glow_layers_count; i++) {
+            const auto& layer = g.glow_layers[i];
+            out.arc(glow_part(part, layer), i, cx, cy, r, w + 2.0f * layer.width_add_ratio * S, a0, a1,
+                    glow_color(layer, of), true);
+        }
+    }
+
+    // The bar's glow: the layers behind a horizontal indicator from x0 to x1, widened by a ratio
+    // of the 466 px panel (gen.py's REF), not of the bar.
+    void glow_lines(float x0, float x1, float y, float th, Role of) {
+        if (x1 - x0 <= 0.3f) {
+            return;
+        }
+        const auto& g = t.dial_geometry;
+        for (uint8_t i = 0; i < g.glow_layers_count; i++) {
+            const auto& layer = g.glow_layers[i];
+            out.line(glow_part(Part::GLOW_OUTER, layer), i, x0, y, x1, y, glow_color(layer, of),
+                     th + 2.0f * layer.width_add_ratio * REF_PX, true);
+        }
     }
 };
 
@@ -277,6 +341,7 @@ void paint_dial(Ctx& c) {
             fb = tmp;
         }
         const uint32_t col = c.color(Part::INDICATOR, warn);
+        c.glow_arcs(Part::GLOW_OUTER, cx, cy, R, fa, fb, iw, warn ? Role::WARNING : Role::ACCENT, S);
         if (fb - fa > 0.3f) {
             c.out.arc(Part::INDICATOR, 0, cx, cy, R, iw, fa, fb, col, round);
         } else {
@@ -438,7 +503,7 @@ void paint_bar(Ctx& c) {
     const ChannelSpec& ch = s.spec[0];
     const ChannelLive& live = s.live[0];
     const float x = s.x, y = s.y, w = s.w, h = s.h;
-    const bool rnd = g.end_caps == gauge_styles::EndCaps::ROUND;
+    const bool rnd = c.round_ends();
     const WidgetState st = live.state;
     const bool show_value = c.flag(gauge_ui::WIDGET_FLAG_SHOW_VALUE) && c.shows(gauge_styles::SHOW_VALUE);
     const bool show_label = c.flag(gauge_ui::WIDGET_FLAG_SHOW_LABEL) && c.shows(gauge_styles::SHOW_LABEL);
@@ -523,6 +588,7 @@ void paint_bar(Ctx& c) {
             a = b;
             b = tmp;
         }
+        c.glow_lines(a, b, by, th, warn ? Role::WARNING : Role::ACCENT);
         c.seg(Part::INDICATOR, 0, a, by, b, by, c.color(Part::INDICATOR, warn), th);
         if (live.beyond != ScaleEnd::INSIDE) {
             const bool above = live.beyond == ScaleEnd::ABOVE;
@@ -530,6 +596,13 @@ void paint_bar(Ctx& c) {
             const float d = above ? 12.0f : -12.0f;
             c.out.triangle(Part::OVER_RANGE_CHEVRON, 0, ex + d, by, ex, by - 10.0f, ex, by + 10.0f,
                            c.color(Part::OVER_RANGE_CHEVRON));
+        }
+        if (!std::isnan(g.track_thickness_px)) {
+            // A thin bar (fine_line, needle_dial) points at its value with a triangle above it.
+            const float px = xs(live.indicator);
+            const float t0 = by - th / 2.0f - POINTER_GAP_PX;
+            c.out.triangle(Part::POINTER, 0, px, t0, px - POINTER_HALF_WIDTH_PX, t0 - POINTER_HEIGHT_PX,
+                           px + POINTER_HALF_WIDTH_PX, t0 - POINTER_HEIGHT_PX, c.color(Part::POINTER));
         }
     }
     const float og = origin_of(ch, true);
@@ -650,6 +723,8 @@ void paint_dual(Ctx& c) {
                 fa = fb;
                 fb = tmp;
             }
+            c.glow_arcs(outer ? Part::OUTER_GLOW : Part::INNER_GLOW, cx, cy, R, fa, fb, iw,
+                        warn ? Role::WARNING : (outer ? Role::ACCENT : Role::ACCENT2), S);
             if (fb - fa > 0.3f) {
                 c.out.arc(ind, 0, cx, cy, R, iw, fa, fb, c.color(ind, warn), round);
             } else {
@@ -706,7 +781,7 @@ void paint_columns(Ctx& c) {
     const float cw = pitch * g.column_fill_of_pitch;
     const float tw = std::isnan(g.track_width_px) ? cw : g.track_width_px;
     const uint16_t ls = c.label_px(0.062f * (w < h ? w : h));
-    const float ins = c.round_caps() ? cw / 2.0f : 0.0f;
+    const float ins = c.round_ends() ? cw / 2.0f : 0.0f;
     const float tl = ay1 - ay0 - 2.0f * ins;
     bool all_unavailable = true;
     bool all_blocked = true;
