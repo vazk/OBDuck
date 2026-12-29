@@ -30,6 +30,8 @@ sim_source.hpp   a simulated signal source, so none of the above needs a radio
 burn_in.hpp      pixel-shift policy
 identify.hpp     IdentifyGauge's window (deadline, clamp, 0 ends it) and the code it shows;
                  fw_gauge draws the pattern
+settings.hpp     the settings mode (D-104): its pages, what a tap does and where, the 10 s
+                 timeout, "Peaks reset", and one input a press; gauge_render draws it
 rt_adapter.hpp   the ONLY file here that knows the RT body exists
 ```
 

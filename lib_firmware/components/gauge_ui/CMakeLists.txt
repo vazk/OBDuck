@@ -24,6 +24,7 @@ if(ESP_PLATFORM)
             "src/sim_source.cpp"
             "src/burn_in.cpp"
             "src/identify.cpp"
+            "src/settings.cpp"
         INCLUDE_DIRS "include"
         REQUIRES crypto wire
     )
@@ -39,6 +40,7 @@ obduck_host_library(obduck_gauge_ui
     src/sim_source.cpp
     src/burn_in.cpp
     src/identify.cpp
+    src/settings.cpp
 )
 target_link_libraries(obduck_gauge_ui PUBLIC obduck_crypto obduck_wire)
 
@@ -99,6 +101,13 @@ obduck_add_host_test(gauge_burn_in_test
 # IdentifyGauge's pattern (D-094): its deadline, clamp and code. The drawing is fw_gauge's.
 obduck_add_host_test(gauge_identify_test
     SOURCES test/gauge_identify_test.cpp
+    LIBRARIES obduck_gauge_ui
+)
+
+# The settings mode (D-104): its pages, taps, timeout and "Peaks reset", on an injected clock, and
+# one input a press. The drawing is gauge_render's.
+obduck_add_host_test(gauge_settings_test
+    SOURCES test/gauge_settings_test.cpp
     LIBRARIES obduck_gauge_ui
 )
 
