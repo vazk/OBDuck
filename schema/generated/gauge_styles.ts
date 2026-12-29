@@ -151,17 +151,17 @@ export interface DialGeometryGlowLayers {
 }
 
 export interface DialGeometrySegments {
-    count_per_270_deg: number | null;
     gap_px: number | null;
-    blocks_per_bar: number | null;
-    blocks_per_column: number | null;
+    arc_pitch_px: number | null;
+    bar_pitch_px: number | null;
+    count_rule: string | null;
 }
 
 export interface DialGeometryTickFill {
-    count_per_270_deg: number | null;
     width_px: number | null;
-    ticks_per_bar: number | null;
-    ticks_per_column: number | null;
+    arc_pitch_px: number | null;
+    bar_pitch_px: number | null;
+    count_rule: string | null;
 }
 
 export interface DialGeometry {
@@ -726,7 +726,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             dial: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.055, indicator_width_ratio: 0.055, end_caps: "butt", indicator_mode: "needle", variants: [{ sweep_start_deg: 150, sweep_end_deg: 30, label_cy: 0.868, value_cy: 0.745, unit_cy: null, secondary_cy: null }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.815, value_cy: 0.7, unit_cy: null, secondary_cy: null }], value_h_ratio: 0.185, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.078, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: { tip_inset_ratio: 0.082, base_half_width_ratio: 0.019, tip_half_width_ratio: 0.0086, tail_ratio: 0.08, hub_r_ratio: 0.052, hub_dot_r_ratio: 0.017 }, ticks: { major_count_variant_0: 7, major_count_variant_1: 5, minor_per_major: 4, major_length_ratio: 0.073, major_width_px: 7, minor_length_ratio: 0.034, minor_width_px: 3, numerals_variant_0: 4, numerals_variant_1: 3, numeral_r_inset_ratio: 0.12, numeral_h_ratio: 0.073 }, scale_arc: { r_inset_ratio: 0.015, width_ratio: 0.03 }, unit: "after the value, baseline-aligned, 8 px gap, label font", glow_layers: [], segments: null, tick_fill: null },
+                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.055, indicator_width_ratio: 0.055, end_caps: "butt", indicator_mode: "needle", variants: [{ sweep_start_deg: 150, sweep_end_deg: 30, label_cy: 0.868, value_cy: 0.745, unit_cy: null, secondary_cy: null }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.815, value_cy: 0.7, unit_cy: null, secondary_cy: null }], value_h_ratio: 0.185, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.078, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: { tip_inset_ratio: 0.082, base_half_width_ratio: 0.019, tip_half_width_ratio: 0.0086, tail_ratio: 0.08, hub_r_ratio: 0.052, hub_dot_r_ratio: 0.017 }, ticks: { major_count_variant_0: 7, major_count_variant_1: 5, minor_per_major: 4, major_length_ratio: 0.077, major_width_px: 8, minor_length_ratio: 0.038, minor_width_px: 4, numerals_variant_0: 4, numerals_variant_1: 3, numeral_r_inset_ratio: 0.12, numeral_h_ratio: 0.073 }, scale_arc: { r_inset_ratio: 0.015, width_ratio: 0.03 }, unit: "after the value, baseline-aligned, 8 px gap, label font", glow_layers: [], segments: null, tick_fill: null },
                 draw_order: [
                     { part: "ticks_minor", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "ticks_major", color: { base: { kind: "role", name: "foreground" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1504,7 +1504,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             dial: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.073, indicator_width_ratio: 0.073, end_caps: "butt", indicator_mode: "segments", variants: [{ sweep_start_deg: 135, sweep_end_deg: 45, label_cy: 0.27, value_cy: 0.515, unit_cy: 0.7, secondary_cy: 0.8 }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.36, value_cy: 0.575, unit_cy: 0.745, secondary_cy: 0.84 }], value_h_ratio: 0.31, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.011, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: null, ticks: null, scale_arc: null, unit: null, glow_layers: [], segments: { count_per_270_deg: 54, gap_px: 3, blocks_per_bar: 26, blocks_per_column: 10 }, tick_fill: null },
+                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.073, indicator_width_ratio: 0.073, end_caps: "butt", indicator_mode: "segments", variants: [{ sweep_start_deg: 135, sweep_end_deg: 45, label_cy: 0.27, value_cy: 0.515, unit_cy: 0.7, secondary_cy: 0.8 }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.36, value_cy: 0.575, unit_cy: 0.745, secondary_cy: 0.84 }], value_h_ratio: 0.31, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.011, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: null, ticks: null, scale_arc: null, unit: null, glow_layers: [], segments: { gap_px: 4, arc_pitch_px: 18, bar_pitch_px: 12, count_rule: "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count." }, tick_fill: null },
                 draw_order: [
                     { part: "track", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "warning_band_hi", color: { base: { kind: "blend", name: "warning_band" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1753,7 +1753,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             dial: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.073, indicator_width_ratio: 0.073, end_caps: "butt", indicator_mode: "ticks", variants: [{ sweep_start_deg: 135, sweep_end_deg: 45, label_cy: 0.27, value_cy: 0.515, unit_cy: 0.7, secondary_cy: 0.8 }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.36, value_cy: 0.575, unit_cy: 0.745, secondary_cy: 0.84 }], value_h_ratio: 0.31, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.011, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: null, ticks: null, scale_arc: null, unit: null, glow_layers: [], segments: null, tick_fill: { count_per_270_deg: 135, width_px: 3, ticks_per_bar: 60, ticks_per_column: 24 } },
+                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.073, indicator_width_ratio: 0.073, end_caps: "butt", indicator_mode: "ticks", variants: [{ sweep_start_deg: 135, sweep_end_deg: 45, label_cy: 0.27, value_cy: 0.515, unit_cy: 0.7, secondary_cy: 0.8 }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.36, value_cy: 0.575, unit_cy: 0.745, secondary_cy: 0.84 }], value_h_ratio: 0.31, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.011, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: null, ticks: null, scale_arc: null, unit: null, glow_layers: [], segments: null, tick_fill: { width_px: 5, arc_pitch_px: 10, bar_pitch_px: 8, count_rule: "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count." } },
                 draw_order: [
                     { part: "track", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "warning_band_hi", color: { base: { kind: "blend", name: "warning_band" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },

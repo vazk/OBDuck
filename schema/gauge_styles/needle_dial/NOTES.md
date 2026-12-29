@@ -34,6 +34,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - The bezel ring on chronograph and white_face_tuner is dropped.
 - The label moved from above the hub to the bottom line.
 - Every palette now draws the thin value arc.
+- The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.
 - motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.
 
 ## Content shapes and overlays

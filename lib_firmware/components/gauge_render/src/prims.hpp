@@ -13,8 +13,8 @@
 // Everything here is fixed-size. A list lives in storage the renderer reserves once (D-092).
 //
 // Segments (led_segments) and a tick fan (tick_scale) are one dashed arc or line each, not one
-// primitive a segment or a tick. A tick_scale dial has 135 ticks on its track and up to as many on
-// its indicator, past what a list holds; and a dashed arc whose end moved diffs as any arc does, so
+// primitive a segment or a tick. A full-face tick_scale dial has 97 ticks on its track and up to
+// as many on its indicator, past what a list holds; and a dashed arc whose end moved diffs as any arc does, so
 // a value step repaints the span between its old and new end, which is the segments that changed.
 // The canvas draws each dash in the area being refreshed as its own LVGL line and skips the rest,
 // so drawing a few segments costs a few calls, not the whole fan's.

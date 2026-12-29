@@ -4,7 +4,7 @@ import type { PreviewMode } from "../designer/preview_state";
 import { GAUGE_STYLES, type KindName, type Part } from "./gauge_styles_generated";
 import { palette_of_tables, tables_of } from "./geometry";
 import { draw_rank, paint, paint_overlays, xy_bin_of } from "./painter";
-import type { ArcPrim, Prim, TextPrim } from "./prims";
+import type { ArcPrim, LinePrim, Prim, TextPrim } from "./prims";
 import { SAMPLE_ENVELOPE, strip_series, type ChannelLive, type ChannelSpec, type WidgetScene } from "./scene";
 
 const BOOST: ChannelSpec = { label: "BOOST", unit_text: "bar", minimum: -1, maximum: 2, decimals: 2, warn_lo: null, warn_hi: 1.8, target: null, origin: 0 };
@@ -226,12 +226,20 @@ describe("states", () => {
 });
 
 describe("indicator modes", () => {
-    it("draws led_segments' arcs as segments with a 3 px gap, and tick_scale's as 3 px ticks", () => {
+    it("draws led_segments' arcs as segments with a 4 px gap, and tick_scale's as 5 px ticks at a 10 px pitch", () => {
         const led = of_part(paint(scene_of("led_segments", "dial")), "track")[0] as ArcPrim;
         expect(led.cap).toBe("butt");
-        expect(led.dash?.off).toBe(3);
-        const ticks = of_part(paint(scene_of("tick_scale", "dial")), "indicator")[0] as ArcPrim;
-        expect(ticks.dash?.on).toBe(3);
+        expect(led.dash?.off).toBe(4);
+        const ticks = of_part(paint(scene_of("tick_scale", "dial")), "track")[0] as ArcPrim;
+        expect(ticks.dash?.on).toBe(5);
+        // 97 ticks over the full face's 270 degrees.
+        expect(ticks.r * (ticks.a1 - ticks.a0) * Math.PI / 180 / (ticks.dash!.on + ticks.dash!.off)).toBeCloseTo(97, 6);
+    });
+
+    it("draws needle_dial's ticks 4 and 8 px wide", () => {
+        const prims = paint(scene_of("needle_dial", "dial"));
+        expect((of_part(prims, "ticks_minor")[0] as LinePrim).w).toBe(4);
+        expect((of_part(prims, "ticks_major")[0] as LinePrim).w).toBe(8);
     });
 
     it("draws needle_dial with a printed scale, a tapered needle and a hub that stays when blocked", () => {

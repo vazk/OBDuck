@@ -5,8 +5,12 @@ import { describe, expect, it } from "vitest";
 
 import { GAUGE_STYLES } from "./gauge_styles_generated";
 import {
+    arc_step,
+    bar_count,
     blend_hex,
+    count_along,
     fraction,
+    nearest,
     origin_of,
     palette_of_tables,
     pick_step,
@@ -17,7 +21,6 @@ import {
     shown_parts,
     snap_angle,
     snap_fraction,
-    step_deg,
     tables_of,
     value_scale_of
 } from "./geometry";
@@ -90,27 +93,56 @@ describe("font and size steps", () => {
 });
 
 describe("segments and ticks", () => {
-    it("divide 270 degrees evenly, and the fill and needle modes have no step", () => {
-        expect(step_deg(tables_of("led_segments")!)).toBe(5);
-        expect(step_deg(tables_of("tick_scale")!)).toBe(2);
-        expect(step_deg(tables_of("rounded_ring")!)).toBeNull();
-        expect(step_deg(tables_of("needle_dial")!)).toBeNull();
+    // A full-face dial's ring centre: 466 / 2 - 0.0215 x 466 - 0.073 x 466 / 2.
+    const R = 466 / 2 - 0.0215 * 466 - 0.073 * 466 / 2;
+
+    it("are counted from the length at the style's pitch (D-106), and the fill and needle modes have none", () => {
+        const ticks = tables_of("tick_scale")!;
+        const led = tables_of("led_segments")!;
+        // tick_scale: 97 ticks over a full-face dial's 270 degrees, 65 over the semicircle.
+        expect(270 / arc_step(ticks, R, 270)!).toBeCloseTo(97, 9);
+        expect(180 / arc_step(ticks, R, 180)!).toBeCloseTo(65, 9);
+        // Half the size: the same tick and pitch, about half as many.
+        expect(270 / arc_step(ticks, 466 / 4 - 0.0215 * 233 - 0.073 * 233 / 2, 270)!).toBeCloseTo(49, 9);
+        // Along a bar or column, 5 px ticks with 3 px gaps: 24 on the 192 px vertical bar.
+        expect(bar_count(ticks, 192)).toBe(24);
+        expect(bar_count(ticks, 0.34 * 466)).toBe(20);
+        // led_segments: 54 segments at about 18 px, 26 blocks on the 306 px bar at about 12 px.
+        expect(270 / arc_step(led, R, 270)!).toBeCloseTo(54, 9);
+        expect(bar_count(led, 306)).toBe(26);
+        expect(bar_count(led, 0.34 * 466)).toBe(13);
+        expect(arc_step(tables_of("rounded_ring")!, R, 270)).toBeNull();
+        expect(arc_step(tables_of("needle_dial")!, R, 270)).toBeNull();
+        expect(bar_count(tables_of("flat_block")!, 306)).toBeNull();
+        // At least one, however short.
+        expect(count_along(2, 10)).toBe(1);
     });
 
-    it("snap an arc end to the nearest segment edge from the sweep start, as gen.py rounds", () => {
-        const led = tables_of("led_segments")!;
-        expect(snap_angle(led, 228, 135)).toBe(230);
-        expect(snap_angle(led, 137.5, 135)).toBe(135);
-        expect(snap_angle(tables_of("rounded_ring")!, 228.3, 135)).toBe(228.3);
+    it("round to the nearest, a tie or a hair below one going up, as gen.py and the firmware do", () => {
+        expect(nearest(13.5)).toBe(14);
+        expect(nearest(13.4995)).toBe(14);
+        expect(nearest(13.498)).toBe(13);
+        expect(nearest(25.5)).toBe(26);
+        expect(nearest(16.2)).toBe(16);
+    });
+
+    it("snap an arc end to the nearest segment edge from the sweep start", () => {
+        const step = arc_step(tables_of("led_segments")!, R, 270)!;
+        expect(step).toBeCloseTo(5, 9);
+        expect(snap_angle(228, 135, 5)).toBe(230);
+        expect(snap_angle(137.5, 135, 5)).toBe(140);
+        expect(snap_angle(228.3, 135, null)).toBe(228.3);
+        // 12.4 on a 10 to 18 scale, over dual's inner ring of 45 segments: a tie, which goes up.
+        expect(snap_angle(135 + (12.4 - 10) / 8 * 270, 135, 6)).toBe(135 + 14 * 6);
         expect(round_half_even(2.5)).toBe(2);
         expect(round_half_even(3.5)).toBe(4);
         expect(round_half_even(-0.4)).toBe(-0);
     });
 
-    it("snap a bar to whole blocks", () => {
-        expect(snap_fraction(tables_of("led_segments")!, 0.55, "bar")).toBeCloseTo(14 / 26);
-        expect(snap_fraction(tables_of("tick_scale")!, 0.5, "column")).toBe(0.5);
-        expect(snap_fraction(tables_of("flat_block")!, 0.551, "bar")).toBe(0.551);
+    it("snap a bar to whole blocks of its own length", () => {
+        expect(snap_fraction(tables_of("led_segments")!, 0.55, 306)).toBeCloseTo(14 / 26);
+        expect(snap_fraction(tables_of("tick_scale")!, 0.5, 192)).toBe(0.5);
+        expect(snap_fraction(tables_of("flat_block")!, 0.551, 306)).toBe(0.551);
         expect(py_mod(-1, 5)).toBe(4);
     });
 });

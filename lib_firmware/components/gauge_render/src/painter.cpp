@@ -235,19 +235,59 @@ public:
             (std::isnan(tlen) ? x1 - x0 : tlen) - 2.0f * ins);
     }
 
+    // Whether the style draws its arcs and bars as segments or ticks (gen.py's pattern()), and
+    // that pattern's pitches: along an arc's centre line, and along a bar's or a column's track.
+    bool patterned() const {
+        const auto& g = t.dial_geometry;
+        return (g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS && g.segments.present) ||
+               (g.indicator_mode == gauge_styles::IndicatorMode::TICKS && g.tick_fill.present);
+    }
+    float arc_pitch() const {
+        const auto& g = t.dial_geometry;
+        return g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS ? g.segments.arc_pitch_px
+                                                                         : g.tick_fill.arc_pitch_px;
+    }
+    float bar_pitch() const {
+        const auto& g = t.dial_geometry;
+        return g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS ? g.segments.bar_pitch_px
+                                                                         : g.tick_fill.bar_pitch_px;
+    }
+    // A segment's or a tick's length within one period `unit`: the period less the gap, or the
+    // tick's width.
+    float dash_on(float unit) const {
+        const auto& g = t.dial_geometry;
+        return g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS ? unit - g.segments.gap_px
+                                                                         : g.tick_fill.width_px;
+    }
+
+    // gen.py's nearest(): x >= 0 to the nearest whole number, a tie going up, and anything within
+    // 1/1000 below a tie counted as one. A value that lands on a tie (12.4 on a 10 to 18 scale is
+    // 13.5 segments of 6 degrees) lands a hair either side of it in this float and in gen.py's
+    // double; the margin sends both the same way.
+    static float nearest(float x) {
+        return std::floor(x + 0.501f);
+    }
+
+    // D-106's size rule (gen.py's count_along()): how many segments or ticks a track `length` px
+    // long holds at `pitch`, at least one.
+    static float count_along(float length, float pitch) {
+        if (!(pitch > 0.0f)) {
+            return 1.0f;
+        }
+        const float count = nearest(length / pitch);
+        return count < 1.0f ? 1.0f : count;
+    }
+
     // gen.py's seg_line: nothing when it has no length. In the segments and ticks modes, blocks
-    // or ticks counted from the track's start (tx0, ty0), tlen long, for a bar or a column.
+    // or ticks counted from the track's start (tx0, ty0), as many as its length tlen holds.
     void seg(Part part, uint8_t instance, float x0, float y0, float x1, float y1, uint32_t c, float w,
-             float tx0 = NAN, float ty0 = NAN, float tlen = 0.0f, bool column = false) {
+             float tx0 = NAN, float ty0 = NAN, float tlen = 0.0f) {
         if (std::hypot(x1 - x0, y1 - y0) < 0.05f) {
             return;
         }
-        const float count = pattern_count(column);
-        if (count > 0.0f && tlen > 0.0f && !std::isnan(tx0)) {
-            const float unit = tlen / count;
-            const auto& g = t.dial_geometry;
-            const bool blocks = g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS;
-            const float on = blocks ? unit - g.segments.gap_px : g.tick_fill.width_px;
+        if (patterned() && tlen > 0.0f && !std::isnan(tx0)) {
+            const float unit = tlen / count_along(tlen, bar_pitch());
+            const float on = dash_on(unit);
             // gen.py's pattern is the track's: counted from the track's start.
             out.dashed_line(part, instance, x0, y0, x1, y1, c, w, on, unit - on, tx0, ty0);
             return;
@@ -255,51 +295,35 @@ public:
         out.line(part, instance, x0, y0, x1, y1, c, w, round_caps());
     }
 
-    // The degrees one segment or tick of a dial spans; 0 in the fill and needle modes.
-    float step_deg() const {
-        const auto& g = t.dial_geometry;
-        if (g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS && g.segments.present &&
-            g.segments.count_per_270_deg > 0.0f) {
-            return 270.0f / g.segments.count_per_270_deg;
+    // gen.py's arc_step(): the degrees one segment or tick spans on an arc of radius r over
+    // `sweep` degrees, as many as its centre line holds; 0 in the fill and needle modes.
+    float arc_step(float r, float sweep) const {
+        if (!patterned()) {
+            return 0.0f;
         }
-        if (g.indicator_mode == gauge_styles::IndicatorMode::TICKS && g.tick_fill.present &&
-            g.tick_fill.count_per_270_deg > 0.0f) {
-            return 270.0f / g.tick_fill.count_per_270_deg;
-        }
-        return 0.0f;
+        return sweep / count_along(deg(sweep) * r, arc_pitch());
     }
 
-    // gen.py's snap(): an angle rounded to the nearest segment or tick edge from `base`, half to
-    // even as Python rounds.
-    float snap(float a, float base) const {
-        const float step = step_deg();
-        return step > 0.0f ? base + std::nearbyint((a - base) / step) * step : a;
+    // gen.py's snap(): an angle rounded to the nearest segment or tick edge, `step` degrees apart
+    // from `base`.
+    static float snap(float a, float base, float step) {
+        return step > 0.0f ? base + nearest((a - base) / step) * step : a;
     }
 
-    // How many blocks or ticks a straight track holds, a bar's or a column's; 0 in the fill modes.
-    float pattern_count(bool column) const {
-        const auto& g = t.dial_geometry;
-        if (g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS && g.segments.present) {
-            return column ? g.segments.blocks_per_column : g.segments.blocks_per_bar;
+    // gen.py's snapf(): a fraction rounded to whole blocks or ticks of a track tlen long.
+    float snap_fraction(float f, float tlen) const {
+        if (!patterned()) {
+            return f;
         }
-        if (g.indicator_mode == gauge_styles::IndicatorMode::TICKS && g.tick_fill.present) {
-            return column ? g.tick_fill.ticks_per_column : g.tick_fill.ticks_per_bar;
-        }
-        return 0.0f;
+        const float count = count_along(tlen, bar_pitch());
+        return nearest(f * count) / count;
     }
 
-    // gen.py's snapf(): a fraction rounded to whole blocks or ticks.
-    float snap_fraction(float f, bool column) const {
-        const float count = pattern_count(column);
-        return count > 0.0f ? std::nearbyint(f * count) / count : f;
-    }
-
-    // gen.py's ring(): one arc in the style's indicator mode. In the segments and ticks modes, a
-    // dashed arc whose pattern is counted from `base`, the sweep's start, so it lines up with the
-    // track's.
+    // gen.py's ring(): one arc in the style's indicator mode. In the segments and ticks modes
+    // (`step`, arc_step() of the sweep, above 0), a dashed arc whose pattern is counted from
+    // `base`, the sweep's start, so it lines up with the track's.
     void ring(Part part, uint8_t instance, float cx, float cy, float r, float a0, float a1, uint32_t col,
-              float w, float base, bool round) {
-        const float step = step_deg();
+              float w, float base, float step, bool round) {
         if (step <= 0.0f) {
             out.arc(part, instance, cx, cy, r, w, a0, a1, col, round);
             return;
@@ -307,10 +331,8 @@ public:
         if (a1 - a0 < 0.05f) {
             return;
         }
-        const auto& g = t.dial_geometry;
         const float unit = deg(step) * r;
-        const float on = g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS ? unit - g.segments.gap_px
-                                                                                  : g.tick_fill.width_px;
+        const float on = dash_on(unit);
         // gen.py's pattern is the track's: counted from `base`.
         out.dashed_arc(part, instance, cx, cy, r, w, a0, a1, col, on, unit - on, base);
     }
@@ -551,14 +573,15 @@ void paint_dial(Ctx& c) {
         }
         return;
     }
-    c.ring(Part::TRACK, 0, cx, cy, R, a0, a1, c.color(Part::TRACK), tw, a0, round);
+    const float step = c.arc_step(R, a1 - a0);
+    c.ring(Part::TRACK, 0, cx, cy, R, a0, a1, c.color(Part::TRACK), tw, a0, step, round);
     if (ch.has_warn_hi) {
-        c.ring(Part::WARNING_BAND_HI, 0, cx, cy, R, c.snap(ang(fraction(ch, ch.warn_hi)), a0), a1,
-               c.color(Part::WARNING_BAND_HI), tw, a0, round);
+        c.ring(Part::WARNING_BAND_HI, 0, cx, cy, R, Ctx::snap(ang(fraction(ch, ch.warn_hi)), a0, step), a1,
+               c.color(Part::WARNING_BAND_HI), tw, a0, step, round);
     }
     if (ch.has_warn_lo) {
-        c.ring(Part::WARNING_BAND_LO, 0, cx, cy, R, a0, c.snap(ang(fraction(ch, ch.warn_lo)), a0),
-               c.color(Part::WARNING_BAND_LO), tw, a0, round);
+        c.ring(Part::WARNING_BAND_LO, 0, cx, cy, R, a0, Ctx::snap(ang(fraction(ch, ch.warn_lo)), a0, step),
+               c.color(Part::WARNING_BAND_LO), tw, a0, step, round);
     }
     if (st == WidgetState::BLOCKED) {
         return;
@@ -567,8 +590,8 @@ void paint_dial(Ctx& c) {
     if (st == WidgetState::VALUE) {
         warn = live.warning;
         const float fv = fraction(ch, live.indicator);
-        float fa = c.snap(ang(fraction(ch, origin_of(ch, true))), a0);
-        float fb = c.snap(ang(fv), a0);
+        float fa = Ctx::snap(ang(fraction(ch, origin_of(ch, true))), a0, step);
+        float fb = Ctx::snap(ang(fv), a0, step);
         if (fa > fb) {
             const float tmp = fa;
             fa = fb;
@@ -577,8 +600,8 @@ void paint_dial(Ctx& c) {
         const uint32_t col = c.color(Part::INDICATOR, warn);
         c.glow_arcs(Part::GLOW_OUTER, cx, cy, R, fa, fb, iw, warn ? Role::WARNING : Role::ACCENT, S);
         if (fb - fa > 0.3f) {
-            c.ring(Part::INDICATOR, 0, cx, cy, R, fa, fb, col, iw, a0, round);
-        } else if (c.step_deg() <= 0.0f) {
+            c.ring(Part::INDICATOR, 0, cx, cy, R, fa, fb, col, iw, a0, step, round);
+        } else if (step <= 0.0f) {
             float ix, iy;
             pt(cx, cy, R, fa, ix, iy);
             c.out.disc(Part::INDICATOR, 1, ix, iy, iw / 2.0f, col);
@@ -688,7 +711,7 @@ void paint_number(Ctx& c) {
         warn = live.warning;
         fmt(text, sizeof(text), live.value, ch.decimals);
         if (bar_on) {
-            const float f = c.snap_fraction(fraction(ch, live.indicator), false);
+            const float f = c.snap_fraction(fraction(ch, live.indicator), bw);
             const float len = bw * f > th ? bw * f : th;
             c.hbar(Part::LEVEL_INDICATOR, 0, cx - bw / 2.0f, cx - bw / 2.0f + len, by, th,
                    c.color(Part::LEVEL_INDICATOR, warn), cx - bw / 2.0f, bw);
@@ -760,7 +783,7 @@ void paint_bar(Ctx& c) {
         const uint16_t vsz = c.value_px(0.5f * w);
         const float ins = rnd ? th / 2.0f : 0.0f;
         const float tl = y0 - y1 - 2.0f * ins;
-        const auto ys = [&](float v) { return y0 - ins - c.snap_fraction(fraction(ch, v), false) * tl; };
+        const auto ys = [&](float v) { return y0 - ins - c.snap_fraction(fraction(ch, v), tl) * tl; };
         if (st == WidgetState::UNAVAILABLE) {
             c.slash(Part::UNAVAILABLE_MARK, bx, y + h / 2.0f, w);
             c.label(Part::LABEL, 0, bx, y + gv.label_by * h, ch.label, ls, c.color(Part::LABEL));
@@ -805,7 +828,7 @@ void paint_bar(Ctx& c) {
         return;
     }
     const float tl = w - 2.0f * ins;
-    const auto xs = [&](float v) { return x + ins + c.snap_fraction(fraction(ch, v), false) * tl; };
+    const auto xs = [&](float v) { return x + ins + c.snap_fraction(fraction(ch, v), tl) * tl; };
     c.seg(Part::TRACK, 0, x + ins, by, x + w - ins, by, c.color(Part::TRACK), tt, x + ins, by, tl);
     if (ch.has_warn_hi) {
         c.seg(Part::WARNING_BAND_HI, 0, xs(ch.warn_hi), by, x + w - ins, by, c.color(Part::WARNING_BAND_HI), tt,
@@ -932,15 +955,19 @@ void paint_dual(Ctx& c) {
         const float R = i == 0 ? R1 : R2;
         const bool outer = i == 0;
         const WidgetState st = live.state;
+        // Each ring counts its own segments or ticks, from its own length.
+        const float step = c.arc_step(R, a1 - a0);
         if (st != WidgetState::UNAVAILABLE) {
             c.ring(outer ? Part::OUTER_TRACK : Part::INNER_TRACK, 0, cx, cy, R, a0, a1,
-                   c.color(outer ? Part::OUTER_TRACK : Part::INNER_TRACK), tw, a0, round);
+                   c.color(outer ? Part::OUTER_TRACK : Part::INNER_TRACK), tw, a0, step, round);
             const Part band = outer ? Part::OUTER_WARNING_BAND : Part::INNER_WARNING_BAND;
             if (ch.has_warn_hi) {
-                c.ring(band, 0, cx, cy, R, c.snap(ang(fraction(ch, ch.warn_hi)), a0), a1, c.color(band), tw, a0, round);
+                c.ring(band, 0, cx, cy, R, Ctx::snap(ang(fraction(ch, ch.warn_hi)), a0, step), a1, c.color(band), tw,
+                       a0, step, round);
             }
             if (ch.has_warn_lo) {
-                c.ring(band, 1, cx, cy, R, a0, c.snap(ang(fraction(ch, ch.warn_lo)), a0), c.color(band), tw, a0, round);
+                c.ring(band, 1, cx, cy, R, a0, Ctx::snap(ang(fraction(ch, ch.warn_lo)), a0, step), c.color(band), tw,
+                       a0, step, round);
             }
         }
         if (st == WidgetState::BLOCKED) {
@@ -954,8 +981,8 @@ void paint_dual(Ctx& c) {
             warn = live.warning;
             any_warn = any_warn || warn;
             fmt(text, sizeof(text), live.value, ch.decimals);
-            float fa = c.snap(ang(fraction(ch, origin_of(ch, true))), a0);
-            float fb = c.snap(ang(fraction(ch, live.indicator)), a0);
+            float fa = Ctx::snap(ang(fraction(ch, origin_of(ch, true))), a0, step);
+            float fb = Ctx::snap(ang(fraction(ch, live.indicator)), a0, step);
             if (fa > fb) {
                 const float tmp = fa;
                 fa = fb;
@@ -964,8 +991,8 @@ void paint_dual(Ctx& c) {
             c.glow_arcs(outer ? Part::OUTER_GLOW : Part::INNER_GLOW, cx, cy, R, fa, fb, iw,
                         warn ? Role::WARNING : (outer ? Role::ACCENT : Role::ACCENT2), S);
             if (fb - fa > 0.3f) {
-                c.ring(ind, 0, cx, cy, R, fa, fb, c.color(ind, warn), iw, a0, round);
-            } else if (c.step_deg() <= 0.0f) {
+                c.ring(ind, 0, cx, cy, R, fa, fb, c.color(ind, warn), iw, a0, step, round);
+            } else if (step <= 0.0f) {
                 float ix, iy;
                 pt(cx, cy, R, fa, ix, iy);
                 c.out.disc(ind, 1, ix, iy, iw / 2.0f, c.color(ind, warn));
@@ -1055,7 +1082,7 @@ void paint_columns(Ctx& c) {
         const float cxm = ax0 + pitch * (i + 0.5f);
         if (live.state != WidgetState::UNAVAILABLE) {
             c.seg(Part::COL_TRACK, i, cxm, ay1 - ins, cxm, ay0 + ins, c.color(Part::COL_TRACK), tw, cxm, ay1 - ins,
-                  tl, true);
+                  tl);
         } else {
             c.out.line(Part::COL_UNAVAILABLE_MARK, i, cxm - cw * 0.4f, ay1 - 0.06f * h, cxm + cw * 0.4f,
                        ay1 - 0.06f * h - cw * 0.8f, c.color(Part::COL_UNAVAILABLE_MARK), 4.0f, true);
@@ -1066,9 +1093,9 @@ void paint_columns(Ctx& c) {
         if (live.state == WidgetState::VALUE) {
             const bool warn = live.warning;
             any_warn = any_warn || warn;
-            const float yt = ay1 - ins - c.snap_fraction(fraction(ch0, live.indicator), true) * tl;
+            const float yt = ay1 - ins - c.snap_fraction(fraction(ch0, live.indicator), tl) * tl;
             c.seg(Part::COL_INDICATOR, i, cxm, ay1 - ins, cxm, yt, c.color(Part::COL_INDICATOR, warn), cw, cxm,
-                  ay1 - ins, tl, true);
+                  ay1 - ins, tl);
             if (i == hi) {
                 const float t0 = ay0 - 6.0f;
                 c.out.triangle(Part::HIGHEST_MARKER, 0, cxm, t0, cxm - g.marker.half_width_ratio * w,

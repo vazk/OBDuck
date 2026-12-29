@@ -57,6 +57,7 @@ void operator delete(void* p, std::size_t) noexcept {
 
 using namespace obduck;
 using gauge_render::host::PANEL_PX;
+using gauge_styles::Part;
 using gauge_ui::WidgetKind;
 using gauge_ui::WidgetState;
 
@@ -194,17 +195,18 @@ std::size_t differing(const std::vector<uint16_t>& a, const std::vector<uint16_t
     return n;
 }
 
-// The pixels that differ by more than one anti-aliasing level, one RGB565 step in a channel. A
-// segment or a tick is a short slanted LVGL line, and LVGL's line mask decides a row's ends by the
-// row's own span, which is the area being drawn: so a dash's corner can come out one level
-// apart in an area cut through it and in a whole repaint. Every other pixel must match.
+// The pixels that differ by more than one anti-aliasing level: one step of red's or blue's five
+// bits, two of green's six (the same brightness). A segment or a tick is a short slanted LVGL
+// line, and LVGL's line mask decides a row's ends by the row's own span, which is the area being
+// drawn: so a dash's corner can come out one level apart in an area cut through it and in a whole
+// repaint. Every other pixel must match.
 std::size_t differing_beyond_aa(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b) {
     std::size_t n = 0;
     for (std::size_t i = 0; i < a.size(); i++) {
         const int dr = std::abs(static_cast<int>(a[i] >> 11) - static_cast<int>(b[i] >> 11));
         const int dg = std::abs(static_cast<int>((a[i] >> 5) & 0x3F) - static_cast<int>((b[i] >> 5) & 0x3F));
         const int db = std::abs(static_cast<int>(a[i] & 0x1F) - static_cast<int>(b[i] & 0x1F));
-        n += dr > 1 || dg > 1 || db > 1;
+        n += dr > 1 || dg > 2 || db > 1;
     }
     return n;
 }
@@ -1187,6 +1189,84 @@ OBDUCK_TEST(a_segment_step_repaints_only_the_segment_that_changed) {
     OBDUCK_CHECK(n >= 1u);
     // The segment's span, grown to whole periods and the dashes' reach, against the arc's 11k px.
     OBDUCK_CHECK(px < 3500u);
+}
+
+namespace {
+
+// The dash pattern of the first primitive of `part` that a style paints for one widget of `kind`
+// at x, y, w, h, and how many periods its track holds (D-106: the count comes from the length).
+struct TrackPattern {
+    float on = 0.0f;
+    float off = 0.0f;
+    float periods = 0.0f;
+};
+
+TrackPattern painted_pattern(gauge_ui::StyleId id, WidgetKind kind, Part part, int x, int y, int w, int h,
+                             uint8_t variant = 0) {
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    static gauge_render::WidgetScene scene;
+    static gauge_render::PrimList list;
+    make_view(view, kind, x, y, w, h);
+    view.widgets[0].variant = variant;
+    make_plan(plan, kind, WidgetState::VALUE, 0.85f, 1000);
+    const gauge_styles::StyleTables& tables = *gauge_styles::style_tables(static_cast<uint8_t>(id));
+    gauge_render::scene_from_layout(view, 0, tables, style_for(0, id), scene);
+    gauge_render::scene_from_plan(plan, 0, scene);
+    gauge_render::paint(scene, list);
+    TrackPattern out;
+    for (std::size_t i = 0; i < list.count(); i++) {
+        const gauge_render::Prim& p = list.at(i);
+        if (p.part != part || p.dash_on <= 0.0f) {
+            continue;
+        }
+        const float length = p.type == gauge_render::PrimType::ARC
+                                 ? p.p[2] * (p.p[5] - p.p[4]) * 3.14159265f / 180.0f
+                                 : std::hypot(p.p[2] - p.p[0], p.p[3] - p.p[1]);
+        out.on = p.dash_on;
+        out.off = p.dash_off;
+        out.periods = length / (p.dash_on + p.dash_off);
+        break;
+    }
+    return out;
+}
+
+}  // namespace
+
+OBDUCK_TEST(segments_and_ticks_are_counted_from_the_length_at_d106s_sizes) {
+    start();
+    // tick_scale: 5 px ticks at a 10 px pitch along the full-face dial's centre line, 97 over
+    // its 270 degrees; along a bar or a column, 5 px with 3 px gaps, 24 on the vertical bar.
+    const TrackPattern dial = painted_pattern(gauge_ui::StyleId::TICK_SCALE, WidgetKind::DIAL, Part::TRACK, 0, 0, 466, 466);
+    OBDUCK_CHECK_EQ(dial.on, 5.0f);
+    OBDUCK_CHECK(std::fabs(dial.periods - 97.0f) < 0.01f);
+    const TrackPattern half = painted_pattern(gauge_ui::StyleId::TICK_SCALE, WidgetKind::DIAL, Part::TRACK, 0, 0, 466, 466, 1);
+    OBDUCK_CHECK(std::fabs(half.periods - 65.0f) < 0.01f);
+    const TrackPattern vbar = painted_pattern(gauge_ui::StyleId::TICK_SCALE, WidgetKind::BAR, Part::TRACK, 193, 83, 80, 300, 1);
+    OBDUCK_CHECK_EQ(vbar.on, 5.0f);
+    OBDUCK_CHECK(std::fabs(vbar.on + vbar.off - 8.0f) < 0.01f);
+    OBDUCK_CHECK(std::fabs(vbar.periods - 24.0f) < 0.01f);
+    const TrackPattern column = painted_pattern(gauge_ui::StyleId::TICK_SCALE, WidgetKind::COLUMNS, Part::COL_TRACK, 0, 0, 466, 466);
+    OBDUCK_CHECK(std::fabs(column.periods - 20.0f) < 0.01f);
+    // A dial half the size keeps the tick and the pitch, and holds about half the ticks.
+    const TrackPattern small = painted_pattern(gauge_ui::StyleId::TICK_SCALE, WidgetKind::DIAL, Part::TRACK, 0, 0, 233, 233);
+    OBDUCK_CHECK_EQ(small.on, 5.0f);
+    OBDUCK_CHECK(std::fabs(small.periods - 49.0f) < 0.01f);
+    // led_segments: 4 px gaps, 54 segments over the full-face dial at about 18 px, 26 blocks on
+    // the 306 px bar at about 12 px, 13 on a full-face column.
+    const TrackPattern led = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::DIAL, Part::TRACK, 0, 0, 466, 466);
+    OBDUCK_CHECK_EQ(led.off, 4.0f);
+    OBDUCK_CHECK(std::fabs(led.periods - 54.0f) < 0.01f);
+    const TrackPattern blocks = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::BAR, Part::TRACK, 80, 183, 306, 100);
+    OBDUCK_CHECK_EQ(blocks.off, 4.0f);
+    OBDUCK_CHECK(std::fabs(blocks.periods - 26.0f) < 0.01f);
+    const TrackPattern led_column = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::COLUMNS, Part::COL_TRACK, 0, 0, 466, 466);
+    OBDUCK_CHECK(std::fabs(led_column.periods - 13.0f) < 0.01f);
+    // dual's rings each count their own length: 54 and 45 segments.
+    const TrackPattern outer = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::DUAL, Part::OUTER_TRACK, 0, 0, 466, 466);
+    const TrackPattern inner = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::DUAL, Part::INNER_TRACK, 0, 0, 466, 466);
+    OBDUCK_CHECK(std::fabs(outer.periods - 54.0f) < 0.01f);
+    OBDUCK_CHECK(std::fabs(inner.periods - 45.0f) < 0.01f);
 }
 
 OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_would) {

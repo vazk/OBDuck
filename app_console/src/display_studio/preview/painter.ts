@@ -14,18 +14,19 @@
 
 import type { Part, KindTables, StyleTables, ColorSource, BlendName } from "./gauge_styles_generated";
 import {
+    arc_step,
+    bar_count,
+    dash_on,
     fraction,
     origin_of,
     pick_step,
     polar,
     radial_frame,
     round_ends,
-    pattern_count,
     py_mod,
     shown_parts,
     snap_angle,
     snap_fraction,
-    step_deg,
     type ScenePalette
 } from "./geometry";
 import type { Anchor, Cap, Dash, Prim } from "./prims";
@@ -194,42 +195,33 @@ class Ctx {
     }
 
     /** gen.py's ring(): one arc in the style's indicator mode. `base` is the sweep start, so the
-     * segment or tick pattern lines up with the track's. */
-    ring(part: Part, instance: number, cx: number, cy: number, r: number, a0: number, a1: number, color: string, w: number, base: number): void {
+     * segment or tick pattern lines up with the track's; `step` is arc_step() of the sweep, null in
+     * the fill and needle modes. */
+    ring(part: Part, instance: number, cx: number, cy: number, r: number, a0: number, a1: number, color: string, w: number, base: number, step: number | null): void {
         if (a1 - a0 < 0.05) {
             return;
         }
-        const g = this.t.kinds.dial.geometry;
-        const step = step_deg(this.t);
-        if (step !== null && g.indicator_mode === "segments") {
+        if (step !== null) {
             const unit = step * Math.PI / 180 * r;
-            const gap = g.segments?.gap_px ?? 3;
-            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: unit - gap, off: gap, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit), pitch: true });
-            return;
-        }
-        if (step !== null && g.indicator_mode === "ticks") {
-            const unit = step * Math.PI / 180 * r;
-            const tw = g.tick_fill?.width_px ?? 3;
-            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: tw, off: unit - tw, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit), pitch: true });
+            const on = dash_on(this.t, unit);
+            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on, off: unit - on, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit), pitch: true });
             return;
         }
         this.arc(part, instance, cx, cy, r, w, a0, a1, color, this.cap());
     }
 
     /** gen.py's seg_line(): a straight piece in the style's mode; (tx0, ty0) and `tlen` are the
-     * track's start and length, so the pattern lines up. */
-    seg(part: Part, instance: number, x0: number, y0: number, x1: number, y1: number, color: string, w: number, tx0: number, ty0: number, tlen: number, use: "bar" | "column"): void {
+     * track's start and length, so the pattern lines up and holds as many blocks or ticks as the
+     * length does. */
+    seg(part: Part, instance: number, x0: number, y0: number, x1: number, y1: number, color: string, w: number, tx0: number, ty0: number, tlen: number): void {
         if (Math.hypot(x1 - x0, y1 - y0) < 0.05) {
             return;
         }
-        const count = pattern_count(this.t, use);
-        const g = this.t.kinds.dial.geometry;
-        if (count !== null && count > 0) {
+        const count = bar_count(this.t, tlen);
+        if (count !== null) {
             const unit = tlen / count;
-            const offset = py_mod(Math.hypot(x0 - tx0, y0 - ty0), unit);
-            const dash: Dash = g.indicator_mode === "segments"
-                ? { on: unit - (g.segments?.gap_px ?? 3), off: g.segments?.gap_px ?? 3, offset, pitch: true }
-                : { on: g.tick_fill?.width_px ?? 3, off: unit - (g.tick_fill?.width_px ?? 3), offset, pitch: true };
+            const on = dash_on(this.t, unit);
+            const dash: Dash = { on, off: unit - on, offset: py_mod(Math.hypot(x0 - tx0, y0 - ty0), unit), pitch: true };
             this.line(part, instance, x0, y0, x1, y1, color, w, "butt", dash);
             return;
         }
@@ -241,7 +233,7 @@ class Ctx {
         const ins = round_ends(this.t) ? th / 2 : 0;
         const a = x0 + ins;
         const b = Math.max(a, x1 - ins);
-        this.seg(part, instance, a, y, b, y, color, th, (tx0 ?? x0) + ins, y, (tlen ?? x1 - x0) - 2 * ins, "bar");
+        this.seg(part, instance, a, y, b, y, color, th, (tx0 ?? x0) + ins, y, (tlen ?? x1 - x0) - 2 * ins);
     }
 
     /** The glow layers of `glow_arc` behind an arc, widened by a ratio of `s`. */
@@ -404,7 +396,8 @@ const paint_dial = (c: Ctx): void => {
     const a1 = (v.sweep_end_deg ?? 45) + 360;
     const ang = (f: number): number => a0 + f * (a1 - a0);
     const fr = (value: number): number => fraction(ch.minimum, ch.maximum, value);
-    const snap = (a: number): number => snap_angle(c.t, a, a0);
+    const step = arc_step(c.t, r, a1 - a0);
+    const snap = (a: number): number => snap_angle(a, a0, step);
     const ls = c.label_px((g.label_h_ratio ?? 0) * S);
     const show_label = s.flags.show_label && c.shows("label");
     const st = live.state;
@@ -416,12 +409,12 @@ const paint_dial = (c: Ctx): void => {
         }
         return;
     }
-    c.ring("track", 0, cx, cy, r, a0, a1, c.color("track"), tw, a0);
+    c.ring("track", 0, cx, cy, r, a0, a1, c.color("track"), tw, a0, step);
     if (has(ch.warn_hi)) {
-        c.ring("warning_band_hi", 0, cx, cy, r, snap(ang(fr(ch.warn_hi))), a1, c.color("warning_band_hi"), tw, a0);
+        c.ring("warning_band_hi", 0, cx, cy, r, snap(ang(fr(ch.warn_hi))), a1, c.color("warning_band_hi"), tw, a0, step);
     }
     if (has(ch.warn_lo)) {
-        c.ring("warning_band_lo", 0, cx, cy, r, a0, snap(ang(fr(ch.warn_lo))), c.color("warning_band_lo"), tw, a0);
+        c.ring("warning_band_lo", 0, cx, cy, r, a0, snap(ang(fr(ch.warn_lo))), c.color("warning_band_lo"), tw, a0, step);
     }
     if (st === "blocked") {
         return;
@@ -435,8 +428,8 @@ const paint_dial = (c: Ctx): void => {
         const [fa, fb] = o < e ? [o, e] : [e, o];
         c.glow_arcs("glow_outer", cx, cy, r, fa, fb, iw, warn ? "warning" : "accent", S);
         if (fb - fa > 0.3) {
-            c.ring("indicator", 0, cx, cy, r, fa, fb, col, iw, a0);
-        } else if (step_deg(c.t) === null) {
+            c.ring("indicator", 0, cx, cy, r, fa, fb, col, iw, a0, step);
+        } else if (step === null) {
             const [ix, iy] = polar(cx, cy, r, fa);
             c.disc("indicator", 1, ix, iy, iw / 2, col);
         }
@@ -526,7 +519,7 @@ const paint_number = (c: Ctx): void => {
         warn = live.warning;
         text = format_value(live.value, ch.decimals);
         if (bar_on) {
-            const f = snap_fraction(c.t, fraction(ch.minimum, ch.maximum, live.value), "bar");
+            const f = snap_fraction(c.t, fraction(ch.minimum, ch.maximum, live.value), bw);
             c.hbar("level_indicator", 0, cx - bw / 2, cx - bw / 2 + Math.max(th, bw * f), by, th, c.color("level_indicator", warn), cx - bw / 2, bw);
         }
     }
@@ -566,7 +559,8 @@ const paint_bar = (c: Ctx): void => {
     const { x, y, w, h } = s;
     const rnd = round_ends(c.t);
     const st = live.state;
-    const fr = (value: number): number => snap_fraction(c.t, fraction(ch.minimum, ch.maximum, value), "bar");
+    // A value's fraction, rounded to whole blocks or ticks of a track `tl` long.
+    const fr = (value: number, tl: number): number => snap_fraction(c.t, fraction(ch.minimum, ch.maximum, value), tl);
     let warn = false;
     let text = "---";
     if (st === "value" && has(live.value)) {
@@ -586,15 +580,15 @@ const paint_bar = (c: Ctx): void => {
         const vsz = c.value_px(0.5 * w);
         const ins = rnd ? th / 2 : 0;
         const tl = y0 - y1 - 2 * ins;
-        const ys = (value: number): number => y0 - ins - fr(value) * tl;
+        const ys = (value: number): number => y0 - ins - fr(value, tl) * tl;
         if (st === "unavailable") {
             c.slash("unavailable_mark", bx, y + h / 2, w);
             c.label("label", 0, bx, y + (gv.label_by ?? 0) * h, ch.label, ls, c.color("label"));
             return;
         }
-        c.seg("track", 0, bx, y0 - ins, bx, y1 + ins, c.color("track"), tt, bx, y0 - ins, tl, "bar");
+        c.seg("track", 0, bx, y0 - ins, bx, y1 + ins, c.color("track"), tt, bx, y0 - ins, tl);
         if (has(ch.warn_hi)) {
-            c.seg("warning_band_hi", 0, bx, ys(ch.warn_hi), bx, y1 + ins, c.color("warning_band_hi"), tt, bx, y0 - ins, tl, "bar");
+            c.seg("warning_band_hi", 0, bx, ys(ch.warn_hi), bx, y1 + ins, c.color("warning_band_hi"), tt, bx, y0 - ins, tl);
         }
         if (st === "blocked") {
             return;
@@ -603,7 +597,7 @@ const paint_bar = (c: Ctx): void => {
             const o = ys(origin_of(ch.minimum, ch.maximum, ch.origin));
             const e = ys(live.value);
             const [a, b] = o > e ? [o, e] : [e, o];
-            c.seg("indicator", 0, bx, a, bx, b, c.color("indicator", warn), th, bx, y0 - ins, tl, "bar");
+            c.seg("indicator", 0, bx, a, bx, b, c.color("indicator", warn), th, bx, y0 - ins, tl);
         }
         c.value("value", 0, bx, y + (gv.value_by ?? 0) * h - 6, text, vsz, st === "no_data", warn);
         c.label("label", 0, bx, y + (gv.label_by ?? 0) * h, ch.label, ls, c.color("label"));
@@ -628,13 +622,13 @@ const paint_bar = (c: Ctx): void => {
         return;
     }
     const tl = w - 2 * ins;
-    const xs = (value: number): number => x + ins + fr(value) * tl;
-    c.seg("track", 0, x + ins, by, x + w - ins, by, c.color("track"), tt, x + ins, by, tl, "bar");
+    const xs = (value: number): number => x + ins + fr(value, tl) * tl;
+    c.seg("track", 0, x + ins, by, x + w - ins, by, c.color("track"), tt, x + ins, by, tl);
     if (has(ch.warn_hi)) {
-        c.seg("warning_band_hi", 0, xs(ch.warn_hi), by, x + w - ins, by, c.color("warning_band_hi"), tt, x + ins, by, tl, "bar");
+        c.seg("warning_band_hi", 0, xs(ch.warn_hi), by, x + w - ins, by, c.color("warning_band_hi"), tt, x + ins, by, tl);
     }
     if (has(ch.warn_lo)) {
-        c.seg("warning_band_lo", 0, x + ins, by, xs(ch.warn_lo), by, c.color("warning_band_lo"), tt, x + ins, by, tl, "bar");
+        c.seg("warning_band_lo", 0, x + ins, by, xs(ch.warn_lo), by, c.color("warning_band_lo"), tt, x + ins, by, tl);
     }
     if (st === "blocked") {
         return;
@@ -649,7 +643,7 @@ const paint_bar = (c: Ctx): void => {
                 c.line(name as Part, index, a, by, b, by, c.glow_color(name, warn ? "warning" : "accent"), th + 2 * (layer.width_add_ratio ?? 0) * REF_PX, "round");
             });
         }
-        c.seg("indicator", 0, a, by, b, by, c.color("indicator", warn), th, x + ins, by, tl, "bar");
+        c.seg("indicator", 0, a, by, b, by, c.color("indicator", warn), th, x + ins, by, tl);
         if (live.beyond !== "inside") {
             const above = live.beyond === "above";
             const ex = above ? x + w + 4 : x - 4;
@@ -725,7 +719,6 @@ const paint_dual = (c: Ctx): void => {
     const a0 = 135;
     const a1 = 405;
     const ang = (f: number): number => a0 + f * (a1 - a0);
-    const snap = (a: number): number => snap_angle(c.t, a, a0);
     const states = s.live.map((live) => live.state);
     const all_unavailable = states.every((state) => state === "unavailable");
     const any_missing = states.some((state) => state === "blocked" || state === "unavailable");
@@ -742,16 +735,19 @@ const paint_dual = (c: Ctx): void => {
         const r = outer ? r1 : r2;
         const role = outer ? "accent" : "accent2";
         const fr = (value: number): number => fraction(ch.minimum, ch.maximum, value);
+        // Each ring counts its own segments or ticks, from its own length.
+        const step = arc_step(c.t, r, a1 - a0);
+        const snap = (a: number): number => snap_angle(a, a0, step);
         const st = live.state;
         if (st !== "unavailable") {
             const track: Part = outer ? "outer_track" : "inner_track";
             const band: Part = outer ? "outer_warning_band" : "inner_warning_band";
-            c.ring(track, 0, cx, cy, r, a0, a1, c.color(track), tw, a0);
+            c.ring(track, 0, cx, cy, r, a0, a1, c.color(track), tw, a0, step);
             if (has(ch.warn_hi)) {
-                c.ring(band, 0, cx, cy, r, snap(ang(fr(ch.warn_hi))), a1, c.color(band), tw, a0);
+                c.ring(band, 0, cx, cy, r, snap(ang(fr(ch.warn_hi))), a1, c.color(band), tw, a0, step);
             }
             if (has(ch.warn_lo)) {
-                c.ring(band, 1, cx, cy, r, a0, snap(ang(fr(ch.warn_lo))), c.color(band), tw, a0);
+                c.ring(band, 1, cx, cy, r, a0, snap(ang(fr(ch.warn_lo))), c.color(band), tw, a0, step);
             }
         }
         if (st === "blocked") {
@@ -769,8 +765,8 @@ const paint_dual = (c: Ctx): void => {
             const [fa, fb] = o < e ? [o, e] : [e, o];
             c.glow_arcs(outer ? "outer_glow" : "inner_glow", cx, cy, r, fa, fb, iw, warn ? "warning" : role, S);
             if (fb - fa > 0.3) {
-                c.ring(ind, 0, cx, cy, r, fa, fb, c.color(ind, warn), iw, a0);
-            } else if (step_deg(c.t) === null) {
+                c.ring(ind, 0, cx, cy, r, fa, fb, c.color(ind, warn), iw, a0, step);
+            } else if (step === null) {
                 const [ix, iy] = polar(cx, cy, r, fa);
                 c.disc(ind, 1, ix, iy, iw / 2, c.color(ind, warn));
             }
@@ -853,7 +849,7 @@ const paint_columns = (c: Ctx): void => {
     s.live.forEach((live, i) => {
         const cxm = ax0 + pitch * (i + 0.5);
         if (live.state !== "unavailable") {
-            c.seg("col_track", i, cxm, ay1 - ins, cxm, ay0 + ins, c.color("col_track"), track_w, cxm, ay1 - ins, tl, "column");
+            c.seg("col_track", i, cxm, ay1 - ins, cxm, ay0 + ins, c.color("col_track"), track_w, cxm, ay1 - ins, tl);
         } else {
             c.line("col_unavailable_mark", i, cxm - cw * 0.4, ay1 - 0.06 * h, cxm + cw * 0.4, ay1 - 0.06 * h - cw * 0.8, c.color("col_unavailable_mark"), 4, "round");
         }
@@ -862,8 +858,8 @@ const paint_columns = (c: Ctx): void => {
         }
         if (live.state === "value" && has(live.value)) {
             any_warn = any_warn || live.warning;
-            const top = ay1 - ins - snap_fraction(c.t, fraction(ch0.minimum, ch0.maximum, live.value), "column") * tl;
-            c.seg("col_indicator", i, cxm, ay1 - ins, cxm, top, c.color("col_indicator", live.warning), cw, cxm, ay1 - ins, tl, "column");
+            const top = ay1 - ins - snap_fraction(c.t, fraction(ch0.minimum, ch0.maximum, live.value), tl) * tl;
+            c.seg("col_indicator", i, cxm, ay1 - ins, cxm, top, c.color("col_indicator", live.warning), cw, cxm, ay1 - ins, tl);
             if (i === hi) {
                 const t0 = ay0 - 6;
                 const mh = (g.marker.height_ratio ?? 0) * h;

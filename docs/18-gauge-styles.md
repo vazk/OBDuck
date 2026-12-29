@@ -163,11 +163,19 @@ Each kind has the same parts in every style. The style decides how the indicator
 | `glow_arc` | Round-capped fill arc with a glow drawn as two wider arcs behind it | Round-capped fill with glow | Line with area fill |
 | `rounded_ring` | Round-capped fill arc | Round-capped fill | Line with area fill |
 | `flat_block` | Square-cut fill arc | Square-cut fill | Stepped line |
-| `led_segments` | 54 arc segments, lit up to the value | Blocks 12 px long at full size, lit up to the value | Bars |
-| `tick_scale` | 135 radial ticks, lit up to the value | Fine ticks, lit up to the value | Line |
+| `led_segments` | Arc segments at an 18 px pitch with 4 px gaps (54 on a full-face dial), lit up to the value | Blocks at a 12 px pitch with 4 px gaps, lit up to the value | Bars |
+| `tick_scale` | 5 px radial ticks at a 10 px pitch (97 on a full-face dial), lit up to the value | 5 px ticks with 3 px gaps, lit up to the value | Line |
 | `fine_line` | Slim fill arc on a hairline track | Thin track, thin fill | Line or stepped line |
 
-Segment and tick counts divide the sweep evenly, so the zero mark and the warning band always fall on a segment edge.
+**Small features have one size rule (D-106).** The panels are small: 466 px across 1.43 inches is 0.078 mm a pixel, and from a dashboard about 60 cm away the eye resolves about 2 px. So at any widget size a tick or a segment is at least 4 px wide and the gap between two is at least 3 px, and the count of ticks or segments is derived from the length available, never fixed per style. The pitches are in each style's `style.json`:
+
+| Style | Along an arc's centre line | Along a bar's or a column's track |
+| --- | --- | --- |
+| `led_segments` | 18 px pitch, 4 px gap: 54 segments over a full-face dial's 270°, 36 over its 180°, 54 and 45 on dual's two rings | 12 px pitch, 4 px gap: 26 blocks on the 306 px bar, 16 on the vertical bar, 13 on a full-face column |
+| `tick_scale` | 5 px ticks at a 10 px pitch: 97 over a full-face dial's 270°, 65 over its 180°, 98 and 81 on dual's rings | 5 px ticks with 3 px gaps (8 px pitch): 38 on the 306 px bar, 24 on the vertical bar, 20 on a full-face column |
+| `needle_dial` | Minor ticks 4 px wide and 0.038 of the size long, major ticks 8 px and 0.077. Their counts are scale divisions, not texture, and stay fixed: 7 majors with 4 minors between on the 240° sweep, 5 on the 180° | Thin bars, no pattern |
+
+A track's count is its length over the pitch, to the nearest whole number, at least one: the arc's centre line over its sweep, or the bar's or column's track. A tie, or a value within 1/1000 below one, goes up, so the Gauge's float and the generator's double round the same way. The count divides the track evenly from its start, so the zero mark and the warning band fall on a segment edge, and a smaller widget has fewer segments of the same size and gap. The indicator's end is rounded to the nearest segment or tick by the same rule.
 
 ## style.json
 
@@ -236,8 +244,8 @@ Nothing is T0. A style is compiled into the firmware, so every style needs at le
 
 The mode blocks hold these fields:
 
-- `segments`: `count_per_270_deg`, `gap_px`.
-- `tick_fill`: `count_per_270_deg`, `width_px`.
+- `segments`: `gap_px`, `arc_pitch_px`, `bar_pitch_px`, and `count_rule`, the size rule above in words.
+- `tick_fill`: `width_px`, `arc_pitch_px`, `bar_pitch_px`, and `count_rule`.
 - `needle`: `base_width_ratio`, `tip_width_ratio`, `tail_ratio`, `hub_ratio`, plus the `ticks` block from the original shape.
 
 ## Panel rules

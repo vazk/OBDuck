@@ -4,7 +4,7 @@ The arc is a dense fan of radial ticks in one hue; ticks up to the value are lit
 
 ## Essential to the style
 
-- 135 ticks per 270 degrees, each 3 px wide.
+- Ticks 5 px wide at a 10 px pitch along the arc, 97 over a full-face dial's 270 degrees; 5 px with 3 px gaps along a bar or column. The count follows the length.
 - Unlit ticks stay visible in the track colour.
 - One hue per palette.
 
@@ -22,7 +22,8 @@ The arc is a dense fan of radial ticks in one hue; ticks up to the value are lit
 - **Blends.** Every blended colour is listed per palette in `style.json`, against the part beneath it. No part is blended twice.
 - **`gforce` and `lamp`** take no thresholds and have no warning state.
 - **`dual` and `columns`** hold one state per channel.
-- **Snapping.** Arc and bar ends are rounded to the nearest segment or tick, and patterns are aligned to the start of the track.
+- **Counts.** A track holds as many segments or ticks as its length allows at the style's pitch, never a fixed number (`count_rule` in `style.json`): the arc's centre line over its sweep, a bar's or a column's track. A smaller widget has fewer, of the same size and gap, and each of dual's rings counts its own.
+- **Snapping.** Arc and bar ends are rounded to the nearest segment or tick (a tie, or within 1/1000 below one, going up), and patterns are aligned to the start of the track.
 
 ## Sizes
 
@@ -32,6 +33,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 
 - Rings and scales sit 10 px from the edge.
 - Both palettes are true black.
+- The ticks are 5 px with gaps of 3 px or more, not 135 ticks of 3 px with 3.5 px gaps over 270 degrees (and 0.2 px on the vertical bar), to be seen on the 1.43 inch panel.
 - accent2 differs from accent only in lightness, so dual and the xy reference run are weak in this style.
 
 ## Content shapes and overlays

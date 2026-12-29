@@ -276,10 +276,10 @@
      "width_ratio": 0.013
     },
     "segments": {
-     "count_per_270_deg": 54,
-     "gap_px": 3,
-     "blocks_per_bar": 26,
-     "blocks_per_column": 10
+     "gap_px": 4,
+     "arc_pitch_px": 18,
+     "bar_pitch_px": 12,
+     "count_rule": "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count."
     }
    },
    "draw_order": [

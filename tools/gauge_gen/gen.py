@@ -52,6 +52,8 @@ FONTS = {
 LABEL_FONT = 'montserrat_500'
 def P(pid, face, font, vs, roles): return dict(palette_id=pid, face=face, font_id=font, value_scale=vs, roles=roles)
 
+COUNT_RULE = "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count."
+
 STYLES = [
  dict(style_id='rounded_ring', name='Rounded ring', mode='fill', caps='round', track_w=0.086, ind_w=0.086, dual_w=0.064, plot='fill', band='blend',
       intent='Thick round-capped rings in flat colour; reads like a fitness watch and needs only arcs, lines and triangles.',
@@ -64,7 +66,7 @@ STYLES = [
  dict(style_id='needle_dial', name='Needle dial', mode='fill', caps='butt', dial='needle', track_w=0.055, ind_w=0.055, dual_w=0.055, plot='line', band='solid', thin_bars=True,
       intent='A printed tick scale with numerals and a tapered needle; the classic pod gauge, and the best style for reading rate of change.',
       essential=['The tapered needle and its hub.', 'The dial sweeps 240 degrees, not 270, so the end numerals clear the value. Four numerals on that sweep, three on the 180 degree sweep.', 'The value sits below the hub, so the needle never crosses it.'],
-      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'The label moved from above the hub to the bottom line.', 'Every palette now draws the thin value arc.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
+      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'The label moved from above the hub to the bottom line.', 'Every palette now draws the thin value arc.', 'The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
       palettes=[P('motorsport_classic', 'dark', 'barlow_condensed_600', 1.0, ['#000000', '#F5F5F5', '#E5231B', '#9A9A9A', '#E5231B', '#2A2A2A', '#FFB300']),
                 P('flieger', 'dark', 'oswald_500', 1.0, ['#000000', '#F2EDE0', '#F2EDE0', '#A39E92', '#D7332A', '#333333', '#E3A008']),
                 P('chronograph', 'light', 'jost_500', 1.0, ['#EFE8D8', '#1B1B1B', '#D9480F', '#5F5A4E', '#B3261E', '#CFC7B2', '#1F4E79']),
@@ -84,18 +86,18 @@ STYLES = [
                 P('e_paper', 'light', 'space_grotesk_600', 1.0, ['#F7F7F5', '#111111', '#111111', '#5A5A5A', '#C1272D', '#D6D6D2', '#6B6B6B']),
                 P('heritage_livery', 'light', 'bebas_neue_400', 1.15, ['#8FC1E3', '#0B2545', '#FF6A13', '#27425F', '#C8102E', '#6FA3C9', '#0B2545'])]),
  dict(style_id='led_segments', name='LED segments', mode='segments', caps='butt', track_w=0.073, ind_w=0.073, dual_w=0.064, plot='bars', band='blend',
-      segments=dict(count_per_270_deg=54, gap_px=3, blocks_per_bar=26, blocks_per_column=10),
+      segments=dict(gap_px=4, arc_pitch_px=18, bar_pitch_px=12, count_rule=COUNT_RULE),
       intent='Rows of discrete blocks that light up; built to be read at a glance.',
-      essential=['54 segments per 270 degrees, with a 3 px gap.', 'The indicator ends on a segment edge: the value is rounded to the nearest segment.', 'Bars and columns use the same blocks.'],
-      changed=['rally_led has 54 segments, not 27: the count is fixed per style.', 'carbon_race is upright: Saira Condensed has no italic.', 'lcd_retro is single-hue, so its warning state inverts the value.'],
+      essential=['Segments at an 18 px pitch along the arc, 54 over a full-face dial\'s 270 degrees, with a 4 px gap; the count follows the arc\'s length.', 'The indicator ends on a segment edge: the value is rounded to the nearest segment.', 'Bars and columns use the same blocks: a 12 px pitch with a 4 px gap.'],
+      changed=['rally_led has the style\'s pitch, not its own 27 segments: segments are counted from the arc\'s length, so every palette and every size has the same segment and gap.', 'The gaps are 4 px, not 3, and a bar or column has as many blocks as its length holds at 12 px (16 on the vertical bar, not 26), to be seen on the 1.43 inch panel.', 'carbon_race is upright: Saira Condensed has no italic.', 'lcd_retro is single-hue, so its warning state inverts the value.'],
       palettes=[P('rally_led', 'dark', 'teko_600', 1.2, ['#000000', '#FFFFFF', '#39FF5A', '#9A9A9A', '#FF2D2D', '#1E1E1E', '#FFD60A']),
                 P('carbon_race', 'dark', 'saira_condensed_700', 1.1, ['#000000', '#FFFFFF', '#FFE600', '#959BA1', '#FF3B30', '#262A2E', '#00B2FF']),
                 P('lcd_retro', 'light', 'share_tech_mono_400', 0.9, ['#A9B59A', '#1E2A1C', '#1E2A1C', '#33402F', '#1E2A1C', '#97A389', '#33402F'])]),
  dict(style_id='tick_scale', name='Tick scale', mode='ticks', caps='butt', track_w=0.073, ind_w=0.073, dual_w=0.064, plot='line', band='blend',
-      ticks=dict(count_per_270_deg=135, width_px=3, ticks_per_bar=60, ticks_per_column=24),
+      ticks=dict(width_px=5, arc_pitch_px=10, bar_pitch_px=8, count_rule=COUNT_RULE),
       intent='The arc is a dense fan of radial ticks in one hue; ticks up to the value are lit.',
-      essential=['135 ticks per 270 degrees, each 3 px wide.', 'Unlit ticks stay visible in the track colour.', 'One hue per palette.'],
-      changed=['Both palettes are true black.', 'accent2 differs from accent only in lightness, so dual and the xy reference run are weak in this style.'],
+      essential=['Ticks 5 px wide at a 10 px pitch along the arc, 97 over a full-face dial\'s 270 degrees; 5 px with 3 px gaps along a bar or column. The count follows the length.', 'Unlit ticks stay visible in the track colour.', 'One hue per palette.'],
+      changed=['Both palettes are true black.', 'The ticks are 5 px with gaps of 3 px or more, not 135 ticks of 3 px with 3.5 px gaps over 270 degrees (and 0.2 px on the vertical bar), to be seen on the 1.43 inch panel.', 'accent2 differs from accent only in lightness, so dual and the xy reference run are weak in this style.'],
       palettes=[P('amber_night', 'dark', 'saira_condensed_600', 1.1, ['#000000', '#FF9A1F', '#FF9A1F', '#B5661A', '#FF3B1F', '#2E1C0B', '#FFD08A']),
                 P('hud', 'dark', 'chakra_petch_600', 0.95, ['#000000', '#59FF7A', '#59FF7A', '#35A852', '#FFB000', '#0F3317', '#B8FFC6'])]),
  dict(style_id='fine_line', name='Fine line', mode='fill', caps='round', track_w=0.013, ind_w=0.039, dual_w=0.039, plot='line', band='solid', thin_bars=True,
@@ -143,7 +145,7 @@ def geometry(st):
     if st.get('glow'): g['dial']['glow_layers'] = st['glow']
     if st.get('dial') == 'needle':
         g['dial'].update(indicator_mode='needle', needle=dict(tip_inset_ratio=0.082, base_half_width_ratio=0.019, tip_half_width_ratio=0.0086, tail_ratio=0.08, hub_r_ratio=0.052, hub_dot_r_ratio=0.017),
-                         ticks=dict(major_count_variant_0=7, major_count_variant_1=5, minor_per_major=4, major_length_ratio=0.073, major_width_px=7, minor_length_ratio=0.034, minor_width_px=3,
+                         ticks=dict(major_count_variant_0=7, major_count_variant_1=5, minor_per_major=4, major_length_ratio=0.077, major_width_px=8, minor_length_ratio=0.038, minor_width_px=4,
                                     numerals_variant_0=4, numerals_variant_1=3, numeral_r_inset_ratio=0.12, numeral_h_ratio=0.073),
                          scale_arc=dict(r_inset_ratio=0.015, width_ratio=0.03), peak_marker=dict(gap_ratio=0.078, height_ratio=0.047, half_width_ratio=0.028))
         g['dial']['variants'] = {'0': dict(sweep_start_deg=150, sweep_end_deg=30, value_cy=0.745, label_cy=0.868), '1': dict(sweep_start_deg=180, sweep_end_deg=0, value_cy=0.70, label_cy=0.815)}
@@ -259,35 +261,49 @@ def arc_path(id, cx, cy, r, a0, a1, color, w, cap, dash=None, off=0):
 def arc(id, cx, cy, r, a0, a1, color, w, cap='round'):
     if a1 - a0 >= 359.99: return '<circle id="%s" cx="%s" cy="%s" r="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (id, n(cx), n(cy), n(r), color, n(w))
     return arc_path(id, cx, cy, r, a0, a1, color, w, cap)
-def step_deg():
-    if ST['mode'] == 'segments': return 270.0 / ST['segments']['count_per_270_deg']
-    if ST['mode'] == 'ticks': return 270.0 / ST['ticks']['count_per_270_deg']
-    return None
-def snap(a, base):
-    s = step_deg(); return a if s is None else base + round((a - base) / s) * s
-def ring(id, cx, cy, R, a0, a1, color, w, base):
-    """One arc in the style's indicator mode. base = sweep start, for pattern alignment."""
+def pattern():
+    """The style's segment or tick block, or None in the fill and needle modes."""
+    return ST.get('segments') if ST['mode'] == 'segments' else ST.get('ticks') if ST['mode'] == 'ticks' else None
+def nearest(x):
+    """x >= 0 to the nearest whole number, a tie going up, and anything within 1/1000 below a tie counted as one. A value
+    that lands on a tie (12.4 on a 10 to 18 scale is 13.5 segments of 6 degrees) lands a hair either side of it in the
+    Gauge's float and in Python's or JavaScript's double; the margin sends all three the same way."""
+    return int(math.floor(x + 0.501))
+def count_along(length, pitch):
+    """D-106's size rule: how many segments or ticks a track of `length` px holds at `pitch`, at least one. The count, not
+    a fixed number per style, so a smaller widget keeps the same segment and gap."""
+    return max(1, nearest(length / float(pitch)))
+def arc_step(R, sweep):
+    """The degrees one segment or tick spans on an arc of radius R over `sweep` degrees; None in the fill and needle modes."""
+    pa = pattern()
+    return None if pa is None else sweep / float(count_along(math.radians(sweep) * R, pa['arc_pitch_px']))
+def snap(a, base, step):
+    return a if step is None else base + nearest((a - base) / step) * step
+def ring(id, cx, cy, R, a0, a1, color, w, base, step):
+    """One arc in the style's indicator mode. base = sweep start, for pattern alignment; step = arc_step() of the sweep."""
     if a1 - a0 < 0.05: return ''
-    if ST['mode'] == 'segments':
-        unit = math.radians(step_deg()) * R; gap = ST['segments']['gap_px']
-        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (nd(unit - gap), gap), (math.radians(a0 - base) * R) % unit)
-    if ST['mode'] == 'ticks':
-        unit = math.radians(step_deg()) * R; tw = ST['ticks']['width_px']
-        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (tw, nd(unit - tw)), (math.radians(a0 - base) * R) % unit)
+    if step is not None:
+        unit = math.radians(step) * R
+        if ST['mode'] == 'segments': gap = ST['segments']['gap_px']; dash = '%s %s' % (nd(unit - gap), gap)
+        else: tw = ST['ticks']['width_px']; dash = '%s %s' % (tw, nd(unit - tw))
+        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', dash, (math.radians(a0 - base) * R) % unit)
     return arc_path(id, cx, cy, R, a0, a1, color, w, ST['caps'])
-def seg_line(id, x0, y0, x1, y1, color, w, tx0, ty0, tlen, per_key):
+def seg_line(id, x0, y0, x1, y1, color, w, tx0, ty0, tlen):
     """A straight bar piece in the style's mode. (tx0, ty0) = track start, tlen = track length, for alignment."""
     L = math.hypot(x1 - x0, y1 - y0)
     if L < 0.05: return ''
-    if ST['mode'] in ('segments', 'ticks'):
-        cnt = (ST.get('segments') or ST.get('ticks'))[per_key]; unit = tlen / float(cnt)
-        dash = '%s %s' % (nd(unit - ST['segments']['gap_px']), ST['segments']['gap_px']) if ST['mode'] == 'segments' else '%s %s' % (ST['ticks']['width_px'], nd(unit - ST['ticks']['width_px']))
+    pa = pattern()
+    if pa is not None:
+        unit = tlen / float(count_along(tlen, pa['bar_pitch_px']))
+        dash = '%s %s' % (nd(unit - pa['gap_px']), pa['gap_px']) if ST['mode'] == 'segments' else '%s %s' % (pa['width_px'], nd(unit - pa['width_px']))
         off = math.hypot(x0 - tx0, y0 - ty0) % unit
         return '<line id="%s" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-dasharray="%s" stroke-dashoffset="%s"/>' % (id, nd(x0), nd(y0), nd(x1), nd(y1), color, n(w), dash, nd(off))
     return '<line id="%s" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-linecap="%s"/>' % (id, n(x0), n(y0), n(x1), n(y1), color, n(w), ST['caps'])
-def snapf(f, per_key):
-    if ST['mode'] in ('segments', 'ticks'):
-        cnt = (ST.get('segments') or ST.get('ticks'))[per_key]; return round(f * cnt) / float(cnt)
+def snapf(f, tlen):
+    """A fraction rounded to whole blocks or ticks of a track tlen long."""
+    pa = pattern()
+    if pa is not None:
+        cnt = count_along(tlen, pa['bar_pitch_px']); return nearest(f * cnt) / float(cnt)
     return f
 def tri(id, cx, cy, a, r_tip, r_base, hw, color):
     tx, ty = pt(cx, cy, r_tip, a); bx, by = pt(cx, cy, r_base, a)
@@ -388,22 +404,22 @@ def dial(c, box, ch, v=None, st='value', variant=0, flags=FV, peak=None, p=''):
         o.append(slash(c, p + 'unavailable_mark', cx, cy, S))
         if 'show_label' in flags and shows('dial', 'label', w, h): o.append(c.tl(p + 'label', cx, top + V['label_cy'] * S + ls * 0.36, ch['label'], ls, c.muted))
         return o
-    warn = False; ind = []; glow = []
+    warn = False; ind = []; glow = []; stp = arc_step(R, a1 - a0)
     if st == 'value':
         f, warn, over = cstate(ch, v); col = c.warning if warn else c.accent
-        fa, fb = sorted([snap(ang(fr(origin_of(ch))), a0), snap(ang(f), a0)])
+        fa, fb = sorted([snap(ang(fr(origin_of(ch))), a0, stp), snap(ang(f), a0, stp)])
         glow = glow_arcs(c, p, cx, cy, R, fa, fb, iw, 'warning' if warn else 'accent', S)
-        if fb - fa > 0.3: ind.append(ring(p + 'indicator', cx, cy, R, fa, fb, col, iw, a0))
-        elif step_deg() is None:
+        if fb - fa > 0.3: ind.append(ring(p + 'indicator', cx, cy, R, fa, fb, col, iw, a0, stp))
+        elif stp is None:
             ix, iy = pt(cx, cy, R, fa); ind.append('<circle id="%sindicator" cx="%s" cy="%s" r="%s" fill="%s"/>' % (p, n(ix), n(iy), n(iw / 2), col))
         if over:
             k = g['over_range_chevron']; a = a1 + k['offset_deg'] if over > 0 else a0 - k['offset_deg']; d = 4 if over > 0 else -4
             tx, ty = pt(cx, cy, R, a + d); bx, by = pt(cx, cy, R, a - d); dx, dy = math.cos(math.radians(a)) * k['half_width_ratio'] * S, math.sin(math.radians(a)) * k['half_width_ratio'] * S
             ind.append('<polygon id="%sover_range_chevron" points="%s,%s %s,%s %s,%s" fill="%s"/>' % (p, n(tx), n(ty), n(bx + dx), n(by + dy), n(bx - dx), n(by - dy), c.foreground))
     o += glow
-    o.append(ring(p + 'track', cx, cy, R, a0, a1, c.track, tw, a0))
-    if 'warn_hi' in ch: o.append(ring(p + 'warning_band_hi', cx, cy, R, snap(ang(fr(ch['warn_hi'])), a0), a1, c.band, tw, a0))
-    if 'warn_lo' in ch: o.append(ring(p + 'warning_band_lo', cx, cy, R, a0, snap(ang(fr(ch['warn_lo'])), a0), c.band, tw, a0))
+    o.append(ring(p + 'track', cx, cy, R, a0, a1, c.track, tw, a0, stp))
+    if 'warn_hi' in ch: o.append(ring(p + 'warning_band_hi', cx, cy, R, snap(ang(fr(ch['warn_hi'])), a0, stp), a1, c.band, tw, a0, stp))
+    if 'warn_lo' in ch: o.append(ring(p + 'warning_band_lo', cx, cy, R, a0, snap(ang(fr(ch['warn_lo'])), a0, stp), c.band, tw, a0, stp))
     if st == 'blocked': return o
     o += ind; wm = max(tw, iw)
     og = origin_of(ch)
@@ -429,7 +445,7 @@ def dial(c, box, ch, v=None, st='value', variant=0, flags=FV, peak=None, p=''):
 def hbar(c, id, x0, x1, y, th, color, tx0=None, tlen=None):
     ins = th / 2 if ST['caps'] == 'round' and ST['mode'] == 'fill' else 0
     a, b = x0 + ins, max(x0 + ins, x1 - ins)
-    return seg_line(id, a, y, b, y, color, th, (x0 if tx0 is None else tx0) + ins, y, (tlen if tlen is not None else (x1 - x0)) - 2 * ins, 'blocks_per_bar' if ST['mode'] == 'segments' else 'ticks_per_bar')
+    return seg_line(id, a, y, b, y, color, th, (x0 if tx0 is None else tx0) + ins, y, (tlen if tlen is not None else (x1 - x0)) - 2 * ins)
 
 def number(c, box, ch, v=None, st='value', flags=FV, peak=None, p=''):
     x, y, w, h = box; g = G['number']; cx = x + w / 2.0; o = []; has_label = 'show_label' in flags
@@ -446,7 +462,7 @@ def number(c, box, ch, v=None, st='value', flags=FV, peak=None, p=''):
     warn = False; txt = '---'
     if st == 'value':
         f, warn, over = cstate(ch, v); txt = fmt(v, ch['decimals'])
-        if bar_on: o.append(hbar(c, p + 'level_indicator', cx - bw / 2, cx - bw / 2 + max(th, bw * snapf(f, 'blocks_per_bar' if ST['mode'] == 'segments' else 'ticks_per_bar')), by, th, c.warning if warn else c.accent, cx - bw / 2, bw))
+        if bar_on: o.append(hbar(c, p + 'level_indicator', cx - bw / 2, cx - bw / 2 + max(th, bw * snapf(f, bw)), by, th, c.warning if warn else c.accent, cx - bw / 2, bw))
     widest = max(len(fmt(ch['max'], ch['decimals'])), len(fmt(ch['min'], ch['decimals'])))
     vsz = pick(VSTEPS, min(g['value_h_of_height'] * h, w * g['value_width_fill'] / (widest * g['glyph_advance'])) * c.vs)
     if 'show_value' in flags: o += c.value(p, cx, y + (g['value_cy'] if has_label else 0.5) * h, txt, vsz, st, warn)
@@ -460,7 +476,7 @@ def number(c, box, ch, v=None, st='value', flags=FV, peak=None, p=''):
     return o
 
 def bar(c, box, ch, v=None, st='value', variant=0, flags=FV, p=''):
-    x, y, w, h = box; g = G['bar']; o = []; key = 'blocks_per_bar' if ST['mode'] == 'segments' else 'ticks_per_bar'
+    x, y, w, h = box; g = G['bar']; o = []
     fr = lambda val: clamp((val - ch['min']) / float(ch['max'] - ch['min'])); text = ('show_value' in flags) or ('show_label' in flags)
     rnd = ST['caps'] == 'round' and ST['mode'] == 'fill'
     if variant == 0:
@@ -470,21 +486,21 @@ def bar(c, box, ch, v=None, st='value', variant=0, flags=FV, p=''):
             o.append(slash(c, p + 'unavailable_mark', x + w / 2.0, y + h / 2.0, min(w, h)))
             if 'show_label' in flags: o.append(c.tl(p + 'label', x + ins, ty, ch['label'], ls, c.muted, 'start'))
             return o
-        xs = lambda val: x + ins + snapf(fr(val), key) * (w - 2 * ins); tl = w - 2 * ins
+        tl = w - 2 * ins; xs = lambda val: x + ins + snapf(fr(val), tl) * tl
         ind = []; glow = []; warn = False; txt = '---'
         if st == 'value':
             f, warn, over = cstate(ch, v); txt = fmt(v, ch['decimals']); a, b = sorted([xs(origin_of(ch)), xs(v)])
             for L in ST.get('glow', []):
                 if b - a > 0.3: glow.append(line(p + L['part'], a, by, b, by, blend(c.warning if warn else c.accent, c.background, L['opacity']), th + 2 * L['width_add_ratio'] * REF, 'round'))
-            ind.append(seg_line(p + 'indicator', a, by, b, by, c.warning if warn else c.accent, th, x + ins, by, tl, key))
+            ind.append(seg_line(p + 'indicator', a, by, b, by, c.warning if warn else c.accent, th, x + ins, by, tl))
             if over:
                 ex = x + w + 4 if over > 0 else x - 4; d = 12 if over > 0 else -12
                 ind.append('<polygon id="%sover_range_chevron" points="%s,%s %s,%s %s,%s" fill="%s"/>' % (p, n(ex + d), n(by), n(ex), n(by - 10), n(ex), n(by + 10), c.foreground))
             if ST.get('thin_bars'): ind.append('<polygon id="%spointer" points="%s,%s %s,%s %s,%s" fill="%s"/>' % (p, n(xs(v)), n(by - th / 2 - 3), n(xs(v) - 9), n(by - th / 2 - 19), n(xs(v) + 9), n(by - th / 2 - 19), c.foreground))
         o += glow
-        o.append(seg_line(p + 'track', x + ins, by, x + w - ins, by, c.track, tt, x + ins, by, tl, key))
-        if 'warn_hi' in ch: o.append(seg_line(p + 'warning_band_hi', xs(ch['warn_hi']), by, x + w - ins, by, c.band, tt, x + ins, by, tl, key))
-        if 'warn_lo' in ch: o.append(seg_line(p + 'warning_band_lo', x + ins, by, xs(ch['warn_lo']), by, c.band, tt, x + ins, by, tl, key))
+        o.append(seg_line(p + 'track', x + ins, by, x + w - ins, by, c.track, tt, x + ins, by, tl))
+        if 'warn_hi' in ch: o.append(seg_line(p + 'warning_band_hi', xs(ch['warn_hi']), by, x + w - ins, by, c.band, tt, x + ins, by, tl))
+        if 'warn_lo' in ch: o.append(seg_line(p + 'warning_band_lo', x + ins, by, xs(ch['warn_lo']), by, c.band, tt, x + ins, by, tl))
         if st == 'blocked': return o
         o += ind; og = origin_of(ch)
         if og > ch['min']:
@@ -498,14 +514,14 @@ def bar(c, box, ch, v=None, st='value', variant=0, flags=FV, p=''):
     gv = g['vertical']; th = gv['thickness_of_width'] * w; tt = g['track_thickness_px'] or th; bx = x + w / 2.0; y0 = y + gv['bar_bottom'] * h; y1 = y + gv['bar_top'] * h
     ls = pick(LSTEPS, 0.3 * w); vsz = pick(VSTEPS, 0.5 * w); ins = th / 2 if rnd else 0; tl = y0 - y1 - 2 * ins
     if st == 'unavailable': return [slash(c, p + 'unavailable_mark', bx, y + h / 2.0, w), c.tl(p + 'label', bx, y + gv['label_by'] * h, ch['label'], ls, c.muted)]
-    ys = lambda val: y0 - ins - snapf(fr(val), key) * tl
-    o.append(seg_line(p + 'track', bx, y0 - ins, bx, y1 + ins, c.track, tt, bx, y0 - ins, tl, key))
-    if 'warn_hi' in ch: o.append(seg_line(p + 'warning_band_hi', bx, ys(ch['warn_hi']), bx, y1 + ins, c.band, tt, bx, y0 - ins, tl, key))
+    ys = lambda val: y0 - ins - snapf(fr(val), tl) * tl
+    o.append(seg_line(p + 'track', bx, y0 - ins, bx, y1 + ins, c.track, tt, bx, y0 - ins, tl))
+    if 'warn_hi' in ch: o.append(seg_line(p + 'warning_band_hi', bx, ys(ch['warn_hi']), bx, y1 + ins, c.band, tt, bx, y0 - ins, tl))
     if st == 'blocked': return o
     warn = False; txt = '---'
     if st == 'value':
         f, warn, over = cstate(ch, v); txt = fmt(v, ch['decimals']); a, b = sorted([ys(origin_of(ch)), ys(v)], reverse=True)
-        o.append(seg_line(p + 'indicator', bx, a, bx, b, c.warning if warn else c.accent, th, bx, y0 - ins, tl, key))
+        o.append(seg_line(p + 'indicator', bx, a, bx, b, c.warning if warn else c.accent, th, bx, y0 - ins, tl))
     o += c.value(p, bx, y + gv['value_by'] * h - 6, txt, vsz, st, warn)
     o.append(c.tl(p + 'label', bx, y + gv['label_by'] * h, ch['label'], ls, c.muted))
     return o
@@ -529,19 +545,19 @@ def dual(c, box, chs, vs=None, sts=('value', 'value'), flags=FV, p=''):
     if all(s == 'unavailable' for s in sts): over_.append(slash(c, p + 'unavailable_mark', cx, cy, S))
     vsz = pick(VSTEPS, g['value_h_ratio'] * S * c.vs); ls = pick(LSTEPS, g['label_h_ratio'] * S)
     for i, (ch, R, role) in enumerate(((chs[0], R1, 'accent'), (chs[1], R2, 'accent2'))):
-        st = sts[i]; q = p + ('outer_' if i == 0 else 'inner_'); fr = lambda val, ch=ch: clamp((val - ch['min']) / float(ch['max'] - ch['min'])); col = getattr(c, role)
+        st = sts[i]; q = p + ('outer_' if i == 0 else 'inner_'); stp = arc_step(R, a1 - a0); fr = lambda val, ch=ch: clamp((val - ch['min']) / float(ch['max'] - ch['min'])); col = getattr(c, role)
         if st != 'unavailable':
-            mid.append(ring(q + 'track', cx, cy, R, a0, a1, c.track, tw, a0))
-            if 'warn_hi' in ch: mid.append(ring(q + 'warning_band_hi', cx, cy, R, snap(ang(fr(ch['warn_hi'])), a0), a1, c.band, tw, a0))
-            if 'warn_lo' in ch: mid.append(ring(q + 'warning_band_lo', cx, cy, R, a0, snap(ang(fr(ch['warn_lo'])), a0), c.band, tw, a0))
+            mid.append(ring(q + 'track', cx, cy, R, a0, a1, c.track, tw, a0, stp))
+            if 'warn_hi' in ch: mid.append(ring(q + 'warning_band_hi', cx, cy, R, snap(ang(fr(ch['warn_hi'])), a0, stp), a1, c.band, tw, a0, stp))
+            if 'warn_lo' in ch: mid.append(ring(q + 'warning_band_lo', cx, cy, R, a0, snap(ang(fr(ch['warn_lo'])), a0, stp), c.band, tw, a0, stp))
         if st == 'blocked': continue
         warn = False; txt = '---'
         if st == 'value':
             f, warn, over = cstate(ch, vs[i]); txt = fmt(vs[i], ch['decimals']); anywarn = anywarn or warn
-            fa, fb = sorted([snap(ang(fr(origin_of(ch))), a0), snap(ang(f), a0)])
+            fa, fb = sorted([snap(ang(fr(origin_of(ch))), a0, stp), snap(ang(f), a0, stp)])
             under += glow_arcs(c, q, cx, cy, R, fa, fb, iw, 'warning' if warn else role, S)
-            if fb - fa > 0.3: over_.append(ring(q + 'indicator', cx, cy, R, fa, fb, c.warning if warn else col, iw, a0))
-            elif step_deg() is None:
+            if fb - fa > 0.3: over_.append(ring(q + 'indicator', cx, cy, R, fa, fb, c.warning if warn else col, iw, a0, stp))
+            elif stp is None:
                 ix, iy = pt(cx, cy, R, fa); over_.append('<circle id="%sindicator" cx="%s" cy="%s" r="%s" fill="%s"/>' % (q, n(ix), n(iy), n(iw / 2), c.warning if warn else col))
         vy = top + (g['value0_cy'] if i == 0 else g['value1_cy']) * S; ly = top + (g['label0_cy'] if i == 0 else g['label1_cy']) * S
         if st == 'unavailable':
@@ -557,7 +573,7 @@ def dual(c, box, chs, vs=None, sts=('value', 'value'), flags=FV, p=''):
     return under + mid + over_
 
 def columns(c, box, chs, vs=None, sts=None, flags=FV, p=''):
-    x, y, w, h = box; g = G['columns']; A = g['area']; nn = len(chs); sts = sts or ['value'] * nn; o = []; key = 'blocks_per_column' if ST['mode'] == 'segments' else 'ticks_per_column'
+    x, y, w, h = box; g = G['columns']; A = g['area']; nn = len(chs); sts = sts or ['value'] * nn; o = []
     ax0, ax1, ay0, ay1 = x + A['x0'] * w, x + A['x1'] * w, y + A['y0'] * h, y + A['y1'] * h
     pitch = (ax1 - ax0) / nn; cw = pitch * g['column_fill_of_pitch']; tw_ = g['track_width_px'] or cw; ch0 = chs[0]; ls = pick(LSTEPS, 0.062 * min(w, h))
     rnd = ST['caps'] == 'round' and ST['mode'] == 'fill'; ins = cw / 2 if rnd else 0; tl = ay1 - ay0 - 2 * ins
@@ -567,12 +583,12 @@ def columns(c, box, chs, vs=None, sts=None, flags=FV, p=''):
     live = [i for i in range(nn) if sts[i] == 'value']; hi = max(live, key=lambda i: vs[i]) if live else None; anywarn = False
     for i in range(nn):
         cxm = ax0 + pitch * (i + 0.5); q = '%scol%d_' % (p, i + 1)
-        if sts[i] != 'unavailable': o.append(seg_line(q + 'track', cxm, ay1 - ins, cxm, ay0 + ins, c.track, tw_, cxm, ay1 - ins, tl, key))
+        if sts[i] != 'unavailable': o.append(seg_line(q + 'track', cxm, ay1 - ins, cxm, ay0 + ins, c.track, tw_, cxm, ay1 - ins, tl))
         else: o.append(line(q + 'unavailable_mark', cxm - cw * 0.4, ay1 - 0.06 * h, cxm + cw * 0.4, ay1 - 0.06 * h - cw * 0.8, c.muted, 4, 'round'))
         if sts[i] == 'blocked': continue
         if sts[i] == 'value':
-            f, warn, over = cstate(ch0, vs[i]); anywarn = anywarn or warn; yt = ay1 - ins - snapf(f, key) * tl
-            o.append(seg_line(q + 'indicator', cxm, ay1 - ins, cxm, yt, c.warning if warn else c.accent, cw, cxm, ay1 - ins, tl, key))
+            f, warn, over = cstate(ch0, vs[i]); anywarn = anywarn or warn; yt = ay1 - ins - snapf(f, tl) * tl
+            o.append(seg_line(q + 'indicator', cxm, ay1 - ins, cxm, yt, c.warning if warn else c.accent, cw, cxm, ay1 - ins, tl))
             if i == hi:
                 m = g['marker']; t0 = ay0 - 6
                 o.append('<polygon id="%shighest_marker" points="%s,%s %s,%s %s,%s" fill="%s"/>' % (p, n(cxm), n(t0), n(cxm - m['half_width_ratio'] * w), n(t0 - m['height_ratio'] * h), n(cxm + m['half_width_ratio'] * w), n(t0 - m['height_ratio'] * h), c.foreground))
@@ -896,7 +912,9 @@ def notes_md(nimg):
           '- **Warning bands are static.** They are drawn only when the channel has a threshold.',
           '- **Blends.** Every blended colour is listed per palette in `style.json`, against the part beneath it. No part is blended twice.',
           '- **`gforce` and `lamp`** take no thresholds and have no warning state.', '- **`dual` and `columns`** hold one state per channel.']
-    if ST['mode'] in ('segments', 'ticks'): L.append('- **Snapping.** Arc and bar ends are rounded to the nearest segment or tick, and patterns are aligned to the start of the track.')
+    if ST['mode'] in ('segments', 'ticks'):
+        L.append('- **Counts.** A track holds as many segments or ticks as its length allows at the style\'s pitch, never a fixed number (`count_rule` in `style.json`): the arc\'s centre line over its sweep, a bar\'s or a column\'s track. A smaller widget has fewer, of the same size and gap, and each of dual\'s rings counts its own.')
+        L.append('- **Snapping.** Arc and bar ends are rounded to the nearest segment or tick (a tie, or within 1/1000 below one, going up), and patterns are aligned to the start of the track.')
     if ST.get('glow'): L.append('- **Glow order.** The glow layers are drawn first, then the track, then the indicator, so the glow shows only outside the ring and is blended against the background alone.')
     if ST.get('dial') == 'needle': L.append('- **Needle.** It is removed in `no_data` and `unavailable`; the hub stays in `no_data` and `blocked`. Numerals above 1,000 are shown in thousands.')
     if any(C(p_).mono for p_ in ST['palettes']): L.append('- **Single-hue palettes** draw the warning value inverted: `background` text on a `foreground` box named `value_box`.')

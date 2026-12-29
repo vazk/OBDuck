@@ -324,18 +324,18 @@ struct DialGeometryGlowLayers {
 };
 
 struct DialGeometrySegments {
-    float count_per_270_deg;
     float gap_px;
-    float blocks_per_bar;
-    float blocks_per_column;
+    float arc_pitch_px;
+    float bar_pitch_px;
+    const char* count_rule;
     bool present;
 };
 
 struct DialGeometryTickFill {
-    float count_per_270_deg;
     float width_px;
-    float ticks_per_bar;
-    float ticks_per_column;
+    float arc_pitch_px;
+    float bar_pitch_px;
+    const char* count_rule;
     bool present;
 };
 
@@ -2247,7 +2247,7 @@ constexpr StyleTables STYLES[] = {
         {true, 466, NEEDLE_DIAL_GFORCE_DRAW_ORDER, 12, NEEDLE_DIAL_GFORCE_SIZE_STEPS, 2, {NEEDLE_DIAL_GFORCE_SHAPES_0, nullptr}, {2, 0}, nullptr, 0},  // gforce
         {false, 466, NEEDLE_DIAL_STRIP_DRAW_ORDER, 11, NEEDLE_DIAL_STRIP_SIZE_STEPS, 2, {NEEDLE_DIAL_STRIP_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // strip
         {false, 466, NEEDLE_DIAL_XY_DRAW_ORDER, 10, NEEDLE_DIAL_XY_SIZE_STEPS, 2, {NEEDLE_DIAL_XY_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // xy
-        {0.0215f, 0.055f, 0.055f, EndCaps::BUTT, IndicatorMode::NEEDLE, {{150.0f, 30.0f, 0.868f, 0.745f, UNSET, UNSET}, {180.0f, 0.0f, 0.815f, 0.7f, UNSET, UNSET}}, 0.185f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.078f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {0.082f, 0.019f, 0.0086f, 0.08f, 0.052f, 0.017f, true}, {7.0f, 5.0f, 4.0f, 0.073f, 7.0f, 0.034f, 3.0f, 4.0f, 3.0f, 0.12f, 0.073f, true}, {0.015f, 0.03f, true}, "after the value, baseline-aligned, 8 px gap, label font", {}, 0, {}, {}},  // dial geometry
+        {0.0215f, 0.055f, 0.055f, EndCaps::BUTT, IndicatorMode::NEEDLE, {{150.0f, 30.0f, 0.868f, 0.745f, UNSET, UNSET}, {180.0f, 0.0f, 0.815f, 0.7f, UNSET, UNSET}}, 0.185f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.078f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {0.082f, 0.019f, 0.0086f, 0.08f, 0.052f, 0.017f, true}, {7.0f, 5.0f, 4.0f, 0.077f, 8.0f, 0.038f, 4.0f, 4.0f, 3.0f, 0.12f, 0.073f, true}, {0.015f, 0.03f, true}, "after the value, baseline-aligned, 8 px gap, label font", {}, 0, {}, {}},  // dial geometry
         {0.17f, 0.5f, 0.92f, 0.6f, 0.25f, 0.52f, 0.74f, 0.86f, 300.0f, 380.0f, {0.84f, 0.66f, 0.065f, 8.0f}},  // number geometry
         {0.42f, 0.74f, 0.16f, 5.0f, 34.0f, 0.28f, 0.46f, EndCaps::BUTT, {8.0f, 5.0f}, {0.6f}, {0.2f, 0.84f, 0.18f, 0.12f, 0.97f}},  // bar geometry
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
@@ -2325,7 +2325,7 @@ constexpr StyleTables STYLES[] = {
         {true, 466, LED_SEGMENTS_GFORCE_DRAW_ORDER, 12, LED_SEGMENTS_GFORCE_SIZE_STEPS, 2, {LED_SEGMENTS_GFORCE_SHAPES_0, nullptr}, {2, 0}, nullptr, 0},  // gforce
         {false, 466, LED_SEGMENTS_STRIP_DRAW_ORDER, 11, LED_SEGMENTS_STRIP_SIZE_STEPS, 2, {LED_SEGMENTS_STRIP_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // strip
         {false, 466, LED_SEGMENTS_XY_DRAW_ORDER, 10, LED_SEGMENTS_XY_SIZE_STEPS, 2, {LED_SEGMENTS_XY_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // xy
-        {0.0215f, 0.073f, 0.073f, EndCaps::BUTT, IndicatorMode::SEGMENTS, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {}, 0, {54.0f, 3.0f, 26.0f, 10.0f, true}, {}},  // dial geometry
+        {0.0215f, 0.073f, 0.073f, EndCaps::BUTT, IndicatorMode::SEGMENTS, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {}, 0, {4.0f, 18.0f, 12.0f, "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count.", true}, {}},  // dial geometry
         {0.17f, 0.5f, 0.92f, 0.6f, 0.25f, 0.52f, 0.74f, 0.86f, 300.0f, 380.0f, {0.84f, 0.66f, 0.065f, 8.0f}},  // number geometry
         {0.42f, 0.74f, 0.3f, UNSET, 34.0f, 0.28f, 0.46f, EndCaps::BUTT, {8.0f, 5.0f}, {0.6f}, {0.2f, 0.84f, 0.34f, 0.12f, 0.97f}},  // bar geometry
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
@@ -2351,7 +2351,7 @@ constexpr StyleTables STYLES[] = {
         {true, 466, TICK_SCALE_GFORCE_DRAW_ORDER, 12, TICK_SCALE_GFORCE_SIZE_STEPS, 2, {TICK_SCALE_GFORCE_SHAPES_0, nullptr}, {2, 0}, nullptr, 0},  // gforce
         {false, 466, TICK_SCALE_STRIP_DRAW_ORDER, 11, TICK_SCALE_STRIP_SIZE_STEPS, 2, {TICK_SCALE_STRIP_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // strip
         {false, 466, TICK_SCALE_XY_DRAW_ORDER, 10, TICK_SCALE_XY_SIZE_STEPS, 2, {TICK_SCALE_XY_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // xy
-        {0.0215f, 0.073f, 0.073f, EndCaps::BUTT, IndicatorMode::TICKS, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {}, 0, {}, {135.0f, 3.0f, 60.0f, 24.0f, true}},  // dial geometry
+        {0.0215f, 0.073f, 0.073f, EndCaps::BUTT, IndicatorMode::TICKS, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {}, 0, {}, {5.0f, 10.0f, 8.0f, "count = length / pitch to the nearest whole number (a tie, or within 1/1000 below one, going up), at least 1, along each track: an arc's centre line over its sweep at arc_pitch_px, a bar's or a column's track at bar_pitch_px. The count divides the track evenly from its start, so a pitch is length / count.", true}},  // dial geometry
         {0.17f, 0.5f, 0.92f, 0.6f, 0.25f, 0.52f, 0.74f, 0.86f, 300.0f, 380.0f, {0.84f, 0.66f, 0.065f, 8.0f}},  // number geometry
         {0.42f, 0.74f, 0.3f, UNSET, 34.0f, 0.28f, 0.46f, EndCaps::BUTT, {8.0f, 5.0f}, {0.6f}, {0.2f, 0.84f, 0.34f, 0.12f, 0.97f}},  // bar geometry
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry

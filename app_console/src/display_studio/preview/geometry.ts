@@ -73,7 +73,7 @@ export const shown_parts = (steps: readonly SizeStep[], w: number, h: number): R
     return new Set(steps[steps.length - 1]!.show);
 };
 
-/** Python's round(): half to even, as gen.py snaps segment ends with it. */
+/** Python's round(): half to even, as gen.py rounds a blend's channels with it. */
 export const round_half_even = (value: number): number => {
     const floor = Math.floor(value);
     const diff = value - floor;
@@ -86,40 +86,57 @@ export const round_half_even = (value: number): number => {
 /** `a mod m` with the sign of `m`, as Python's `%`. */
 export const py_mod = (a: number, m: number): number => ((a % m) + m) % m;
 
-/** The degrees one segment or tick of a dial spans, or null in the fill and needle modes. */
-export const step_deg = (tables: StyleTables): number | null => {
-    const g = tables.kinds.dial.geometry;
-    if (g.indicator_mode === "segments" && g.segments?.count_per_270_deg) {
-        return 270 / g.segments.count_per_270_deg;
-    }
-    if (g.indicator_mode === "ticks" && g.tick_fill?.count_per_270_deg) {
-        return 270 / g.tick_fill.count_per_270_deg;
-    }
-    return null;
-};
+/** gen.py's nearest(): `x` >= 0 to the nearest whole number, a tie going up, and anything within
+ * 1/1000 below a tie counted as one. A value that lands on a tie (12.4 on a 10 to 18 scale is 13.5
+ * segments of 6 degrees) lands a hair either side of it in the Gauge's float and in a double; the
+ * margin sends gen.py, the firmware and the preview the same way. */
+export const nearest = (x: number): number => Math.floor(x + 0.501);
 
-/** gen.py's snap(): an angle rounded to the nearest segment or tick edge from `base`. */
-export const snap_angle = (tables: StyleTables, a: number, base: number): number => {
-    const step = step_deg(tables);
-    return step === null ? a : base + round_half_even((a - base) / step) * step;
-};
+/** D-106's size rule (gen.py's count_along()): how many segments or ticks a track `length` px long
+ * holds at `pitch`, at least one. */
+export const count_along = (length: number, pitch: number): number => (pitch > 0 ? Math.max(1, nearest(length / pitch)) : 1);
 
-/** How many blocks or ticks a straight track holds, for bars or columns; null in the fill modes. */
-export const pattern_count = (tables: StyleTables, use: "bar" | "column"): number | null => {
+/** The style's segment or tick pattern: the dash within one period, and the pitches along an arc's
+ * centre line and along a bar's or a column's track. Null in the fill and needle modes. */
+const pattern_of = (tables: StyleTables): { on: (unit: number) => number; arc_pitch: number; bar_pitch: number } | null => {
     const g = tables.kinds.dial.geometry;
     if (g.indicator_mode === "segments" && g.segments !== null) {
-        return (use === "bar" ? g.segments.blocks_per_bar : g.segments.blocks_per_column) ?? null;
+        const gap = g.segments.gap_px ?? 0;
+        return { on: (unit) => unit - gap, arc_pitch: g.segments.arc_pitch_px ?? 0, bar_pitch: g.segments.bar_pitch_px ?? 0 };
     }
     if (g.indicator_mode === "ticks" && g.tick_fill !== null) {
-        return (use === "bar" ? g.tick_fill.ticks_per_bar : g.tick_fill.ticks_per_column) ?? null;
+        const width = g.tick_fill.width_px ?? 0;
+        return { on: () => width, arc_pitch: g.tick_fill.arc_pitch_px ?? 0, bar_pitch: g.tick_fill.bar_pitch_px ?? 0 };
     }
     return null;
 };
 
-/** gen.py's snapf(): a fraction rounded to whole blocks or ticks. */
-export const snap_fraction = (tables: StyleTables, f: number, use: "bar" | "column"): number => {
-    const count = pattern_count(tables, use);
-    return count === null ? f : round_half_even(f * count) / count;
+/** A segment's or a tick's length within one period `unit`: the period less the gap, or the tick's
+ * width. */
+export const dash_on = (tables: StyleTables, unit: number): number => pattern_of(tables)?.on(unit) ?? unit;
+
+/** gen.py's arc_step(): the degrees one segment or tick spans on an arc of radius `r` over `sweep`
+ * degrees, as many as its centre line holds; null in the fill and needle modes. */
+export const arc_step = (tables: StyleTables, r: number, sweep: number): number | null => {
+    const pattern = pattern_of(tables);
+    return pattern === null ? null : sweep / count_along(sweep * Math.PI / 180 * r, pattern.arc_pitch);
+};
+
+/** gen.py's snap(): an angle rounded to the nearest segment or tick edge, `step` degrees apart from
+ * `base`; unchanged without a step. */
+export const snap_angle = (a: number, base: number, step: number | null): number =>
+    step === null ? a : base + nearest((a - base) / step) * step;
+
+/** How many blocks or ticks a straight track `length` px long holds; null in the fill modes. */
+export const bar_count = (tables: StyleTables, length: number): number | null => {
+    const pattern = pattern_of(tables);
+    return pattern === null ? null : count_along(length, pattern.bar_pitch);
+};
+
+/** gen.py's snapf(): a fraction rounded to whole blocks or ticks of a track `length` px long. */
+export const snap_fraction = (tables: StyleTables, f: number, length: number): number => {
+    const count = bar_count(tables, length);
+    return count === null ? f : nearest(f * count) / count;
 };
 
 /** Whether ends are round: the style's caps, and only in the fill mode (gen.py's `rnd`). */
