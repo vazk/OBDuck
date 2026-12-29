@@ -1,12 +1,9 @@
 // What a style or palette change restyles (EDITOR_NOTES, "Changing the style or palette").
 //
-// The left panel's style and palette, and the inspector's, act on the selection when there is
-// one: `selection_restyle()` changes the style records the selected widgets use, which redraws
-// every widget that shares one, as the inspector always has ("Apply to this gauge only" gives a
-// gauge a record of its own first). With nothing selected, `view_restyle()` restyles every gauge
-// in the view in one step: a record only this view's widgets use is changed in place; the
-// widgets of a record that other views share are pointed at one record in the new style, so the
-// other views keep theirs.
+// The look belongs to the screen, and only the Design column's Look sets it, whatever is
+// selected: `view_restyle()` restyles every gauge and component in the view in one step. A record
+// only this view's widgets use is changed in place; the widgets of a record that other views share
+// are pointed at one record in the new style, so the other views keep theirs.
 //
 // No widget field is changed. Both are pure: the editor session commits the plan.
 
@@ -33,23 +30,6 @@ export const restyle_update = (book: GaugeStyleBook, gauge_style: GaugeStyleId, 
         light_face: next.light_face,
         colors: next.colors
     };
-};
-
-/** The records the widgets `widget_ids` use, each changed to the style and palette. */
-export const selection_restyle = (
-    document: DisplayDocument,
-    view_id: string,
-    widget_ids: readonly string[],
-    book: GaugeStyleBook,
-    gauge_style: GaugeStyleId,
-    palette_id: string
-): RestylePlan => {
-    const view = document.views.find((candidate) => candidate.id === view_id);
-    const wanted = new Set(widget_ids);
-    const records = [...new Set((view?.widgets ?? []).filter((widget) => wanted.has(widget.id)).map((widget) => widget.style_id))]
-        .filter((id) => document.styles.some((style) => style.id === id));
-    const update = restyle_update(book, gauge_style, palette_id);
-    return { updates: records.map((style_id) => ({ style_id, update })), assign: null };
 };
 
 /** Every gauge of the view in the style and palette; other views keep their look. */

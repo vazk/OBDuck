@@ -9,7 +9,7 @@ import { designer_guard } from "./guard";
 import { load_catalogue_screens } from "../catalogue/load";
 import { DISPLAY_PROFILE_IDS } from "../domain/profiles";
 import { example_document, example_screens } from "./examples";
-import { add_gauge, carry_channels, gauge_area, library_action, replace_gauge, replace_view, view_gauges, type LibraryChoice } from "./placement";
+import { add_gauge, carry_channels, centre_at, gauge_area, library_action, replace_gauge, replace_view, view_gauges, type LibraryChoice } from "./placement";
 import { CONTEXT, PANEL, REPOSITORY, custom_of, document_of, gauge_of, record_of } from "./test_support";
 
 const EXAMPLES = example_screens(Object.fromEntries(load_catalogue_screens(REPOSITORY, "rounded_ring")));
@@ -180,20 +180,22 @@ describe("one gauge type per screen", () => {
         return example_document(example, DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300, CONTEXT);
     };
 
-    it("replaces the whole screen on a plain click, one gauge when one of several is selected, and adds on request", () => {
+    it("a type replaces the whole screen, a component in Custom is added, and nothing is added beside a type", () => {
         const view = two_up().views[0]!;
         expect(view_gauges(view)).toHaveLength(4);
-        expect(library_action(view, [], false)).toStrictEqual({ action: "replace_view", gauges: 4 });
-        expect(library_action(view, [], true)).toStrictEqual({ action: "add" });
-        const [coolant, volts] = view.widgets;
-        expect(library_action(view, [coolant!.id], false)).toStrictEqual({ action: "replace_gauge", members: [coolant] });
-        expect(library_action(view, [coolant!.id], true)).toStrictEqual({ action: "add" });
-        expect(library_action(view, [coolant!.id, volts!.id], false)).toStrictEqual({ action: "select_one" });
-        expect(library_action(view, view.widgets.map((widget) => widget.id), false)).toStrictEqual({ action: "replace_view", gauges: 4 });
-        // A recipe's widgets are one gauge: a rim ring alone, selected or not, is the whole screen.
+        expect(library_action(view, "types")).toStrictEqual({ action: "replace_view", gauges: 4 });
+        expect(library_action(view, "custom")).toStrictEqual({ action: "add" });
+        // A recipe's widgets are one gauge: a rim ring is the screen's one gauge.
         const rim = document_of(gauge_of("rim_ring_centre", STYLE), [STYLE]).views[0]!;
-        expect(library_action(rim, [rim.widgets[1]!.id], false)).toStrictEqual({ action: "replace_view", gauges: 1 });
-        expect(library_action({ ...view, widgets: [] }, [], false)).toStrictEqual({ action: "add" });
+        expect(library_action(rim, "types")).toStrictEqual({ action: "replace_view", gauges: 1 });
+        expect(library_action({ ...view, widgets: [] }, "types")).toStrictEqual({ action: "add" });
+        expect(library_action({ ...view, widgets: [] }, "custom")).toStrictEqual({ action: "add" });
+    });
+
+    it("moves a dropped component's centre to the drop point, inside the panel", () => {
+        const dial = custom_of("dial", STYLE, { x: 20, y: 20, width: 200, height: 200 });
+        expect(centre_at(dial, 233, 233, PANEL).bounds).toStrictEqual({ x: 133, y: 133, width: 200, height: 200 });
+        expect(centre_at(dial, 10, 460, PANEL).bounds).toStrictEqual({ x: 0, y: 266, width: 200, height: 200 });
     });
 
     it("builds the new type at its default size, centred, with the replaced gauges' measurements, in one undo step", () => {
@@ -218,7 +220,7 @@ describe("one gauge type per screen", () => {
         const number = { ...custom_of("number", STYLE, { x: 250, y: 300, width: 180, height: 120 }), id: "number-2" };
         const document = document_of([dial, number], [STYLE]);
         const view = document.views[0]!;
-        expect(library_action(view, [], false)).toStrictEqual({ action: "replace_view", gauges: 2 });
+        expect(library_action(view, "types")).toStrictEqual({ action: "replace_view", gauges: 2 });
         const widgets = replace_view(CONTEXT, document, view, { kind: "custom", widget_kind: "bar" }, STYLE, PANEL);
         expect(widgets.map((widget) => [widget.kind, widget.type_ref])).toStrictEqual([["bar", undefined]]);
     });

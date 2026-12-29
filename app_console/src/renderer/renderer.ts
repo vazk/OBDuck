@@ -48,7 +48,7 @@ import {
     type StripItem
 } from "../display_studio/designer/screen_strip";
 import { toolbar_icon } from "./device_icons";
-import { GaugeDesigner } from "./gauge_designer";
+import { COMPONENT_DRAG_TYPE, GaugeDesigner } from "./gauge_designer";
 import { draw_widget, face_color } from "./preview_draw";
 
 interface RendererSerialPort {
@@ -693,7 +693,8 @@ const render_screen_properties = (content: HTMLElement, title: HTMLElement): voi
 
     content.replaceChildren(
         inspector_group("Screen", name_field, remove),
-        inspector_group("Layout", size_field, snap_field, designer.counters())
+        // Snap moves components; a Gauge types screen has none to move.
+        inspector_group("Layout", size_field, ...designer.mode() === "custom" ? [snap_field] : [], designer.counters())
     );
 };
 
@@ -1235,6 +1236,28 @@ const bind_static_controls = (): void => {
     panel.addEventListener("pointermove", move_widget_drag);
     panel.addEventListener("pointerup", (event) => finish_widget_drag(event, "pointer_up"));
     panel.addEventListener("pointercancel", (event) => finish_widget_drag(event, "cancel"));
+    // A Custom component dragged from the Design column is added where it is dropped.
+    panel.addEventListener("dragover", (event) => {
+        if (event.dataTransfer?.types.includes(COMPONENT_DRAG_TYPE) === true && designer.mode() === "custom") {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "copy";
+            panel.classList.add("is-drop-target");
+        }
+    });
+    panel.addEventListener("dragleave", () => panel.classList.remove("is-drop-target"));
+    panel.addEventListener("drop", (event) => {
+        panel.classList.remove("is-drop-target");
+        const kind = event.dataTransfer?.getData(COMPONENT_DRAG_TYPE) ?? "";
+        if (kind === "") {
+            return;
+        }
+        event.preventDefault();
+        const profile = get_display_profile(active_profile_id)!;
+        const bounds = panel.getBoundingClientRect();
+        designer.drop_component(kind,
+            (event.clientX - bounds.left) * profile.width_px / bounds.width,
+            (event.clientY - bounds.top) * profile.height_px / bounds.height);
+    });
     document.addEventListener("keydown", handle_keyboard_shortcuts);
     // The neighbours that fit beside the selected screen change with the centre's width.
     let last_width = 0;

@@ -309,32 +309,34 @@
                     <button id="issues_count_button" class="issue-count" type="button" aria-controls="issue_list" aria-expanded="false" title="Issues"><span class="issue-count-icon" data-icon="alert" aria-hidden="true"></span><span id="issues_count_text">0</span></button>
                     <button id="install_open_button" class="button primary compact-button" type="button" aria-haspopup="dialog" aria-controls="install_dialog" title="Install this layout on a Gauge attached over USB">Install</button>
                 </div>
-                <aside class="library-pane" aria-label="Gauge designer library and layers">
+                <aside class="library-pane" aria-label="Design and layers">
                     <section class="pane-section library-section">
                         <div class="section-heading">
-                            <div>
-                                <span class="eyebrow">Gauge designer</span>
-                                <h2>Add a gauge</h2>
+                            <h2>Design</h2>
+                        </div>
+
+                        <details class="design-group" open>
+                            <summary title="Style and palette of this screen: a change restyles the whole screen">Look</summary>
+                            <label class="form-field">
+                                <span>Style</span>
+                                <select id="new_style"></select>
+                            </label>
+                            <label class="form-field">
+                                <span>Palette</span>
+                                <select id="new_palette"></select>
+                            </label>
+                            <p id="new_style_note" class="designer-note tone-text-warn" hidden></p>
+                        </details>
+
+                        <details class="design-group" open>
+                            <summary title="How this screen is filled: one predefined gauge, or components you compose">Gauge</summary>
+                            <div class="segmented designer-modes" role="group" aria-label="Screen mode">
+                                <button type="button" data-designer-mode="types" aria-pressed="true" title="One predefined gauge fills the screen">Gauge types</button>
+                                <button type="button" data-designer-mode="custom" aria-pressed="false" title="Compose the screen from components">Custom</button>
                             </div>
-                        </div>
-
-                        <div class="segmented designer-modes" role="group" aria-label="Designer mode">
-                            <button type="button" data-designer-mode="predefined" aria-pressed="true">Gauge types</button>
-                            <button type="button" data-designer-mode="custom" aria-pressed="false">Custom</button>
-                        </div>
-
-                        <p class="designer-step">Style and gauge type</p>
-                        <label class="form-field">
-                            <span>Style</span>
-                            <select id="new_style"></select>
-                        </label>
-                        <label class="form-field">
-                            <span>Palette</span>
-                            <select id="new_palette"></select>
-                        </label>
-                        <p id="new_style_note" class="designer-note tone-text-warn" hidden></p>
-                        <p id="library_scope_note" class="designer-note library-scope-note" aria-live="polite"></p>
-                        <div id="gauge_toolbox" class="gauge-library gauge-toolbox" aria-label="Toolbox"></div>
+                            <p id="gauge_group_hint" class="designer-note library-scope-note" aria-live="polite"></p>
+                            <div id="gauge_toolbox" class="gauge-library gauge-toolbox" aria-label="Gauge types"></div>
+                        </details>
                     </section>
 
                     <section class="pane-section layers-section">

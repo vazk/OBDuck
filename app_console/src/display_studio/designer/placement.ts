@@ -1,21 +1,20 @@
 // Where a gauge from the library goes (EDITOR_NOTES, "Adding and replacing a gauge").
 //
-// One gauge type per screen by default: a click on a type or custom kind replaces every gauge of
-// the view, and `replace_view()` builds the new gauge at its default size, centred, carrying over
-// the replaced gauges' measurements.
+// In "Gauge types" a screen has one gauge: a click on a type replaces the screen's gauge, and
+// `replace_view()` builds the new one at its default size, centred, carrying over the replaced
+// gauges' measurements.
 //
-// With one gauge selected on a view of several, the click replaces that gauge: `replace_gauge()`
-// builds the new gauge in the replaced gauge's area, scaled to the new type's slots, and carries
-// over the measurement, unit and label of each channel whose quantity the new channel accepts. A
-// lamp keeps its default size inside that area; a gauge smaller than its minimum is raised to it.
-// When the result would leave the safe circle it is shrunk about its centre, down to its minimum,
-// then slid toward the panel's centre.
+// In "Custom" a click (or a drag) adds a component: `add_gauge()` puts it on an empty view at its
+// default size; otherwise in the largest free area, the kind's default shape scaled, that keeps
+// its content shapes inside the safe circle and at least `min_gap_px` from every other gauge's and
+// from the degraded badge's zone. When none fits, it goes at its default size, centred, and the
+// overlap warning says so. `centre_at()` moves a dropped component to where it was dropped.
 //
-// "+ Add to screen" (or Shift+click) adds it alongside: `add_gauge()` puts it on an empty view at
-// its default size; otherwise in the largest free area, the type's default shape scaled, that
-// keeps its content shapes inside the safe circle and at least `min_gap_px` from every other
-// gauge's and from the degraded badge's zone. When none fits, it goes at its default size,
-// centred, and the overlap warning says so.
+// `replace_gauge()` builds a gauge in a replaced gauge's area, scaled to the new type's slots, and
+// carries over the measurement, unit and label of each channel whose quantity the new channel
+// accepts. A lamp keeps its default size inside that area; a gauge smaller than its minimum is
+// raised to it. When the result would leave the safe circle it is shrunk about its centre, down to
+// its minimum, then slid toward the panel's centre.
 //
 // Every function is pure: it returns the widgets, and the editor session commits them.
 
@@ -37,6 +36,7 @@ import {
     type Panel
 } from "./flow";
 import { content_shapes_of, shape_gap, shape_inside_circle, type PanelShape } from "./layout_geometry";
+import type { ScreenMode } from "./screen_mode";
 
 /** What the library's entry builds: a predefined type, or one custom widget of a kind. */
 export type LibraryChoice =
@@ -45,14 +45,10 @@ export type LibraryChoice =
 
 /** What a library entry does when clicked. */
 export type LibraryAction =
-    /** "+ Add to screen" or Shift+click, or a click on an empty view: `add_gauge()`. */
+    /** A component in Custom, or a type on an empty screen: `add_gauge()`. */
     | { action: "add" }
-    /** A plain click: every gauge of the view is replaced, `replace_view()`. */
-    | { action: "replace_view"; gauges: number }
-    /** A plain click with one gauge selected on a view of several: `replace_gauge()`. */
-    | { action: "replace_gauge"; members: GaugeInstance[] }
-    /** Several gauges selected, but not all of them: the user is asked to select one. */
-    | { action: "select_one" };
+    /** A type on a screen that holds a gauge: the screen's gauges are replaced, `replace_view()`. */
+    | { action: "replace_view"; gauges: number };
 
 /** A view's gauges: a predefined gauge's widgets are one, any other widget is its own. */
 export const view_gauges = (view: DisplayView): GaugeInstance[][] => {
@@ -65,24 +61,23 @@ export const view_gauges = (view: DisplayView): GaugeInstance[][] => {
 };
 
 /**
- * What a library click does (EDITOR_NOTES, "Adding and replacing a gauge"): one gauge type per
- * screen by default, so a plain click replaces the view's gauges, or with one gauge selected on a
- * view of several, that gauge; adding alongside is the explicit action.
+ * What a library click does (EDITOR_NOTES, "Adding and replacing a gauge"): in "Gauge types" a type
+ * is the screen's gauge, so it replaces whatever the screen holds; in "Custom" a component is added.
  */
-export const library_action = (view: DisplayView, selected_ids: readonly string[], add: boolean): LibraryAction => {
+export const library_action = (view: DisplayView, mode: ScreenMode): LibraryAction => {
     const gauges = view_gauges(view);
-    if (add || gauges.length === 0) {
+    if (mode === "custom" || gauges.length === 0) {
         return { action: "add" };
     }
-    const selected = new Set(selected_ids);
-    const chosen = gauges.filter((members) => members.some((widget) => selected.has(widget.id)));
-    if (chosen.length === 1 && gauges.length > 1) {
-        return { action: "replace_gauge", members: chosen[0]! };
-    }
-    if (chosen.length > 1 && chosen.length < gauges.length) {
-        return { action: "select_one" };
-    }
     return { action: "replace_view", gauges: gauges.length };
+};
+
+/** `widget` moved so its centre is at (`x`, `y`), kept inside the panel. */
+export const centre_at = (widget: GaugeInstance, x: number, y: number, panel: Panel): GaugeInstance => {
+    const { width, height } = widget.bounds;
+    const left = Math.round(Math.min(Math.max(x - width / 2, 0), Math.max(panel.width_px - width, 0)));
+    const top = Math.round(Math.min(Math.max(y - height / 2, 0), Math.max(panel.height_px - height, 0)));
+    return { ...widget, bounds: { ...widget.bounds, x: left, y: top } };
 };
 
 /** How `add_gauge()` placed the gauge. */

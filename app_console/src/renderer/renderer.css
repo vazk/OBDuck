@@ -2267,60 +2267,87 @@ button:disabled {
     justify-items: start;
 }
 
+/* The Design column's two collapsible groups: Look, then Gauge. */
+.design-group {
+    margin: 0 0 var(--space-3);
+    border-top: 1px solid var(--line);
+}
+
+.design-group > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) 0;
+    color: var(--ink-strong);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+    list-style: none;
+}
+
+.design-group > summary::-webkit-details-marker {
+    display: none;
+}
+
+.design-group > summary::before {
+    content: "▸";
+    color: var(--ink-muted);
+    font-size: 0.7rem;
+    transition: transform 120ms ease;
+}
+
+.design-group[open] > summary::before {
+    transform: rotate(90deg);
+}
+
+/* A grid of thumbnails, the name under each; the purpose is the tooltip. */
 .gauge-toolbox {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
     margin-top: var(--space-3);
 }
 
+.gauge-toolbox.is-custom {
+    grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+}
+
 .gauge-toolbox .gauge-template {
-    grid-template-columns: 52px 1fr;
-    grid-template-rows: auto;
-    align-items: center;
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto;
+    justify-items: center;
     width: 100%;
     min-height: 0;
-    padding: 8px 10px;
+    padding: 8px 6px;
+    text-align: center;
 }
 
-/* The name keeps clear of the "+ Add" button; the purpose below it takes the full width. */
-.gauge-template-card .gauge-template strong {
-    margin-right: 50px;
-}
-
-/* A library entry: the card replaces, its "+ Add" button adds alongside. */
-.gauge-template-card {
-    position: relative;
-    min-width: 0;
-}
-
-.template-add {
-    position: absolute;
-    top: 7px;
-    right: 7px;
-    min-height: 22px;
-    padding: 2px 7px;
-    color: var(--ink-muted);
-    font-size: 0.64rem;
-    font-weight: 650;
+.gauge-toolbox .gauge-template strong {
+    overflow: hidden;
+    max-width: 100%;
+    font-size: 0.68rem;
+    text-overflow: ellipsis;
     white-space: nowrap;
-    background: var(--surface-raised);
-    border: 1px solid var(--line);
-    border-radius: 999px;
 }
 
-.template-add:hover,
-.template-add:focus-visible {
-    color: var(--ink-strong);
+.gauge-toolbox.is-custom .gauge-template {
+    cursor: grab;
+}
+
+.gauge-toolbox .gauge-template.is-current {
     background: var(--surface-soft);
-    border-color: var(--line-strong);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
 }
 
-.gauge-template-card:hover .template-add {
-    border-color: var(--line-strong);
-}
-
-.template-flag {
+.gauge-toolbox .gauge-template.needs-signals strong::after {
+    content: " ·";
     color: oklch(52% 0.1 70);
-    font-weight: 600;
+}
+
+.display-panel.is-drop-target {
+    outline: 2px dashed var(--accent);
+    outline-offset: 4px;
 }
 
 .kind-mark {
@@ -2797,11 +2824,11 @@ button:disabled {
         grid-template-columns: 208px minmax(360px, 1fr) 256px;
     }
 
-    .gauge-library {
+    .gauge-library:not(.gauge-toolbox) {
         grid-template-columns: 1fr;
     }
 
-    .gauge-template {
+    .gauge-library:not(.gauge-toolbox) .gauge-template {
         grid-template-columns: 34px 1fr;
         grid-template-rows: auto;
         align-items: center;

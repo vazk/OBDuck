@@ -132,7 +132,7 @@ const STEPS = [
     ["22-new-layout-empty", `
         document.getElementById('install_close_button').click();
         document.getElementById('new_layout_button').click();
-        document.querySelector('[data-designer-mode="predefined"]').click();
+        document.querySelector('[data-designer-mode="types"]').click();
     `],
     ["23-custom-dial-added", `
         document.querySelector('[data-designer-mode="custom"]').click();
@@ -159,7 +159,7 @@ const UX_STEPS = [
         ${escape}
     `],
     ["ux-04-added-in-free-space", `
-        document.querySelector('[data-add-gauge="dial"]').click();
+        document.querySelector('[data-gauge-kind="dial"]').click();
     `],
     ["ux-05-left-style-restyles-view", `
         ${escape}
@@ -168,8 +168,8 @@ const UX_STEPS = [
         style.dispatchEvent(new Event('change'));
     `],
     ["ux-06-issue-list", `
-        document.querySelector('[data-designer-mode="predefined"]').click();
-        document.querySelector('[data-add-gauge="sweep_arc"]').click();
+        document.querySelector('[data-designer-mode="types"]').click();
+        document.querySelector('[data-type-id="sweep_arc"]').click();
         ${escape}
         document.getElementById('issues_toggle').click();
     `],
@@ -193,7 +193,7 @@ const MODEL_STEPS = [
         ${pick_example("02_two_up", "rounded_ring")}
     `],
     ["model-02-add-to-screen", `
-        document.querySelector('[data-add-gauge="status_lamp"]').click();
+        document.querySelector('[data-type-id="status_lamp"]').click();
     `],
     ["model-03-one-selected-gauge-replaced", `
         document.getElementById('undo_button').click();
@@ -205,7 +205,7 @@ const MODEL_STEPS = [
         document.querySelector('[data-type-id="quad_split"]').click();
     `],
     ["model-05-issue-list-text-selected", `
-        document.querySelector('[data-add-gauge="sweep_arc"]').click();
+        document.querySelector('[data-type-id="sweep_arc"]').click();
         ${escape}
         document.getElementById('issues_toggle').click();
         const range = document.createRange();

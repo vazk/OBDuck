@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { DisplayDocument } from "../domain/model";
 import { EditorSession } from "../editor/editor_session";
 import { designer_guard } from "./guard";
-import { selection_restyle, view_restyle } from "./restyle";
+import { view_restyle } from "./restyle";
 import { CONTEXT, custom_of, document_of, gauge_of, record_of } from "./test_support";
 
 const BOOK = CONTEXT.styles;
@@ -16,7 +16,7 @@ const style_of = (document: DisplayDocument, widget_id: string) => {
     return document.styles.find((style) => style.id === widget.style_id)!;
 };
 
-describe("the left panel's style and palette", () => {
+describe("the Look of a screen", () => {
     it("restyles every gauge of the view in one step, in place when only this view uses the records", () => {
         const rim = gauge_of("rim_ring_centre", ROUNDED);
         const lamp = { ...custom_of("lamp", OTHER, { x: 183, y: 400, width: 100, height: 40 }), id: "lamp-1" };
@@ -51,19 +51,6 @@ describe("the left panel's style and palette", () => {
         expect(style_of(after, rim[0]!.id).gauge_style).toBe("needle_dial");
         expect(style_of(after, other_view.widgets[0]!.id)).toStrictEqual(ROUNDED);
         expect(after.styles).toHaveLength(2);
-    });
-
-    it("with a gauge selected, restyles the records the selection uses, shared or its own", () => {
-        const rim = gauge_of("rim_ring_centre", ROUNDED);
-        const lamp = { ...custom_of("lamp", OTHER, { x: 183, y: 400, width: 100, height: 40 }), id: "lamp-1" };
-        const document = document_of([...rim, lamp], [ROUNDED, OTHER]);
-        const plan = selection_restyle(document, "view-1", [lamp.id], BOOK, "flat_block", "night_block");
-        expect(plan.updates.map((update) => update.style_id)).toStrictEqual(["rounded-own"]);
-        const session = session_of(document);
-        session.restyle(plan.updates, plan.assign);
-        const after = session.state().document;
-        expect(style_of(after, lamp.id).gauge_style).toBe("flat_block");
-        expect(style_of(after, rim[0]!.id)).toStrictEqual(ROUNDED);
     });
 
     it("does nothing to an empty view", () => {
