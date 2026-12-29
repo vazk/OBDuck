@@ -853,7 +853,7 @@
    "values": [
     1.92
    ],
-   "peak": 1.95
+   "peak": 1.94
   },
   {
    "file": "strip-over-range.png",
@@ -869,7 +869,7 @@
    "values": [
     2.35
    ],
-   "peak": 2.4
+   "peak": 2.39
   },
   {
    "file": "strip-no_data.png",
@@ -1554,7 +1554,7 @@
    "values": [
     1.92
    ],
-   "peak": 1.95
+   "peak": 1.94
   },
   {
    "file": "xy-value-mid-lcd_retro.png",

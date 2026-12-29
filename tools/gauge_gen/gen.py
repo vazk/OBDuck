@@ -606,9 +606,9 @@ def gforce(c, box, chs, v=None, st='value', flags=('show_value', 'show_peak'), t
     return o
 
 def series(end=1.42, peak=1.68):
-    out = []
-    for i in range(61):
-        t = i / 60.0
+    out = []; n_ = G['strip']['samples']
+    for i in range(n_):
+        t = i / float(n_ - 1)
         if t < 0.2: v = -0.6 + 0.05 * math.sin(i * 1.3)
         elif t < 0.42: v = -0.6 + (peak + 0.6) * (1 - (1 - (t - 0.2) / 0.22) ** 2.2)
         elif t < 0.6: v = peak - 0.24 * (t - 0.42) / 0.18 + 0.03 * math.sin(i * 1.7)
@@ -625,13 +625,15 @@ def strip(c, box, ch, data=None, st='value', flags=FV + ('show_peak',), p=''):
     if st == 'unavailable': return [slash(c, p + 'unavailable_mark', cx, y + h / 2.0, m), c.tl(p + 'label', cx, y + g['label_by'] * h, ch['label'], ls, c.muted)]
     og = origin_of(ch, False); lw = max(3, g['line_width_ratio'] * m); body = []
     if st != 'blocked' and data:
-        nn = len(data); xs = [px0 + (px1 - px0) * i / float(g['samples']) for i in range(nn)]; last_warn = st == 'value' and cstate(ch, data[-1])[1]
+        # Sample i of the window's samples at i/(samples - 1) of the plot; bars and steps take every third sample, counted
+        # back from the newest, so the newest is always drawn.
+        nn = len(data); xs = [px0 + (px1 - px0) * i / float(g['samples'] - 1) for i in range(nn)]; last_warn = st == 'value' and cstate(ch, data[-1])[1]
         if mode == 'bars':
             bw = (px1 - px0) / g['samples'] * 2.0
-            body.append('<g id="%splot_bars" fill="%s">%s</g>' % (p, c.accent, ''.join('<rect x="%s" y="%s" width="%s" height="%s"/>' % (n(xs[i] - bw / 2), n(min(sy(data[i]), sy(og))), n(bw), n(max(3, abs(sy(og) - sy(data[i]))))) for i in range(0, nn, 3))))
+            body.append('<g id="%splot_bars" fill="%s">%s</g>' % (p, c.accent, ''.join('<rect x="%s" y="%s" width="%s" height="%s"/>' % (n(xs[i] - bw / 2), n(min(sy(data[i]), sy(og))), n(bw), n(max(3, abs(sy(og) - sy(data[i]))))) for i in range((nn - 1) % 3, nn, 3))))
         else:
             if mode == 'steps':
-                d = 'M%s %s' % (n(xs[0]), n(sy(data[0]))) + ''.join('H%sV%s' % (n(xs[i]), n(sy(data[i]))) for i in range(3, nn, 3))
+                d = 'M%s %s' % (n(xs[0]), n(sy(data[0]))) + ''.join('H%sV%s' % (n(xs[i]), n(sy(data[i]))) for i in range((nn - 1) % 3 or 3, nn, 3))
             else: d = 'M' + 'L'.join('%s %s' % (n(xs[i]), n(sy(data[i]))) for i in range(nn))
             if mode == 'fill': o.append('<path id="%splot_fill" d="%sL%s %sL%s %sZ" fill="%s"/>' % (p, d, n(xs[-1]), n(sy(og)), n(xs[0]), n(sy(og)), c.fill))
             body.append('<path id="%splot_line" d="%s" fill="none" stroke="%s" stroke-width="%s" stroke-linejoin="round" stroke-linecap="round"/>' % (p, d, c.accent, n(lw)))

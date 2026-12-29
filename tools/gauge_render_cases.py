@@ -11,14 +11,10 @@ and writes each image's case in the firmware's terms: a widget with its channels
 the state, value, peak, warning and scale end the interpreter would hand the renderer, plus the
 strip samples, the gforce trail and envelope, the xy bins and reference run.
 
-Two translations, each the firmware's reading of the same picture:
-
-- strip: the firmware keeps 60 samples drawn across the plot (sample i at i/59 of its width); gen.py
-  draws 61 points at i/60. The case resamples gen.py's series at the firmware's positions, so the
-  same curve is compared. A point past the series (strip no_data) is a gap.
-- gforce: the envelope is gen.py's fixed ENV, offered to the firmware's history direction by
-  direction before the trail; xy's live trace is gen.py's LIVE curve offered at each bin up to the
-  current x, then the current point.
+A strip's samples are gen.py's series as drawn: sample i at i/59 of the plot, as in the firmware,
+and a sample past the series (strip no_data) is a gap. The gforce envelope is gen.py's fixed ENV,
+offered to the firmware's history direction by direction before the trail; xy's live trace is
+gen.py's LIVE curve offered at each bin up to the current x, then the current point.
 
 The output is plain text, one `key value...` per line, read by
 lib_firmware/components/gauge_render/test/golden_harness.cpp. Only the standard library is used.
@@ -134,23 +130,6 @@ class Case:
         self.add("live", index, STATE_NAMES[state], fmt(value), fmt(peak), 1 if warning else 0, beyond)
 
 
-def resample(data, positions):
-    """gen.py's series (point j at j/60) at fractions `positions`; past its end is a gap."""
-    out = []
-    for t in positions:
-        j = t * 60.0
-        if j > len(data) - 1 + 1e-9:
-            out.append(None)
-            continue
-        i = int(math.floor(j))
-        if i >= len(data) - 1:
-            out.append(data[-1])
-            continue
-        frac = j - i
-        out.append(data[i] + (data[i + 1] - data[i]) * frac)
-    return out
-
-
 def case_for(entry, kind, a, palette_index):
     flags = a.get("flags") or DEFAULT_FLAGS[kind]
     mask = 0
@@ -212,8 +191,7 @@ def case_for(entry, kind, a, palette_index):
         c.channel(0, ch)
         data = a.get("data")
         if st in ("value", "no_data") and data:
-            positions = [i / float(STRIP_SAMPLES - 1) for i in range(STRIP_SAMPLES)]
-            samples = resample(list(data), positions)
+            samples = list(data) + [None] * (STRIP_SAMPLES - len(data))
             c.add("strip", *[fmt(s) for s in samples])
             last = data[-1]
             warn, beyond = judge(ch, last) if st == "value" else (False, 0)
