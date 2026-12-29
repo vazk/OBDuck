@@ -706,7 +706,8 @@ Invariant 4. The transmitter sends RT first: a due RT frame leaves before any `c
 A device also keeps one frame in flight on its link (D-109): it hands ESP-NOW its next `ctl`
 frame only once the send callback for the last frame, of any plane, has come, as ESP-IDF
 advises. RT is never held for that. A due RT frame goes to the driver at once and waits there
-behind one `ctl` frame at most, and a `ctl` frame never waits behind RT. A callback that has
+behind one `ctl` frame at most, while a `ctl` frame is never queued in the driver behind RT: it
+waits for RT's callback instead. A callback that has
 not come within 50 ms is given up on: the frame counts as a send failure, and its stream's own
 retransmission and deadline deal with it as with any lost frame.
 
