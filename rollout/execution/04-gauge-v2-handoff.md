@@ -24,7 +24,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
 | GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and D-101's brightness done, except the Console's project field; the menu remains (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
-| GV9: the other six styles | Not started |
+| GV9: the other six styles | Indicator modes done and every style a ctest. **Fonts open** (step 2's font decision), then the design agent's questions (step 4) |
 | GV10: the 1.75 inch board | Not started. Needs the board |
 | GV11: freeze format 2 and merge | Not started |
 
@@ -165,6 +165,24 @@ None of this needs the board or touches the Console.
   and a shorter `CONFIG_LV_DEF_REFR_PERIOD`. Decide from step 1's measurements.
 
 ### 4. GV9: the other six styles
+
+**Where it stands (2026-12-28):** the firmware draws every indicator mode, the harness judges
+each style in its own tables, and all seven styles run as ctests with their expected failures
+listed (`04-gauge-v2.md` GV9). What is left: the value fonts for every palette, which wait for
+step 2's font decision, and the questions below. The list that follows is the original plan,
+kept for its references.
+
+**Questions the GV9 work raised, for the owner or the design agent:**
+- Strip samples: the firmware keeps 60, gen.py draws 61, so step and bar plots drift up to 6 px.
+  Change the firmware to 61, or regenerate the images at 60?
+- gen.py rounds dash lengths to 0.1 px, so the track, band and indicator patterns drift apart
+  along a sweep, up to 5 px on dual's outer ring. `svg_px()` copies this in the firmware and the
+  Console. Regenerate the images with unrounded dashes and drop `svg_px()`?
+- CI fetches only `rounded_ring`'s images from LFS, so the six other golden ctests skip there.
+  Fetching them costs about 8 MB more per run.
+- Still open: `needle_dial`'s numerals in `blocked`, `fine_line`'s size steps, and `glow_arc`'s
+  glow past the panel's edge (below).
+
 
 - **Exit criterion: the Gauge draws everything it reports.** `SUPPORTED_GAUGE_STYLES` and
   `SUPPORTED_VALUE_FONTS` in `display_bundle/bundle.hpp` list all 7 styles and 19 fonts. Today

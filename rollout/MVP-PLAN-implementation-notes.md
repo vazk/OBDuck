@@ -2845,6 +2845,30 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV9: the other six styles' indicator modes — 2026-12-28
+
+Two agents drew the six styles in parallel, one with the needle, segments and tick fan, the other
+with the glow, square caps, fine_line's pointer and the strip's plots. The second finished first;
+the first merged its work before reporting, and the main session fast-forwarded to `cb53d06`.
+
+- **What surprised.**
+  - The harness had judged every style in `rounded_ring`'s tables, so no other style could pass
+    whatever it drew (`477b3b1`). The real starting point was about 25 cases a style.
+  - Two stale-pixel bugs, each found by the new test that every style's change ends as a whole
+    repaint: a square arc end's anti-aliasing reaches past its angle, and LVGL draws an arc to
+    whole degrees, so a short repaint could leave its end a degree behind.
+  - A tick is 0.9°, finer than LVGL's arcs, so each dash is a short LVGL line, drawn only inside
+    the area being refreshed.
+  - gen.py rounds dash lengths to 0.1 px, and the patterns drift apart along a sweep. The firmware
+    copies it, as the Console already did, so the images match; whether to keep it is a question.
+- **What it chose.** A segment or tick fan is one dashed primitive, because a fan of 270 ticks
+  would overflow the fixed list of 112. A needle is a new four-point shape, drawn as three
+  overlapping triangles to avoid a seam, and repainted as slices. A dashed style's repaint may
+  differ from a whole redraw by one anti-aliasing step at a dash corner.
+- **Where it stands.** All seven styles are ctests. Most failures are the value text in a font
+  the image lacks; the rest are listed with their causes. `fw_gauge` is 1.70 MB, 54 %.
+- **Not proven:** the draw cost of a 270-tick fan and of a needle sweep on the board.
+
 ## D-101's bundle field, end to end — 2026-12-28
 
 An agent carried `brightness_percent` through the schema, class 17, the three validators and the

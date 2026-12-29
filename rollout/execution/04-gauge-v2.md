@@ -432,9 +432,25 @@ compiles its four fonts: another style draws as fill arcs, and another font fall
 `nunito_800`. Either GV9 fills the gap, or the lists become the image's real set, passed into
 the validator, with the vectors passing their fixture's full set.
 
-- [ ] Firmware indicator modes: the needle with its tick scale and numerals, segments, the tick
-  fan, the glow layers, square caps, and the fine line.
-- [ ] Each style passes the host render harness against its golden images.
+- [x] Firmware indicator modes (`6259cb8` to `cb53d06`, two agents): the needle with its tick
+  scale and numerals, segments and the tick fan as one dashed arc or line each (a fan is up to
+  270 ticks, past the 112-primitive list), the glow layers in the palette's blends, square caps
+  by the style's rule, fine_line's bar pointer, and the strip's stepped and bar plots. A needle
+  is a four-point shape drawn as three triangles and repainted as slices across its old and new
+  place: 7.2k px against 26.9k px for its box. A value step costs 12,464 px on needle_dial,
+  21,940 px on led_segments and 12,092 px on tick_scale. Two stale-pixel bugs were found and
+  fixed: a square arc end's anti-aliasing, and LVGL drawing an arc to whole degrees.
+- [ ] Each style passes the host render harness against its golden images. The harness is now
+  style-aware (`477b3b1`), and every style is a ctest with its own expected-failures file. Pass
+  counts: rounded_ring 103/107, needle_dial 31/104, glow_arc 28/86, flat_block 25/95,
+  led_segments 29/102, tick_scale 27/86, fine_line 28/86. Most remaining failures are the value
+  text in a font the image lacks; with the value text masked, needle_dial, led_segments and
+  tick_scale pass 85, 78 and 75. The rest are listed with their causes: gen.py's 180° arc and
+  fixed g-force envelope, its dash lengths rounded to 0.1 px (`svg_px()` copies that drift in
+  the firmware and the Console), 60 strip samples against gen.py's 61, fine_line's size steps,
+  glow_arc's glow past the panel's edge, and golden edges that equal a palette colour. A dashed
+  style's repaint may differ from a whole redraw by one anti-aliasing step at a dash corner (at
+  most 8 px); every other style is held to exact equality.
 - [ ] The Console preview draws all seven.
 - [ ] The value fonts for every palette, as GV6's decision says (raw 4 bpp, if the
   recommendation is accepted).
