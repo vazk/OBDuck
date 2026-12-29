@@ -3445,3 +3445,17 @@ authorises.**
 `03-v1-bridge-courier.md`'s V1-B0 decision box is closed by this entry. The current-state
 documents already scope "receive-only" to MVP; `14-wire-format.md` and `12-system-overview.md`
 gain the Bridge's transmit path when V1-B1 builds it.
+
+## D-108 — The V1 Bridge also forwards provisioning bootstrap frames
+
+D-107 says the V1 Bridge transmits "on pairwise `ctl` only". That contradicts the frozen
+`14-wire-format.md` § *V1 provisioning bootstrap* (D-096): during wireless provisioning the
+Bridge forwards class-12 bootstrap frames, unchanged, between the Console's USB and a Gauge that
+has no project keys yet, on the commissioning channel. Those frames carry no `NetHeader` and no
+pair key. A review of the `ctl` design found the conflict on 2026-12-29.
+
+**The V1 Bridge transmits on two paths: pairwise `ctl` to the Hub and to each Gauge, and, during
+wireless provisioning only, class-12 bootstrap frames forwarded unchanged to the candidate's MAC
+on the commissioning channel. It never sends RT, never sends on the broadcast key, and never
+originates, alters or reassembles a bootstrap frame. Everything else in D-107 stands.** The
+build check that replaces the receive-only one at V1-B1 allows exactly these two paths.

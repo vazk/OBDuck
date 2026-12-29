@@ -149,11 +149,13 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   (GV9b in `execution/04-gauge-v2.md`). Being built.
 - **D-107 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
   it holds no authority key. The receive-only build check stays until V1-B1.
+- **D-108 (2026-12-29):** corrects D-107: the V1 Bridge also forwards class-12 bootstrap frames,
+  unchanged, during wireless provisioning, as docs/14 already specifies.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108.
 
-**The next decision is D-108.**
+**The next decision is D-109.**
 
 ## In flight
 
@@ -417,11 +419,14 @@ Gauge power design (step 9). The Hub's own log storage waits until the Hub has s
 
 Read this before reporting anything as working.
 
-- **The ctl stack has never run on a board.** That covers the transport, the dispatcher, the
-  runner, D-080's lanes and the peer install. It is proven on the host only: two sessions on
-  `link_loopback`, ASan and UBSan, injected defects. `link_espnow`'s lanes, critical sections and
-  task-notification wakeups are device-only and have no test at all. No product image uses the
-  runner yet; the bench images do.
+- **The ctl stack has run on a board only in its smallest use.** `fw_hub` and `fw_gauge` have
+  carried the runner, the transport, the dispatcher and the LMK peer install since `e256cfa`, and
+  a Gauge's join and ctl GetStatus ran between the boards on 2026-12-26: one short exchange a
+  boot. Multi-fragment streams, the window, retransmission, deadlines, D-080's lanes under load
+  and the echo gates have run on the host only (`link_loopback`, ASan and UBSan, injected
+  defects); WP1's board run is what measures them. `link_espnow`'s lanes, critical sections and
+  task-notification wakeups have no test at all. A design review of the transport for an outside
+  expert is in `reviews/ctl-transport-design.md` (untracked), with its open findings.
 - **WP4's radio path** has run on the host only: the Gauge's join, its RAM with Wi-Fi up, nine
   native LMK peers, and the Hub's roster over the air are unproven.
 - **A migrated project** cannot be opened by `provision_cli`, because plain Node has no OS
