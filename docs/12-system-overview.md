@@ -365,18 +365,23 @@ dictionary may hold several topics; 16 is not a ceiling on the signals the syste
 
 ### `ctl` plane
 
-Stream-oriented: an object opens with its total length and a whole-object SHA-256. Sliding
-window, cumulative ACK plus selective NACK, resume from the highest contiguous offset. The
-fragment flags, the ACK, NACK and close records, the close-code registry, how a one-fragment
-request and its response map onto a stream, and the retry, deadline, window and stream bounds
-are normative in [`14-wire-format.md`](14-wire-format.md) § *CTL plane* (D-074, D-077, D-078, D-079).
+Stream-oriented: a stream is one request and its response, each carried as 211-byte
+fragments with a sliding window, a cumulative ACK with a selective bitmap, and a NACK that
+names a gap. An object transfer opens with a manifest that declares its total length and a
+whole-object SHA-256. The fragment flags, the ACK, NACK and close records, the close-code
+registry, how a one-fragment request and its response map onto a stream, and the retry,
+deadline, window, stream and transmit bounds are normative in
+[`14-wire-format.md`](14-wire-format.md) § *CTL plane* (D-074, D-077, D-078, D-079, D-109).
+Resuming an interrupted object transfer from an offset belongs to the target design and is not
+yet specified on the wire.
 
 **No per-fragment CRC** — the Poly1305 tag already authenticates every byte. The whole-object
 SHA-256 stays; it verifies reassembly and gives the object a content identity.
 
 **Bounded.** Retransmissions per fragment, total attempts, and a wall-clock deadline are all
-capped. On exhaustion the stream closes with a failure code surfaced to the operator. Between
-two RT frames the transmitter sends at most four `ctl` frames, so `ctl` never starves `rt`.
+capped. On exhaustion the stream closes with a failure code surfaced to the operator. The
+transmitter sends RT first, and a transmit budget bounds how many `ctl` frames leave, so
+`ctl` never starves `rt` (`14-wire-format.md` § *`ctl` never starves `rt`*).
 
 All large payloads share one object-transfer service. The opening manifest declares the
 object type, target, compatibility, encoded and decoded size limits, and SHA-256. The target

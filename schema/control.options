@@ -29,8 +29,11 @@
 #
 # An envelope that large spans five ctl fragments (docs/14-wire-format.md
 # section "CTL plane": 211 bytes of payload per fragment, 207 in the last after the
-# close record). Every message other than echo still fits one fragment: the
-# largest of them, DeviceInfo, encodes to at most 188 bytes of envelope.
+# close record). Echo is not the only body longer than one fragment: V1's
+# E2E_ENVELOPE bodies are up to 580 bytes, so up to three fragments
+# (docs/14-wire-format.md section "Carriage and sizes"). Every protobuf message
+# below other than echo fits one: the largest, DeviceInfo, encodes to at most
+# 188 bytes of envelope.
 
 obduck.ctl.CtlEnvelope.body                 max_size:1034
 

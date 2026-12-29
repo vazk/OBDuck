@@ -6,7 +6,8 @@
 //   TWAI controller  ->  receive queue  ->  can_rx task  ->  slcan::Session  ->  SLCAN CDC
 //   SLCAN CDC  ->  TinyUSB task  ->  slcan::Session  ->  can::Bus  ->  TWAI controller
 //   active bundle  ->  hub_radio  ->  rt_publisher  ->  radio_session  ->  ESP-NOW
-//                      (radio_runner: RT, then ctl GetStatus to the roster's Gauges)
+//                      (radio_runner: RT, then ctl answers to the roster's Gauges, which
+//                       ask GetStatus; the Hub only answers)
 //                                         |
 //                                         +->  hub_console (the Hub's own RT as TelemetryEvent)
 //                                                ->  product_stack  ->  Console product CDC
