@@ -12,9 +12,16 @@ describe("primitives as SVG", () => {
         expect(prim_markup({ ...base, a0: 0, a1: 360 }, "nunito_800")).toMatch(/^<circle data-part="track" cx="233" cy="233" r="200" fill="none"/u);
     });
 
-    it("writes a dash pattern and its offset", () => {
-        const markup = prim_markup({ type: "line", part: "col_track", instance: 0, color: "#262A2E", x0: 0, y0: 0, x1: 0, y1: 100, w: 30, cap: "butt", dash: { on: 7.5, off: 3, offset: 1.25 } }, "teko_600");
-        expect(markup).toContain('stroke-dasharray="7.5 3" stroke-dashoffset="1.3"');
+    it("writes a segment or tick pattern's dashes, offset and geometry to 1/10,000 px, as gen.py does", () => {
+        const markup = prim_markup({ type: "line", part: "col_track", instance: 0, color: "#262A2E", x0: 0.04, y0: 0, x1: 0.04, y1: 100, w: 30, cap: "butt", dash: { on: 7.15738, off: 3, offset: 1.25, pitch: true } }, "teko_600");
+        expect(markup).toContain('x1="0.04" y1="0" x2="0.04" y2="100"');
+        expect(markup).toContain('stroke-dasharray="7.1574 3" stroke-dashoffset="1.25"');
+        const arc = prim_markup({ type: "arc", part: "track", instance: 0, color: "#1E1E1E", cx: 233, cy: 233, r: 208.06, w: 29.8, cap: "butt", a0: 135, a1: 405, dash: { on: 15.1574, off: 3, offset: 0, pitch: true } }, "teko_600");
+        expect(arc).toContain('d="M85.8794 380.1206A208.06 208.06 0 1 1 380.1206 380.1206"');
+        expect(arc).toContain('stroke-width="29.8"');
+        // Another dashed line, a strip's grid, keeps gen.py's one decimal.
+        const grid = prim_markup({ type: "line", part: "grid", instance: 0, color: "#262A2E", x0: 55.92, y0: 195.73, x1: 419.4, y1: 195.73, w: 2.5, cap: "butt", dash: { on: 4, off: 7, offset: 0 } }, "teko_600");
+        expect(grid).toContain('x1="55.9" y1="195.7" x2="419.4" y2="195.7"');
     });
 
     it("writes text in the palette's value face or the label face, escaped", () => {

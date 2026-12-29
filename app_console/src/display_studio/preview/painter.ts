@@ -204,13 +204,13 @@ class Ctx {
         if (step !== null && g.indicator_mode === "segments") {
             const unit = step * Math.PI / 180 * r;
             const gap = g.segments?.gap_px ?? 3;
-            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: unit - gap, off: gap, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit) });
+            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: unit - gap, off: gap, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit), pitch: true });
             return;
         }
         if (step !== null && g.indicator_mode === "ticks") {
             const unit = step * Math.PI / 180 * r;
             const tw = g.tick_fill?.width_px ?? 3;
-            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: tw, off: unit - tw, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit) });
+            this.arc(part, instance, cx, cy, r, w, a0, a1, color, "butt", { on: tw, off: unit - tw, offset: py_mod((a0 - base) * Math.PI / 180 * r, unit), pitch: true });
             return;
         }
         this.arc(part, instance, cx, cy, r, w, a0, a1, color, this.cap());
@@ -228,8 +228,8 @@ class Ctx {
             const unit = tlen / count;
             const offset = py_mod(Math.hypot(x0 - tx0, y0 - ty0), unit);
             const dash: Dash = g.indicator_mode === "segments"
-                ? { on: unit - (g.segments?.gap_px ?? 3), off: g.segments?.gap_px ?? 3, offset }
-                : { on: g.tick_fill?.width_px ?? 3, off: unit - (g.tick_fill?.width_px ?? 3), offset };
+                ? { on: unit - (g.segments?.gap_px ?? 3), off: g.segments?.gap_px ?? 3, offset, pitch: true }
+                : { on: g.tick_fill?.width_px ?? 3, off: unit - (g.tick_fill?.width_px ?? 3), offset, pitch: true };
             this.line(part, instance, x0, y0, x1, y1, color, w, "butt", dash);
             return;
         }

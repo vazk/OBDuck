@@ -16,6 +16,8 @@ export interface Dash {
     on: number;
     off: number;
     offset: number;
+    /** A segment or tick pattern counted along a track, whose numbers SVG gets to 1/10,000 px. */
+    pitch?: boolean;
 }
 
 interface PrimBase {

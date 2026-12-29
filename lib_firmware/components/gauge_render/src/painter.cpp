@@ -36,16 +36,6 @@ constexpr float POINTER_GAP_PX = 3.0f;
 constexpr float POINTER_HEIGHT_PX = 16.0f;
 constexpr float POINTER_HALF_WIDTH_PX = 9.0f;
 
-// gen.py's n(): the golden images were drawn from SVG whose numbers are written to one decimal,
-// dash lengths and offsets among them. A dash pattern's period is then off the true segment or
-// tick pitch by up to 0.05 px, and each arc's or bar's pattern starts from its own start, so the
-// track's, a band's and the indicator's drift apart along the sweep: by about a pixel on a dial,
-// and up to 5 px on dual's outer ring. The golden images show it, the Console's preview
-// reproduces it (svg.ts), and so does this.
-float svg_px(float v) {
-    return std::nearbyint(v * 10.0f) / 10.0f;
-}
-
 float clamp01(float v) {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
@@ -252,27 +242,11 @@ public:
             const auto& g = t.dial_geometry;
             const bool blocks = g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS;
             const float on = blocks ? unit - g.segments.gap_px : g.tick_fill.width_px;
-            // gen.py's pattern: `offset` into a period at (x0, y0), its distance from the track's
-            // start in whole blocks or ticks.
-            const float length = std::hypot(x1 - x0, y1 - y0);
-            const float along = std::hypot(x0 - tx0, y0 - ty0);
-            const float shift = drift(along - svg_px(std::fmod(along, unit)), svg_px(on) + svg_px(unit - on));
-            out.dashed_line(part, instance, x0, y0, x1, y1, c, w, svg_px(on), svg_px(unit - on),
-                            tx0 + (x1 - x0) / length * shift, ty0 + (y1 - y0) / length * shift);
+            // gen.py's pattern is the track's: counted from the track's start.
+            out.dashed_line(part, instance, x0, y0, x1, y1, c, w, on, unit - on, tx0, ty0);
             return;
         }
         out.line(part, instance, x0, y0, x1, y1, c, w, round_caps());
-    }
-
-    // Where gen.py's pattern for a piece starting `start` px along its track begins, from the
-    // track's own pattern: `start` less its offset into a period, by svg_px(), in pixels. Under a
-    // pixel from a period of the track's, it is the track's: the golden image draws so small a
-    // drift as an anti-aliased sliver, and LVGL, whose lines end on whole pixels, would draw a
-    // pixel of the track beside each segment.
-    static float drift(float start, float period) {
-        float d = std::fmod(start, period);
-        d = d < 0.0f ? d + period : d;
-        return (d < 1.0f || period - d < 1.0f) ? 0.0f : d;
     }
 
     // The degrees one segment or tick of a dial spans; 0 in the fill and needle modes.
@@ -331,12 +305,8 @@ public:
         const float unit = deg(step) * r;
         const float on = g.indicator_mode == gauge_styles::IndicatorMode::SEGMENTS ? unit - g.segments.gap_px
                                                                                   : g.tick_fill.width_px;
-        // gen.py's pattern: `offset` into a period at a0, its distance from `base` in whole
-        // segments or ticks.
-        const float px_deg = deg(1.0f) * r;
-        const float along = (a0 - base) * px_deg;
-        const float shift = drift(along - svg_px(std::fmod(along, unit)), svg_px(on) + svg_px(unit - on));
-        out.dashed_arc(part, instance, cx, cy, r, w, a0, a1, col, svg_px(on), svg_px(unit - on), base + shift / px_deg);
+        // gen.py's pattern is the track's: counted from `base`.
+        out.dashed_arc(part, instance, cx, cy, r, w, a0, a1, col, on, unit - on, base);
     }
 
     // A glow layer's part: glow_outer or glow_inner by the layer's name, or `part` itself when it

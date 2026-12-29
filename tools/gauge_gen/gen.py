@@ -205,6 +205,11 @@ def blend(top, base, a):
 def rgb565(h):
     r, g, b = rgb(h); return '0x%04X' % (((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
 def n(x): return ('%.1f' % x).rstrip('0').rstrip('.')
+def nd(x):
+    """A dashed piece's numbers (its dash lengths, offset and geometry), to 1/10,000 px. To one decimal, a pattern's period
+    would be off the segment or tick pitch and each piece would start off its place, so the track's, a band's and the
+    indicator's patterns would drift apart along a sweep."""
+    return ('%.4f' % x).rstrip('0').rstrip('.')
 def pick(steps, target):
     ok = [s for s in steps if s <= target]; return max(ok) if ok else min(steps)
 def fmt(v, dec): return ('%.' + str(dec) + 'f') % v
@@ -243,9 +248,9 @@ class C:
 def pt(cx, cy, r, a):
     t = math.radians(a); return cx + r * math.cos(t), cy + r * math.sin(t)
 def arc_path(id, cx, cy, r, a0, a1, color, w, cap, dash=None, off=0):
-    x0, y0 = pt(cx, cy, r, a0); x1, y1 = pt(cx, cy, r, a1)
-    d = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (dash, n(off)) if dash else ''
-    return '<path id="%s" d="M%s %sA%s %s 0 %d 1 %s %s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="%s"%s/>' % (id, n(x0), n(y0), n(r), n(r), 1 if a1 - a0 > 180 else 0, n(x1), n(y1), color, n(w), cap, d)
+    x0, y0 = pt(cx, cy, r, a0); x1, y1 = pt(cx, cy, r, a1); q = nd if dash else n
+    d = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (dash, nd(off)) if dash else ''
+    return '<path id="%s" d="M%s %sA%s %s 0 %d 1 %s %s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="%s"%s/>' % (id, q(x0), q(y0), q(r), q(r), 1 if a1 - a0 > 180 else 0, q(x1), q(y1), color, n(w), cap, d)
 def arc(id, cx, cy, r, a0, a1, color, w, cap='round'):
     if a1 - a0 >= 359.99: return '<circle id="%s" cx="%s" cy="%s" r="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (id, n(cx), n(cy), n(r), color, n(w))
     return arc_path(id, cx, cy, r, a0, a1, color, w, cap)
@@ -260,10 +265,10 @@ def ring(id, cx, cy, R, a0, a1, color, w, base):
     if a1 - a0 < 0.05: return ''
     if ST['mode'] == 'segments':
         unit = math.radians(step_deg()) * R; gap = ST['segments']['gap_px']
-        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (n(unit - gap), gap), (math.radians(a0 - base) * R) % unit)
+        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (nd(unit - gap), gap), (math.radians(a0 - base) * R) % unit)
     if ST['mode'] == 'ticks':
         unit = math.radians(step_deg()) * R; tw = ST['ticks']['width_px']
-        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (tw, n(unit - tw)), (math.radians(a0 - base) * R) % unit)
+        return arc_path(id, cx, cy, R, a0, a1, color, w, 'butt', '%s %s' % (tw, nd(unit - tw)), (math.radians(a0 - base) * R) % unit)
     return arc_path(id, cx, cy, R, a0, a1, color, w, ST['caps'])
 def seg_line(id, x0, y0, x1, y1, color, w, tx0, ty0, tlen, per_key):
     """A straight bar piece in the style's mode. (tx0, ty0) = track start, tlen = track length, for alignment."""
@@ -271,9 +276,9 @@ def seg_line(id, x0, y0, x1, y1, color, w, tx0, ty0, tlen, per_key):
     if L < 0.05: return ''
     if ST['mode'] in ('segments', 'ticks'):
         cnt = (ST.get('segments') or ST.get('ticks'))[per_key]; unit = tlen / float(cnt)
-        dash = '%s %s' % (n(unit - ST['segments']['gap_px']), ST['segments']['gap_px']) if ST['mode'] == 'segments' else '%s %s' % (ST['ticks']['width_px'], n(unit - ST['ticks']['width_px']))
+        dash = '%s %s' % (nd(unit - ST['segments']['gap_px']), ST['segments']['gap_px']) if ST['mode'] == 'segments' else '%s %s' % (ST['ticks']['width_px'], nd(unit - ST['ticks']['width_px']))
         off = math.hypot(x0 - tx0, y0 - ty0) % unit
-        return '<line id="%s" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-dasharray="%s" stroke-dashoffset="%s"/>' % (id, n(x0), n(y0), n(x1), n(y1), color, n(w), dash, n(off))
+        return '<line id="%s" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-dasharray="%s" stroke-dashoffset="%s"/>' % (id, nd(x0), nd(y0), nd(x1), nd(y1), color, n(w), dash, nd(off))
     return '<line id="%s" x1="%s" y1="%s" x2="%s" y2="%s" stroke="%s" stroke-width="%s" stroke-linecap="%s"/>' % (id, n(x0), n(y0), n(x1), n(y1), color, n(w), ST['caps'])
 def snapf(f, per_key):
     if ST['mode'] in ('segments', 'ticks'):

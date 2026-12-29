@@ -8,10 +8,16 @@ import { LABEL_FACE, VALUE_FACES, type FontFace } from "./fonts";
 import type { Dash, Prim } from "./prims";
 import type { ValueFontId } from "../domain/gauge_enums";
 
-/** gen.py's n(): one decimal, trailing zero dropped. The golden images were drawn from numbers
- * written so, and a segment pattern's rounding shows in them, so the preview writes the same. */
+/** gen.py's n(): one decimal, trailing zero dropped, as the golden images' numbers are written. */
 const n = (value: number): string => {
     const text = value.toFixed(1).replace(/\.0$/u, "");
+    return text === "-0" ? "0" : text;
+};
+
+/** gen.py's nd(): a segment or tick pattern's numbers (its dash lengths, offset and geometry) to
+ * 1/10,000 px, trailing zeros dropped, so the pattern lies on the pitch along the whole sweep. */
+const nd = (value: number): string => {
+    const text = value.toFixed(4).replace(/\.?0+$/u, "");
     return text === "-0" ? "0" : text;
 };
 
@@ -24,7 +30,10 @@ const point = (cx: number, cy: number, r: number, a: number): [number, number] =
 };
 
 const dash_attributes = (dash: Dash | null): string =>
-    dash === null ? "" : ` stroke-dasharray="${n(dash.on)} ${n(dash.off)}"${dash.offset === 0 ? "" : ` stroke-dashoffset="${n(dash.offset)}"`}`;
+    dash === null ? "" : ` stroke-dasharray="${nd(dash.on)} ${nd(dash.off)}"${dash.offset === 0 ? "" : ` stroke-dashoffset="${nd(dash.offset)}"`}`;
+
+/** The number format of a piece's geometry: nd() for a segment or tick pattern, n() otherwise. */
+const geometry_format = (dash: Dash | null): ((value: number) => string) => (dash?.pitch === true ? nd : n);
 
 /** The CSS font-family of a face, with a fallback while it loads. */
 export const family_of = (face: FontFace): string => `'${face.family}', sans-serif`;
@@ -50,10 +59,13 @@ export const prim_markup = (prim: Prim, font_id: string): string => {
             const [x0, y0] = point(prim.cx, prim.cy, prim.r, prim.a0);
             const [x1, y1] = point(prim.cx, prim.cy, prim.r, prim.a1);
             const large = prim.a1 - prim.a0 > 180 ? 1 : 0;
-            return `<path ${id} d="M${n(x0)} ${n(y0)}A${n(prim.r)} ${n(prim.r)} 0 ${String(large)} 1 ${n(x1)} ${n(y1)}" fill="none" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
+            const q = geometry_format(prim.dash);
+            return `<path ${id} d="M${q(x0)} ${q(y0)}A${q(prim.r)} ${q(prim.r)} 0 ${String(large)} 1 ${q(x1)} ${q(y1)}" fill="none" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
         }
-        case "line":
-            return `<line ${id} x1="${n(prim.x0)}" y1="${n(prim.y0)}" x2="${n(prim.x1)}" y2="${n(prim.y1)}" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
+        case "line": {
+            const q = geometry_format(prim.dash);
+            return `<line ${id} x1="${q(prim.x0)}" y1="${q(prim.y0)}" x2="${q(prim.x1)}" y2="${q(prim.y1)}" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
+        }
         case "polygon":
             return `<polygon ${id} points="${prim.points.map(([x, y]) => `${n(x)},${n(y)}`).join(" ")}" fill="${prim.color}"/>`;
         case "disc":
