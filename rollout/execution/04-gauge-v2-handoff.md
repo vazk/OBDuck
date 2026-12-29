@@ -21,8 +21,8 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV3: firmware channel logic | Done |
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
-| GV6: font spike | Done on the board. **Its decision is not recorded** (step 2) |
-| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1) |
+| GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
+| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing, the menu and the brightness cap remain (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
 | GV9: the other six styles | Not started |
 | GV10: the 1.75 inch board | Not started. Needs the board |
@@ -96,7 +96,7 @@ Run each command from the repository root, on one line.
   after it says so. "every image verified" means the flash succeeded.
 - **Agents in worktrees can start behind `feat/gaugev2`.** Every agent prompt so far told the
   agent to fast-forward first. Merge an agent's work by cherry-picking its commits, then rerun
-  the gates in this checkout, as the existing handover says.
+  the gates in this checkout, as `../HANDOVER.md` § *In flight* says.
 - **Staging.** Stage by explicit paths only. Several sessions share this checkout.
 - **Commit messages.** Every commit uses vazkus@yahoo.com. The owner's global instructions say
   no Claude attribution line.
@@ -105,8 +105,13 @@ Run each command from the repository root, on one line.
 
 ### 1. The board half of GV7 (needs the owner)
 
+0. **First, apply the light-face brightness cap to the panel** (step 3). Without it, 4's third
+   question cannot be answered.
 1. **Owner:** in the Console, load *Sample screens → Two up* (or pick one Rounded ring type),
-   then *Install on Gauge* to gauge-1. Use only Rounded ring until GV9.
+   then *Install on Gauge* to gauge-1. Use only Rounded ring until GV9. These are the names
+   before the Console restructure; once it merges, Sample screens is in the Layout menu and
+   installing is the Install dialog (`console-ux-redesign.md`). Check that the dialog still
+   refuses a Gauge whose `GetObjectStatus` does not list format 2.
 2. Flash the diagnostics build, which keeps the installed layout, and read the status lines for
    at least a minute. Record:
    - frame time, average and worst, against the 20 ms budget, with the most widgets you can
@@ -114,13 +119,16 @@ Run each command from the repository root, on one line.
    - the main stack headroom. A render plan grew by about 700 B, against about 5 KB of headroom
      measured before GV3;
    - the LVGL pool peak (15.5 KB on the host, against a 40 KB pool);
-   - internal RAM after the radio.
+   - internal RAM after the radio;
+   - what one invalidated area costs, against `AREA_COST_PX`'s estimate of 384 px. Step 3's
+     `LV_INV_BUF_SIZE` choice depends on it;
+   - the cost of the draw callbacks' PSRAM reads (the renderer's state is in PSRAM).
 3. With a Hub broadcasting, watch values change, warnings, `NO_DATA` when the Hub stops, and
    swiping.
 4. Look at the panel with the owner:
    - Is the warning edge band, 2 to 9 px from the edge, visible on the glass?
    - Do the gauges match the golden images?
-   - Is the light-face brightness cap (60 %) right?
+   - Is the light-face brightness cap (60 %) right? Only once step 0 has wired it.
 5. Reflash the product build. Record it in the notes, and tick GV7's board boxes.
 6. **Watch for:**
    - the yield fix in `on_color_trans_done` (`e2979a9`), the most likely place for a surprise
@@ -140,9 +148,30 @@ Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites 
 
 ### 3. GV7's remaining code
 
-- The 120 ms indicator easing (`style.json`'s `motion`). The arc and bar ends only; text is
-  immediate.
-- The long-press menu gains "Reset peaks", calling `LayoutInterpreter::reset_peaks()`.
+None of this needs the board or touches the Console.
+
+- **Apply the light-face brightness cap.** `GaugeRenderer` computes it at each view build, and
+  `lvgl_brightness_cap_percent()` returns it, but nothing sends it to the panel:
+  `panel_set_brightness()` runs only once, in `panel_init()`, at `DEFAULT_BRIGHTNESS`. Call it
+  after each view build, with the smaller of the cap and the panel's brightness. Note that
+  `DEFAULT_BRIGHTNESS` is `0xA0`, 63 % of the maximum, so a 60 % cap of the maximum barely
+  dims a light face. Whether the cap is a share of the maximum or of the current brightness is
+  the owner's call, on the panel.
+- **The 120 ms indicator easing** (`style.json`'s `motion.indicator_easing_ms`, already in the
+  generated tables). The arc end, bar end or needle only. Text, colours, warnings and states
+  change at once, so a stale or blocked channel still blanks on the first frame (invariants 1
+  and 2). A scene keeps one value per channel for both the text and the indicator, so the
+  renderer needs an eased indicator value beside it. A widget still easing repaints on the
+  next frame even when its plan is not dirty. Easing runs on `plan.now_ms`, so the host can
+  test it. The first apply after a build, and the golden harness, draw the target with no
+  easing.
+- **The long-press menu, with "Reset peaks".** No menu exists yet: `OPEN_MENU` only logs, in
+  `gauge_main.cpp`'s `handle_display_action()`. `10-display-ui.md` lists brightness, view
+  selection, reset peaks and device info, with no nested menus and targets of about 15 mm,
+  which is about 190 px on the 1.43 inch panel, so four items at most. Questions for the owner
+  before building it: which items GV7 needs (Reset peaks alone is enough for GV7); how the menu
+  closes, and after how long, since it covers the gauges and their warnings; and whether Reset
+  peaks asks to confirm.
 - Consider `LV_INV_BUF_SIZE` 64, which takes the edge band from about 44k to about 36k pixels,
   and a shorter `CONFIG_LV_DEF_REFR_PERIOD`. Decide from step 1's measurements.
 
@@ -151,7 +180,9 @@ Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites 
 - **Exit criterion: the Gauge draws everything it reports.** `SUPPORTED_GAUGE_STYLES` and
   `SUPPORTED_VALUE_FONTS` in `display_bundle/bundle.hpp` list all 7 styles and 19 fonts. Today
   the renderer draws only `rounded_ring` and compiles its four faces; other styles draw as fill
-  arcs, and other fonts fall back to `nunito_800`.
+  arcs, and other fonts fall back to `nunito_800`. The other way to meet it is to make the lists
+  the image's real set, passed into the validator, with the vectors keeping their fixture's
+  full set (`04-gauge-v2.md` GV9).
 - **Firmware indicator modes:**
   - the needle, with its printed scale and numerals (the dial sweeps 240°);
   - segments (54) and the tick fan (135), with ends rounded to whole segments;
@@ -167,7 +198,8 @@ Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites 
 - **Golden harness per style:** extend `gauge_render_golden` to every style. The Console's
   script already gives a per-style baseline: needle_dial 91/104, glow_arc 81/86, flat_block
   78/95, led_segments 91/102, tick_scale 84/86, fine_line 63/86.
-- **Open with the design agent** (`research_notes/gauge-package3-response.md`, untracked):
+- **Open with the design agent** (`research_notes/gauge-package3-response.md`, untracked, so
+  on this laptop only):
   - `glow_arc`'s glow reaches radius 242, past the panel's edge at 233, and the zero and target
     markers reach 227. Pull them inside the safe circle in `tools/gauge_gen/gen.py`, which
     changes those styles' PNGs. That needs Playwright, Chromium and `tools/gauge_gen`'s
@@ -183,13 +215,18 @@ Each becomes a `D-nnn` (the next is **D-101**), with the current-state rewrites 
 
 ### 5. GV8's small leftovers
 
+Wait for the Console restructure to merge (`HANDOVER.md` § *In flight*). Each of these touches
+the files it rebuilds.
+
 - A physical-size toggle in the preview, 1.43 against 1.75 inch.
 - `designer/test_support.ts` is compiled into `dist`. Rename it to `*.test_support.ts` or
   exclude it.
 - `gen_gauge_styles.py` should write the Console's copy of the tables
   (`display_studio/preview/gauge_styles_generated.ts`). Today a test holds it equal to
   `schema/generated/gauge_styles.ts`.
-- A validator error carries no widget ID, so it cannot be clicked to select its gauge.
+- A validator error outside `design_check.ts`'s `BLOCKED_VALIDATION_CODES` carries no widget ID.
+  Those codes already become design issues with their widget and a select button;
+  `render_issues()` lists the rest as bare messages.
 
 ### 6. GV10: the 1.75 inch board (needs the board)
 
@@ -203,11 +240,14 @@ carry over unchanged.
 1. Freeze format 2 in a `D-nnn`. `docs/14`'s candidate section becomes frozen, and format 1's
    section is removed.
 2. Retire format 1 everywhere:
-   - the `...V2`-free messages in `display.proto`, and decide whether to rename the V2 messages;
+   - format 1's messages in `display.proto` (those without the `V2` suffix), and decide whether
+     to rename the V2 messages;
    - vector class 14 and `display_bundle_v1.json`;
    - `display_layout_ir_v1.json`, which `gauge_layout_validation_test.cpp` and
      `gen_display_vectors.py` still read.
 3. GV1's leftover: build the catalogue's `rounded_ring` screens into class 17 encode cases.
+   It need not wait for the freeze, but the fixture dictionary lacks four of the screens'
+   eight signals (`04-gauge-v2.md` GV1).
 4. GV0's leftover: rebuild the PNGs once with Playwright 1.63.0's Chromium, and record how far
    they differ.
 5. Rewrite `docs/10-display-ui.md` and `docs/17-mvp-usb-protocol.md` to the built state.

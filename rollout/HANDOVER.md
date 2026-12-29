@@ -117,9 +117,10 @@ are in flight on it (see *In flight*).
 - **D-100 (2026-12-27):** display bundle format 2. Gauge styles are compiled from
   `schema/gauge_styles/<style_id>/style.json`. There are nine widget kinds, and channels with a
   per-channel gain and offset bound to a required `source_unit`. Format 2 replaces format 1, and
-  the Gauge displays are two round 466 × 466 panels, 1.43 and 1.75 inch. It is a **candidate**:
-  no code, proto or vectors exist yet, and Gauges run format 1. Its rollout placement is open in
-  `MVP-PLAN.md`. The design agent's style spec, catalogue and the developer's replies are
+  the Gauge displays are two round 466 × 466 panels, 1.43 and 1.75 inch. It is still a
+  **candidate**, not frozen. Its proto, vector class 17, firmware and Console exist on
+  `feat/gaugev2` only: `main`'s Gauges run format 1, and a `feat/gaugev2` build runs format 2
+  only. Its rollout placement is open in `MVP-PLAN.md`. The design agent's style spec, catalogue and the developer's replies are
   untracked in `research_notes/gauge-*.md`. GV0 imported the seven styles, the catalogue and the
   generator, with the golden PNGs in Git LFS (owner's choice). A clone needs `git lfs install`.
   The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
@@ -209,7 +210,8 @@ needed `b746470`: in the product build the radio never started, because Wi-Fi's 
 buffers took the internal RAM the USB driver also needs. With the main stack cut to 10 KB
 (`070e75c`), internal RAM after the radio is 24.4 KB in the diagnostics build and about 16 KB in
 the product build. The status line reports the main stack's headroom (about 5 KB, warning under
-2 KB) and LVGL's pool: 15.6 KB peak of 64 KB with the built-in layout. Held in reserve: shrinking
+2 KB) and LVGL's pool: 15.6 KB peak of 64 KB with the built-in layout (40 KB since `cdbda9a`, in
+step 7b below). Held in reserve: shrinking
 that pool once an 8-widget layout has been measured on the board (about 24 KB), and Wi-Fi's
 optional IRAM code (10 to 20 KB). Measure any feature that takes internal RAM on the board.
 
@@ -376,8 +378,14 @@ Gauge power design (step 9). The Hub's own log storage waits until the Hub has s
 
 ## What no test proves
 
-- **Layouts (step 7b)** have run on the host only: install, identify, the boot fallback and the
-  built-in layout notice have never run on a Gauge.
+- **Layouts (step 7b):** a format 1 layout installed and booted on gauge-1 (2026-12-27), and a
+  `feat/gaugev2` build refusing it showed the built-in layout with its notice (2026-12-28).
+  IdentifyGauge, and a boot fallback from a damaged bundle, have run on the host only.
+- **Gauge v2 (D-100)** has run on the host only, apart from the font spike and the panel link
+  fix. No format 2 layout has been installed on a Gauge. The renderer's frame time, stack and
+  pool with one, its warnings, states and swipes on the panel, and its match with the golden
+  images on glass are all unmeasured. Six of the seven styles draw only as fill arcs. The
+  light-face brightness cap is computed but never sent to the panel.
 - **Console recording (step 8)** has never run against a Hub.
 - **SRP6a** has never run on an S3 (V1-B0's bench measurement).
 - **V1 classes 10, 11, 12 and 16** are frozen with vectors and generators, but no TypeScript runner
