@@ -52,7 +52,7 @@ constexpr uint32_t DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4;
 
 // The display bundle format this build understands, and the size its nanopb bounds allow.
 // display_bundle static_asserts the second against obduck_display_DisplayBundleV2_size. A Gauge
-// decodes one format (D-100).
+// decodes one format, frozen (D-105); a format 1 bundle is refused at the format check.
 constexpr uint32_t SUPPORTED_DISPLAY_BUNDLE_FORMAT = 2;
 constexpr uint32_t MAX_DISPLAY_BUNDLE_BYTES = 31308;
 
@@ -85,8 +85,8 @@ using ObjectId = pb::BoundedBytes<32>;
 using BootDetail = pb::BoundedString<MAX_BOOT_DETAIL_CHARS>;
 
 // obduck.ctl.ObjectManifest, typed. For a display bundle (docs/14 § One typed object-transfer
-// protocol): object_id equals sha256, format_version is 1, target_device_id and target_hw are
-// the bundle's own, and decoded_size_limit equals encoded_size because format 1 is not
+// protocol): object_id equals sha256, format_version is 2, target_device_id and target_hw are
+// the bundle's own, and decoded_size_limit equals encoded_size because format 2 is not
 // compressed.
 struct ObjectManifest {
     ObjectId object_id;
@@ -157,7 +157,7 @@ struct ObjectActivationResult {
 };
 
 // Judges and keeps one object type. The display-bundle implementation decodes the staged bytes,
-// validates them at the install stage (docs/14 § Display bundle format 1), persists them to the
+// validates them at the install stage (docs/14 § Display bundle format 2), persists them to the
 // display slot not in use and makes that slot active.
 class ObjectActivator {
 public:

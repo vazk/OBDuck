@@ -1,7 +1,7 @@
 # Component: display_bundle - display bundle format 2, its validator, the two display slots and
 # the object family's activator and status for display bundles (D-094, step 7b).
 #
-# docs/14-wire-format.md § "Display bundle format 2 - candidate" defines the bytes and the rule
+# docs/14-wire-format.md § "Display bundle format 2 - frozen" defines the bytes and the rule
 # order; docs/17-mvp-usb-protocol.md § "Object transfer and layout install" the commit and the
 # boot selection. Pure logic over caller-owned storage, so all of it builds and is tested on the
 # host against simulated flash.

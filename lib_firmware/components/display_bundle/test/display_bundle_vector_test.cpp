@@ -1,6 +1,6 @@
 // Vector class 17, schema/testvectors/display_bundle_v2.json, run by the Gauge firmware's
 // decoder, validator, activator and boot selection (docs/14-wire-format.md § Display bundle
-// format 2 - candidate).
+// format 2 - frozen).
 //
 // Every case is judged three ways:
 //

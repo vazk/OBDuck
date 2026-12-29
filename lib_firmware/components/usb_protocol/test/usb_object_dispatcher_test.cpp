@@ -79,8 +79,8 @@ Sha256 digest_of(const std::vector<uint8_t>& data) {
     return sha;
 }
 
-// Accepts display bundles, format 1, up to 9,414 bytes, on the CO5300 panel, unless a test
-// says otherwise.
+// Accepts display bundles, format 2, up to MAX_DISPLAY_BUNDLE_BYTES, on the CO5300 panel,
+// unless a test says otherwise.
 class FakeStatus : public ObjectStatusSource {
 public:
     FakeStatus() {

@@ -3,9 +3,9 @@
 // Display bundle format 2: decode it within its bounds into the Gauge's layout model, then
 // decide whether this Gauge may install it or keep it.
 //
-// Normative: D-100, and docs/14-wire-format.md § "Display bundle format 2 - candidate". This is
-// the firmware half of vector class 17; the Console's encoder and validator are the other. A
-// Gauge decodes one format (D-100): a format 1 bundle is refused FORMAT_UNSUPPORTED, like any
+// Normative: D-100, D-105, and docs/14-wire-format.md § "Display bundle format 2 - frozen". This
+// is the firmware half of vector class 17; the Console's encoder and validator are the other. A
+// Gauge decodes one format (D-105): a format 1 bundle is refused FORMAT_UNSUPPORTED, like any
 // other format this build does not list.
 //
 // check_bundle() reports the FIRST rule broken, in docs/14's order, with the view, widget,

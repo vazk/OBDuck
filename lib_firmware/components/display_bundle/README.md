@@ -1,7 +1,7 @@
 # `display_bundle` — the layout a Gauge installs, and the one it shows after a restart
 
 Display bundle format 2 (D-100, [`docs/14-wire-format.md`](../../../docs/14-wire-format.md)
-§ *Display bundle format 2 — candidate*) on the firmware side: decode, validate, keep, choose.
+§ *Display bundle format 2 — frozen*) on the firmware side: decode, validate, keep, choose.
 A Gauge decodes one format, so a format 1 bundle is refused `FORMAT_UNSUPPORTED` like any
 other, and a Gauge holding one in a slot boots its built-in layout with the notice.
 The USB transaction that carries a bundle is `usb_protocol`'s; this component is what that

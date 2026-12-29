@@ -23,10 +23,10 @@
 // THE MODEL IS DISPLAY BUNDLE FORMAT 2's (D-100). A view owns its channels and its xy reference
 // points, as the wire's ViewV2 does: widget k takes the channel_count channels that follow
 // widget k-1's, and the same for reference points, so the counts add up to each list's length.
-// A Gauge decodes one format, so there is no format 1 model.
+// A Gauge decodes one format (D-105), so this is the only model.
 //
 // NOT DEFINED HERE: how a layout is serialized. That is docs/14-wire-format.md § "Display bundle
-// format 2 - candidate" and schema/display.proto; the display_bundle component decodes it into
+// format 2 - frozen" and schema/display.proto; the display_bundle component decodes it into
 // this model, field by field from a zero start, and validates it before anything here sees it.
 // This header is the in-memory shape the interpreter consumes. The bounds below are
 // display.options' bounds, and display_bundle static_asserts that they agree.
