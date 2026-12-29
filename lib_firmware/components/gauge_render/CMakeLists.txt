@@ -120,8 +120,11 @@ if(Python3_Interpreter_FOUND)
     # rounded_ring, with the system screens.
     obduck_add_golden_test(gauge_render_golden rounded_ring golden_expected_failures.txt
         --system "${OBDUCK_REPO_DIR}/schema/gauge_styles/_system")
+    obduck_add_style_golden_test(needle_dial)
     obduck_add_style_golden_test(glow_arc)
     obduck_add_style_golden_test(flat_block)
+    obduck_add_style_golden_test(led_segments)
+    obduck_add_style_golden_test(tick_scale)
     obduck_add_style_golden_test(fine_line)
 else()
     message(WARNING "SKIPPED: no Python 3, so the golden render harness has no cases and does not run")
