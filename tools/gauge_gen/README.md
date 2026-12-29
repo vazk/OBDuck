@@ -25,6 +25,6 @@ python3 tools/gauge_gen/system.py . tools/gauge_gen/node_modules
 python3 tools/gauge_gen/catalogue.py .
 ```
 
-Playwright 1.63.0 installs Chromium 159.0.8154.112, the build these golden images were rendered with. Text edges can differ by a pixel on another Chromium build or operating system; geometry and colours do not.
+Playwright 1.63.0 installs Chromium 153.0.8010.12 (its headless shell, revision 1243). The golden images were rendered with it on macOS. Text edges can differ by a pixel on another Chromium build or operating system; geometry and colours do not.
 
 Every file is written as UTF-8 with `\n` line ends.
