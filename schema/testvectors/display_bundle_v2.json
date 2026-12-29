@@ -1,6 +1,6 @@
 {
   "spec": "OBDuck display bundle format 2: wire-format class 17",
-  "source": "D-100; docs/14-wire-format.md section Display bundle format 2 - candidate; docs/17-mvp-usb-protocol.md section Object transfer and layout install; schema/display.proto and display.options.",
+  "source": "D-100, D-105; docs/14-wire-format.md section Display bundle format 2 - frozen; docs/17-mvp-usb-protocol.md section Object transfer and layout install; schema/display.proto and display.options.",
   "generated_by": "tools/vectors/gen_display_v2_vectors.py. Do not edit by hand: change the generator and run it. make schema-test fails while this file is stale.",
   "note": "Every hex is protoc --encode of the protoc_text beside it, against protoc_message where a case names one and obduck.display.DisplayBundleV2 otherwise, except where payload_note says how the bytes were built from protoc output. Reproduce one with: protoc --proto_path=schema --encode=obduck.display.DisplayBundleV2 schema/display.proto < <protoc_text>. sha256_hex is the SHA-256 of hex. A model uses proto field names, bytes as <field>_hex, enums by name or by number when display.proto has no name for the value, floats as the binary32 value encoded, and the strings NaN, Infinity and -Infinity for non-finite floats. An absent submessage key is an absent submessage; an optional float key is present exactly when the field is on the wire. A view's channels and reference_points are its flat lists, in widget order.",
   "how_to_run": {

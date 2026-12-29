@@ -1,6 +1,6 @@
 {
   "spec": "OBDuck MVP Console USB typed object transfer exchanges v1",
-  "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object transfer and layout install; docs/14-wire-format.md section Display bundle format 2 - candidate; schema/usb.proto and display.proto; D-085, D-087, D-088, D-090, D-100.",
+  "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object transfer and layout install; docs/14-wire-format.md section Display bundle format 2 - frozen; schema/usb.proto and display.proto; D-085, D-087, D-088, D-090, D-100.",
   "generated_by": "tools/vectors/gen_object_exchanges.py. Do not edit by hand: change the generator and run it. make schema-test fails while this file is stale.",
   "note": "Every expectation is written from the documents. payload_hex and every response hex are protoc --encode of the protoc_text beside them, except where payload_note says otherwise. Enum values are numbers: object_type 3 is OBJECT_TYPE_DISPLAY_BUNDLE, display_profile 2 is the CO5300 panel, boot_outcome 1 to 4 are NONE, ACTIVE, FELL_BACK and REFUSED, and gauge_styles, value_fonts and display_units are display.proto's GaugeStyle, ValueFont and DisplayUnit numbers. Every bundle is display bundle format 2 (D-100).",
   "how_to_run": {

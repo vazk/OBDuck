@@ -5,7 +5,7 @@ Console's encoder and validator, once GV2 and GV4 build them (docs/14-wire-forma
 endpoint rule). This test is neither. It checks that the committed file says what it claims:
 every hex re-encodes from its protoc text or from the recipe its payload_note states; every
 length and digest recomputes; and every case, decoded by a reader and judged by a validator
-written here from docs/14 section "Display bundle format 2 - candidate", gets exactly the
+written here from docs/14 section "Display bundle format 2 - frozen", gets exactly the
 verdicts the file gives it at install and at boot. The reader parses the protobuf wire format by
 hand, and neither it nor the validator imports the generator, its fixture, protoc's decoder or
 generated code, so a hand edit, or a generator that drifts from the section, fails here.
@@ -640,13 +640,9 @@ COMMIT = {"DECODE_FAILED": ("INVALID_ARGUMENT", "MALFORMED_PAYLOAD"),
           "DISPLAY_PROFILE_MISMATCH": ("INVALID_ARGUMENT", "WRONG_TARGET"),
           "DICTIONARY_MISMATCH": ("WRONG_STATE", "DICTIONARY_MISMATCH")}
 
-# Rules of the list no valid encoding can reach first. None: format 2 dropped format 1's
-# HARDWARE_INVALID, which step 3's HARDWARE_MISMATCH always reached first.
+# Rules of the list no valid encoding can reach first. None: the list has no rule for the
+# hardware string's grammar, which step 3's HARDWARE_MISMATCH would always reach first.
 UNREACHABLE = set()
-
-# Step 6 names these format 1 rules without spelling them.
-FORMAT_1_NAMES_IN_STEP_6 = {"DEFAULT_VIEW_OUT_OF_RANGE", "STYLE_REFERENCE_OUT_OF_RANGE",
-                            "DECIMALS_INVALID", "BOUNDS_INVALID"}
 
 
 def ordered_list():
@@ -860,10 +856,7 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
                 verdict = entry["verdicts"][stage]
                 if verdict["accepted"]:
                     continue
-                allowed = set(steps[verdict["step"]])
-                if verdict["step"] == 6:
-                    allowed |= FORMAT_1_NAMES_IN_STEP_6
-                self.assertIn(verdict["rule"], allowed, entry["name"])
+                self.assertIn(verdict["rule"], steps[verdict["step"]], entry["name"])
 
     def test_the_refused_cases_follow_the_list(self):
         order = [entry["verdicts"]["install"]["step"] for entry in self.vector["refused"]]
@@ -908,13 +901,12 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
                 "A view has {0} widgets, {1} channels and {2} reference points (two runs of "
                 "{3})".format(WIDGETS_PER_VIEW, CHANNELS_PER_VIEW, POINTS_PER_VIEW,
                               POINTS_PER_WIDGET),
+                "A view name is {0} bytes and a hardware string {1}".format(
+                    VIEW_NAME_BYTES, HARDWARE_BYTES),
                 "at most {0} reference points".format(POINTS_PER_WIDGET),
                 "A bundle has {0} style records and {1} views".format(STYLES, VIEWS),
                 "`obduck_display_DisplayBundleV2_size`, 31,308 bytes"):
             self.assertIn(sentence, section)
-        format_1 = " ".join(support.read(DOC).split())
-        self.assertIn("a view name of {0} and a hardware string of {1}".format(
-            VIEW_NAME_BYTES, HARDWARE_BYTES), format_1)
 
     def test_maximal_is_within_the_largest_encoding(self):
         size = int(re.search(r"#define obduck_display_DisplayBundleV2_size\s+(\d+)",

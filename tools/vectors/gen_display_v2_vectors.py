@@ -7,7 +7,7 @@
 Every case is a format 2 bundle model, its protoc text and the bytes `protoc --encode` makes of
 that text, judged at the two stages docs/14 names: `install`, a CommitObjectTransfer on the named
 fixture Gauge, and `boot`, the Gauge choosing a stored bundle. The verdicts are written below by
-hand from docs/14-wire-format.md section "Display bundle format 2 - candidate", never computed by
+hand from docs/14-wire-format.md section "Display bundle format 2 - frozen", never computed by
 a codec; tools/tests/test_display_v2_vector.py replays every one through a decoder and validator
 of its own, written from the same section. A refused commit answers as docs/17's mapping of
 rules to commit answers says (COMMIT_FOR_RULE).
@@ -1338,7 +1338,7 @@ def catalogue_cases():
 def build():
     return {
         "spec": "OBDuck display bundle format 2: wire-format class 17",
-        "source": "D-100; docs/14-wire-format.md section Display bundle format 2 - candidate; "
+        "source": "D-100, D-105; docs/14-wire-format.md section Display bundle format 2 - frozen; "
                   "docs/17-mvp-usb-protocol.md section Object transfer and layout install; "
                   "schema/display.proto and display.options.",
         "generated_by": "tools/vectors/gen_display_v2_vectors.py. Do not edit by hand: change "

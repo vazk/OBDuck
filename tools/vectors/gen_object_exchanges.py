@@ -803,7 +803,7 @@ def build():
         "spec": "OBDuck MVP Console USB typed object transfer exchanges v1",
         "source": "D-094; docs/17-mvp-usb-protocol.md sections Message registry and Object "
                   "transfer and layout install; docs/14-wire-format.md section Display bundle "
-                  "format 2 - candidate; schema/usb.proto and display.proto; D-085, D-087, "
+                  "format 2 - frozen; schema/usb.proto and display.proto; D-085, D-087, "
                   "D-088, D-090, D-100.",
         "generated_by": "tools/vectors/gen_object_exchanges.py. Do not edit by hand: change the "
                         "generator and run it. make schema-test fails while this file is stale.",
