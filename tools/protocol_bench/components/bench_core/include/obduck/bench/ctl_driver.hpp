@@ -32,6 +32,8 @@
 // ONE STREAM AT A TIME. A run opens its next request only once the last has ended, so a slow
 // or failing stream delays the next rather than piling streams up behind it: the rate is a
 // ceiling. The transport allows two per peer and direction; a bench run is not testing that.
+// It also holds a peer to 8 streams in any 2 s, about 4 a second (D-109), so a faster run waits
+// for it: `ctl status 600 20` takes about 150 s, and echo runs about 4 a second, not 10.
 //
 // THREADS. The task that owns the transport. Call poll() before RadioRunner::run_once() in each
 // cycle, so a request opened here leaves in that cycle's CtlTransport::poll(). The completion
@@ -89,7 +91,8 @@ struct CtlDriverCounters {
     uint32_t opened = 0;
     uint32_t ended = 0;
     uint32_t completed = 0;
-    // The transport had no free slot: the request waits for the next cycle.
+    // The transport had no free slot, or held the peer to its open bound: the request waits
+    // for the next cycle.
     uint32_t open_waits = 0;
     // The transport refused a request outright, or it would not build: the run stops.
     uint32_t runs_abandoned = 0;

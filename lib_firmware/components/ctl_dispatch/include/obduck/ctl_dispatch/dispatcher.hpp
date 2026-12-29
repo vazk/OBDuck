@@ -64,7 +64,10 @@
 // ECHO (D-075). The request's sequence and payload come back byte for byte. Each peer has a
 // bucket of 10 tokens, one back per 100 ms (D-079 rule 6), keyed by logical address in a table
 // as large as radio_session's peer table; a peer starts full. An echo that finds no token
-// closes RATE_LIMITED (rule 14). A critical echo is answered like any other: CRITICAL changes
+// closes RATE_LIMITED (rule 14). Over the radio the transport's open bound, 8 streams per peer in
+// any 2 s (D-109), is tighter, so a peer reaches this bucket only through a transport that
+// does not keep it; the bucket stays as the dispatcher's own guard. A critical echo is
+// answered like any other: CRITICAL changes
 // only what a receiver that does not know the type does, and D-075's "never critical" is a
 // rule for senders.
 //

@@ -172,8 +172,10 @@ void CtlDriver::open_next(uint64_t now_us) {
     const ctl_transport::OpenStatus status =
         transport_.request(config_.peer_address, message_, length, false, &CtlDriver::on_complete,
                            this, now_us, &stream_id);
-    if (status == ctl_transport::OpenStatus::BUSY) {
-        // Every slot is taken, by streams the other board opened: try again next cycle.
+    if (status == ctl_transport::OpenStatus::BUSY ||
+        status == ctl_transport::OpenStatus::RATE_LIMITED) {
+        // Every slot is taken, by streams the other board opened, or the transport holds this
+        // peer to 8 streams in 2 s (D-109): try again next cycle.
         counters_.open_waits = counters_.open_waits + 1;
         return;
     }

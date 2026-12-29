@@ -191,7 +191,11 @@ board's capture terminal.
     Each stream prints a `ctl_open` and a `ctl_end` on the board that opened it. A `ctl_cmd`
     record answers each `ctl` command: `STARTED`, `BUSY` or `NO_PEER` for a run, `OK` or
     `REFUSED` for the rest, with the keys and loss now in force. A run opens one stream at a
-    time, so its rate is a ceiling. Leave both captures running for 3 s after the last stream.
+    time, so its rate is a ceiling, and the transport holds each peer to 8 streams in any 2 s,
+    both directions together (D-109): `ctl status 600 20` runs at about 4 a second and takes
+    about 150 s, and the echo runs likewise. Under `ctl drop`, with both boards opening at once,
+    a stream may end `RATE_LIMITED`, an explicit end. Leave both captures running for 3 s after
+    the last stream.
     Keep `fault none` throughout: A's transmit faults hit its ctl answers too. `ctl status` and
     `ctl mutate` on A ask B, which is not a command target and closes them `UNSUPPORTED`; the
     clean-link GetStatus gate counts those as failures, so they belong in a capture of their

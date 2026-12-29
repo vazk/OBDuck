@@ -583,7 +583,7 @@ USB and radio.
 | 10 | `PEER_RESTARTED` | The peer reported another boot nonce mid-stream: it restarted, so its state is gone (§ *Streams*) |
 | 11 | `INTERNAL_ERROR` | |
 | 12 | `UNKNOWN_STREAM` | A frame named a stream the receiver has no record of. Never sent in answer to a `CLOSE` |
-| 13 | `RATE_LIMITED` | The receiver refuses this kind of request above its stated rate; echo's is 10 a second per peer |
+| 13 | `RATE_LIMITED` | The receiver refuses this kind of request above its stated rate: a stream above the open bound of § *Streams*, or an echo above its own 10 a second per peer |
 
 ### A single-fragment request and its response
 
@@ -641,6 +641,17 @@ A message longer than one fragment travels as 211-byte fragments, with up to 4 i
   again, because the `CLOSE` was its answer and may have been lost (D-079). That covers a lost
   acknowledgement, a lost refusal and a lost `TIMEOUT` alike, and the memory covers a late
   `ACK`.
+- **How fast streams open.** A device opens a stream with a peer only while the streams with
+  that peer it closed in the last 2 s, and those open, number fewer than 8; otherwise the open
+  is refused `RATE_LIMITED` on the spot and nothing is sent. That is 8 streams in any 2 s, about
+  4 a second sustained, both directions together. A responder refuses an `OPEN` with a bare
+  `CLOSE RATE_LIMITED`, which it does not remember, when the streams with that peer it closed in
+  the last 1.5 s, and those open, number 8 or more: it closes each stream a little after its
+  initiator does, and the half second keeps a peer that holds the bound from being refused on a
+  clean link. So the 8-entry memory always has room, and no stream is forgotten less than 1.5 s
+  after it closed, more than twice as long as any frame of it can still arrive: a fragment's
+  last resend is 660 ms after its first send (D-109). The bound is tighter than echo's own rate,
+  so a peer that keeps it never reaches echo's bucket.
 - **Opening the window.** An initiator sends only its `OPEN` fragment until it is acknowledged,
   then opens its window. A later fragment that overtook the `OPEN` would otherwise draw
   `UNKNOWN_STREAM`.
@@ -671,6 +682,7 @@ MVP and V1. A later decision may tune them from bench and car data.
 | Total attempts per stream | 2 × `frag_total` + 8; exhausting it closes `RETRY_EXHAUSTED` | Bounds a lossy link that keeps losing different fragments |
 | Window | 4 fragments in flight per stream | |
 | Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
+| Opening rate | 8 streams per peer in any 2 s, both directions together (§ *Streams*) | The closed-stream memory covers every stream for as long as a frame of it can arrive |
 
 A single-fragment request cannot reach `RETRY_EXHAUSTED`: its sends fall at 0, 60, 180 and
 420 ms after the first, and its deadline, 500 ms from the request, comes first, so it closes

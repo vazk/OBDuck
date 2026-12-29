@@ -88,6 +88,16 @@ constexpr uint64_t SEND_REPORT_WAIT_US = 50000;
 constexpr std::size_t CLOSED_MEMORY_PER_PEER = 8;
 constexpr uint64_t CLOSED_MEMORY_US = 2000000;
 
+// D-109: how fast a peer may open streams. request() opens a stream with a peer only while the
+// streams with it closed in the last CLOSED_MEMORY_US and those open number fewer than
+// CLOSED_MEMORY_PER_PEER: 8 streams in any 2 s, 4 a second sustained. A responder refuses an
+// OPEN, with a bare CLOSE RATE_LIMITED, only when it counts 8 closed in the last
+// OPEN_BOUND_RESPONDER_US and open: it closes the same streams a little after their initiator
+// does, and the half second keeps a peer that holds the bound from being refused. So every
+// closed stream is remembered for at least 1.5 s, more than twice as long as any frame of it
+// can still arrive: a fragment's last resend is 660 ms after its first send.
+constexpr uint64_t OPEN_BOUND_RESPONDER_US = 1500000;
+
 // A peer's 16-byte boot nonce (docs/14 § "epoch and boot_nonce are independent"):
 // boot_identity's BootNonce, which this component does not depend on.
 using PeerBootNonce = std::array<uint8_t, 16>;
@@ -194,7 +204,10 @@ enum class OpenStatus : uint8_t {
     TOO_LARGE = 2,
     // No pair key with that logical address.
     UNKNOWN_PEER = 3,
-    INVALID_ARGUMENT = 4
+    INVALID_ARGUMENT = 4,
+    // This peer's closed-stream memory could not cover another stream yet (D-109): ask again
+    // once an earlier stream with it is 2 s closed.
+    RATE_LIMITED = 5
 };
 
 const char* open_status_name(OpenStatus status);
@@ -285,6 +298,10 @@ struct TransportCounters {
     // Bare CLOSEs sent again for a closed stream whose peer repeated a data frame.
     uint32_t closes_redrawn = 0;
     uint32_t pending_close_drops = 0;
+    // Opens refused because the peer's closed-stream memory could not cover them (D-109): this
+    // side's own request()s, and the peer's OPENs, each closed RATE_LIMITED.
+    uint32_t requests_rate_limited = 0;
+    uint32_t opens_rate_limited = 0;
     // A frame was due and the budget was empty.
     uint32_t budget_waits = 0;
     // A frame was due and the link still had one in flight.
@@ -388,7 +405,6 @@ private:
         bool boot_known = false;
         PeerBootNonce boot_nonce = {};
         ClosedStream closed[CLOSED_MEMORY_PER_PEER];
-        uint8_t next_closed = 0;
     };
 
     struct PendingClose {
@@ -403,6 +419,9 @@ private:
     StreamSlot* find_stream(uint8_t peer_address, uint16_t stream_id);
     StreamSlot* free_slot();
     uint32_t streams_with(uint8_t peer_address, StreamRole role) const;
+    // Fewer than CLOSED_MEMORY_PER_PEER streams with the peer closed in the last `window_us`,
+    // with those open.
+    bool room_to_open(uint8_t peer_address, uint64_t now_us, uint64_t window_us) const;
     ClosedStream* remembered(uint8_t peer_address, uint16_t stream_id, uint64_t now_us);
     void remember(uint8_t peer_address, uint16_t stream_id, uint16_t code, bool close_sent,
                   uint64_t now_us);

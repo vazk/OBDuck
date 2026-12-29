@@ -413,27 +413,33 @@ OBDUCK_TEST(a_mutation_over_the_radio_is_refused_and_changes_nothing) {
     OBDUCK_CHECK_EQ(answer.report.state_revision, 41u);
 }
 
-OBDUCK_TEST(an_echo_over_its_rate_reaches_the_initiator_as_rate_limited) {
+OBDUCK_TEST(echoes_over_the_open_bound_are_refused_rate_limited_before_the_echo_bucket) {
+    // D-109 holds a peer to 8 streams in any 2 s, which is tighter than echo's bucket of ten,
+    // one back per 100 ms (D-079 rule 6). So over the radio the transport refuses the ninth
+    // echo, RATE_LIMITED, before the Hub's bucket can run dry; the bucket's own refusal is
+    // ctl_dispatch_test's.
     Rig rig;
     const std::vector<uint8_t> payload = pattern(16, 5);
-    const uint64_t start = rig.now;
-    for (uint32_t index = 0; index < ECHO_BUCKET_TOKENS; ++index) {
+    for (uint32_t index = 0; index < 8; ++index) {
         const std::size_t length =
             rig.client.build_echo(index, payload.data(), payload.size(), rig.out, sizeof(rig.out));
         OBDUCK_CHECK(rig.gauge_asks(rig.out, length).completed());
     }
-    // Ten echoes took well under 100 ms, so the bucket has nothing back yet.
-    OBDUCK_CHECK(rig.now - start < 100 * MS);
     const std::size_t length =
-        rig.client.build_echo(10, payload.data(), payload.size(), rig.out, sizeof(rig.out));
-    const Outcome limited = rig.gauge_asks(rig.out, length);
-    OBDUCK_CHECK_EQ(limited.calls, 1);
-    OBDUCK_CHECK_EQ(limited.code, code_of(CloseCode::RATE_LIMITED));
-    // 100 ms after the first, one is back.
-    while (rig.now - start < 100 * MS) {
+        rig.client.build_echo(8, payload.data(), payload.size(), rig.out, sizeof(rig.out));
+    Outcome refused;
+    OBDUCK_CHECK(rig.gauge_ctl.request(HUB_ADDRESS, rig.out, length, false, &Outcome::record,
+                                       &refused, rig.now) == OpenStatus::RATE_LIMITED);
+    OBDUCK_CHECK_EQ(rig.hub_dispatch.counters().echoes, 8u);
+    OBDUCK_CHECK_EQ(rig.hub_dispatch.counters().echoes_rate_limited, 0u);
+    OBDUCK_CHECK(ECHO_BUCKET_TOKENS > 8u);
+    // Two seconds on, the next goes.
+    const uint64_t start = rig.now;
+    while (rig.now - start < 2000 * MS) {
         rig.step();
     }
     OBDUCK_CHECK(rig.gauge_asks(rig.out, length).completed());
+    OBDUCK_CHECK_EQ(rig.hub_dispatch.counters().echoes, 9u);
 }
 
 OBDUCK_TEST(the_gauge_answers_echo_and_closes_a_command_request_unsupported) {

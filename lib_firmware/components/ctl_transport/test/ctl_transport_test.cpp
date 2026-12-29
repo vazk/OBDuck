@@ -358,6 +358,18 @@ struct Rig {
         return status;
     }
 
+    // gauge_asks(), once the open bound allows another stream (D-109): a test that opens one
+    // stream after another waits its turn, as a caller does.
+    OpenStatus gauge_asks_in_turn(const std::vector<uint8_t>& message, Outcome& outcome) {
+        OpenStatus status = gauge_asks(message, outcome);
+        const uint64_t start = now;
+        while (status == OpenStatus::RATE_LIMITED && now - start < 2100 * MS) {
+            step();
+            status = gauge_asks(message, outcome);
+        }
+        return status;
+    }
+
     OpenStatus hub_asks(const std::vector<uint8_t>& message, Outcome& outcome,
                         uint16_t* stream_id_out = nullptr) {
         const OpenStatus status =
@@ -640,7 +652,7 @@ OBDUCK_TEST(at_ten_percent_loss_with_reorder_and_duplication_every_stream_ends_e
         for (const std::size_t length : lengths) {
             Outcome outcome;
             const std::vector<uint8_t> message = pattern(length, static_cast<uint8_t>(round));
-            OBDUCK_CHECK(rig.gauge_asks(message, outcome) == OpenStatus::OK);
+            OBDUCK_CHECK(rig.gauge_asks_in_turn(message, outcome) == OpenStatus::OK);
             // Every stream ends, explicitly, inside its own deadline.
             OBDUCK_CHECK(rig.run_until_done(outcome, 3000 * MS));
             OBDUCK_CHECK_EQ(outcome.calls, 1);
@@ -1504,7 +1516,7 @@ OBDUCK_TEST(never_more_than_four_ctl_frames_between_two_rt_sends) {
     int completed = 0;
     for (int round = 0; round < 10; ++round) {
         Outcome outcome;
-        OBDUCK_CHECK(rig.gauge_asks(pattern(10, 1), outcome) == OpenStatus::OK);
+        OBDUCK_CHECK(rig.gauge_asks_in_turn(pattern(10, 1), outcome) == OpenStatus::OK);
         const uint64_t start = rig.now;
         while (!outcome.done() && rig.now - start < 2000 * MS) {
             rig.now = rig.now + MS;
@@ -1530,42 +1542,26 @@ OBDUCK_TEST(never_more_than_four_ctl_frames_between_two_rt_sends) {
 
 namespace {
 
-// Keeps both of the Gauge's streams to the Hub busy with 1024-byte echoes answered by 1024
-// bytes, for `duration_us`, with the Hub sending RT every `rt_period_us` until `rt_until_us`
-// (0: no RT). Returns how many ctl frames the Hub sent, and the RT frames it sent. The
-// outcomes live in `asks`, which outlives every call, because a stream may still be open when
-// one call ends and the next goes on with it.
+// Keeps the Hub owing more ctl frames than it may send, for `duration_us`: every millisecond the
+// Gauge names a stream the Hub has never heard of, and each draws a bare CLOSE UNKNOWN_STREAM.
+// No stream opens, so the open bound plays no part. The Hub sends RT every `rt_period_us` until
+// `rt_until_us` (0: no RT). Returns how many ctl frames the Hub sent, and the RT frames.
 struct Load {
     uint32_t hub_frames = 0;
     uint32_t rt_frames = 0;
     uint32_t most_between_rt = 0;
 };
 
-struct Asks {
-    Outcome outcomes[2];
-    bool asked[2] = {false, false};
-};
-
-Load drive_load(Rig& rig, Asks& asks, uint64_t duration_us, uint64_t rt_period_us,
+Load drive_load(Rig& rig, uint16_t& next_stream, uint64_t duration_us, uint64_t rt_period_us,
                 uint64_t rt_until_us) {
-    rig.hub_responder.use_fixed = true;
-    rig.hub_responder.fixed = pattern(1024, 3);
     Load load;
-    Outcome* outcomes = asks.outcomes;
-    bool* asked = asks.asked;
     uint64_t next_rt = rig.now;
     uint32_t frames_at_last_rt = rig.hub_ctl.counters().frames_sent;
     const uint32_t frames_at_start = rig.hub_ctl.counters().frames_sent;
     const uint64_t end = rig.now + duration_us;
     while (rig.now < end) {
-        for (int index = 0; index < 2; ++index) {
-            if (!asked[index] || outcomes[index].done()) {
-                outcomes[index] = Outcome();
-                rig.gauge_ctl.request(HUB_ADDRESS, rig.hub_responder.fixed.data(), 1024, false,
-                                      &Outcome::record, &outcomes[index], rig.now);
-                asked[index] = true;
-            }
-        }
+        next_stream = static_cast<uint16_t>(next_stream == 0xFFFF ? 0x8001 : next_stream + 1);
+        rig.gauge_sends_data(next_stream, 1, 2, false, 10);
         rig.now = rig.now + MS;
         if (rt_period_us != 0 && rig.now < rt_until_us && rig.now >= next_rt) {
             const uint32_t sent = rig.hub_ctl.counters().frames_sent;
@@ -1591,8 +1587,8 @@ OBDUCK_TEST(while_rt_runs_ctl_sustains_one_frame_per_rt_frame_after_a_burst_of_f
     // D-109: at 60 Hz RT the Hub's ctl is held to about 60 frames a second, however much it
     // owes, where a bucket refilled to 4 on every RT send allowed 240.
     Rig rig;
-    Asks asks;
-    const Load load = drive_load(rig, asks, 3000 * MS, 16667, 3000 * MS + 1);
+    uint16_t stream = 0x8000;
+    const Load load = drive_load(rig, stream, 3000 * MS, 16667, 3000 * MS + 1);
     std::fprintf(stderr, "  %u ctl frames beside %u RT frames\n", load.hub_frames, load.rt_frames);
     OBDUCK_CHECK(load.rt_frames >= 179u);
     OBDUCK_CHECK(load.hub_frames <= load.rt_frames + 4u);
@@ -1606,11 +1602,11 @@ OBDUCK_TEST(once_rt_stops_the_budget_refills_to_four_every_sixtieth_again) {
     // RT for one second, then none: from 250 ms after the last RT frame the bucket is back to
     // 4 every 1/60 s, so a transfer runs at the full rate when RT is stopped.
     Rig rig;
-    Asks asks;
-    const Load during = drive_load(rig, asks, 1000 * MS, 16667, 1000 * MS);
+    uint16_t stream = 0x8000;
+    const Load during = drive_load(rig, stream, 1000 * MS, 16667, 1000 * MS);
     OBDUCK_CHECK(during.hub_frames <= during.rt_frames + 4u);
-    const Load gap = drive_load(rig, asks, 250 * MS, 0, 0);
-    const Load after = drive_load(rig, asks, 1000 * MS, 0, 0);
+    const Load gap = drive_load(rig, stream, 250 * MS, 0, 0);
+    const Load after = drive_load(rig, stream, 1000 * MS, 0, 0);
     const uint32_t windows = static_cast<uint32_t>(1000 * MS / 16667) + 1;
     std::fprintf(stderr, "  %u ctl frames in %u sixtieths with no RT, %u in the gap\n",
                  after.hub_frames, windows, gap.hub_frames);
@@ -1628,6 +1624,69 @@ OBDUCK_TEST(with_no_rt_the_budget_refills_every_sixtieth_of_a_second) {
     const uint64_t windows = (rig.now - start) / 16667 + 1;
     OBDUCK_CHECK(rig.gauge_ctl.counters().frames_sent <= 4 * windows);
     OBDUCK_CHECK(rig.hub_ctl.counters().frames_sent <= 4 * windows);
+}
+
+// --- How fast a peer may open streams (D-109) --------------------------------------------------
+
+OBDUCK_TEST(a_peer_opening_faster_than_its_closed_stream_memory_is_refused_rate_limited) {
+    // Hand-written OPENs from the Gauge's session, as a peer that ignores the bound would send
+    // them. Each is answered; the Gauge's transport, which never opened them, closes each
+    // answer UNKNOWN_STREAM, so the Hub remembers each closed stream.
+    Rig rig;
+    uint16_t first = 0;
+    for (uint16_t index = 0; index < 9; ++index) {
+        const uint16_t stream_id = static_cast<uint16_t>(0x8200 + index);
+        first = index == 0 ? stream_id : first;
+        rig.gauge_sends_data(stream_id, 0, 1, true, 10);
+        rig.settle(10 * MS);
+    }
+    // Eight fill the memory; the ninth would push out a stream closed 80 ms ago, so it is
+    // refused, explicitly.
+    OBDUCK_CHECK_EQ(rig.hub_responder.requests, 8);
+    OBDUCK_CHECK_EQ(rig.hub_ctl.counters().opens_rate_limited, 1u);
+    OBDUCK_CHECK_EQ(rig.hub_ctl.counters().closed_with(CloseCode::RATE_LIMITED), 1u);
+    OBDUCK_CHECK(!rig.gauge_end.close_codes.empty());
+    OBDUCK_CHECK_EQ(rig.gauge_end.close_codes.back(), code_of(CloseCode::RATE_LIMITED));
+
+    // The first stream is still remembered, so its OPEN repeated now runs nothing twice.
+    rig.gauge_sends_data(first, 0, 1, true, 10);
+    rig.settle(10 * MS);
+    OBDUCK_CHECK_EQ(rig.hub_responder.requests, 8);
+
+    // Once the first closed 1.5 s ago, the responder has room for one more: it counts its own
+    // closes over 1.5 s, not 2, because it closes each stream a little after the initiator.
+    rig.settle(1500 * MS);
+    rig.gauge_sends_data(0x8300, 0, 1, true, 10);
+    rig.settle(10 * MS);
+    OBDUCK_CHECK_EQ(rig.hub_responder.requests, 9);
+}
+
+OBDUCK_TEST(requests_beyond_the_closed_stream_memory_are_refused_rate_limited_and_never_silently) {
+    Rig rig;
+    uint64_t first_closed = 0;
+    for (int index = 0; index < 8; ++index) {
+        Outcome outcome;
+        OBDUCK_CHECK(rig.gauge_asks(pattern(20, 1), outcome) == OpenStatus::OK);
+        OBDUCK_CHECK(rig.run_until_done(outcome, 100 * MS));
+        OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
+        first_closed = index == 0 ? outcome.closed_at_us : first_closed;
+    }
+    // The ninth within 2 s: refused at once, and no handler is left to run.
+    Outcome refused;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(20, 1), refused) == OpenStatus::RATE_LIMITED);
+    OBDUCK_CHECK_EQ(std::string(obduck::ctl_transport::open_status_name(OpenStatus::RATE_LIMITED)),
+                    std::string("RATE_LIMITED"));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().requests_rate_limited, 1u);
+    rig.settle(50 * MS);
+    OBDUCK_CHECK_EQ(refused.calls, 0);
+    // Once the first is 2 s closed, the next goes.
+    while (rig.now < first_closed + 2000 * MS) {
+        rig.step();
+    }
+    Outcome later;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(20, 1), later) == OpenStatus::OK);
+    OBDUCK_CHECK(rig.run_until_done(later, 100 * MS));
+    OBDUCK_CHECK_EQ(later.code, code_of(CloseCode::COMPLETE));
 }
 
 // --- A peer that leaves --------------------------------------------------------------------
@@ -1880,7 +1939,8 @@ OBDUCK_TEST(the_steady_state_allocates_nothing) {
     for (int round = 0; round < 50; ++round) {
         const std::size_t length = lengths[round % 4];
         gauge_ctl.request(HUB_ADDRESS, message, length, false, &Tally::record, &tally, now);
-        for (int tick = 0; tick < 100; ++tick) {
+        // 260 ms a round: no faster than the open bound's 8 streams in 2 s (D-109).
+        for (int tick = 0; tick < 260; ++tick) {
             now = now + MS;
             hub_ctl.poll(now);
             gauge_ctl.poll(now);

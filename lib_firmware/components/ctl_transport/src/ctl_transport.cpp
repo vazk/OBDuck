@@ -83,6 +83,8 @@ const char* open_status_name(OpenStatus status) {
             return "UNKNOWN_PEER";
         case OpenStatus::INVALID_ARGUMENT:
             return "INVALID_ARGUMENT";
+        case OpenStatus::RATE_LIMITED:
+            return "RATE_LIMITED";
     }
     return "UNKNOWN";
 }
@@ -173,6 +175,24 @@ uint32_t CtlTransport::streams_with(uint8_t peer_address, StreamRole role) const
     return count;
 }
 
+// D-109: a peer may open streams no faster than its closed-stream memory covers. A stream with
+// it opens only while the streams with it closed within `window_us` and those open together
+// number fewer than the memory holds. Each stream then finds an entry free, or older than the
+// window, when it closes, so a frame repeated late still meets the memory.
+bool CtlTransport::room_to_open(uint8_t peer_address, uint64_t now_us, uint64_t window_us) const {
+    std::size_t held = streams_with(peer_address, StreamRole::INITIATOR) +
+                       streams_with(peer_address, StreamRole::RESPONDER);
+    const PeerState* state = find_peer_state(peer_address);
+    if (state != nullptr) {
+        for (const ClosedStream& closed : state->closed) {
+            if (closed.stream_id != 0 && now_us - closed.closed_at_us < window_us) {
+                held = held + 1;
+            }
+        }
+    }
+    return held < CLOSED_MEMORY_PER_PEER;
+}
+
 CtlTransport::ClosedStream* CtlTransport::remembered(uint8_t peer_address, uint16_t stream_id,
                                                      uint64_t now_us) {
     for (PeerState& state : peers_) {
@@ -194,15 +214,29 @@ void CtlTransport::remember(uint8_t peer_address, uint16_t stream_id, uint16_t c
     if (state == nullptr) {
         return;
     }
+    // The entry for this ID if there is one; else an empty or expired one; else the oldest,
+    // which the open bound (room_to_open()) keeps at least 1.5 s old.
     ClosedStream* entry = nullptr;
     for (ClosedStream& closed : state->closed) {
         if (closed.stream_id == stream_id) {
             entry = &closed;
         }
     }
+    for (ClosedStream& closed : state->closed) {
+        if (entry != nullptr) {
+            break;
+        }
+        if (closed.stream_id == 0 || now_us - closed.closed_at_us >= CLOSED_MEMORY_US) {
+            entry = &closed;
+        }
+    }
     if (entry == nullptr) {
-        entry = &state->closed[state->next_closed];
-        state->next_closed = static_cast<uint8_t>((state->next_closed + 1) % CLOSED_MEMORY_PER_PEER);
+        entry = &state->closed[0];
+        for (ClosedStream& closed : state->closed) {
+            if (closed.closed_at_us < entry->closed_at_us) {
+                entry = &closed;
+            }
+        }
     }
     entry->stream_id = stream_id;
     entry->code = code;
@@ -318,6 +352,10 @@ OpenStatus CtlTransport::request(uint8_t peer_address, const uint8_t* message, s
         !pick_stream_id(peer_address, now_us, stream_id)) {
         return OpenStatus::BUSY;
     }
+    if (!room_to_open(peer_address, now_us, CLOSED_MEMORY_US)) {
+        counters_.requests_rate_limited = counters_.requests_rate_limited + 1;
+        return OpenStatus::RATE_LIMITED;
+    }
 
     slot->phase = StreamPhase::REQUESTING;
     slot->role = StreamRole::INITIATOR;
@@ -373,6 +411,13 @@ void CtlTransport::open_responder_stream(const radio_session::Peer& peer, const 
     if (fragment.frag_total > MAX_MESSAGE_FRAGMENTS) {
         counters_.closed[counter_index(static_cast<uint16_t>(CloseCode::TOO_LARGE))] += 1;
         queue_close(address, fragment.stream_id, static_cast<uint16_t>(CloseCode::TOO_LARGE));
+        return;
+    }
+    if (!room_to_open(address, now_us, OPEN_BOUND_RESPONDER_US)) {
+        // Not remembered, as BUSY is not: the peer learns it at once and asks again later.
+        counters_.opens_rate_limited = counters_.opens_rate_limited + 1;
+        counters_.closed[counter_index(static_cast<uint16_t>(CloseCode::RATE_LIMITED))] += 1;
+        queue_close(address, fragment.stream_id, static_cast<uint16_t>(CloseCode::RATE_LIMITED));
         return;
     }
     StreamSlot* slot = nullptr;
