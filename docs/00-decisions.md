@@ -3287,3 +3287,33 @@ accepts any number.**
 - **Deferred, not rejected:** mixed styles on one layout, as an explicit choice.
 
 `schema/gauge_catalogue/EDITOR_NOTES.md` is rewritten to match.
+
+## D-104 — The Gauge's settings mode: one option a page, entered by a long press
+
+`10-display-ui.md` gave a long press the menu and asked for no nested menus and targets of about
+15 mm, but said nothing of how the menu works. The firmware only logged the long press, so "Reset
+peaks" (D-100) had nowhere to live. The owner chose the shape on 2026-12-29.
+
+**A long press opens settings mode. It shows one option a page, full screen, with one large round
+button. A vertical swipe moves to the next page (up) or the previous one (down), and the pages wrap
+around. A tap on the button acts. The pages are Reset peaks, Device info and Exit. Settings mode
+closes on a long press, on Exit, or after 10 s without a touch. Reset peaks acts on one tap,
+confirmed by "Peaks reset" for about a second, with no second question.**
+
+- **Taps act only inside settings mode,** which a long press opened on purpose. On the gauges a tap
+  still does nothing, because a hand brushing the screen over a bump must not change anything.
+- **Vertical inside, horizontal outside.** A vertical swipe pages through settings; a horizontal
+  swipe still changes views and does nothing in settings mode.
+- **Each page is one flat choice,** so "no nested menus" holds, and its button is far larger than
+  15 mm on the 1.43 inch panel.
+- **The 10 s timeout is a safety rule.** Settings mode covers the gauges and their warnings, so it
+  never stays open on its own.
+- **Device info** shows the Gauge's name, firmware, dictionary and brightness level. It changes
+  nothing.
+- **Nothing here leaves the Gauge.** Reset peaks is local (D-100), and no settings action becomes a
+  Hub or Console action (invariant 12).
+
+- **Deferred, not rejected:** a brightness page, which waits for the Gauge-to-Gauge path (D-101) so
+  that one Gauge's change reaches the others; and view selection.
+
+`10-display-ui.md` § *Interaction model* is rewritten to match.

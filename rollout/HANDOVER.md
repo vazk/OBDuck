@@ -138,11 +138,14 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   run on a board.
 - **D-103 (2026-12-29):** the Console's designer gives a layout one style and one palette, for
   every gauge on every screen. The bundle format is unchanged.
+- **D-104 (2026-12-29):** the Gauge's settings mode. A long press opens it; one option a page
+  (Reset peaks, Device info, Exit), paged by vertical swipes, acted on by a tap; it closes on a
+  long press, on Exit or after 10 s.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104.
 
-**The next decision is D-104.**
+**The next decision is D-105.**
 
 ## In flight
 

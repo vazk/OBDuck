@@ -160,8 +160,12 @@ technical limit:
 
 - **Horizontal swipe = next/previous view.** That's the primary interaction, and it needs
   no aiming.
-- **Long-press = menu** (brightness, view selection, reset peaks, device info). Long-press
-  rather than tap, because a tap is what happens when you brush the screen over a bump.
+- **Long-press = settings mode** (D-104). Long-press rather than tap, because a tap is what
+  happens when you brush the screen over a bump. Settings mode shows one option a page, full
+  screen, with one large button: swipe up or down to page through Reset peaks, Device info and
+  Exit, and tap the button to act. It closes on a long press, on Exit, or after 10 s without a
+  touch, because it covers the gauges and their warnings. Brightness and view selection pages
+  are deferred.
 - **No nested menus. No small targets.** Minimum ~15 mm touch targets.
 - Anything configuration-shaped belongs in the desktop app, not on a 1.43" round screen at
   70 mph.
