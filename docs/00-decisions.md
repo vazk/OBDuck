@@ -3261,3 +3261,29 @@ kept, and no converted face is presented under its reserved name.**
   TrueType labels.
 
 `18-gauge-styles.md` § *Fonts* and `10-display-ui.md` are rewritten to match.
+
+## D-103 — The designer gives a layout one style and one palette
+
+D-100 lets every widget name its own style record, up to 16 a bundle, and the designer let each
+gauge carry its own style and palette. The owner found that this makes layouts inconsistent and
+asked, on 2026-12-29, that choosing a style or palette apply to every gauge.
+
+**In the Console's designer, a layout has one style and one palette. Every gauge on every screen
+uses them, and changing either restyles the whole layout. A document that holds more than one is
+brought to its first gauge's style and palette when it is opened, with a notice naming what
+changed. The bundle format is unchanged: the Console writes one style record, and a Gauge still
+accepts any number.**
+
+- **Why.** One look across a car's screens, which is what the owner wants. It also costs the
+  Gauge less: one palette is one value font, so one TrueType glyph cache (about 137 KB of PSRAM)
+  and one first-draw delay instead of one for each face (D-102), and the light-face brightness
+  cap (D-101) applies to every view or none.
+- **Per layout, not per screen,** because a swipe between screens of different styles is the
+  inconsistency the owner wants gone.
+- **The format keeps per-widget style records,** so the rule lives in the designer alone and can
+  be loosened without a format change.
+
+- **Cost:** a face can no longer mix styles, such as a needle dial beside a segment bar.
+- **Deferred, not rejected:** mixed styles on one layout, as an explicit choice.
+
+`schema/gauge_catalogue/EDITOR_NOTES.md` is rewritten to match.

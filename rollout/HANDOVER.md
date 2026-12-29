@@ -136,11 +136,13 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   raw bitmaps kept as a build option. Text is placed and repainted by its glyphs' ink. The five
   Reserved Font Name faces are kept, never presented under their reserved name. Built; not yet
   run on a board.
+- **D-103 (2026-12-29):** the Console's designer gives a layout one style and one palette, for
+  every gauge on every screen. The bundle format is unchanged.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102.
+D-098, D-099, D-100, D-101, D-102, D-103.
 
-**The next decision is D-103.**
+**The next decision is D-104.**
 
 ## In flight
 
