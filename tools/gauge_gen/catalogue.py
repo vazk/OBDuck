@@ -4,7 +4,7 @@ safe circle and the overlap rule before it is written.
 
 Usage: python3 catalogue.py <repo_root>
 """
-import json, math, os, shutil, sys
+import json, math, os, re, shutil, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gen
 UNITS = gen.UNITS
@@ -113,6 +113,21 @@ def check(name, style_id, widgets):
             if inside and reach > INNER_CLEAR_RATIO * S + 0.6: problems.append('%s widget %d (%s): reaches %.0f px from the dial centre, %.0f allowed' % (name, i, w['kind'], reach, INNER_CLEAR_RATIO * S))
     return problems
 
+def type_check(name, widgets):
+    """Each widget of an example screen is what its type builds: the kind, variant, flags and param of a
+    recipe item, at least that item's minimum size in every style (fine_line's minimum is 1.25 times).
+    So the Console loads every example widget as part of a predefined gauge."""
+    problems = []; factors = sorted(set([1.0] + [float(m) for st in gen.STYLES for m in re.findall(r'multiplied by (\d+(?:\.\d+)?)', ' '.join(rules()['style_exceptions'][st['style_id']]))]))
+    for i, w in enumerate(widgets):
+        t = [t for t in TYPES if t['type_id'] == w['type_ref']][0]; b = t['built_as']
+        items = [it for key in ('recipe', 'recipe_needle_dial') for it in b.get(key, [])] or [dict(b, slot=[0, 0, 1, 1])]
+        same = [it for it in items if it['kind'] == w['kind'] and it.get('variant', 0) == w.get('variant', 0) and sorted(it['flags']) == sorted(w['flags']) and it.get('param', 0) == w.get('param', 0)]
+        if not same: problems.append('%s widget %d (%s): not what %s builds' % (name, i, w['kind'], t['type_id'])); continue
+        for f in factors:
+            mw = min(math.ceil(it['slot'][2] * t['min_size_px'][0] * f - 1e-9) for it in same); mh = min(math.ceil(it['slot'][3] * t['min_size_px'][1] * f - 1e-9) for it in same)
+            if w['bounds'][2] < mw or w['bounds'][3] < mh: problems.append('%s widget %d (%s): %d x %d px, below %d x %d at %.2f times the minimum' % (name, i, w['kind'], w['bounds'][2], w['bounds'][3], mw, mh, f))
+    return problems
+
 def px(slot): return [int(round(v * 466)) for v in slot]
 ref = lambda r: -0.4 + 2.0 / (1 + math.exp(-(r - 3.7) * 3)) - 0.1 * max(0, r - 5.5)
 REF = [[int(2000 + i * 100), round(ref(2 + i * 0.1), 2)] for i in range(51)]
@@ -133,9 +148,9 @@ def screens(style_for):
     add('02_two_up', 'ENGINE', ('needle_dial', 'motorsport_classic'),
         [W('dial', [10, 123, 220, 220], [chan('dial', 'COOLANT', 'coolant_c', 'coolant', 'degC')], 'semicircle_arc', variant=1),
          W('dial', [236, 123, 220, 220], [chan('dial', 'VOLTS', 'control_module_voltage_v', 'voltage', 'V')], 'sweep_arc', variant=0),
-         W('number', [153, 40, 160, 80], [chan('number', 'KM/H', 'vehicle_speed', 'speed', 'kph')], 'big_number', ['show_value']),
-         W('lamp', [183, 372, 100, 44], [lamp_chan('MIL', 'mil_on')], 'status_lamp', ['show_label'])],
-        'Two 220 px dials side by side, speed above, MIL lamp below. The lamp channel has no numbers: its numeric fields are null.')
+         W('number', [153, 40, 160, 80], [chan('number', 'KM/H', 'vehicle_speed', 'speed', 'kph')], 'big_number', FV + ['show_peak']),
+         W('lamp', [183, 364, 100, 60], [lamp_chan('MIL', 'mil_on')], 'status_lamp', ['show_label'])],
+        'Two 220 px dials side by side, speed above, MIL lamp below. The lamp is 60 px tall, the minimum in every style. The lamp channel has no numbers: its numeric fields are null.')
     add('03_quad_split', 'VITALS', ('rounded_ring', 'soft_slate'),
         [W('number', px(s), [chan('number', lab, sig, pre, un)], 'quad_split', FV + ['show_level_bar']) for s, lab, sig, pre, un in (
             ([0.09, 0.17, 0.40, 0.31], 'COOLANT', 'coolant_c', 'coolant', 'degC'), ([0.51, 0.17, 0.40, 0.31], 'INTAKE', 'intake_air_c', 'intake', 'degC'),
@@ -148,8 +163,8 @@ def screens(style_for):
         'Rim ring recipe. Speed takes the centre because the dictionary has no gear signal. engine_rpm is bound twice and counts as two channels.')
     add('05_history_mix', 'BOOST LOG', ('fine_line', 'stealth'),
         [W('strip', [63, 60, 340, 220], [chan('strip', 'BOOST', 'map_kpa', 'boost', 'bar')], 'strip_chart', FV + ['show_peak'], param=30),
-         W('number', [88, 292, 140, 100], [chan('number', 'INTAKE', 'intake_air_c', 'intake', 'degC')], 'big_number', FV),
-         W('number', [238, 292, 140, 100], [chan('number', 'THROTTLE', 'throttle_pct', 'percent', 'pct')], 'big_number', FV)], 'A history kind above two numbers.')
+         W('number', [88, 292, 140, 100], [chan('number', 'INTAKE', 'intake_air_c', 'intake', 'degC')], 'big_number', FV + ['show_peak']),
+         W('number', [238, 292, 140, 100], [chan('number', 'THROTTLE', 'throttle_pct', 'percent', 'pct')], 'big_number', FV + ['show_peak'])], 'A history kind above two numbers.')
     add('06_xy_pull', 'PULL', ('glow_arc', 'neon_grid'),
         [W('xy', [0, 0, 466, 466], [chan('xy', 'RPM', 'engine_rpm', 'rpm_pull', 'rpm'), chan('xy', 'BOOST', 'map_kpa', 'boost', 'bar')], 'xy_trace', FV, reference_run=REF)],
         'XY trace with a 51-point reference run built by the Console. Run points are in display units: rpm, bar.')
@@ -203,7 +218,7 @@ def rules():
        'led_segments': ['Arc resolution is the scale span divided by 54. The editor shows the value of one segment next to the scale fields.'],
        'tick_scale': ['Palettes are single-hue. accent2 differs from accent only in lightness, so dual and the xy reference run are offered with a warning.'],
        'fine_line': ['min_size_px is multiplied by 1.25 for every type. Lines are too thin to read below that.']},
-     'toolbox': {'order': [t['type_id'] for t in TYPES], 'default_size_px': {t['type_id']: ([466, 466] if t['type_id'] != 'status_lamp' else [100, 44]) for t in TYPES}, 'custom_kinds': KINDS, 'same_for_all_styles': True},
+     'toolbox': {'order': [t['type_id'] for t in TYPES], 'default_size_px': {t['type_id']: ([466, 466] if t['type_id'] != 'status_lamp' else [100, 48]) for t in TYPES}, 'custom_kinds': KINDS, 'same_for_all_styles': True},
     }
 
 def main():
@@ -219,9 +234,9 @@ def main():
                   'min_size_px values are proposals until tested on the board.']})
     wj(os.path.join(out, 'design_rules.json'), rules())
     for name, (doc, sid) in screens(lambda nm, default: default).items():
-        problems += check(name, sid, doc['views'][0]['widgets']); wj(os.path.join(out, 'screens', name + '.json'), doc)
+        problems += check(name, sid, doc['views'][0]['widgets']) + type_check(name, doc['views'][0]['widgets']); wj(os.path.join(out, 'screens', name + '.json'), doc)
     for name, (doc, sid) in screens(lambda nm, default: ('rounded_ring', 'activity_rings')).items():
-        problems += check('rounded_ring/' + name, sid, doc['views'][0]['widgets']); wj(os.path.join(out, 'screens', 'rounded_ring', name + '.json'), doc)
+        problems += check('rounded_ring/' + name, sid, doc['views'][0]['widgets']) + type_check('rounded_ring/' + name, doc['views'][0]['widgets']); wj(os.path.join(out, 'screens', 'rounded_ring', name + '.json'), doc)
     shutil.copyfile(os.path.join(here, 'EDITOR_NOTES.md'), os.path.join(out, 'EDITOR_NOTES.md'))
     for t in TYPES:      # every type at its default size passes the safe-circle check in every style
         for st in gen.STYLES:

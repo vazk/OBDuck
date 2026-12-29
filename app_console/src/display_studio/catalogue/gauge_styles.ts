@@ -39,9 +39,21 @@ interface ShapeBase {
     when: readonly ShapeCondition[];
 }
 
-/** A content shape as `style.json` gives it: ratios of the widget's bounds (or of S). */
+/** A rectangle in the same ratios as the shape that names it. */
+export interface ShapeRect {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+/**
+ * A content shape as `style.json` gives it: ratios of the widget's bounds (or of S). A circle may
+ * name `keep_clear`, the open bottom of a dial's or dual's sweep: the circle minus that rectangle
+ * is what the kind draws.
+ */
 export type ContentShape =
-    | (ShapeBase & { shape: "circle"; cx: number; cy: number; r: number })
+    | (ShapeBase & { shape: "circle"; cx: number; cy: number; r: number; keep_clear: ShapeRect | null })
     | (ShapeBase & { shape: "rect"; x: number; y: number; w: number; h: number });
 
 /** A size step: at `min_px` and above, the kind draws `show`. Steps are largest first. */
@@ -137,7 +149,15 @@ const parse_shape = (value: Json, path: string, radial: boolean): ContentShape =
     };
     const shape = string_at(fields["shape"], `${path}.shape`);
     if (shape === "circle") {
-        return { ...base, shape, cx: number_at(fields["cx"], `${path}.cx`), cy: number_at(fields["cy"], `${path}.cy`), r: number_at(fields["r"], `${path}.r`) };
+        const clear = fields["keep_clear"] === undefined ? undefined : object_at(fields["keep_clear"], `${path}.keep_clear`);
+        return {
+            ...base, shape,
+            cx: number_at(fields["cx"], `${path}.cx`), cy: number_at(fields["cy"], `${path}.cy`), r: number_at(fields["r"], `${path}.r`),
+            keep_clear: clear === undefined ? null : {
+                x: number_at(clear["x"], `${path}.keep_clear.x`), y: number_at(clear["y"], `${path}.keep_clear.y`),
+                w: number_at(clear["w"], `${path}.keep_clear.w`), h: number_at(clear["h"], `${path}.keep_clear.h`)
+            }
+        };
     }
     if (shape === "rect") {
         return {

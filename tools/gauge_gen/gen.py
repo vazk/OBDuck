@@ -147,10 +147,22 @@ def geometry(st):
     return g
 G = geometry(ST)
 
+def keep_clear_top(kind, variant=0):
+    """Where a dial's or dual's open bottom starts, as a ratio of S. Below it, between 0.30 and 0.70 of S, the kind draws
+    nothing in any state or size: the 270 degree sweep (240 on needle_dial) and the 180 degree one leave the bottom open,
+    and the lowest text there is the dial's secondary line (0.842), needle_dial's label (0.904, its deepest descender at
+    220 px), the semicircle's secondary line (0.882) or dual's inner label (0.800). The warning edge_band, a full circle, is
+    outside the content shape anyway."""
+    if kind == 'dual': return 0.86
+    if variant == 1: return 0.90
+    return 0.905 if ST.get('dial') == 'needle' else 0.86
 def content_shapes(kind, variant=0, flags=()):
-    """The outer edge of what a kind draws, as ratios of its bounds. Radial kinds: of S = min(w, h), centred."""
+    """The outer edge of what a kind draws, as ratios of its bounds. Radial kinds: of S = min(w, h), centred.
+    A dial's or dual's circle names its open bottom as keep_clear: the circle minus that rectangle is what it draws."""
     r = 0.5 - G['dial']['inset_ratio']
-    if kind in ('dial', 'dual'): return [dict(shape='circle', cx=0.5, cy=0.5, r=round(r, 4), of='S')]
+    if kind in ('dial', 'dual'):
+        top = keep_clear_top(kind, variant)
+        return [dict(shape='circle', cx=0.5, cy=0.5, r=round(r, 4), of='S', keep_clear=dict(x=0.3, y=top, w=0.4, h=round(1 - top, 4)))]
     if kind == 'gforce':
         g = G['gforce']; return [dict(shape='circle', cx=0.5, cy=g['cy_ratio'], r=round(g['g_radius_ratio'] * 1.5, 4), of='S'), dict(shape='rect', x=0.36, y=0.78, w=0.30, h=0.09, of='S')]
     if kind == 'number':
@@ -833,7 +845,7 @@ def style_json():
                   label_font=dict(family='Montserrat', weight=500, steps_px=LSTEPS, glyphs='printable ASCII', tier='T1'),
                   unit_font=dict(family='Montserrat', weight=500, steps_px=LSTEPS, glyphs='printable ASCII plus U+00B0', tier='T1'),
                   text_baseline='text is centred on its position; value baseline = centre + 0.355 x font size'),
-        content_shape_rule='content_shape is the outer edge of what the kind draws, as ratios of its bounds (of S for radial kinds). The Console checks these shapes, not the bounds rectangle, against the safe circle of radius %d. The warning edge_band is outside the shape on purpose.' % SAFE_R,
+        content_shape_rule='content_shape is the outer edge of what the kind draws, as ratios of its bounds (of S for radial kinds). The Console checks these shapes, not the bounds rectangle, against the safe circle of radius %d. The warning edge_band is outside the shape on purpose. A dial or dual circle names keep_clear, a rectangle in the same ratios of S at the open bottom of its sweep: the circle minus that rectangle is what the kind draws, so a shape wholly inside the rectangle neither overlaps nor crowds it.' % SAFE_R,
         kinds=kinds,
         states=dict(
             value='Indicator from the origin to the value. Origin is the channel origin on dial, bar and dual; otherwise 0 if the scale spans 0, else the minimum.',
@@ -869,7 +881,7 @@ def notes_md(nimg):
     if any(C(p_).mono for p_ in ST['palettes']): L.append('- **Single-hue palettes** draw the warning value inverted: `background` text on a `foreground` box named `value_box`.')
     L += ['', '## Sizes', '', 'Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 14 px for labels. A widget takes the largest step not above its target height, and the smallest if none fits. Values that the canvas drew near 200 px are 140 px here until the run-time font test.',
           '', '## Where the panel rules changed the drawing', '', '- Rings and scales sit 10 px from the edge.'] + ['- ' + s for s in ST['changed']]
-    L += ['', '## Content shapes and overlays', '', 'Each kind lists its drawn extent in `style.json` as `content_shape`. The Console checks those shapes against the safe circle, so a full-face dial passes.',
+    L += ['', '## Content shapes and overlays', '', 'Each kind lists its drawn extent in `style.json` as `content_shape`. The Console checks those shapes against the safe circle, so a full-face dial passes. A dial and a dual name `keep_clear`, the open bottom of their sweep, where they draw nothing: the degraded badge sits there on a full-face dial without touching it.',
           'The degraded badge is 32 px across at `(233, 439)` and is drawn last. The built-in-layout notice is 24 px text above it and appears only on the built-in layout.',
           '', '## Golden images', '', '%d images, listed in `renders/index.json` with kind, state, bounds, values and palette. Pixels outside the circle are `#202020` and are not compared. The first palette has every state. Each other palette has one image per kind.' % nimg, '']
     return '\n'.join(L)

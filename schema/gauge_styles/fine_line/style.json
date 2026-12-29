@@ -120,7 +120,7 @@
   },
   "text_baseline": "text is centred on its position; value baseline = centre + 0.355 x font size"
  },
- "content_shape_rule": "content_shape is the outer edge of what the kind draws, as ratios of its bounds (of S for radial kinds). The Console checks these shapes, not the bounds rectangle, against the safe circle of radius 223. The warning edge_band is outside the shape on purpose.",
+ "content_shape_rule": "content_shape is the outer edge of what the kind draws, as ratios of its bounds (of S for radial kinds). The Console checks these shapes, not the bounds rectangle, against the safe circle of radius 223. The warning edge_band is outside the shape on purpose. A dial or dual circle names keep_clear, a rectangle in the same ratios of S at the open bottom of its sweep: the circle minus that rectangle is what the kind draws, so a shape wholly inside the rectangle neither overlaps nor crowds it.",
  "kinds": {
   "dial": {
    "ref_size_px": 466,
@@ -141,7 +141,13 @@
       "cx": 0.5,
       "cy": 0.5,
       "r": 0.4785,
-      "of": "S"
+      "of": "S",
+      "keep_clear": {
+       "x": 0.3,
+       "y": 0.86,
+       "w": 0.4,
+       "h": 0.14
+      }
      }
     ],
     "1": [
@@ -150,7 +156,13 @@
       "cx": 0.5,
       "cy": 0.5,
       "r": 0.4785,
-      "of": "S"
+      "of": "S",
+      "keep_clear": {
+       "x": 0.3,
+       "y": 0.9,
+       "w": 0.4,
+       "h": 0.1
+      }
      }
     ]
    },
@@ -582,7 +594,13 @@
      "cx": 0.5,
      "cy": 0.5,
      "r": 0.4785,
-     "of": "S"
+     "of": "S",
+     "keep_clear": {
+      "x": 0.3,
+      "y": 0.86,
+      "w": 0.4,
+      "h": 0.14
+     }
     }
    ],
    "geometry": {

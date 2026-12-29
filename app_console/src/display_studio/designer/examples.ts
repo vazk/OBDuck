@@ -1,6 +1,8 @@
 // The layouts Display Studio starts from: an empty one ("New layout"), or one of the catalogue's six
-// example screens ("Load example"), in rounded_ring as the catalogue draws them or restyled into
-// another style's default palette. And the rule for when replacing the layout on screen asks first.
+// example screens ("Sample screens"), in rounded_ring as the catalogue draws them or restyled into
+// another style's default palette. A sample loads as predefined gauges: each widget's gauge is
+// worked back from its type's recipe (`document_from_screen()`). And the rule for when replacing
+// the layout on screen asks first.
 //
 // Pure: the renderer has the screens bundled as data, the tests read them from the repository.
 
@@ -10,6 +12,7 @@ import type { DisplayDocument } from "../domain/model";
 import type { DisplayProfileId } from "../domain/profiles";
 import { document_from_screen } from "../catalogue/screens";
 import type { GaugeStyleBook } from "../catalogue/gauge_styles";
+import type { DesignerContext } from "./design_check";
 import { default_palette_of, style_record_for } from "./flow";
 
 export interface ExampleScreen {
@@ -48,19 +51,21 @@ export const restyle_document = (document: DisplayDocument, book: GaugeStyleBook
         : style_record_for(book, gauge_style, default_palette_of(book, gauge_style), style.id))
 });
 
-/** An example as a document for `display_profile_id`, in rounded_ring or restyled. */
+/** An example as a document for `display_profile_id`, in rounded_ring or restyled, its gauges
+ * predefined. */
 export const example_document = (
     example: ExampleScreen,
     display_profile_id: DisplayProfileId,
-    book: GaugeStyleBook,
+    context: Pick<DesignerContext, "catalogue" | "styles">,
     gauge_style: GaugeStyleId = "rounded_ring"
 ): DisplayDocument => {
     const document = document_from_screen(example.screen, {
         id: `example-${example.key.replace(/_/gu, "-")}`,
         name: example.name,
-        display_profile_id
+        display_profile_id,
+        catalogue: context.catalogue
     });
-    return gauge_style === "rounded_ring" ? document : restyle_document(document, book, gauge_style);
+    return gauge_style === "rounded_ring" ? document : restyle_document(document, context.styles, gauge_style);
 };
 
 /** An empty layout: one view, no widgets, no style records (the designer adds the records its

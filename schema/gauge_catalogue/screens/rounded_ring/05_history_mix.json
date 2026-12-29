@@ -28,7 +28,7 @@
      "bounds": [88, 292, 140, 100],
      "type_ref": "big_number",
      "channels": [{"label": "INTAKE", "signal": "intake_air_c", "source_unit": "degC", "unit": "degC", "gain": 1, "offset": 0, "min": 0, "max": 80, "decimals": 0, "dirty_epsilon": 1, "warn_hi": 60}],
-     "flags": ["show_value", "show_label"]
+     "flags": ["show_value", "show_label", "show_peak"]
     },
     {
      "kind": "number",
@@ -36,7 +36,7 @@
      "bounds": [238, 292, 140, 100],
      "type_ref": "big_number",
      "channels": [{"label": "THROTTLE", "signal": "throttle_pct", "source_unit": "pct", "unit": "pct", "gain": 1, "offset": 0, "min": 0, "max": 100, "decimals": 0, "dirty_epsilon": 1}],
-     "flags": ["show_value", "show_label"]
+     "flags": ["show_value", "show_label", "show_peak"]
     }
    ]
   }

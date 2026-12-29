@@ -710,7 +710,7 @@ const close_examples = (): void => {
 
 const load_example = (example: ExampleScreen): void => {
     close_examples();
-    replace_layout(example_document(example, active_profile_id, DESIGNER_CONTEXT.styles, example_style), `Example "${example.name}" loaded`);
+    replace_layout(example_document(example, active_profile_id, DESIGNER_CONTEXT, example_style), `Example "${example.name}" loaded`);
 };
 
 /** The examples menu: a style, and each example drawn in it with its note. */
@@ -731,7 +731,7 @@ const render_examples = (): void => {
         const face = document.createElement("span");
         face.className = "example-face";
         try {
-            const sample = example_document(example, active_profile_id, DESIGNER_CONTEXT.styles, example_style);
+            const sample = example_document(example, active_profile_id, DESIGNER_CONTEXT, example_style);
             const view = sample.views[0];
             if (view !== undefined) {
                 face.appendChild(designer.thumbnail(view.widgets, (widget) => sample.styles.find((style) => style.id === widget.style_id), "example-drawing"));

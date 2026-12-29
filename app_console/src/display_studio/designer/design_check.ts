@@ -10,8 +10,9 @@
 //           conversion.
 //   warn    an overlap that is not the allowed one; a gap under 6 px between content shapes; a
 //           light palette; a palette borrowed from another style; a proposed signal; a widget
-//           below its largest size step, with the parts it drops; `dual`, or an `xy` reference
-//           run, in a single-hue palette; a content shape in the degraded-badge zone.
+//           smaller than its type draws it (a custom widget: below its kind's largest size step),
+//           with the parts it drops; `dual`, or an `xy` reference run, in a single-hue palette; a
+//           content shape in the degraded-badge zone (a dial's open bottom is not in its shape).
 //
 // The layout rules come from `design_rules.json` and the content shapes, size steps and palettes
 // from each style's `style.json`. The rules a bundle has a field for (labels, scales, thresholds,
@@ -184,17 +185,43 @@ const part_shown = (part: string, widget: GaugeInstance): boolean => {
     return true;
 };
 
-/** The parts the widget's largest size step shows and its own size step does not, in order. */
-export const dropped_parts = (sheet: KindSheet, widget: GaugeInstance): string[] => {
+/** The parts a kind's size step shows at a widget size. */
+const parts_at = (sheet: KindSheet, size: { width: number; height: number }): readonly string[] =>
+    sheet.size_steps.find((step) => (step.measure === "bounds" ? Math.min(size.width, size.height) : size.height) >= step.min_px)?.show ?? [];
+
+/**
+ * The parts the widget shows at `designed` and not at its own size, in order; without `designed`,
+ * the parts of the kind's largest size step.
+ */
+export const dropped_parts = (sheet: KindSheet, widget: GaugeInstance, designed?: { width: number; height: number }): string[] => {
     const [largest] = sheet.size_steps;
     if (largest === undefined) {
         return [];
     }
-    const measure = (step: KindSheet["size_steps"][number]): number =>
-        step.measure === "bounds" ? Math.min(widget.bounds.width, widget.bounds.height) : widget.bounds.height;
-    const active = sheet.size_steps.find((step) => measure(step) >= step.min_px);
-    const shown = new Set(active?.show ?? []);
-    return largest.show.filter((part) => !shown.has(part) && part_shown(part, widget));
+    const shown = new Set(parts_at(sheet, widget.bounds));
+    return (designed === undefined ? largest.show : parts_at(sheet, designed)).filter((part) => !shown.has(part) && part_shown(part, widget));
+};
+
+/**
+ * The size a widget's parts are measured against for the size-step warning: the size its type
+ * gives it. A widget of a predefined gauge is at that size by construction, its slot of the
+ * gauge's area, so it drops only what its type drops by design (a quad split's cells are below
+ * the full step at any size). A customised widget of a type takes the smallest slot of its kind
+ * at the type's default size, so only resizing it below that warns. A custom widget, with no
+ * type, takes the kind's largest step: undefined here.
+ */
+export const designed_size = (catalogue: GaugeCatalogue, widget: GaugeInstance): { width: number; height: number } | undefined => {
+    const type = widget.type_ref === undefined ? undefined : catalogue.types.find((candidate) => candidate.type_id === widget.type_ref);
+    if (type === undefined) {
+        return undefined;
+    }
+    if (widget.type_group !== undefined) {
+        return widget.bounds;
+    }
+    const [width, height] = catalogue.rules.toolbox.default_size_px[type.type_id] ?? [0, 0];
+    const slots = recipes_of(type).flat().filter((recipe) => recipe.kind === widget.kind)
+        .map((recipe) => ({ width: recipe.slot[2] * width, height: recipe.slot[3] * height }));
+    return slots.length === 0 ? undefined : slots.reduce((small, slot) => slot.width * slot.height < small.width * small.height ? slot : small);
 };
 
 /** The fields of a widget its style does not draw, by field name: kept, and shown inactive. */
@@ -309,9 +336,10 @@ export const check_design = (document: DisplayDocument, context: DesignerContext
                 }
             }
             if (sheet !== undefined) {
-                const dropped = dropped_parts(sheet, widget);
+                const designed = designed_size(context.catalogue, widget);
+                const dropped = dropped_parts(sheet, widget, designed);
                 if (dropped.length > 0) {
-                    add("warn", "SIZE_STEP", view.id, ids, `${name_of(context.catalogue, widget)} is too small for its full size step and drops: ${dropped.join(", ")}.`);
+                    add("warn", "SIZE_STEP", view.id, ids, `${name_of(context.catalogue, widget)} is ${designed === undefined ? "too small for its full size step" : "smaller than its type draws it"} and drops: ${dropped.join(", ")}.`);
                 }
             }
             if (badge !== null && shapes.some((shape) => shape_gap(shape, { shape: "circle", ...badge }) < 0)) {

@@ -6,6 +6,12 @@
 // where a document says `signal_name` and `scale`. A lamp channel's numbers are null. This turns
 // one into an `obduck/display-document/v2`, one view per screen view. It is pure: the caller reads
 // the file.
+//
+// A screen names each widget's type in `type_ref` but not which widgets make up one gauge. Given
+// the catalogue, the gauges are worked back from the types' recipes: a widget of a type built as
+// one widget is a gauge of its own; the widgets of a recipe type that the recipe places, each at
+// its slot of one area, are one gauge. Each gets a `type_group`, so it loads as a predefined gauge
+// rather than as customised widgets. A widget no recipe places stays customised.
 
 import { BUILT_IN_GAUGE_STYLES } from "../domain/defaults";
 import {
@@ -25,7 +31,7 @@ import {
     type GaugeStyle
 } from "../domain/model";
 import type { DisplayProfileId } from "../domain/profiles";
-import { CatalogueError } from "./gauge_catalogue";
+import { CatalogueError, type GaugeCatalogue, type GaugeType, type RecipeWidget } from "./gauge_catalogue";
 
 type Json = unknown;
 
@@ -67,7 +73,94 @@ export interface ScreenDocumentOptions {
     display_profile_id: DisplayProfileId;
     /** Whether a style's palette has a light face; the built-in palettes' by default. */
     light_face?: (gauge_style: string, palette_id: string) => boolean;
+    /** The catalogue whose recipes the gauges are worked back from; without it no widget is part
+     * of a predefined gauge. */
+    catalogue?: Pick<GaugeCatalogue, "types">;
 }
+
+/** How far, in pixels, a widget may sit from its slot: the screens round each slot to whole pixels. */
+const SLOT_TOLERANCE_PX = 1;
+
+const same_flags = (widget: GaugeInstance, recipe: RecipeWidget): boolean =>
+    (["show_value", "show_label", "show_peak", "show_level_bar"] as const).every((flag) => widget.flags[flag] === recipe.flags.includes(flag));
+
+/** Whether the widget is what the recipe item builds: its kind, variant, flags and param. */
+const built_by = (widget: GaugeInstance, recipe: RecipeWidget): boolean =>
+    widget.kind === recipe.kind && widget.variant === recipe.variant && widget.param === recipe.param && same_flags(widget, recipe);
+
+/** The slot placed in `area`, rounded as the designer places it. */
+const slot_in = (area: { x: number; y: number; width: number; height: number }, slot: RecipeWidget["slot"]): GaugeInstance["bounds"] => ({
+    x: area.x + Math.round(slot[0] * area.width),
+    y: area.y + Math.round(slot[1] * area.height),
+    width: Math.max(1, Math.round(slot[2] * area.width)),
+    height: Math.max(1, Math.round(slot[3] * area.height))
+});
+
+const near = (left: GaugeInstance["bounds"], right: GaugeInstance["bounds"]): boolean =>
+    Math.abs(left.x - right.x) <= SLOT_TOLERANCE_PX && Math.abs(left.y - right.y) <= SLOT_TOLERANCE_PX &&
+    Math.abs(left.width - right.width) <= SLOT_TOLERANCE_PX && Math.abs(left.height - right.height) <= SLOT_TOLERANCE_PX;
+
+/**
+ * The widgets of `free` that one placement of `recipe` builds, in the recipe's order, with item
+ * `at` anchored on `anchor`: the area is worked back from the anchor and its slot, and every other
+ * item must find a widget it builds at its slot of that area. Null when the recipe does not place
+ * them all.
+ */
+const placed_by = (recipe: readonly RecipeWidget[], at: number, anchor: GaugeInstance, free: readonly GaugeInstance[]): GaugeInstance[] | null => {
+    const own = recipe[at];
+    if (own === undefined || !built_by(anchor, own)) {
+        return null;
+    }
+    const width = anchor.bounds.width / own.slot[2];
+    const height = anchor.bounds.height / own.slot[3];
+    const area = { x: anchor.bounds.x - own.slot[0] * width, y: anchor.bounds.y - own.slot[1] * height, width, height };
+    const members: GaugeInstance[] = [];
+    for (const [index, item] of recipe.entries()) {
+        const bounds = slot_in(area, item.slot);
+        const member = index === at
+            ? anchor
+            : free.find((widget) => widget !== anchor && !members.includes(widget) && built_by(widget, item) && near(widget.bounds, bounds));
+        if (member === undefined) {
+            return null;
+        }
+        members.push(member);
+    }
+    return members;
+};
+
+/** The view's widgets with a `type_group` on each that a recipe of its `type_ref` places. */
+const with_type_groups = (widgets: GaugeInstance[], types: readonly GaugeType[], taken: Set<string>): GaugeInstance[] => {
+    const groups = new Map<GaugeInstance, { id: string; type_channels: readonly number[] }>();
+    const group_id = (type_id: string): string => {
+        for (let number = 1; ; number++) {
+            const candidate = `${type_id}-${String(number)}`;
+            if (!taken.has(candidate)) {
+                taken.add(candidate);
+                return candidate;
+            }
+        }
+    };
+    for (const widget of widgets) {
+        const type = widget.type_ref === undefined || groups.has(widget) ? undefined : types.find((candidate) => candidate.type_id === widget.type_ref);
+        if (type === undefined) {
+            continue;
+        }
+        const free = widgets.filter((candidate) => candidate.type_ref === type.type_id && !groups.has(candidate));
+        // The widget may be any item of any of the type's recipes.
+        for (const recipe of [type.recipe, ...Object.values(type.recipe_by_style)]) {
+            const members = recipe.map((_, at) => placed_by(recipe, at, widget, free)).find((found) => found !== null);
+            if (members !== undefined && members !== null) {
+                const id = group_id(type.type_id);
+                members.forEach((member, index) => groups.set(member, { id, type_channels: [...recipe[index]!.channels] }));
+                break;
+            }
+        }
+    }
+    return widgets.map((widget) => {
+        const group = groups.get(widget);
+        return group === undefined ? widget : { ...widget, type_group: group };
+    });
+};
 
 const parse_style = (value: Json, index: number, light_face: (gauge_style: string, palette_id: string) => boolean): GaugeStyle => {
     const path = `styles[${String(index)}]`;
@@ -176,6 +269,12 @@ export const document_from_screen = (screen: Json, options: ScreenDocumentOption
                 parse_widget(widget, `${path}.widgets[${String(widget_index)}]`, `widget-${String(view_index + 1)}-${String(widget_index + 1)}`, styles))
         };
     });
+    if (options.catalogue !== undefined) {
+        const taken = new Set([...styles.map((style) => style.id), ...views.flatMap((view) => [view.id, ...view.widgets.map((widget) => widget.id)])]);
+        for (const view of views) {
+            view.widgets = with_type_groups(view.widgets, options.catalogue.types, taken);
+        }
+    }
     return {
         format: DISPLAY_DOCUMENT_FORMAT,
         revision: 1,

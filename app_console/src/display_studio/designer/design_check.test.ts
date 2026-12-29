@@ -11,13 +11,14 @@ import { DISPLAY_PROFILE_IDS } from "../domain/profiles";
 import {
     base_min_size,
     check_design,
+    designed_size,
     dropped_parts,
     inactive_fields,
     min_size_of,
     new_blocks,
     type DesignIssueCode
 } from "./design_check";
-import { CUSTOM_KIND_SIZE_PX } from "./flow";
+import { CUSTOM_KIND_SIZE_PX, customise } from "./flow";
 import { content_shapes_of, shape_gap, shape_inside_circle } from "./layout_geometry";
 import { CONTEXT, REPOSITORY, custom_of, document_of, gauge_of, record_of } from "./test_support";
 
@@ -103,15 +104,21 @@ describe("check_design", () => {
         }
     });
 
-    it.each(load_catalogue_screens(REPOSITORY, "rounded_ring"))("passes the example screen %s with no overlap, and no block but the lamp's", (name, screen) => {
+    it.each(load_catalogue_screens(REPOSITORY, "rounded_ring"))("passes the example screen %s with no block and no overlap, read as customised widgets too", (name, screen) => {
+        // Without the catalogue no gauge is worked back, so every widget is customised: its size
+        // step is measured against its type's slot at the type's default size.
         const document = document_from_screen(screen, { id: name, name, display_profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300 });
         const issues = check_design(document, CONTEXT);
-        // The catalogue disagrees with itself here: status_lamp's toolbox size and the two-up
-        // screen's lamp are 100 x 44 px, and its min_size_px is 48 x 48. The rule is applied as
-        // written, so the lamp is flagged, and the toolbox builds it 48 px tall.
-        const blocks = issues.filter((issue) => issue.severity === "block").map((issue) => issue.message);
-        expect(blocks).toStrictEqual(name === "02_two_up.json" ? ["Status lamp (customised) \"MIL\" is 100 × 44 px; rounded_ring draws it at 48 × 48 px or more."] : []);
-        expect(issues.filter((issue) => issue.code === "OVERLAP")).toStrictEqual([]);
+        expect(issues.filter((issue) => issue.severity === "block").map((issue) => issue.message)).toStrictEqual([]);
+        expect(issues.filter((issue) => issue.code === "OVERLAP" || issue.code === "BADGE_ZONE")).toStrictEqual([]);
+    });
+
+    it("sizes status_lamp in the toolbox as large as its minimum, so it keeps its label", () => {
+        const lamp = CONTEXT.catalogue.types.find((type) => type.type_id === "status_lamp")!;
+        const [width, height] = CONTEXT.catalogue.rules.toolbox.default_size_px["status_lamp"]!;
+        expect(width >= lamp.min_size_px[0] && height >= lamp.min_size_px[1]).toBe(true);
+        // The lamp's one size step shows the label from its minimum height up.
+        expect(sheet("lamp").size_steps.map((step) => [step.min_px, step.show])).toStrictEqual([[lamp.min_size_px[1], ["label"]]]);
     });
 
     it("blocks a content shape that leaves the safe circle, and checks the shape, not the bounds", () => {
@@ -127,10 +134,35 @@ describe("check_design", () => {
 
     it("warns, and never blocks, when a content shape enters the degraded badge's zone", () => {
         const style = record_of("rounded_ring");
-        const full = gauge_of("sweep_arc", style);
-        expect(codes(full, style)).toContain("BADGE_ZONE");
-        expect(codes(full, style, "block")).toStrictEqual([]);
+        const low = custom_of("number", style, { x: 143, y: 330, width: 180, height: 120 });
+        expect(codes([low], style)).toContain("BADGE_ZONE");
+        expect(codes([low], style, "block")).toStrictEqual([]);
         expect(codes([custom_of("number", style, { x: 143, y: 140, width: 180, height: 120 })], style)).not.toContain("BADGE_ZONE");
+    });
+
+    it.each(STYLE_IDS)("leaves a full-face dial's and dual's open bottom to the badge in %s, and not a dial moved down", (style_id) => {
+        const style = record_of(style_id);
+        for (const type_id of ["boost_centre_zero", "sweep_arc", "semicircle_arc", "dual_arcs", "rim_ring_centre"]) {
+            expect(codes(gauge_of(type_id, style), style), type_id).not.toContain("BADGE_ZONE");
+        }
+        // A dial moved down and to the right: its arc, not its open bottom, crosses the badge.
+        const [dial] = gauge_of("sweep_arc", style);
+        expect(codes([{ ...dial!, bounds: { x: 180, y: 200, width: 260, height: 260 } }], style)).toContain("BADGE_ZONE");
+        // Moved straight down, the badge still sits in its open bottom.
+        expect(codes([{ ...dial!, bounds: { x: 83, y: 150, width: 300, height: 300 } }], style)).not.toContain("BADGE_ZONE");
+    });
+
+    it("reads a dial's keep_clear rectangle, and measures a shape inside it from its sides", () => {
+        const [circle] = sheet("dial").content_shapes;
+        expect(circle).toMatchObject({ shape: "circle", keep_clear: { x: 0.3, y: 0.86, w: 0.4 } });
+        expect(sheet("dial", "needle_dial").content_shapes[0]).toMatchObject({ keep_clear: { y: 0.905 } });
+        expect(sheet("number").content_shapes[0]).not.toHaveProperty("keep_clear");
+        const dial = { shape: "circle" as const, cx: 233, cy: 233, r: 223, keep_clear: { x: 140, y: 400, width: 186, height: 66 } };
+        // Inside the open bottom: 23 px from its top, however much of the circle it covers.
+        expect(shape_gap(dial, { shape: "circle", cx: 233, cy: 439, r: 16 })).toBeCloseTo(23);
+        expect(shape_gap({ shape: "rect", x: 200, y: 410, width: 60, height: 20 }, dial)).toBeCloseTo(10);
+        // Past its side, the circle counts whole.
+        expect(shape_gap(dial, { shape: "rect", x: 120, y: 410, width: 60, height: 20 })).toBeLessThan(0);
     });
 
     it("blocks a widget below its type's minimum size, which fine_line multiplies by 1.25", () => {
@@ -165,6 +197,24 @@ describe("check_design", () => {
         expect(dropped_parts(sheet("dial"), { ...dial, flags: { ...dial.flags, show_peak: true }, bounds: { x: 170, y: 170, width: 130, height: 130 } }))
             .toStrictEqual(["label", "unit", "secondary", "peak_marker"]);
         expect(codes([dial])).toContain("SIZE_STEP");
+    });
+
+    it("warns of a size step only below the size the gauge's type draws it", () => {
+        const style = record_of("rounded_ring");
+        // A quad split's cells are below number's full step by design, at any size of the gauge.
+        const quad = gauge_of("quad_split", style);
+        expect(codes(quad, style)).not.toContain("SIZE_STEP");
+        expect(designed_size(CONTEXT.catalogue, quad[0]!)).toStrictEqual(quad[0]!.bounds);
+        // Customised, a cell is held to its slot at the type's default size: as built, no warning;
+        // resized below the number's 64 px step, it drops its value and label.
+        const [cell] = customise(quad);
+        expect(codes([cell!], style)).not.toContain("SIZE_STEP");
+        const shrunk = { ...cell!, bounds: { ...cell!.bounds, height: 60 } };
+        expect(check_design(document_of([shrunk], [style]), CONTEXT).find((issue) => issue.code === "SIZE_STEP")?.message)
+            .toBe("Quad split (customised) \"TOP LEFT\" is smaller than its type draws it and drops: value, label.");
+        // A predefined dial made small keeps what its type shows at that size.
+        const [small] = gauge_of("sweep_arc", style);
+        expect(codes([{ ...small!, bounds: { x: 113, y: 113, width: 240, height: 240 } }], style)).not.toContain("SIZE_STEP");
     });
 
     it("allows the rim ring's numbers inside its dial, and warns of any other overlap or a small gap", () => {

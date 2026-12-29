@@ -6,13 +6,26 @@
 // variant's or the level bar's set and dropping the shapes whose `when` does not hold. The
 // predicates below are what `design_check.ts` holds them to: the safe circle, the badge zone, the
 // other widgets' shapes and the allowed overlap inside a dial.
+//
+// A dial's or dual's circle carries `keep_clear`, the open bottom of its sweep, where it draws
+// nothing: the circle minus that rectangle is its content. The rectangle reaches the bottom of S,
+// below the circle, so a shape inside it, or below it, is clear of the circle by at least its
+// distance to the rectangle's other three sides. The safe-circle check keeps the whole circle.
 
 import { shape_applies, type KindSheet } from "../catalogue/gauge_styles";
 import type { GaugeInstance, PixelBounds } from "../domain/model";
 
+/** A rectangle on the panel, in pixels. */
+export interface PanelRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
 export type PanelShape =
-    | { shape: "circle"; cx: number; cy: number; r: number }
-    | { shape: "rect"; x: number; y: number; width: number; height: number };
+    | { shape: "circle"; cx: number; cy: number; r: number; keep_clear?: PanelRect }
+    | ({ shape: "rect" } & PanelRect);
 
 export interface Circle {
     cx: number;
@@ -41,11 +54,20 @@ export const content_shapes_of = (sheet: KindSheet, widget: GaugeInstance): Pane
         .map((shape): PanelShape => {
             const frame = shape.of_s ? square : bounds;
             if (shape.shape === "circle") {
+                const clear = shape.keep_clear;
                 return {
                     shape: "circle",
                     cx: frame.x + shape.cx * frame.width,
                     cy: frame.y + shape.cy * frame.height,
-                    r: shape.r * Math.min(frame.width, frame.height)
+                    r: shape.r * Math.min(frame.width, frame.height),
+                    ...(clear === null ? {} : {
+                        keep_clear: {
+                            x: frame.x + clear.x * frame.width,
+                            y: frame.y + clear.y * frame.height,
+                            width: clear.w * frame.width,
+                            height: clear.h * frame.height
+                        }
+                    })
                 };
             }
             return {
@@ -83,12 +105,24 @@ const point_to_rect = (x: number, y: number, rect: Extract<PanelShape, { shape: 
 };
 
 /**
- * The gap between two shapes: positive when they are apart, zero or negative when they touch or
- * overlap. Apart, it is the true distance; overlapping, a circle against a rectangle is negative
- * by how far the circle reaches past the rectangle's nearest point to its centre, which is all
- * "overlaps or not" needs.
+ * How far `shape` lies inside a circle's keep-clear rectangle, taken as reaching down without end
+ * (nothing of the circle is below it): the distance to its left, right or top side. Negative
+ * infinity when the shape is not wholly inside, or the circle names no rectangle.
  */
-export const shape_gap = (left: PanelShape, right: PanelShape): number => {
+const inside_keep_clear = (shape: PanelShape, other: PanelShape): number => {
+    const clear = other.shape === "circle" ? other.keep_clear : undefined;
+    if (clear === undefined) {
+        return Number.NEGATIVE_INFINITY;
+    }
+    const [left, right, top] = shape.shape === "circle"
+        ? [shape.cx - shape.r, shape.cx + shape.r, shape.cy - shape.r]
+        : [shape.x, shape.x + shape.width, shape.y];
+    const inset = Math.min(left - clear.x, clear.x + clear.width - right, top - clear.y);
+    return inset >= 0 ? inset : Number.NEGATIVE_INFINITY;
+};
+
+/** `shape_gap()` without the keep-clear rectangles: each shape whole. */
+const outline_gap = (left: PanelShape, right: PanelShape): number => {
     if (left.shape === "circle" && right.shape === "circle") {
         return Math.hypot(left.cx - right.cx, left.cy - right.cy) - left.r - right.r;
     }
@@ -106,6 +140,16 @@ export const shape_gap = (left: PanelShape, right: PanelShape): number => {
     }
     return Math.hypot(Math.max(dx, 0), Math.max(dy, 0));
 };
+
+/**
+ * The gap between two shapes: positive when they are apart, zero or negative when they touch or
+ * overlap. Apart, it is the true distance, or less; overlapping, a circle against a rectangle is
+ * negative by how far the circle reaches past the rectangle's nearest point to its centre, which
+ * is all "overlaps or not" needs. A shape wholly inside a circle's keep-clear rectangle is apart
+ * from that circle by at least its distance to the rectangle's sides.
+ */
+export const shape_gap = (left: PanelShape, right: PanelShape): number =>
+    Math.max(outline_gap(left, right), inside_keep_clear(left, right), inside_keep_clear(right, left));
 
 /** Whether two shapes share any area. Touching edges do not count. */
 export const shapes_overlap = (left: PanelShape, right: PanelShape): boolean => shape_gap(left, right) < 0;
