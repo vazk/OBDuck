@@ -403,6 +403,22 @@ export const check_design = (document: DisplayDocument, context: DesignerContext
     return issues.sort((left, right) => (left.severity === right.severity ? 0 : left.severity === "block" ? -1 : 1));
 };
 
+/** A validator error with no code of the designer's own: still a block, listed as it is. */
+export interface ValidationError {
+    /** The view its path names, or null for the whole layout. */
+    view_id: string | null;
+    /** The widget its path names, if any. */
+    widget_ids: readonly string[];
+    message: string;
+}
+
+/** The validator's errors that check_design does not turn into issues, each with the view and
+ * widget its path names, so the Issues panel can select the gauge. */
+export const other_validation_errors = (document: DisplayDocument, context: DesignerContext): ValidationError[] =>
+    validate_display_document(document, { signals: context.signals }).issues
+        .filter((issue) => issue.severity === "error" && BLOCKED_VALIDATION_CODES[issue.code] === undefined)
+        .map((issue) => ({ ...view_and_widget_of(document, issue.path), message: issue.message }));
+
 /** The block issues of `after` that `before` did not have, by key. */
 export const new_blocks = (before: readonly DesignIssue[], after: readonly DesignIssue[]): DesignIssue[] => {
     const known = new Set(before.filter((issue) => issue.severity === "block").map((issue) => issue.key));

@@ -8,7 +8,7 @@
 import type { GaugeType, Preset } from "../display_studio/catalogue/gauge_catalogue";
 import { palette_sheet_of, style_sheet_of } from "../display_studio/catalogue/gauge_styles";
 import { bundle_counters, limit_block, view_counters, type Counter } from "../display_studio/designer/counters";
-import { check_design, inactive_fields, palette_is_single_hue, type DesignIssue } from "../display_studio/designer/design_check";
+import { check_design, inactive_fields, other_validation_errors, palette_is_single_hue, type DesignIssue } from "../display_studio/designer/design_check";
 import {
     apply_channel_fields,
     apply_signal,
@@ -69,7 +69,6 @@ import {
     type GaugeInstance,
     type GaugeStyle
 } from "../display_studio/domain/model";
-import { validate_display_document } from "../display_studio/domain/validation";
 import type { EditorEditResult, EditorSession } from "../display_studio/editor/editor_session";
 import type { ConsoleApi, RecordingSummary } from "../ipc/console_ipc";
 import { DESIGNER_CONTEXT } from "./designer_data";
@@ -708,11 +707,9 @@ export class GaugeDesigner {
         const document = this.#state().document;
         // The view on screen first, then the layout's own, then the other views'.
         const here = this.#state().selected_view_id;
-        const rank = (issue: DesignIssue): number => issue.view_id === here ? 0 : issue.view_id === null ? 1 : 2;
+        const rank = (issue: Pick<DesignIssue, "view_id">): number => issue.view_id === here ? 0 : issue.view_id === null ? 1 : 2;
         const issues = check_design(document, CONTEXT).sort((left, right) => rank(left) - rank(right));
-        const known = new Set(issues.map((issue) => issue.message));
-        const errors = validate_display_document(document, { signals: CONTEXT.signals }).issues
-            .filter((issue) => issue.severity === "error" && !known.has(issue.message));
+        const errors = other_validation_errors(document, CONTEXT).sort((left, right) => rank(left) - rank(right));
         const blocks = issues.filter((issue) => issue.severity === "block");
         const warnings = issues.filter((issue) => issue.severity === "warn");
         const count = blocks.length + errors.length + warnings.length;
@@ -738,7 +735,7 @@ export class GaugeDesigner {
         window.document.querySelector(".workspace")?.classList.toggle("issues-open", this.#issues_open);
         const lines: IssueLine[] = [
             ...blocks.map((issue): IssueLine => ({ severity: "block", label: "Blocked", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message })),
-            ...errors.map((issue): IssueLine => ({ severity: "block", label: "To fix", view_id: null, widget_ids: [], message: issue.message })),
+            ...errors.map((issue): IssueLine => ({ severity: "block", label: "To fix", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message })),
             ...warnings.map((issue): IssueLine => ({ severity: "warn", label: "Warning", view_id: issue.view_id, widget_ids: issue.widget_ids, message: issue.message }))
         ];
         const views = new Map(document.views.map((view) => [view.id, view.name] as const));

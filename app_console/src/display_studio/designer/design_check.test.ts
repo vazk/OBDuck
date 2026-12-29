@@ -16,6 +16,7 @@ import {
     inactive_fields,
     min_size_of,
     new_blocks,
+    other_validation_errors,
     type DesignIssueCode
 } from "./design_check";
 import { CUSTOM_KIND_SIZE_PX, customise } from "./flow";
@@ -265,6 +266,22 @@ describe("check_design", () => {
         const [columns] = gauge_of("column_set", style);
         const mixed = { ...columns!, channels: columns!.channels.map((item, index) => index === 2 ? { ...item, unit: "degF" as const, gain: 1.8, offset: 32 } : item) };
         expect(codes([mixed], style, "block")).toContain("COLUMNS_MIXED");
+    });
+
+    it("gives every other validator error the view and gauge its path names", () => {
+        const style = record_of("rounded_ring");
+        const [number] = gauge_of("big_number", style);
+        const channel = number!.channels[0]!;
+        const unnamed = { ...number!, channels: [{ ...channel, signal_name: "" }] };
+        const document = document_of([custom_of("lamp", style), unnamed], [style]);
+        const errors = other_validation_errors(document, CONTEXT);
+        expect(errors).toHaveLength(1);
+        expect(errors[0]).toMatchObject({ view_id: "view-1", widget_ids: [number!.id] });
+        // A view's own error names the view and no gauge.
+        const nameless = { ...document, views: [{ ...document.views[0]!, name: "" }] };
+        expect(other_validation_errors(nameless, CONTEXT)).toContainEqual(expect.objectContaining({ view_id: "view-1", widget_ids: [] }));
+        // The codes check_design already blocks on are not listed twice.
+        expect(other_validation_errors(document_of([{ ...number!, channels: [{ ...channel, label: "TEMP °C" }] }], [style]), CONTEXT)).toStrictEqual([]);
     });
 
     it("finds the blocks an edit adds, by where they are and not by layer order", () => {
