@@ -73,8 +73,10 @@ What blocks each package:
   The designer's replies stay out of the tree.
 - [x] Rebuild once from the pinned generator on this machine. `gen.py` and `catalogue.py`
   reproduce every JSON and SVG file byte for byte.
-- [ ] Rebuild the PNGs with Playwright 1.63.0's Chromium, and record how far they differ. This
-  needs the npm and pip installs, so it is not done yet.
+- [x] Rebuilt with Playwright 1.63.0's Chromium (`fde8071`), in the image batch. 606 PNGs
+  differ by about 2,200 px each, 99.6 % within 1 px of text: small Montserrat labels render
+  heavier on macOS, and nothing moves. Playwright 1.63.0 installs Chromium 153.0.8010.12, not
+  159 as gauge_gen's README said; the README is corrected.
 - [x] Add `schema/gauge_styles/` and `schema/gauge_catalogue/` to `CLAUDE.md`'s repo shape and
   to `schema/README.md`.
 
@@ -448,9 +450,15 @@ the validator, with the vectors passing their fixture's full set.
   fixed: a square arc end's anti-aliasing, and LVGL drawing an arc to whole degrees.
 - [ ] Each style passes the host render harness against its golden images. The harness is now
   style-aware (`477b3b1`), and every style is a ctest with its own expected-failures file. Pass
-  counts with D-102's fonts: rounded_ring 103/107 in both font builds, needle_dial 89/104,
-  glow_arc 80/86, flat_block 80/95, led_segments 83/102, tick_scale 78/86, fine_line 56/86
-  (28 of its failures are the size-step question alone). The firmware does no text shaping, so
+  counts after the image batch (`fde8071` to `9af5e4a`): rounded_ring 104/107 in both font
+  builds, needle_dial 96/104, glow_arc 84/86, flat_block 77/95, led_segments 85/102,
+  tick_scale 84/86, fine_line 58/86 (its size-step cases wait for the design agent). The batch
+  drew strips at 60 samples, wrote dashes, arc ends and radii unrounded (so `svg_px()` is gone
+  and the "180° arc" failures with it), pulled glow_arc's ring in by 4 % of its size so its
+  glow ends at r 223, and kerned the Montserrat labels as Chromium does. Held for the design
+  agent, on branch `gaugev2-held-for-design-review`: fine_line drawn by its tables' size steps,
+  which drops its full-face dial's unit and peak readout, and needle_dial's numerals dropped in
+  `blocked`. The firmware does no text shaping, so
   a face's ligatures and contextual forms are not drawn: Barlow Condensed's `--` and Inter's
   raised minus fail five cases. The rest are listed with their causes: gen.py's 180° arc and
   fixed g-force envelope, its dash lengths rounded to 0.1 px (`svg_px()` copies that drift in
@@ -487,8 +495,12 @@ work is done when a board is in hand.
 
 ## GV11: freeze format 2 and merge
 
-- [ ] **Decide: freeze format 2.** Record it in a `D-nnn`. `14-wire-format.md`'s candidate
-  section becomes frozen, and format 1's section is removed.
-- [ ] Rewrite `10-display-ui.md` and `17-mvp-usb-protocol.md` to the built state.
+- [x] **Decided: freeze format 2** (D-105, owner, 2026-12-29). `14-wire-format.md`'s format 2
+  section is frozen and states every rule itself; format 1's section, messages, vector class 14
+  (its number not reused), `display_layout_ir_v1.json` and their generators are removed
+  (`998e442` to `09a1ad5`). The V2 names stay. The Console plans installs for format 2 only;
+  it still migrates saved format 1 documents, so every layout can be reinstalled from them.
+- [x] `10-display-ui.md`, `17-mvp-usb-protocol.md` and `18-gauge-styles.md` rewritten to the
+  built state, D-101 to D-104 included (`4053d36`).
 - [ ] Merge to `main` once the owner has placed the work in the rollout. Reflash every Gauge,
   and reinstall each layout from its saved document.

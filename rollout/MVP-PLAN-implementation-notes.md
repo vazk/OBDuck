@@ -2869,6 +2869,33 @@ that this firmware drives the board: the profile names a board and controller, a
 `board_pins.hpp` is the 1.43 inch SKU's. The 1.75 inch board stays a target (D-100) and is no
 longer a blocker of GV11.
 
+## The image batch, and D-105: format 2 frozen and format 1 retired — 2026-12-29
+
+Two agents. One regenerated the golden images for the gen.py fixes the owner approved
+(`fde8071` to `9af5e4a`); the other froze format 2 and removed format 1 (`998e442` to
+`4053d36`). The Identify fix (`22f0c99`) rides in the same batch.
+
+- **What surprised.**
+  - Unrounded dash lengths alone left about a pixel of drift: each dashed arc's ends and radius,
+    rounded to 0.1 px, also moved its pattern's start. Writing arc ends and radii unrounded
+    cleared that, and also the "SVG cannot place a 180° arc" failures, which were the same
+    rounding, not an SVG limit.
+  - Playwright 1.63.0's Chromium is 153, not the 159 gauge_gen's README named.
+  - glow_arc's glow could not narrow without changing its look, so its ring moved in instead,
+    by 4 % of the dial: the same ring and halo, 9 % smaller.
+  - The handoff was stale about format 1: no format 1 decode path was left in the firmware or
+    `display_studio`, and `gauge_layout_validation_test.cpp` no longer read the format 1 IR.
+  - `check_preview_golden.cjs`'s scale and colour switches never took effect, because Electron
+    reads them before the script runs; it now relaunches itself with them.
+- **What it chose.** Class 17's `format_1_bundle` case stays, written field by field since
+  protoc no longer knows format 1, because the firmware and Console tests use it to prove a
+  format 1 bundle is refused. The Console still migrates saved format 1 documents. The V2 names
+  stay (D-105).
+- **Held:** fine_line's size steps and needle_dial's blocked numerals, on branch
+  `gaugev2-held-for-design-review`.
+- **Not done:** the root's `GAUGE-UX-plan.md` and `GAUGE-UX-progress.md` still name format 1;
+  they are work logs, not current-state documents.
+
 ## D-101 in the Console, and D-104's settings mode — 2026-12-29
 
 Two agents, in parallel. The Console now holds the project's Gauge brightness and sends it with

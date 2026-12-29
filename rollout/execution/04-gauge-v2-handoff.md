@@ -26,7 +26,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design agent's questions remain (step 4) |
 | GV9: the other six styles | Indicator modes and D-102's TrueType fonts done; every style a ctest. The image batch and the design agent's questions remain (step 4) |
 | GV10: the 1.75 inch board | Deferred by the owner (2026-12-29); not a blocker of GV11 |
-| GV11: freeze format 2 and merge | Not started |
+| GV11: freeze format 2 and merge | Frozen (D-105), format 1 retired, docs rewritten. **The merge to `main` waits for the owner's rollout placement** |
 
 Nothing is in flight. The Console restructure to
 [`console-ux-redesign.md`](console-ux-redesign.md) and its Install dialog are merged.
@@ -145,8 +145,11 @@ What is left: the image batch and the questions below, and on the board, the fir
 of a face, the 10 KB main stack while glyphs are rasterised, and the PSRAM pools coming up. The list that follows is the original plan,
 kept for its references.
 
-**The image batch** (owner, 2026-12-28): the golden images are regenerated once, with the
-design agent's agreement, for every fix that belongs in `tools/gauge_gen/gen.py`:
+**The image batch: merged** (`fde8071` to `9af5e4a`, owner, 2026-12-29), all but the two fixes
+held on branch `gaugev2-held-for-design-review` for the design agent: `fine_line`'s size steps
+(`f9f67a1`, which drops the full-face dial's unit and peak readout) and `needle_dial`'s numerals
+in `blocked` (`e353d76`). Re-applying the first needs its expectations regenerated. What the batch
+set out to fix, for reference:
 - strip plots at 60 samples, as `style.json`'s `samples: 60` and docs/18 say; gen.py draws 61
   points, so step and bar plots drift up to 6 px. The firmware follows the spec and stays at 60;
 - dash lengths unrounded: gen.py rounds them to 0.1 px, so the track, band and indicator
@@ -203,21 +206,14 @@ until a board is in hand, and GV11 no longer waits for it (`04-gauge-v2.md` GV10
 
 ### 5. GV11: freeze format 2 and merge
 
-1. Freeze format 2 in a `D-nnn`. `docs/14`'s candidate section becomes frozen, and format 1's
-   section is removed.
-2. Retire format 1 everywhere:
-   - format 1's messages in `display.proto` (those without the `V2` suffix), and decide whether
-     to rename the V2 messages;
-   - vector class 14 and `display_bundle_v1.json`;
-   - `display_layout_ir_v1.json`, which `gauge_layout_validation_test.cpp` and
-     `gen_display_vectors.py` still read.
-3. GV1's leftover: done (`45ee14b`). The catalogue's six `rounded_ring` screens are class 17
-   encode cases.
-4. GV0's leftover: rebuild the PNGs once with Playwright 1.63.0's Chromium, and record how far
-   they differ.
-5. Rewrite `docs/10-display-ui.md` and `docs/17-mvp-usb-protocol.md` to the built state.
-6. Once the owner has placed the work in the rollout, merge to `main`, push (LFS objects
-   included), reflash every Gauge, and reinstall each layout from its saved document.
+Done: format 2 frozen (D-105), format 1 retired (`998e442` to `09a1ad5`), docs/10, 17 and 18
+rewritten (`4053d36`), GV1's and GV0's leftovers. Left:
+1. The owner places Gauge v2 in `MVP-PLAN.md`'s rollout (proposed: format 2 replaces step 7b's
+   format 1 within MVP).
+2. Merge `feat/gaugev2` to `main`, push with its LFS objects (the owner confirms the push),
+   reflash every Gauge, and reinstall each layout from its saved document.
+3. The board run with a Hub (step 1), which the owner deferred, is still the first test of the
+   whole chain.
 
 ## Facts worth not rediscovering
 

@@ -125,8 +125,9 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
   on the branch `feat/gaugev2`. **To continue it, read
   [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md)**: GV0 to GV6 and GV8
-  are done. GV7's board half remains; GV9 draws every style in its own font, with the image
-  batch left; GV11 remains. GV10, the 1.75 inch board, is deferred (owner, 2026-12-29).
+  are done. GV7's board half remains; GV9 draws every style in its own font, with two image
+  fixes held for the design agent; GV11 waits only for the rollout placement and the merge to
+  `main`. GV10, the 1.75 inch board, is deferred (owner, 2026-12-29).
 - **D-101 (2026-12-28):** Gauge brightness. A project holds one level, unset or 20 to 100 %,
   and the Console writes it into every format 2 bundle as `brightness_percent`; unset keeps the
   built-in 63 %, and 1 to 19 or above 100 is refused as `BRIGHTNESS_INVALID`. A light-face view
@@ -271,8 +272,9 @@ The task breakdown is in [`execution/`](execution/README.md). Each package's box
 
 **Gauge v2** (D-100) runs alongside, on `feat/gaugev2`. Its remaining steps are in
 [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md): GV7's board half (needs
-the owner), the owner's decisions from D-101 on, GV9 and GV11. GV10 is deferred. Where it falls in the
-rollout is an open row in `MVP-PLAN.md`. The list below is `main`'s.
+the owner), two image fixes held for the design agent, and GV11's merge to `main`. GV10 is
+deferred. Where it falls in the rollout is an open row in `MVP-PLAN.md`. The list below is
+`main`'s.
 
 1. **WP1 §1.7, the board run.** It needs the owner:
    - put the Gauge back on USB;
