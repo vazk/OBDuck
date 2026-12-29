@@ -286,12 +286,14 @@ Gauge on USB.
   firmware, Python and Console validators all judge it. `LayoutInterpreter::brightness_percent()`
   feeds `lvgl_set_brightness_level()` at boot, which is every activation, since a commit
   restarts the Gauge. The built-in layout keeps `0xA0`. The size bound grew 6 bytes, to 31,308.
-- [ ] **D-101 in the Console.** A brightness field in the project document, a control for it,
-  and the project's level passed into the install compile. `compile_display_bundle()` already
-  takes `brightness_percent`. It is called by `plan_layout()` (`src/main/display_layouts.ts`),
-  which `console_service.ts` calls; a `PlanTarget` field would carry the level.
-  `bundle_rules.ts` exports `brightness_percent_valid()` for the control. Wait for the Console
-  restructure.
+- [x] **D-101 in the Console** (`7fe19ff`). The project document holds
+  `display_brightness_percent`, unset or 20 to 100, set on the Project & provisioning tab ("Gauge
+  brightness": a level, Set, and Use built-in). Every layout installed on one of the project's
+  Gauges carries it; a Gauge outside the open project, or an install with no project open, gets
+  it unset, so one car's level never reaches another car's Gauge. The Install dialog says which
+  level it sends. The field is added inside project format 2: a file without it reads as unset,
+  and an older Console keeps it when it saves. Changing the level changes the bundle's hash, so
+  the same layout installs again.
 - [x] `gauge_render_golden`, a ctest of about 3 s:
   - it renders every `rounded_ring` golden case and the three system screens into an RGB565
     buffer;
@@ -348,9 +350,16 @@ Gauge on USB.
   next frame, 33 ms later at the cap. Eight widgets changing every 20 ms send 0.3 % more pixels
   with it (`gauge_render_budget`). `set_indicator_easing(false)` turns it off, for the tests that
   measure one step. On the board: whether it reads as smooth at 30 Hz.
-- [ ] The long-press menu, with "Reset peaks" calling `LayoutInterpreter::reset_peaks()`. No
-  menu exists yet: `OPEN_MENU` only logs. `10-display-ui.md` lists brightness, view selection,
-  reset peaks and device info, with no nested menus and targets of about 15 mm.
+- [x] Settings mode (D-104; `a4c1ee2`, `a843625`, `92776eb`). `gauge_ui`'s `SettingsMode` holds
+  the rules: pages with wrap, the 10 s timeout found by any late input, taps acting only inside,
+  and one input per press (LVGL 9.6 sends a click after a swipe and can send a swipe after a long
+  press). `gauge_render` draws the pages in the layout's palette, on the system-screen object,
+  with a 240 px button (about 19 mm) inside a 215 px safe circle; a page change repaints only
+  what differs. Device info shows the Gauge's code, firmware, dictionary and brightness level.
+  The plan is still applied under the page every tick, so a channel that went stale shows NO
+  DATA the moment settings mode closes. On the board: LVGL's untuned thresholds (400 ms long
+  press, 50 px swipe), vertical swipes on the FT3168, taps through its I2C read errors, and the
+  touch routing, which has no host test.
 
 ## GV8: the Console preview and gauge designer, `rounded_ring`
 

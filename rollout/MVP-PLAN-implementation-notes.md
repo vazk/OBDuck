@@ -2869,6 +2869,28 @@ that this firmware drives the board: the profile names a board and controller, a
 `board_pins.hpp` is the 1.43 inch SKU's. The 1.75 inch board stays a target (D-100) and is no
 longer a blocker of GV11.
 
+## D-101 in the Console, and D-104's settings mode — 2026-12-29
+
+Two agents, in parallel. The Console now holds the project's Gauge brightness and sends it with
+every install (`7fe19ff`). The Gauge has its settings mode (`a4c1ee2`, `a843625`, `92776eb`).
+
+- **What it chose.**
+  - A Gauge outside the open project gets the level unset, because D-101's "every bundle it
+    compiles from that project" covers the project's own Gauges; otherwise another car's Gauge,
+    installed while this project is open, would take this car's level. docs/14's producer rule
+    and docs/10 say so.
+  - The field is added inside project format 2, not a format 3: a missing field has one
+    meaning, and a format change would stop an older Console opening the project once a newer
+    one saved it.
+  - Settings pages use the layout's palette, not the system screens' greys: the accent makes the
+    button readable at a glance. rounded_ring's first palette makes the Exit button red.
+- **What surprised.** LVGL 9.6 sends a short click when a finger lifts after a swipe, and can
+  send a swipe after a long press, so one press could page and tap at once. `PressInputs` makes
+  one press one input.
+- **Not proven, on the board:** the long-press and swipe thresholds, vertical swipes and taps on
+  the FT3168, and the touch routing, which has no host test. The IdentifyGauge pattern takes no
+  touches, so a long press can still open settings mode under it, as before.
+
 ## D-103 and larger neighbouring screens in the designer — 2026-12-29
 
 The owner asked for two designer changes, and an agent built them: the screen strip, then

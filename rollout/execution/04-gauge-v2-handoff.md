@@ -22,7 +22,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. Decided by D-102: TrueType, with raw bitmaps as a build option |
-| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and D-101's brightness done, except the Console's project field; the menu remains (step 3) |
+| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing, D-101's brightness and D-104's settings mode done on the host (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design agent's questions remain (step 4) |
 | GV9: the other six styles | Indicator modes and D-102's TrueType fonts done; every style a ctest. The image batch and the design agent's questions remain (step 4) |
 | GV10: the 1.75 inch board | Deferred by the owner (2026-12-29); not a blocker of GV11 |
@@ -127,21 +127,12 @@ Each becomes a `D-nnn` (the next is **D-103**; D-101 settled brightness and D-10
 
 ### 3. GV7's remaining code
 
-None of this needs the board or touches the Console.
-
-- **Brightness (D-101).** Built in the firmware and the wire: the light-face cap, and
-  `brightness_percent` from the bundle to the panel. Still to do: the Console's project field,
-  its control and the install compile option (`04-gauge-v2.md` GV7), after the Console
-  restructure.
+- **Brightness (D-101): done,** from the project's setting in the Console to the panel
+  (`04-gauge-v2.md` GV7).
 - **The 120 ms indicator easing: done on the host** (`04-gauge-v2.md` GV7). Step 1's board run
   should watch whether it reads as smooth at 30 Hz.
-- **The long-press menu, with "Reset peaks".** No menu exists yet: `OPEN_MENU` only logs, in
-  `gauge_main.cpp`'s `handle_display_action()`. `10-display-ui.md` lists brightness, view
-  selection, reset peaks and device info, with no nested menus and targets of about 15 mm,
-  which is about 190 px on the 1.43 inch panel, so four items at most. Questions for the owner
-  before building it: which items GV7 needs (Reset peaks alone is enough for GV7); how the menu
-  closes, and after how long, since it covers the gauges and their warnings; and whether Reset
-  peaks asks to confirm.
+- **Settings mode (D-104): done on the host.** Step 1's board run should check the long-press
+  and swipe thresholds, vertical swipes and taps on the FT3168, and the 20 px tap margin.
 - Consider `LV_INV_BUF_SIZE` 64, which takes the edge band from about 44k to about 36k pixels,
   and a shorter `CONFIG_LV_DEF_REFR_PERIOD`. Decide from step 1's measurements.
 

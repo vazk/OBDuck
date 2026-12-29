@@ -130,8 +130,7 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
 - **D-101 (2026-12-28):** Gauge brightness. A project holds one level, unset or 20 to 100 %,
   and the Console writes it into every format 2 bundle as `brightness_percent`; unset keeps the
   built-in 63 %, and 1 to 19 or above 100 is refused as `BRIGHTNESS_INVALID`. A light-face view
-  gets 60 % of the level. Built in the firmware, the vectors and the Console compiler; the
-  Console's project field and control are not built yet.
+  gets 60 % of the level. Built end to end; a Gauge outside the open project gets it unset.
 - **D-102 (2026-12-28):** the Gauge's value fonts are TrueType subsets drawn by Tiny TTF, with
   raw bitmaps kept as a build option. Text is placed and repainted by its glyphs' ink. The five
   Reserved Font Name faces are kept, never presented under their reserved name. Built; not yet
@@ -140,12 +139,14 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   every gauge on every screen. The bundle format is unchanged.
 - **D-104 (2026-12-29):** the Gauge's settings mode. A long press opens it; one option a page
   (Reset peaks, Device info, Exit), paged by vertical swipes, acted on by a tap; it closes on a
-  long press, on Exit or after 10 s.
+  long press, on Exit or after 10 s. Built; not yet run on a board.
+- **D-105 (2026-12-29):** display bundle format 2 is frozen, changing only by addition; format 1
+  is retired everywhere. Format 2's messages keep their `V2` names.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105.
 
-**The next decision is D-105.**
+**The next decision is D-106.**
 
 ## In flight
 
