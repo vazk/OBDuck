@@ -778,10 +778,13 @@ void CtlTransport::peer_restarted(uint8_t peer_address, uint64_t now_us) {
 // --- Time and sending --------------------------------------------------------------------------
 
 void CtlTransport::poll(uint64_t now_us) {
+    // While RT runs, only on_rt_sent() refills (D-109). The timer refills once RT has been
+    // quiet for RT_RUNNING_US, or when the device sends none at all.
+    const bool rt_running = rt_sent_ && now_us - last_rt_us_ < RT_RUNNING_US;
     if (!refill_started_) {
         refill_started_ = true;
         last_refill_us_ = now_us;
-    } else if (now_us - last_refill_us_ >= BUDGET_REFILL_US) {
+    } else if (!rt_running && now_us - last_refill_us_ >= BUDGET_REFILL_US) {
         budget_ = BUDGET_FRAMES;
         last_refill_us_ = now_us;
     }
@@ -790,7 +793,11 @@ void CtlTransport::poll(uint64_t now_us) {
 }
 
 void CtlTransport::on_rt_sent(uint64_t now_us) {
-    budget_ = BUDGET_FRAMES;
+    if (budget_ < BUDGET_FRAMES) {
+        budget_ = budget_ + 1;
+    }
+    rt_sent_ = true;
+    last_rt_us_ = now_us;
     refill_started_ = true;
     last_refill_us_ = now_us;
 }

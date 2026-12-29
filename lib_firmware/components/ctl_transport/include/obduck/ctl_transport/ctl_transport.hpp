@@ -25,8 +25,9 @@
 //
 // RT FIRST (invariant 4). Only poll() sends. Everything else changes state and queues work, so
 // the task that owns the radio decides the order once: received frames, then RT, then poll().
-// Frames leave through a budget of 4, refilled by on_rt_sent() and every 1/60 s without RT
-// (D-077 rule 10).
+// Frames leave through a bucket of 4 (D-109). While the device sends RT, each RT frame,
+// reported by on_rt_sent(), adds one, so ctl is held to RT's own frame rate after a burst of 4;
+// while it sends none, the bucket refills to 4 every 1/60 s (D-077 rule 10).
 //
 // ALLOCATION. None. Stream state lives in slots the caller provides, so the Hub can afford
 // more than a Gauge; the peer table and the queue of bare CLOSEs are fixed.
@@ -64,9 +65,14 @@ constexpr uint64_t MULTI_FRAGMENT_BASE_US = 2000000;
 constexpr uint64_t PER_FRAGMENT_US = 100000;
 constexpr uint64_t MAX_STREAM_US = 60000000;
 
-// D-077 rule 10.
+// D-109 and D-077 rule 10: a bucket of 4. While RT runs, one frame more per RT frame sent;
+// while none is sent, back to 4 every 1/60 s. RT counts as running while its last frame left
+// less than RT_RUNNING_US ago: fifteen 60 Hz periods, so a late or slow RT frame does not
+// open the full rate between two others, and a stopped RT gives it back within a quarter
+// second.
 constexpr uint32_t BUDGET_FRAMES = 4;
 constexpr uint64_t BUDGET_REFILL_US = 16667;
+constexpr uint64_t RT_RUNNING_US = 250000;
 
 // D-077 rule 6.
 constexpr std::size_t CLOSED_MEMORY_PER_PEER = 8;
@@ -306,7 +312,7 @@ public:
     // Timers, the budget refill, and the only place anything is sent.
     void poll(uint64_t now_us);
 
-    // RT just left: the budget refills to 4 (D-077 rule 10). Sends nothing.
+    // RT just left: one frame more in the bucket, up to 4 (D-109). Sends nothing.
     void on_rt_sent(uint64_t now_us);
 
     std::size_t open_streams() const;
@@ -403,6 +409,8 @@ private:
     uint32_t budget_ = BUDGET_FRAMES;
     bool refill_started_ = false;
     uint64_t last_refill_us_ = 0;
+    bool rt_sent_ = false;
+    uint64_t last_rt_us_ = 0;
     std::size_t next_slot_ = 0;
 
     TransportCounters counters_;

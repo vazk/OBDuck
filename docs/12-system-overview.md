@@ -380,8 +380,10 @@ SHA-256 stays; it verifies reassembly and gives the object a content identity.
 
 **Bounded.** Retransmissions per fragment, total attempts, and a wall-clock deadline are all
 capped. On exhaustion the stream closes with a failure code surfaced to the operator. The
-transmitter sends RT first, and a transmit budget bounds how many `ctl` frames leave, so
-`ctl` never starves `rt` (`14-wire-format.md` § *`ctl` never starves `rt`*).
+transmitter sends RT first, and a transmit budget bounds how many `ctl` frames leave: while a
+device sends RT, one `ctl` frame per RT frame after a burst of four, and four every 1/60 s
+while it sends none (D-109). So `ctl` never starves `rt` (`14-wire-format.md` § *`ctl` never
+starves `rt`*).
 
 All large payloads share one object-transfer service. The opening manifest declares the
 object type, target, compatibility, encoded and decoded size limits, and SHA-256. The target

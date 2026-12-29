@@ -1389,6 +1389,96 @@ OBDUCK_TEST(never_more_than_four_ctl_frames_between_two_rt_sends) {
     OBDUCK_CHECK(rig.hub_ctl.counters().budget_waits > 0u);
 }
 
+namespace {
+
+// Keeps both of the Gauge's streams to the Hub busy with 1024-byte echoes answered by 1024
+// bytes, for `duration_us`, with the Hub sending RT every `rt_period_us` until `rt_until_us`
+// (0: no RT). Returns how many ctl frames the Hub sent, and the RT frames it sent. The
+// outcomes live in `asks`, which outlives every call, because a stream may still be open when
+// one call ends and the next goes on with it.
+struct Load {
+    uint32_t hub_frames = 0;
+    uint32_t rt_frames = 0;
+    uint32_t most_between_rt = 0;
+};
+
+struct Asks {
+    Outcome outcomes[2];
+    bool asked[2] = {false, false};
+};
+
+Load drive_load(Rig& rig, Asks& asks, uint64_t duration_us, uint64_t rt_period_us,
+                uint64_t rt_until_us) {
+    rig.hub_responder.use_fixed = true;
+    rig.hub_responder.fixed = pattern(1024, 3);
+    Load load;
+    Outcome* outcomes = asks.outcomes;
+    bool* asked = asks.asked;
+    uint64_t next_rt = rig.now;
+    uint32_t frames_at_last_rt = rig.hub_ctl.counters().frames_sent;
+    const uint32_t frames_at_start = rig.hub_ctl.counters().frames_sent;
+    const uint64_t end = rig.now + duration_us;
+    while (rig.now < end) {
+        for (int index = 0; index < 2; ++index) {
+            if (!asked[index] || outcomes[index].done()) {
+                outcomes[index] = Outcome();
+                rig.gauge_ctl.request(HUB_ADDRESS, rig.hub_responder.fixed.data(), 1024, false,
+                                      &Outcome::record, &outcomes[index], rig.now);
+                asked[index] = true;
+            }
+        }
+        rig.now = rig.now + MS;
+        if (rt_period_us != 0 && rig.now < rt_until_us && rig.now >= next_rt) {
+            const uint32_t sent = rig.hub_ctl.counters().frames_sent;
+            if (load.rt_frames > 0 && sent - frames_at_last_rt > load.most_between_rt) {
+                load.most_between_rt = sent - frames_at_last_rt;
+            }
+            rig.hub_ctl.on_rt_sent(rig.now);
+            load.rt_frames = load.rt_frames + 1;
+            frames_at_last_rt = rig.hub_ctl.counters().frames_sent;
+            next_rt = next_rt + rt_period_us;
+        }
+        rig.hub_ctl.poll(rig.now);
+        rig.gauge_ctl.poll(rig.now);
+        rig.network.pump();
+    }
+    load.hub_frames = rig.hub_ctl.counters().frames_sent - frames_at_start;
+    return load;
+}
+
+}  // namespace
+
+OBDUCK_TEST(while_rt_runs_ctl_sustains_one_frame_per_rt_frame_after_a_burst_of_four) {
+    // D-109: at 60 Hz RT the Hub's ctl is held to about 60 frames a second, however much it
+    // owes, where a bucket refilled to 4 on every RT send allowed 240.
+    Rig rig;
+    Asks asks;
+    const Load load = drive_load(rig, asks, 3000 * MS, 16667, 3000 * MS + 1);
+    std::fprintf(stderr, "  %u ctl frames beside %u RT frames\n", load.hub_frames, load.rt_frames);
+    OBDUCK_CHECK(load.rt_frames >= 179u);
+    OBDUCK_CHECK(load.hub_frames <= load.rt_frames + 4u);
+    // There was more to send than the cap let out.
+    OBDUCK_CHECK(load.hub_frames >= load.rt_frames - 2u);
+    OBDUCK_CHECK(rig.hub_ctl.counters().budget_waits > 0u);
+    OBDUCK_CHECK(load.most_between_rt <= 4u);
+}
+
+OBDUCK_TEST(once_rt_stops_the_budget_refills_to_four_every_sixtieth_again) {
+    // RT for one second, then none: from 250 ms after the last RT frame the bucket is back to
+    // 4 every 1/60 s, so a transfer runs at the full rate when RT is stopped.
+    Rig rig;
+    Asks asks;
+    const Load during = drive_load(rig, asks, 1000 * MS, 16667, 1000 * MS);
+    OBDUCK_CHECK(during.hub_frames <= during.rt_frames + 4u);
+    const Load gap = drive_load(rig, asks, 250 * MS, 0, 0);
+    const Load after = drive_load(rig, asks, 1000 * MS, 0, 0);
+    const uint32_t windows = static_cast<uint32_t>(1000 * MS / 16667) + 1;
+    std::fprintf(stderr, "  %u ctl frames in %u sixtieths with no RT, %u in the gap\n",
+                 after.hub_frames, windows, gap.hub_frames);
+    OBDUCK_CHECK(after.hub_frames > 2 * windows);
+    OBDUCK_CHECK(after.hub_frames <= 4 * windows);
+}
+
 OBDUCK_TEST(with_no_rt_the_budget_refills_every_sixtieth_of_a_second) {
     Rig rig;
     Outcome outcome;

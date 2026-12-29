@@ -664,11 +664,22 @@ A single-fragment request cannot reach `RETRY_EXHAUSTED`: its sends fall at 0, 6
 
 ### `ctl` never starves `rt`
 
-Invariant 4. The transmitter sends RT first. The `ctl` transmit budget is a bucket of 4
-frames, refilled to 4 on every RT send, and every 1/60 s while no RT is sent. At 60 Hz that is
-240 frames a second, far above what an MVP object needs and well below ESP-NOW's capacity, and
-a device that publishes no RT gets the same rate. A `ctl` frame waiting for budget waits; an RT
-frame never waits for `ctl`.
+Invariant 4. The transmitter sends RT first: a due RT frame leaves before any `ctl` frame. The
+`ctl` transmit budget is a bucket of 4 frames (D-109):
+
+- **While a device sends RT,** each RT frame it sends adds one frame to the bucket, up to 4, and
+  nothing else refills it. `ctl`'s sustained rate is one frame per RT frame, after a burst of
+  up to 4: about 60 frames a second beside 60 Hz RT. A full 250-byte `ctl` frame takes about
+  3.3 ms of air at ESP-NOW's 1 Mbps, so that is roughly 20 % of the channel, beside RT's own
+  10 % or so. These airtime figures are estimates; the board run measures them.
+- **While it sends no RT,** the bucket refills to 4 every 1/60 s, up to 240 frames a second, so
+  a bulk transfer runs at the full rate when RT is stopped. A device counts as sending RT while
+  its last RT frame left less than 250 ms ago. A device that publishes no RT, a Gauge or the
+  Bridge, always has this rate.
+
+A `ctl` frame waiting for budget waits; an RT frame never waits for `ctl`. The radio stays at
+ESP-NOW's 1 Mbps, for range. The budget is each device's own: nothing coordinates one device's
+`ctl` with another device's RT.
 
 ### `ctl` terminates. It does not retry forever.
 

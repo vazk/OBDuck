@@ -381,7 +381,7 @@ OBDUCK_TEST(ctl_goes_to_the_transport_and_everything_else_to_the_devices_receive
     OBDUCK_CHECK_EQ(seen.ctl, 1);
 }
 
-OBDUCK_TEST(an_rt_send_refills_the_ctl_budget_on_the_same_cycle) {
+OBDUCK_TEST(an_rt_send_adds_one_ctl_frame_to_the_budget_on_the_same_cycle) {
     for (int with_rt = 0; with_rt < 2; ++with_rt) {
         Rig rig;
         for (uint16_t stream = 0; stream < 8; ++stream) {
@@ -396,10 +396,11 @@ OBDUCK_TEST(an_rt_send_refills_the_ctl_budget_on_the_same_cycle) {
         rig.publisher.due = with_rt != 0;
         rig.hub_runner.run_once(5000);
         if (with_rt != 0) {
-            OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(5));
+            // D-109: one ctl frame per RT frame while RT runs, never a fresh four.
+            OBDUCK_CHECK_EQ(rig.hub_link.sent.size(), static_cast<std::size_t>(2));
             OBDUCK_CHECK_EQ(static_cast<int>(plane_of(rig.hub_link.sent[0])),
                             static_cast<int>(PLANE_RT));
-            OBDUCK_CHECK_EQ(rig.hub_ctl.counters().frames_sent, 8u);
+            OBDUCK_CHECK_EQ(rig.hub_ctl.counters().frames_sent, 5u);
         } else {
             // 5 ms is too soon for the 1/60 s refill: nothing more leaves.
             OBDUCK_CHECK(rig.hub_link.sent.empty());
