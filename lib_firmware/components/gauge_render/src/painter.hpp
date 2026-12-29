@@ -10,8 +10,9 @@
 // It decides nothing about the data. The scene says each channel's state, value, warning and
 // scale end, as the interpreter judged them; a state other than VALUE has no value to draw.
 //
-// Only the fill indicator mode is drawn (rounded_ring, GV7). The other modes (segments, tick fan,
-// needle, glow) are GV9's; until then a style that asks for one is drawn as a fill.
+// It draws the fill indicator mode with round or square caps, glow_arc's glow layers, thin bars
+// with a pointer, and the strip's fill, line, stepped and bar plots. The segments, the tick fan and
+// the needle are still GV9's; until then a style that asks for one is drawn as a fill.
 
 #include "prims.hpp"
 #include "scene.hpp"

@@ -286,7 +286,8 @@ bool slice_meets_span(const lv_area_t& a, float cx, float cy, float a0, float a1
 // to r + w/2, with round caps at its ends when `caps`: one box when the box wastes no more than an
 // area costs, else slices of the ring. Rows where it runs up and down (within 45 degrees of 0 and
 // 180), columns where it runs across, so no slice lies along the ring.
-void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, float a1, bool caps) {
+void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, float a1, bool caps,
+             bool whole_degrees = true) {
     if (a1 < a0) {
         const float t = a0;
         a0 = a1;
@@ -297,8 +298,16 @@ void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, flo
     const float ro = r + w / 2.0f + margin;
     const float ri = r - w / 2.0f - margin;
     const float cap = w / 2.0f + margin;
+    // A square (butt) end is a radial edge, and its anti-aliasing reaches past the end's angle: the
+    // span is widened by the margin, in degrees at the inner edge, where that is the most; and by a
+    // degree more for an LVGL arc, which LVGL draws between whole degrees (canvas.cpp), so its
+    // drawn end lags the one asked for by up to a degree. A round end's cap box holds it.
+    const float pad = caps ? 0.0f
+                           : (margin + 1.0f) / (ri > 1.0f ? ri : 1.0f) * 180.0f / PI_F + (whole_degrees ? 1.0f : 0.0f);
+    const bool padded_full = full || a1 - a0 + 2.0f * pad >= 359.99f;
     {
-        const lv_area_t box = arc_box(cx, cy, r, w, a0, a1, caps && !full).area();
+        const lv_area_t box = padded_full ? arc_box(cx, cy, r, w, a0, a0 + 360.0f, false).area()
+                                          : arc_box(cx, cy, r, w, a0 - pad, a1 + pad, caps).area();
         const float span = (full ? 360.0f : a1 - a0) * PI_F / 180.0f;
         const float drawn = (span * r + (caps && !full ? w : 0.0f)) * (w + 2.0f * margin);
         // A short span, as an indicator end's step is, is its caps' box whatever the angle.
@@ -309,7 +318,7 @@ void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, flo
     }
     const float split = ro * 0.70710678f;
     const auto meets = [&](const lv_area_t& slice) {
-        return full || slice_meets_span(slice, cx, cy, a0, a1);
+        return padded_full || slice_meets_span(slice, cx, cy, a0 - pad, a1 + pad);
     };
     // Rows, each a left and a right slice.
     const int32_t row_first = floor_i(cy - split) & ~static_cast<int32_t>(1);
@@ -414,7 +423,7 @@ void add_arc_span(AreaSink& sink, const Prim& p, float a0, float a1) {
         a1 = p.dash_phase + std::ceil((a1 - p.dash_phase) / period) * period + dash_reach_deg(p);
     }
     // Caps only at the span's ends: they are where the old and the new end were.
-    add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round);
+    add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round, !dashed(p));
 }
 
 // A line's pixels: its box, or for a long slanted line, slices across it, rows where it runs up
@@ -771,7 +780,7 @@ void add_prim(AreaSink& sink, const PrimList& list, const Prim& prim) {
             const float span = prim.p[5] - prim.p[4];
             const float reach = span >= 360.0f ? 0.0f : dash_reach_deg(prim);
             add_arc(sink, prim.p[0], prim.p[1], prim.p[2], prim.p[3], prim.p[4] - reach,
-                    span >= 360.0f ? prim.p[4] + 360.0f : prim.p[5] + reach, prim.round);
+                    span >= 360.0f ? prim.p[4] + 360.0f : prim.p[5] + reach, prim.round, !dashed(prim));
             return;
         }
         case PrimType::LINE:
@@ -1142,6 +1151,22 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
                 Box box;
                 box.add(a->p[k], a->p[k + 1], b.p[4] / 2.0f);
                 box.add(b.p[k], b.p[k + 1], b.p[4] / 2.0f);
+                sink.add(box.area());
+                continue;
+            }
+        }
+        if (same_style(*a, b) && b.type == PrimType::RECT && same_float(a->p[0], b.p[0]) &&
+            same_float(a->p[2], b.p[2])) {
+            // A strip's bar grew or shrank from its base: the stretch between the old and the new
+            // far edge. One that crossed the base keeps neither edge, and is repainted whole.
+            const bool top_same = same_float(a->p[1], b.p[1]);
+            const bool bottom_same = same_float(a->p[1] + a->p[3], b.p[1] + b.p[3]);
+            if (top_same || bottom_same) {
+                const float ya = top_same ? a->p[1] + a->p[3] : a->p[1];
+                const float yb = top_same ? b.p[1] + b.p[3] : b.p[1];
+                Box box;
+                box.add(b.p[0], ya);
+                box.add(b.p[0] + b.p[2], yb);
                 sink.add(box.area());
                 continue;
             }

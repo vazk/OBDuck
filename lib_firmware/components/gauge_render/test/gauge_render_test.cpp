@@ -69,17 +69,8 @@ void start() {
     gauge_render::host::start();
 }
 
-// The styles the renderer draws in their own indicator modes: rounded_ring's fill, needle_dial's
-// needle, led_segments' segments and tick_scale's tick fan.
-const gauge_ui::StyleId DRAWN_STYLES[] = {gauge_ui::StyleId::ROUNDED_RING, gauge_ui::StyleId::NEEDLE_DIAL,
-                                          gauge_ui::StyleId::LED_SEGMENTS, gauge_ui::StyleId::TICK_SCALE};
-
-const gauge_styles::StyleTables& tables_of(gauge_ui::StyleId id) {
-    return *gauge_styles::style_tables(static_cast<uint8_t>(id));
-}
-
 gauge_ui::GaugeStyle style_for(uint8_t palette, gauge_ui::StyleId id = gauge_ui::StyleId::ROUNDED_RING) {
-    const gauge_styles::Palette& p = tables_of(id).palettes[palette];
+    const gauge_styles::Palette& p = gauge_styles::style_tables(static_cast<uint8_t>(id))->palettes[palette];
     gauge_ui::GaugeStyle style;
     style.style = id;
     style.value_font = static_cast<gauge_ui::ValueFont>(p.value_font);
@@ -217,10 +208,10 @@ std::size_t differing_beyond_aa(const std::vector<uint16_t>& a, const std::vecto
     return n;
 }
 
-// rounded_ring is drawn exactly as a whole repaint draws it; a style of segments or ticks to
+// A change is drawn exactly as a whole repaint draws it; in a style of segments or ticks, to
 // within an anti-aliasing level at a dash's corner, and no more than a handful of those.
 void check_as_whole(gauge_ui::StyleId id, const std::vector<uint16_t>& incremental, const std::vector<uint16_t>& whole) {
-    if (id == gauge_ui::StyleId::ROUNDED_RING || id == gauge_ui::StyleId::NEEDLE_DIAL) {
+    if (id != gauge_ui::StyleId::LED_SEGMENTS && id != gauge_ui::StyleId::TICK_SCALE) {
         OBDUCK_CHECK_EQ(differing(incremental, whole), 0u);
         return;
     }
@@ -278,6 +269,23 @@ std::size_t differing_in(const std::vector<uint16_t>& a, const std::vector<uint1
         n += a[i] != b[i] && in_ring(i) == ring;
     }
     return n;
+}
+
+// A strip's record for `plan`'s widget: a slow wave over the whole window, with a gap of four
+// samples, then `extra` samples more (each one scrolls the plot by one).
+void strip_record(gauge_ui::StripHistory& history, gauge_ui::RenderPlan& plan, int extra) {
+    history.reset(30000);
+    for (int i = 0; i < 70 + extra; i++) {
+        const bool gap = i >= 40 && i < 44;
+        history.advance(static_cast<uint32_t>(i) * 500u, !gap, 0.6f + 0.9f * std::sin(static_cast<float>(i) * 0.3f));
+    }
+    plan.widgets[0].strip = &history;
+}
+
+const gauge_styles::KindTables& kind_tables_of(const gauge_styles::StyleTables& t, WidgetKind kind) {
+    const gauge_styles::KindTables* tables[] = {&t.dial, &t.number, &t.bar, &t.lamp, &t.dual,
+                                               &t.columns, &t.gforce, &t.strip, &t.xy};
+    return *tables[static_cast<int>(kind)];
 }
 
 }  // namespace
@@ -355,21 +363,27 @@ OBDUCK_TEST(every_kind_paints_every_state_inside_its_lists_and_only_parts_its_dr
     static gauge_ui::RenderPlan plan;
     static gauge_render::WidgetScene scene;
     static gauge_render::PrimList list;
-    for (gauge_ui::StyleId id : DRAWN_STYLES) {
-        const gauge_styles::StyleTables& t = tables_of(id);
+    static gauge_ui::StripHistory history;
+    // Every style, each in its own indicator mode.
+    const gauge_ui::StyleId styles[] = {gauge_ui::StyleId::ROUNDED_RING, gauge_ui::StyleId::NEEDLE_DIAL,
+                                        gauge_ui::StyleId::GLOW_ARC,     gauge_ui::StyleId::FLAT_BLOCK,
+                                        gauge_ui::StyleId::LED_SEGMENTS, gauge_ui::StyleId::TICK_SCALE,
+                                        gauge_ui::StyleId::FINE_LINE};
+    for (gauge_ui::StyleId id : styles) {
+        const gauge_styles::StyleTables& tables = *gauge_styles::style_tables(static_cast<uint8_t>(id));
         for (WidgetKind kind : KINDS) {
             make_view(view, kind);
             for (WidgetState state : STATES) {
-                make_plan(plan, kind, state, 0.85f, 1000);
-                gauge_render::scene_from_layout(view, 0, t, style_for(0, id), scene);
+                // In warning, so a glow layer takes its warning blend, and a strip with its record.
+                make_plan(plan, kind, state, 1.9f, 1000, true);
+                strip_record(history, plan, 0);
+                gauge_render::scene_from_layout(view, 0, tables, style_for(0, id), scene);
                 gauge_render::scene_from_plan(plan, 0, scene);
                 gauge_render::paint(scene, list);
                 OBDUCK_CHECK(!list.overflowed());
                 // A number with no level bar has no static chrome: blocked draws nothing (docs/18).
                 OBDUCK_CHECK(list.count() > 0 || (kind == WidgetKind::NUMBER && state == WidgetState::BLOCKED));
-                const gauge_styles::KindTables* tables[] = {&t.dial, &t.number, &t.bar, &t.lamp, &t.dual,
-                                                            &t.columns, &t.gforce, &t.strip, &t.xy};
-                const gauge_styles::KindTables& k = *tables[static_cast<int>(kind)];
+                const gauge_styles::KindTables& k = kind_tables_of(tables, kind);
                 int last_rank = -1;
                 for (std::size_t i = 0; i < list.count(); i++) {
                     int rank = -1;
@@ -625,34 +639,31 @@ OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_
     static gauge_render::GaugeRenderer renderer;
     static gauge_ui::View view;
     static gauge_ui::RenderPlan plan;
-    for (gauge_ui::StyleId id : DRAWN_STYLES) {
-        const gauge_ui::GaugeStyle style = style_for(0, id);
-        for (WidgetKind kind : KINDS) {
-            make_view(view, kind);
-            // A lamp is on or off: 0 to 1 is its value change.
-            const bool lamp = kind == WidgetKind::LAMP;
-            make_plan(plan, kind, WidgetState::VALUE, lamp ? 0.0f : 0.85f, 1000);
-            fresh(renderer, view, style, plan);
-            // 40 ms on: past the 30 Hz refresh cap's 33 ms.
-            make_plan(plan, kind, WidgetState::VALUE, lamp ? 1.0f : 0.95f, 1040);
-            gauge_render::host::reset_flush_stats();
-            renderer.apply(plan);
-            gauge_render::host::refresh();
-            // And the frames of the indicator's easing, with nothing new in the plan, until it rests.
-            settle(renderer, plan, 1240);
-            const std::vector<uint16_t> incremental = frame();
-            const uint64_t repainted = gauge_render::host::flush_stats().pixels;
-            const std::vector<uint16_t> whole = fresh(renderer, view, style, plan);
-            // What a whole repaint draws.
-            check_as_whole(id, incremental, whole);
-            // And a part of the face: the arc span, the bar stretch, the value text.
-            OBDUCK_CHECK(repainted > 0u);
-            if (repainted * 3u > PANEL_PIXELS) {
-                std::printf("    style %d kind %d repainted %u px\n", static_cast<int>(id), static_cast<int>(kind),
-                            static_cast<unsigned>(repainted));
-            }
-            OBDUCK_CHECK(repainted * 3u <= PANEL_PIXELS);
+    const gauge_ui::GaugeStyle style = style_for(0);
+    for (WidgetKind kind : KINDS) {
+        make_view(view, kind);
+        // A lamp is on or off: 0 to 1 is its value change.
+        const bool lamp = kind == WidgetKind::LAMP;
+        make_plan(plan, kind, WidgetState::VALUE, lamp ? 0.0f : 0.85f, 1000);
+        fresh(renderer, view, style, plan);
+        // 40 ms on: past the 30 Hz refresh cap's 33 ms.
+        make_plan(plan, kind, WidgetState::VALUE, lamp ? 1.0f : 0.95f, 1040);
+        gauge_render::host::reset_flush_stats();
+        renderer.apply(plan);
+        gauge_render::host::refresh();
+        // And the frames of the indicator's easing, with nothing new in the plan, until it rests.
+        settle(renderer, plan, 1240);
+        const std::vector<uint16_t> incremental = frame();
+        const uint64_t repainted = gauge_render::host::flush_stats().pixels;
+        const std::vector<uint16_t> whole = fresh(renderer, view, style, plan);
+        // Exactly what a whole repaint draws.
+        OBDUCK_CHECK_EQ(differing(incremental, whole), 0u);
+        // And a part of the face: the arc span, the bar stretch, the value text.
+        OBDUCK_CHECK(repainted > 0u);
+        if (repainted * 3u > PANEL_PIXELS) {
+            std::printf("    kind %d repainted %u px\n", static_cast<int>(kind), static_cast<unsigned>(repainted));
         }
+        OBDUCK_CHECK(repainted * 3u <= PANEL_PIXELS);
     }
 }
 
@@ -683,18 +694,65 @@ OBDUCK_TEST(a_state_change_repaints_the_widget_and_ends_as_a_whole_repaint_would
     static gauge_render::GaugeRenderer renderer;
     static gauge_ui::View view;
     static gauge_ui::RenderPlan plan;
+    const gauge_ui::GaugeStyle style = style_for(1);
     const WidgetState sequence[] = {WidgetState::NO_DATA, WidgetState::UNAVAILABLE, WidgetState::BLOCKED,
                                     WidgetState::VALUE};
-    for (gauge_ui::StyleId id : DRAWN_STYLES) {
-        const gauge_ui::GaugeStyle style = style_for(1, id);
+    for (WidgetKind kind : KINDS) {
+        make_view(view, kind);
+        make_plan(plan, kind, WidgetState::VALUE, 0.85f, 1000);
+        fresh(renderer, view, style, plan);
+        uint32_t now = 2000;
+        for (WidgetState state : sequence) {
+            now += 100;
+            make_plan(plan, kind, state, 1.2f, now);
+            renderer.apply(plan);
+            gauge_render::host::refresh();
+            const std::vector<uint16_t> incremental = frame();
+            OBDUCK_CHECK_EQ(differing(incremental, fresh(renderer, view, style, plan)), 0u);
+        }
+    }
+}
+
+// glow_arc (glow layers, a filled strip), flat_block (square caps, a stepped strip), fine_line
+// (thin bars with a pointer, a line strip), needle_dial (the needle, its scale, thin bars),
+// led_segments (segments, a bar strip) and tick_scale (the tick fan): a value change, with its
+// easing, entering warning (the glow takes its warning blend), and each state in turn, all end as
+// a whole repaint draws them (check_as_whole). A strip scrolls one sample with each value change.
+OBDUCK_TEST(the_glow_square_cap_thin_bar_and_plot_styles_end_each_change_as_a_whole_repaint_would) {
+    start();
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    static gauge_ui::StripHistory history;
+    const gauge_ui::StyleId styles[] = {gauge_ui::StyleId::GLOW_ARC,    gauge_ui::StyleId::FLAT_BLOCK,
+                                        gauge_ui::StyleId::FINE_LINE,   gauge_ui::StyleId::NEEDLE_DIAL,
+                                        gauge_ui::StyleId::LED_SEGMENTS, gauge_ui::StyleId::TICK_SCALE};
+    const WidgetState sequence[] = {WidgetState::NO_DATA, WidgetState::UNAVAILABLE, WidgetState::BLOCKED,
+                                    WidgetState::VALUE};
+    for (gauge_ui::StyleId id : styles) {
+        const gauge_ui::GaugeStyle style = style_for(0, id);
         for (WidgetKind kind : KINDS) {
+            const bool lamp = kind == WidgetKind::LAMP;
             make_view(view, kind);
-            make_plan(plan, kind, WidgetState::VALUE, 0.85f, 1000);
+            make_plan(plan, kind, WidgetState::VALUE, lamp ? 0.0f : 0.35f, 1000);
+            strip_record(history, plan, 0);
             fresh(renderer, view, style, plan);
-            uint32_t now = 2000;
+            const float steps[][2] = {{lamp ? 1.0f : 0.95f, 0.0f}, {1.9f, 1.0f}};
+            uint32_t now = 1040;
+            for (int n = 0; n < 2; n++) {
+                make_plan(plan, kind, WidgetState::VALUE, steps[n][0], now, steps[n][1] > 0.0f, now);
+                strip_record(history, plan, n + 1);
+                renderer.apply(plan);
+                gauge_render::host::refresh();
+                settle(renderer, plan, now + 200);
+                const std::vector<uint16_t> incremental = frame();
+                check_as_whole(id, incremental, fresh(renderer, view, style, plan));
+                now += 4000;
+            }
             for (WidgetState state : sequence) {
                 now += 100;
                 make_plan(plan, kind, state, 1.2f, now);
+                strip_record(history, plan, 2);
                 renderer.apply(plan);
                 gauge_render::host::refresh();
                 const std::vector<uint16_t> incremental = frame();
