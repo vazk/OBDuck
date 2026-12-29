@@ -287,13 +287,20 @@ bool slice_meets_span(const lv_area_t& a, float cx, float cy, float a0, float a1
 // The pixels an arc can touch from a0 to a1 degrees (a1 - a0 >= 360 is a full ring), band r - w/2
 // to r + w/2, with round caps at its ends when `caps`: one box when the box wastes no more than an
 // area costs, else slices of the ring. Rows where it runs up and down (within 45 degrees of 0 and
-// 180), columns where it runs across, so no slice lies along the ring.
-void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, float a1, bool caps,
-             bool whole_degrees = true) {
+// 180), columns where it runs across, so no slice lies along the ring. A solid arc is measured on
+// the ring canvas.cpp draws it on (arc_ring()), about its centre rounded to a whole pixel.
+void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, float a1, bool caps, bool solid) {
     if (a1 < a0) {
         const float t = a0;
         a0 = a1;
         a1 = t;
+    }
+    if (solid) {
+        const ArcRing ring = arc_ring(r, w);
+        cx = std::round(cx);
+        cy = std::round(cy);
+        w = static_cast<float>(ring.width);
+        r = static_cast<float>(ring.outer) - w / 2.0f;
     }
     const bool full = a1 - a0 >= 359.99f;
     const float margin = static_cast<float>(AA_MARGIN);
@@ -301,11 +308,10 @@ void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, flo
     const float ri = r - w / 2.0f - margin;
     const float cap = w / 2.0f + margin;
     // A square (butt) end is a radial edge, and its anti-aliasing reaches past the end's angle: the
-    // span is widened by the margin, in degrees at the inner edge, where that is the most; and by a
-    // degree more for an LVGL arc, which LVGL draws between whole degrees (canvas.cpp), so its
-    // drawn end lags the one asked for by up to a degree. A round end's cap box holds it.
-    const float pad = caps ? 0.0f
-                           : (margin + 1.0f) / (ri > 1.0f ? ri : 1.0f) * 180.0f / PI_F + (whole_degrees ? 1.0f : 0.0f);
+    // span is widened by the margin, in degrees at the inner edge, where that is the most. The
+    // canvas draws a solid arc's end within half a pixel of its angle, and its corners up to half
+    // a pixel outside the ring, which the margin holds. A round end's cap box holds it.
+    const float pad = caps ? 0.0f : (margin + 1.0f) / (ri > 1.0f ? ri : 1.0f) * 180.0f / PI_F;
     const bool padded_full = full || a1 - a0 + 2.0f * pad >= 359.99f;
     {
         const lv_area_t box = padded_full ? arc_box(cx, cy, r, w, a0, a0 + 360.0f, false).area()
@@ -411,21 +417,43 @@ float dash_reach_deg(const Prim& p) {
     return dashed(p) && p.p[2] > 0.0f ? static_cast<float>(AA_MARGIN) * 180.0f / (PI_F * p.p[2]) : 0.0f;
 }
 
-void add_arc_span(AreaSink& sink, const Prim& p, float a0, float a1) {
-    if (a1 < a0) {
-        const float t = a0;
-        a0 = a1;
-        a1 = t;
-    }
+// An arc that drew `old` and now draws `p`, the same but for one end, its last (`end`) or its
+// first: the span that end travelled.
+void add_arc_span(AreaSink& sink, const Prim& old, const Prim& p, bool end) {
+    const int k = end ? 5 : 4;
+    float a0 = old.p[k] < p.p[k] ? old.p[k] : p.p[k];
+    float a1 = old.p[k] < p.p[k] ? p.p[k] : old.p[k];
     if (dashed(p)) {
         // A dash the span cuts is drawn again whole, centred on what is left of it: so the span
         // grows to whole periods of the pattern, and every dash it touches is repainted.
         const float period = (p.dash_on + p.dash_off) * 180.0f / (PI_F * p.p[2]);
         a0 = p.dash_phase + std::floor((a0 - p.dash_phase) / period) * period - dash_reach_deg(p);
         a1 = p.dash_phase + std::ceil((a1 - p.dash_phase) / period) * period + dash_reach_deg(p);
+        add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, false, false);
+        return;
     }
     // Caps only at the span's ends: they are where the old and the new end were.
-    add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round, !dashed(p));
+    add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a0, a1, p.round, true);
+    // And the end's piece, before and after (arc_pieces()): its edges with LVGL's middle are
+    // drawn where both cover a pixel only in part, and they move with the end. An arc too short
+    // for a middle is one piece, from its other end.
+    const ArcPieces before = arc_pieces(old.p[2], old.p[3], old.p[4], old.p[5]);
+    const ArcPieces after = arc_pieces(p.p[2], p.p[3], p.p[4], p.p[5]);
+    if (end) {
+        const float from_before = before.middle ? before.end_from : old.p[4];
+        const float from_after = after.middle ? after.end_from : p.p[4];
+        const float from = from_before < from_after ? from_before : from_after;
+        if (from < a0) {
+            add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], from, a0, false, true);
+        }
+    } else {
+        const float until_before = before.middle ? before.start_until : old.p[5];
+        const float until_after = after.middle ? after.start_until : p.p[5];
+        const float until = until_before > until_after ? until_before : until_after;
+        if (until > a1) {
+            add_arc(sink, p.p[0], p.p[1], p.p[2], p.p[3], a1, until, false, true);
+        }
+    }
 }
 
 // A line's pixels: its box, or for a long slanted line, slices across it, rows where it runs up
@@ -804,7 +832,7 @@ void add_prim(AreaSink& sink, const PrimList& list, const Prim& prim) {
         case PrimType::DISC:
             // A ring as wide as the disc's radius, whose slices are the disc's rows and columns
             // when it is large (a full-face lamp), its box when it is small.
-            add_arc(sink, prim.p[0], prim.p[1], prim.p[2] / 2.0f, prim.p[2], 0.0f, 360.0f, false);
+            add_arc(sink, prim.p[0], prim.p[1], prim.p[2] / 2.0f, prim.p[2], 0.0f, 360.0f, false, false);
             return;
         case PrimType::POLYGON: {
             const PointF* pts = list.points() + prim.first_point;
@@ -824,6 +852,38 @@ void AreaSink::add_all(const PrimList& list, const Prim& prim) {
 }
 
 }  // namespace
+
+ArcRing arc_ring(float r, float w) {
+    ArcRing ring;
+    ring.outer = static_cast<int32_t>(std::lround(r + w / 2.0f));
+    ring.width = static_cast<int32_t>(std::lround(w));
+    ring.width = ring.width < 1 ? 1 : ring.width;
+    ring.width = ring.width > ring.outer ? ring.outer : ring.width;
+    return ring;
+}
+
+ArcPieces arc_pieces(float r, float w, float a0, float a1) {
+    const ArcRing ring = arc_ring(r, w);
+    // The overlap is measured where a degree is shortest, at the inner edge; at half the outer
+    // radius for a ring so thick that its inner edge nears the centre, where a piece that long
+    // would bend away from the ring.
+    const float inner = static_cast<float>(ring.outer - ring.width);
+    const float half = static_cast<float>(ring.outer) / 2.0f;
+    const float at = inner > half ? inner : (half > 1.0f ? half : 1.0f);
+    const float overlap = ARC_PIECE_OVERLAP_PX / at * 180.0f / PI_F;
+    ArcPieces k;
+    k.from_deg = static_cast<int32_t>(std::ceil(a0 + overlap));
+    k.to_deg = static_cast<int32_t>(std::floor(a1 - overlap));
+    k.middle = k.to_deg - k.from_deg >= 1;
+    if (k.middle) {
+        k.start_until = static_cast<float>(k.from_deg) + overlap;
+        k.end_from = static_cast<float>(k.to_deg) - overlap;
+    } else {
+        k.start_until = a1;
+        k.end_from = a0;
+    }
+    return k;
+}
 
 void text_origin(const Prim& prim, int32_t& left, int32_t& top, int32_t& bottom) {
     const float width = static_cast<float>(text_width(prim.font, prim.text));
@@ -884,7 +944,12 @@ Prim* PrimList::push_arc(Part part, uint8_t instance, float cx, float cy, float 
     p->p[4] = a0;
     p->p[5] = a1;
     p->round = round;
-    p->bbox = arc_box(cx, cy, r, w, a0, a1, round).area();
+    // And the ring a solid arc is drawn on, about its centre rounded to a whole pixel (arc_ring()).
+    const ArcRing ring = arc_ring(r, w);
+    const float ring_w = static_cast<float>(ring.width);
+    p->bbox = join_area(arc_box(cx, cy, r, w, a0, a1, round).area(),
+                        arc_box(std::round(cx), std::round(cy), static_cast<float>(ring.outer) - ring_w / 2.0f, ring_w,
+                                a0, a1, round).area());
     return p;
 }
 
@@ -1134,15 +1199,18 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
         if (same_prim(before, *a, after, b)) {
             continue;
         }
+        // A solid full ring is LVGL's alone, without the end pieces of any other arc (canvas.cpp),
+        // so an arc that is one before or after is repainted whole.
         if (same_style(*a, b) && b.type == PrimType::ARC && same_float(a->p[0], b.p[0]) &&
-            same_float(a->p[1], b.p[1]) && same_float(a->p[2], b.p[2]) && same_float(a->p[3], b.p[3])) {
+            same_float(a->p[1], b.p[1]) && same_float(a->p[2], b.p[2]) && same_float(a->p[3], b.p[3]) &&
+            (dashed(b) || (a->p[5] - a->p[4] < 360.0f && b.p[5] - b.p[4] < 360.0f))) {
             // An arc end moved: the span it travelled, caps included.
             if (same_float(a->p[4], b.p[4])) {
-                add_arc_span(sink, b, a->p[5], b.p[5]);
+                add_arc_span(sink, *a, b, true);
                 continue;
             }
             if (same_float(a->p[5], b.p[5])) {
-                add_arc_span(sink, b, a->p[4], b.p[4]);
+                add_arc_span(sink, *a, b, false);
                 continue;
             }
         }

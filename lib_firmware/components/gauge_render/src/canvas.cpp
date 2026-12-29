@@ -120,6 +120,43 @@ private:
     float into_ = 0.0f;
 };
 
+void triangle(lv_layer_t* layer, const PointF& a, const PointF& b, const PointF& c, uint32_t color) {
+    lv_draw_triangle_dsc_t dsc;
+    lv_draw_triangle_dsc_init(&dsc);
+    dsc.color = lv_color_hex(color);
+    dsc.opa = LV_OPA_COVER;
+    dsc.p[0].x = a.x;
+    dsc.p[0].y = a.y;
+    dsc.p[1].x = b.x;
+    dsc.p[1].y = b.y;
+    dsc.p[2].x = c.x;
+    dsc.p[2].y = c.y;
+    lv_draw_triangle(layer, &dsc);
+}
+
+// A convex quad, ABCD in order around it. Two triangles meeting along a diagonal would leave a
+// faint seam on it: each covers the pixels there only in part, and the background shows through
+// both. So a quad is three triangles that overlap - ABC and ABD, which share ABX where the
+// diagonals cross at X, and CD with a point inside ABX - and every edge between two of them lies
+// inside a third, but at the quad's own corners. AB is drawn by two of them, so its
+// anti-aliased edge is drawn twice.
+void quad(lv_layer_t* layer, const PointF* q, uint32_t color) {
+    // X: where AC meets BD.
+    const float ex = q[2].x - q[0].x, ey = q[2].y - q[0].y;
+    const float fx = q[3].x - q[1].x, fy = q[3].y - q[1].y;
+    const float d = ex * fy - ey * fx;
+    if (std::fabs(d) < 1e-6f) {
+        return;
+    }
+    const float t = ((q[1].x - q[0].x) * fy - (q[1].y - q[0].y) * fx) / d;
+    const PointF x = {q[0].x + ex * t, q[0].y + ey * t};
+    // Halfway from X to the middle of AB: inside ABX, and so inside both ABC and ABD.
+    const PointF inner = {(x.x + (q[0].x + q[1].x) / 2.0f) / 2.0f, (x.y + (q[0].y + q[1].y) / 2.0f) / 2.0f};
+    triangle(layer, q[0], q[1], q[2], color);
+    triangle(layer, q[0], q[1], q[3], color);
+    triangle(layer, q[2], q[3], inner, color);
+}
+
 // A dash shorter than this is rounding at a snapped end, not a segment or a tick.
 constexpr float MIN_DASH_PX = 0.25f;
 constexpr float PI_F = 3.14159265358979f;
@@ -155,6 +192,100 @@ void draw_dashed_arc(const Prim& p, lv_layer_t* layer) {
     }
 }
 
+// The pixel corner near `p` that keeps an edge on its line: LVGL draws a triangle between whole
+// pixel corners (pixel x spans x to x + 1), so a corner rounded to the nearest one moves its edge
+// by up to 0.7 px. Of the corners whose offset from `p` along `n` lies in lo .. hi, the one least
+// off along `t`, the edge's normal.
+PointF corner_near(const PointF& p, float tx, float ty, float nx, float ny, float lo, float hi) {
+    const float fx = std::floor(p.x);
+    const float fy = std::floor(p.y);
+    PointF best = {std::floor(p.x + 0.5f), std::floor(p.y + 0.5f)};
+    float best_off = 1e9f;
+    for (int dy = -1; dy <= 2; dy++) {
+        for (int dx = -1; dx <= 2; dx++) {
+            const float qx = fx + static_cast<float>(dx);
+            const float qy = fy + static_cast<float>(dy);
+            const float along = (qx - p.x) * nx + (qy - p.y) * ny;
+            const float off = std::fabs((qx - p.x) * tx + (qy - p.y) * ty);
+            if (along >= lo && along <= hi && off < best_off) {
+                best_off = off;
+                best = {qx, qy};
+            }
+        }
+    }
+    return best;
+}
+
+constexpr float DEG_F = PI_F / 180.0f;
+
+// The ring LVGL draws an arc on, about its centre rounded to a whole pixel (prims.hpp).
+struct Ring {
+    float cx = 0.0f;
+    float cy = 0.0f;
+    float outer = 0.0f;
+    float inner = 0.0f;
+    float width = 0.0f;
+};
+
+// A corner of an arc's end piece, at angle `a` on the ring's outer or inner edge. An exposed
+// corner, at the arc's exact end, keeps the end's edge within half a pixel of its angle, and may
+// sit up to a pixel inside the ring or half a pixel outside it; one inside LVGL's middle stays
+// inside the ring, where LVGL covers its edge.
+PointF piece_corner(const Ring& g, float a, bool outer, bool exposed) {
+    const float c = std::cos(a * DEG_F);
+    const float s = std::sin(a * DEG_F);
+    const float rr = outer ? g.outer : g.inner;
+    const PointF p = {g.cx + rr * c, g.cy + rr * s};
+    // Out of the ring at this edge, and the end's normal.
+    const float nx = outer ? c : -c;
+    const float ny = outer ? s : -s;
+    const float slack = g.width / 4.0f < 1.0f ? g.width / 4.0f : 1.0f;
+    return corner_near(p, -s, c, nx, ny, -slack, exposed ? slack / 2.0f : 0.0f);
+}
+
+// The piece of an arc's ring from `exposed`, an exact end, to `other`: the end's edge is CD, and
+// AB, drawn twice (quad()), is at `other`, inside LVGL's middle unless the piece is the whole arc.
+void arc_piece(lv_layer_t* layer, const Ring& g, float exposed, float other, bool other_exposed, uint32_t color) {
+    PointF q[4];
+    q[0] = piece_corner(g, other, true, other_exposed);
+    q[1] = piece_corner(g, other, false, other_exposed);
+    q[2] = piece_corner(g, exposed, false, true);
+    q[3] = piece_corner(g, exposed, true, true);
+    lv_area_t box = {static_cast<int32_t>(q[0].x), static_cast<int32_t>(q[0].y), static_cast<int32_t>(q[0].x),
+                     static_cast<int32_t>(q[0].y)};
+    for (const PointF& v : q) {
+        box.x1 = static_cast<int32_t>(v.x) < box.x1 ? static_cast<int32_t>(v.x) : box.x1;
+        box.y1 = static_cast<int32_t>(v.y) < box.y1 ? static_cast<int32_t>(v.y) : box.y1;
+        box.x2 = static_cast<int32_t>(v.x) > box.x2 ? static_cast<int32_t>(v.x) : box.x2;
+        box.y2 = static_cast<int32_t>(v.y) > box.y2 ? static_cast<int32_t>(v.y) : box.y2;
+    }
+    // A corner at x touches the pixel before it, x - 1.
+    box.x1 -= 1;
+    box.y1 -= 1;
+    if (visible(layer, box)) {
+        quad(layer, q, color);
+    }
+}
+
+// A round end: a disc as wide as the ring, centred on the ring's middle at the exact angle. Its
+// box is whole pixels, so its centre is chosen as an end piece's corner is, least off along the
+// arc, and up to three quarters of a pixel off across it.
+void arc_cap(lv_layer_t* layer, const Ring& g, float a, uint32_t color) {
+    const float c = std::cos(a * DEG_F);
+    const float s = std::sin(a * DEG_F);
+    const float rm = (g.outer + g.inner) / 2.0f;
+    const float half = g.width / 2.0f;
+    const float slack = g.width / 4.0f < 0.75f ? g.width / 4.0f : 0.75f;
+    const PointF corner = corner_near({g.cx + rm * c - half, g.cy + rm * s - half}, -s, c, c, s, -slack, slack);
+    const int32_t x1 = static_cast<int32_t>(corner.x);
+    const int32_t y1 = static_cast<int32_t>(corner.y);
+    const int32_t size = static_cast<int32_t>(g.width);
+    fill_rect(layer, x1, y1, x1 + size - 1, y1 + size - 1, color, LV_RADIUS_CIRCLE);
+}
+
+// A solid arc. LVGL's arc takes its angles in whole degrees, so it draws the middle (prims.hpp's
+// arc_pieces()), unrounded; each end is a four-sided piece from the exact end into the middle, and
+// a round end a disc on it. A full ring is LVGL's alone.
 void draw_arc(const Prim& p, lv_layer_t* layer) {
     const float span = p.p[5] - p.p[4];
     if (span <= 0.0f) {
@@ -164,31 +295,50 @@ void draw_arc(const Prim& p, lv_layer_t* layer) {
         draw_dashed_arc(p, layer);
         return;
     }
+    const ArcRing ring = arc_ring(p.p[2], p.p[3]);
     lv_draw_arc_dsc_t dsc;
     lv_draw_arc_dsc_init(&dsc);
     dsc.color = lv_color_hex(p.color);
-    dsc.width = width_px(p.p[3]);
-    dsc.radius = static_cast<uint16_t>(ri(p.p[2] + p.p[3] / 2.0f));
+    dsc.width = ring.width;
+    dsc.radius = static_cast<uint16_t>(ring.outer);
     dsc.center.x = ri(p.p[0]);
     dsc.center.y = ri(p.p[1]);
     dsc.opa = LV_OPA_COVER;
-    dsc.rounded = p.round ? 1 : 0;
+    dsc.rounded = 0;
     if (span >= 360.0f) {
         dsc.start_angle = 0.0f;
         dsc.end_angle = 360.0f;
-    } else {
-        float a0 = std::fmod(p.p[4], 360.0f);
-        if (a0 < 0.0f) {
-            a0 += 360.0f;
-        }
-        float a1 = a0 + span;
-        if (a1 > 360.0f) {
-            a1 -= 360.0f;
-        }
-        dsc.start_angle = a0;
-        dsc.end_angle = a1;
+        lv_draw_arc(layer, &dsc);
+        return;
     }
-    lv_draw_arc(layer, &dsc);
+    const float a0 = p.p[4];
+    const float a1 = p.p[5];
+    const ArcPieces k = arc_pieces(p.p[2], p.p[3], a0, a1);
+    if (k.middle) {
+        int32_t from = k.from_deg % 360;
+        from = from < 0 ? from + 360 : from;
+        int32_t to = from + (k.to_deg - k.from_deg);
+        to = to > 360 ? to - 360 : to;
+        dsc.start_angle = static_cast<float>(from);
+        dsc.end_angle = static_cast<float>(to);
+        lv_draw_arc(layer, &dsc);
+    }
+    Ring g;
+    g.cx = static_cast<float>(dsc.center.x);
+    g.cy = static_cast<float>(dsc.center.y);
+    g.outer = static_cast<float>(ring.outer);
+    g.width = static_cast<float>(ring.width);
+    g.inner = g.outer - g.width;
+    if (k.middle) {
+        arc_piece(layer, g, a0, k.start_until, false, p.color);
+        arc_piece(layer, g, a1, k.end_from, false, p.color);
+    } else {
+        arc_piece(layer, g, a0, a1, true, p.color);
+    }
+    if (p.round) {
+        arc_cap(layer, g, a0, p.color);
+        arc_cap(layer, g, a1, p.color);
+    }
 }
 
 void draw_line(const Prim& p, lv_layer_t* layer) {
@@ -219,48 +369,16 @@ void draw_triangle(const Prim& p, lv_layer_t* layer) {
     lv_draw_triangle(layer, &dsc);
 }
 
-void triangle(lv_layer_t* layer, const PointF& a, const PointF& b, const PointF& c, uint32_t color) {
-    lv_draw_triangle_dsc_t dsc;
-    lv_draw_triangle_dsc_init(&dsc);
-    dsc.color = lv_color_hex(color);
-    dsc.opa = LV_OPA_COVER;
-    dsc.p[0].x = a.x;
-    dsc.p[0].y = a.y;
-    dsc.p[1].x = b.x;
-    dsc.p[1].y = b.y;
-    dsc.p[2].x = c.x;
-    dsc.p[2].y = c.y;
-    lv_draw_triangle(layer, &dsc);
-}
-
-// A convex polygon of three or four points, ABCD in order around it. Two triangles meeting along
-// a diagonal would leave a faint seam on it: each covers the pixels there only in part, and the
-// background shows through both. So a quad is three triangles that overlap - ABC and ABD, which
-// share ABX where the diagonals cross at X, and CD with a point inside ABX - and every edge
-// between two of them lies inside a third, but at the quad's own corners.
+// A convex polygon of three or four points, in order around it (quad()).
 void draw_polygon(const PrimList& list, const Prim& p, lv_layer_t* layer) {
     const PointF* q = list.points() + p.first_point;
     if (p.point_count == 3) {
         triangle(layer, q[0], q[1], q[2], p.color);
         return;
     }
-    if (p.point_count != 4) {
-        return;
+    if (p.point_count == 4) {
+        quad(layer, q, p.color);
     }
-    // X: where AC meets BD.
-    const float ex = q[2].x - q[0].x, ey = q[2].y - q[0].y;
-    const float fx = q[3].x - q[1].x, fy = q[3].y - q[1].y;
-    const float d = ex * fy - ey * fx;
-    if (std::fabs(d) < 1e-6f) {
-        return;
-    }
-    const float t = ((q[1].x - q[0].x) * fy - (q[1].y - q[0].y) * fx) / d;
-    const PointF x = {q[0].x + ex * t, q[0].y + ey * t};
-    // Halfway from X to the middle of AB: inside ABX, and so inside both ABC and ABD.
-    const PointF inner = {(x.x + (q[0].x + q[1].x) / 2.0f) / 2.0f, (x.y + (q[0].y + q[1].y) / 2.0f) / 2.0f};
-    triangle(layer, q[0], q[1], q[2], p.color);
-    triangle(layer, q[0], q[1], q[3], p.color);
-    triangle(layer, q[2], q[3], inner, p.color);
 }
 
 void fill_rect(lv_layer_t* layer, int32_t x1, int32_t y1, int32_t x2, int32_t y2, uint32_t color,

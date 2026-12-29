@@ -183,6 +183,31 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
 std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
                        std::size_t capacity);
 
+// The ring LVGL draws for an arc of centre radius r and width w: its outer radius and width in
+// whole pixels, the width no more than the radius. canvas.cpp draws an arc's middle, its end pieces
+// and its caps on this ring, about the arc's centre rounded to a whole pixel.
+struct ArcRing {
+    int32_t outer = 0;
+    int32_t width = 0;
+};
+ArcRing arc_ring(float r, float w);
+
+// How canvas.cpp draws a solid arc from a0 to a1 degrees that is not a full ring. LVGL's arc takes
+// its angles in whole degrees, and the ends belong at their exact angle: so LVGL draws the middle,
+// from `from_deg` to `to_deg`, and a four-sided piece is drawn at each end, from the exact end to
+// ARC_PIECE_OVERLAP_PX past LVGL's own end, so that each edge between the two lies where the other
+// covers every pixel. An arc too short for a middle is one piece from a0 to a1.
+struct ArcPieces {
+    bool middle = false;
+    int32_t from_deg = 0;
+    int32_t to_deg = 0;
+    // The start piece runs from a0 to start_until, the end piece from end_from to a1.
+    float start_until = 0.0f;
+    float end_from = 0.0f;
+};
+constexpr float ARC_PIECE_OVERLAP_PX = 2.5f;
+ArcPieces arc_pieces(float r, float w, float a0, float a1);
+
 // The width in pixels of `text` in `font` (LVGL's own measure, kerning included).
 int32_t text_width(const lv_font_t* font, const char* text);
 

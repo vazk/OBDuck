@@ -761,9 +761,8 @@ void draw_shape(lv_event_t* event) {
     gauge_render::draw_prims(g_shape, lv_event_get_layer(event));
 }
 
-// Draws g_shape alone on black and returns how many lit pixels lie outside every area
-// prim_areas() gives for it, and the areas' total.
-std::size_t pixels_outside_areas(uint64_t& areas_px, std::size_t& area_count) {
+// Draws g_shape alone on black, the whole panel at once.
+std::vector<uint16_t> shape_image() {
     lv_obj_t* obj = lv_obj_create(screen());
     lv_obj_remove_style_all(obj);
     lv_obj_set_pos(obj, 0, 0);
@@ -776,6 +775,48 @@ std::size_t pixels_outside_areas(uint64_t& areas_px, std::size_t& area_count) {
     gauge_render::host::refresh();
     const std::vector<uint16_t> image = frame();
     lv_obj_delete(obj);
+    return image;
+}
+
+// How much of a pixel a white shape on black covers, 0 to 1, at a point between pixel centres
+// (pixel x spans x to x + 1), interpolated.
+float coverage_at(const std::vector<uint16_t>& image, float x, float y) {
+    const float fx = x - 0.5f;
+    const float fy = y - 0.5f;
+    const int32_t x0 = static_cast<int32_t>(std::floor(fx));
+    const int32_t y0 = static_cast<int32_t>(std::floor(fy));
+    const float tx = fx - static_cast<float>(x0);
+    const float ty = fy - static_cast<float>(y0);
+    const auto at = [&](int32_t px, int32_t py) {
+        if (px < 0 || py < 0 || px >= PANEL_PX || py >= PANEL_PX) {
+            return 0.0f;
+        }
+        return static_cast<float>((image[static_cast<std::size_t>(py) * PANEL_PX + px] >> 5) & 0x3F) / 63.0f;
+    };
+    return (at(x0, y0) * (1.0f - tx) + at(x0 + 1, y0) * tx) * (1.0f - ty) +
+           (at(x0, y0 + 1) * (1.0f - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
+}
+
+// How far an arc's end reaches past the angle `a`, in pixels, at radius `t` from (cx, cy): the
+// shape's coverage summed along the tangent there, from `inside` pixels back into the arc to
+// `outside` pixels past it. `away` is +1 at the end the angle grows towards, -1 at the start.
+float end_reach(const std::vector<uint16_t>& image, float cx, float cy, float t, float a, float away, float inside,
+                float outside) {
+    const float rad = a * 3.14159265f / 180.0f;
+    const float ux = std::cos(rad), uy = std::sin(rad);
+    const float vx = -uy * away, vy = ux * away;
+    const float step = 0.05f;
+    float sum = 0.0f;
+    for (float s = -inside + step / 2.0f; s < outside; s += step) {
+        sum += coverage_at(image, cx + t * ux + s * vx, cy + t * uy + s * vy) * step;
+    }
+    return sum - inside;
+}
+
+// Draws g_shape alone on black and returns how many lit pixels lie outside every area
+// prim_areas() gives for it, and the areas' total.
+std::size_t pixels_outside_areas(uint64_t& areas_px, std::size_t& area_count) {
+    const std::vector<uint16_t> image = shape_image();
     static lv_area_t areas[256];
     area_count = 0;
     for (std::size_t i = 0; i < g_shape.count(); i++) {
@@ -876,6 +917,138 @@ OBDUCK_TEST(an_arcs_areas_are_slices_that_hold_every_pixel_it_draws) {
     OBDUCK_CHECK_EQ(pixels_outside_areas(ring_px, ring_areas), 0u);
     std::printf("    edge band ring: %u areas, %u px\n", static_cast<unsigned>(ring_areas), static_cast<unsigned>(ring_px));
     OBDUCK_CHECK(ring_px < 40000u);
+}
+
+// D-106: an arc's ends at their exact angle, not at the whole degree LVGL's arc takes, which is up
+// to 3.6 px off at this radius. A square end is a radial edge through the exact angle. LVGL draws
+// a triangle between whole pixel corners, so an end's corners are chosen within half a pixel of
+// that edge: measured across the band, the edge is within half a pixel on average, and nowhere
+// further off than the corners' half pixel and what the measure itself adds. A round end is a
+// disc centred on the exact end, its centre chosen the same way along the arc: its outline's
+// offset, averaged over the cap's middle half, is within half a pixel.
+OBDUCK_TEST(an_arcs_ends_are_drawn_at_their_exact_angle) {
+    start();
+    struct EndCase {
+        float a0, a1;
+    };
+    // Every quadrant, both directions of a radial edge's slant, and a span across 0.
+    const EndCase cases[] = {{135.6f, 300.7f}, {10.55f, 79.8f}, {100.75f, 171.35f},
+                             {200.45f, 263.9f}, {281.6f, 349.55f}, {-30.4f, 30.65f}};
+    // The ring LVGL draws for r 203, w 40 is exact: 183 to 223 px about (233, 233).
+    const float cx = 233.0f, cy = 233.0f, r = 203.0f, w = 40.0f;
+    float worst_square = 0.0f;
+    float worst_square_mean = 0.0f;
+    float worst_round_mean = 0.0f;
+    for (const EndCase& c : cases) {
+        for (int round = 0; round < 2; round++) {
+            g_shape.clear();
+            g_shape.arc(gauge_styles::Part::INDICATOR, 0, cx, cy, r, w, c.a0, c.a1, 0xFFFFFFu, round == 1);
+            const std::vector<uint16_t> image = shape_image();
+            const float ends[2] = {c.a0, c.a1};
+            for (int e = 0; e < 2; e++) {
+                const float away = e == 0 ? -1.0f : 1.0f;
+                float worst = 0.0f;
+                float mean = 0.0f;
+                int n = 0;
+                // Across the band, clear of its edges' anti-aliasing; a round cap's middle half,
+                // where its outline crosses the tangent steeply enough to place it.
+                const float half = round == 1 ? w / 4.0f : w / 2.0f - 3.0f;
+                for (float t = r - half; t <= r + half + 0.01f; t += 1.0f) {
+                    const float h = t - r;
+                    const float expected = round == 1 ? std::sqrt(w * w / 4.0f - h * h) : 0.0f;
+                    const float off = end_reach(image, cx, cy, t, ends[e], away, 8.0f, expected + 8.0f) - expected;
+                    worst = std::fabs(off) > worst ? std::fabs(off) : worst;
+                    mean += off;
+                    n++;
+                }
+                mean /= static_cast<float>(n);
+                if (round == 1) {
+                    worst_round_mean = std::fabs(mean) > worst_round_mean ? std::fabs(mean) : worst_round_mean;
+                } else {
+                    worst_square = worst > worst_square ? worst : worst_square;
+                    worst_square_mean = std::fabs(mean) > worst_square_mean ? std::fabs(mean) : worst_square_mean;
+                }
+                if (std::fabs(mean) > 0.5f || (round == 0 && worst > 0.6f)) {
+                    std::printf("    %s end at %.2f of %.2f..%.2f: %.2f px off on average, %.2f px at worst\n",
+                                round == 1 ? "round" : "square", static_cast<double>(ends[e]),
+                                static_cast<double>(c.a0), static_cast<double>(c.a1), static_cast<double>(mean),
+                                static_cast<double>(worst));
+                }
+            }
+        }
+    }
+    std::printf("    square ends: %.2f px off on average across the band, %.2f px at worst; round caps: %.2f px\n",
+                static_cast<double>(worst_square_mean), static_cast<double>(worst_square),
+                static_cast<double>(worst_round_mean));
+    OBDUCK_CHECK(worst_square_mean <= 0.5f);
+    OBDUCK_CHECK(worst_square <= 0.6f);
+    OBDUCK_CHECK(worst_round_mean <= 0.5f);
+}
+
+// An arc end at its exact angle is LVGL's middle and a piece drawn over it (canvas.cpp), and the
+// piece's edges with the middle move with the end. Each step of an end, repainted in diff()'s
+// areas alone, ends as a whole redraw does: square and round, an end in fractions of a degree
+// across whole degrees, an arc short enough to be one piece growing into one with a middle, the
+// start moving, a thin and a thick ring, and a centre between pixels.
+OBDUCK_TEST(an_arc_ends_steps_repaint_as_a_whole_redraw_would) {
+    start();
+    lv_obj_t* obj = lv_obj_create(screen());
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_pos(obj, 0, 0);
+    lv_obj_set_size(obj, PANEL_PX, PANEL_PX);
+    lv_obj_set_style_bg_color(obj, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, LV_PART_MAIN);
+    lv_obj_add_event_cb(obj, draw_shape, LV_EVENT_DRAW_MAIN, nullptr);
+    struct Sweep {
+        float cx, r, w, fixed, from, to, step;
+        bool round, start_moves;
+    };
+    const Sweep sweeps[] = {
+        {233.0f, 203.0f, 40.0f, 135.0f, 135.3f, 152.0f, 0.37f, false, false},
+        {233.0f, 203.0f, 40.0f, 135.0f, 135.3f, 152.0f, 0.37f, true, false},
+        {233.0f, 203.0f, 40.0f, 300.0f, 299.6f, 281.0f, -0.41f, false, true},
+        {233.0f, 203.0f, 40.0f, 300.0f, 299.6f, 281.0f, -0.41f, true, true},
+        {233.0f, 214.5f, 3.0f, 135.0f, 135.2f, 146.0f, 0.29f, false, false},
+        {233.5f, 180.0f, 70.0f, 135.0f, 135.4f, 151.0f, 0.43f, true, false},
+    };
+    static gauge_render::PrimList before;
+    static lv_area_t areas[192];
+    std::size_t steps = 0;
+    std::size_t stale = 0;
+    for (const Sweep& s : sweeps) {
+        const auto arc_to = [&](gauge_render::PrimList& list, float moving) {
+            list.clear();
+            const float a0 = s.start_moves ? moving : s.fixed;
+            const float a1 = s.start_moves ? s.fixed : moving;
+            list.arc(gauge_styles::Part::INDICATOR, 0, s.cx, 233.0f, s.r, s.w, a0, a1, 0xFFFFFFu, s.round);
+        };
+        arc_to(g_shape, s.from);
+        lv_obj_invalidate(obj);
+        gauge_render::host::refresh();
+        for (float a = s.from + s.step; s.step > 0.0f ? a <= s.to : a >= s.to; a += s.step) {
+            before = g_shape;
+            arc_to(g_shape, a);
+            const std::size_t n = gauge_render::diff(before, g_shape, areas, 192);
+            for (std::size_t i = 0; i < n; i++) {
+                lv_obj_invalidate_area(obj, &areas[i]);
+            }
+            gauge_render::host::refresh();
+            const std::vector<uint16_t> incremental = frame();
+            lv_obj_invalidate(obj);
+            gauge_render::host::refresh();
+            const std::size_t d = differing(incremental, frame());
+            if (d != 0u) {
+                std::printf("    r %.1f w %.1f %s end at %.2f: %u px stale\n", static_cast<double>(s.r),
+                            static_cast<double>(s.w), s.round ? "round" : "square", static_cast<double>(a),
+                            static_cast<unsigned>(d));
+            }
+            stale += d;
+            steps++;
+        }
+    }
+    lv_obj_delete(obj);
+    std::printf("    %u steps, %u px stale\n", static_cast<unsigned>(steps), static_cast<unsigned>(stale));
+    OBDUCK_CHECK_EQ(stale, 0u);
 }
 
 OBDUCK_TEST(a_lines_and_an_outlines_areas_hold_every_pixel_they_draw) {
