@@ -1,11 +1,12 @@
 // The preview's states: what each widget shows, as data a preview renderer draws from
 // (EDITOR_NOTES, "Preview states").
 //
-// A state control sits above the preview. It applies to the selected widgets, or to the whole view
-// when nothing is selected: a value from a slider that runs from below the scale's minimum to above
-// its maximum (normal, warning and over-range), or `no_data`, `unavailable` or `blocked`; and two
-// toggles, the degraded badge and the built-in-layout notice. The editor's state strip and the
-// Install dialog show the view in every state side by side (`STRIP_STATES`).
+// The state control is the strip of the six states below the screens (`STRIP_STATES`). It applies
+// to the selected widgets, or to the whole view when nothing is selected: the Value tile's slider
+// runs from below the scale's minimum to above its maximum (normal, warning and over-range); the
+// other tiles show a warning, over-range, `no_data`, `unavailable` or `blocked`; and two toggles
+// set the degraded badge and the built-in-layout notice. The strip and the Install dialog draw the
+// view in every state side by side.
 //
 // Nothing here draws. `view_preview()` resolves every channel of every widget to a state, a value
 // in its display unit, whether it is past a threshold or a scale end, and the text the Gauge
@@ -209,6 +210,32 @@ export const STRIP_STATES: readonly StripState[] = [
     { id: "blocked", label: "Blocked", control: strip_control("blocked", { kind: "position", position: 0.5 }) }
 ];
 
-/** The strip's frames for a view: every widget in each state. */
-export const strip_frames = (view: DisplayView): { state: StripState; preview: ViewPreview }[] =>
-    STRIP_STATES.map((state) => ({ state, preview: view_preview(view, state.control, [], () => 0) }));
+/** The strip's frames for a view: every widget in each state. The value frame sits at `position`
+ * on the scale (the slider's), mid scale by default. */
+export const strip_frames = (view: DisplayView, position = 0.5): { state: StripState; preview: ViewPreview }[] =>
+    STRIP_STATES.map((state) => {
+        const control = state.id === "value_mid" ? { ...state.control, value: { kind: "position" as const, position } } : state.control;
+        return { state, preview: view_preview(view, control, [], () => 0) };
+    });
+
+/** The strip state a control shows: the tile it highlights. A slider value past a threshold or a
+ * scale end is still the Value tile's: only the Warning and Over range tiles choose their value. */
+export const strip_state_of = (control: PreviewControl): StripState["id"] => {
+    if (control.mode !== "value") {
+        return control.mode;
+    }
+    return control.value.kind === "position" ? "value_mid" : control.value.kind;
+};
+
+/** The control after a click on a strip tile: that tile's state, keeping the two toggles and the
+ * slider's position (which the Value tile returns to). */
+export const select_strip_state = (control: PreviewControl, id: StripState["id"]): PreviewControl => {
+    const state = STRIP_STATES.find((candidate) => candidate.id === id)!;
+    const slider = control.value.kind === "position" ? control.value : DEFAULT_PREVIEW_CONTROL.value;
+    const chooses_value = state.control.mode === "value" && state.control.value.kind !== "position";
+    return { ...control, mode: state.control.mode, value: chooses_value ? state.control.value : slider };
+};
+
+/** The slider moved: the Value tile, at `position`. */
+export const slide_to = (control: PreviewControl, position: number): PreviewControl =>
+    ({ ...control, mode: "value", value: { kind: "position", position } });
