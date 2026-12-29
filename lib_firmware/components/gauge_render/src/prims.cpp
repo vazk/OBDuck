@@ -1,5 +1,7 @@
 #include "prims.hpp"
 
+#include "obduck/gauge_render/fonts.hpp"
+
 #include <cmath>
 #include <cstring>
 
@@ -603,10 +605,9 @@ uint32_t next_letter(const char* text, std::size_t& at) {
 class GlyphWalk {
 public:
     explicit GlyphWalk(const Prim& p) : font_(p.font), text_(p.text) {
-        text_origin(p, pen_, top_);
+        text_origin(p, pen_, top_, bottom_);
         left_ = pen_;
         right_ = pen_ + text_width(font_, text_) + 4;
-        bottom_ = top_ + font_->line_height - 1;
         letter_ = next_letter(text_, at_);
     }
 
@@ -824,12 +825,15 @@ void AreaSink::add_all(const PrimList& list, const Prim& prim) {
 
 }  // namespace
 
-void text_origin(const Prim& prim, int32_t& left, int32_t& top) {
+void text_origin(const Prim& prim, int32_t& left, int32_t& top, int32_t& bottom) {
     const float width = static_cast<float>(text_width(prim.font, prim.text));
     const float x = prim.p[0];
     const float l = prim.anchor == Anchor::MIDDLE ? x - width / 2.0f : (prim.anchor == Anchor::END ? x - width : x);
     left = static_cast<int32_t>(std::lround(l));
-    top = static_cast<int32_t>(std::lround(prim.p[1])) - (prim.font->line_height - prim.font->base_line);
+    const TextInk ink = text_ink(prim.font);
+    const int32_t baseline = static_cast<int32_t>(std::lround(prim.p[1]));
+    top = baseline - ink.above;
+    bottom = baseline + ink.below - 1;
 }
 
 int32_t text_width(const lv_font_t* font, const char* text) {

@@ -1,5 +1,7 @@
 #include "canvas.hpp"
 
+#include "obduck/gauge_render/fonts.hpp"
+
 #include <cmath>
 
 namespace obduck {
@@ -313,15 +315,22 @@ void draw_text(const Prim& p, lv_layer_t* layer) {
     const int32_t width = text_width(p.font, p.text);
     int32_t left = 0;
     int32_t top = 0;
-    text_origin(p, left, top);
+    int32_t bottom = 0;
+    text_origin(p, left, top, bottom);
     lv_area_t area;
     area.x1 = left;
     area.y1 = top;
     area.x2 = area.x1 + width + 4;
-    area.y2 = top + p.font->line_height - 1;
+    area.y2 = bottom;
     lv_draw_label_dsc_t dsc;
     lv_draw_label_dsc_init(&dsc);
     dsc.font = p.font;
+    // LVGL puts a line's baseline line_height - base_line below the line's top, which is the area's
+    // top moved by ofs_y. The area starts at the ink's top row, so the line's top is moved up by the
+    // difference, which puts the baseline where text_origin() has it, and then down by the font's
+    // drop (fonts.hpp).
+    const TextInk ink = text_ink(p.font);
+    dsc.ofs_y = ink.above - (p.font->line_height - p.font->base_line) + ink.drop;
     dsc.color = lv_color_hex(p.color);
     dsc.opa = LV_OPA_COVER;
     dsc.align = LV_TEXT_ALIGN_LEFT;

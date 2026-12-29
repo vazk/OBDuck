@@ -8,15 +8,28 @@
  "lv_font_conv": "1.5.3",
  "fonttools": "4.62.1",
  "packages": {
+  "@fontsource/audiowide": "6.0.0",
+  "@fontsource/barlow-condensed": "6.0.1",
+  "@fontsource/bebas-neue": "6.0.0",
+  "@fontsource/chakra-petch": "6.0.1",
   "@fontsource/inter": "6.0.1",
+  "@fontsource/jetbrains-mono": "6.0.1",
+  "@fontsource/jost": "6.0.0",
   "@fontsource/manrope": "6.0.0",
   "@fontsource/montserrat": "6.0.1",
   "@fontsource/nunito": "6.0.1",
-  "@fontsource/outfit": "6.0.0"
+  "@fontsource/orbitron": "6.0.0",
+  "@fontsource/oswald": "6.0.1",
+  "@fontsource/outfit": "6.0.0",
+  "@fontsource/russo-one": "6.0.0",
+  "@fontsource/saira-condensed": "6.0.1",
+  "@fontsource/share-tech-mono": "6.0.0",
+  "@fontsource/space-grotesk": "6.0.1",
+  "@fontsource/teko": "6.0.0"
  },
  "registry": {
   "file": "gauge_fonts_generated.cpp",
-  "sha256": "9cb4dcccf92c9a56e44f536c2a991d341f9b380d5cb2e091b0d79c33fd1fbe83"
+  "sha256": "e04a41dd202a9bb7f343f5f5698c66a2a33766e65fd2c6d7ebc7f59c8469d2db"
  },
  "fonts": [
   {
@@ -176,5 +189,219 @@
    "sha256": "768441b711026688be7331bc79cdbd7eda2283f5b015203a5b47c342d5a6862c"
   }
  ],
- "licence": "Every face is under the SIL Open Font License 1.1; each converted font is a Modified Version. The licence texts are in the @fontsource packages (rollout/execution/gv6-font-spike.md, section 2)."
+ "truetype": {
+  "glyphs": "0123456789.-+:",
+  "steps_px": [
+   140,
+   84,
+   44
+  ],
+  "tables": [
+   "cmap",
+   "glyf",
+   "head",
+   "hhea",
+   "hmtx",
+   "kern",
+   "loca",
+   "maxp",
+   "name",
+   "OS/2",
+   "post"
+  ],
+  "ttf_bytes": 43436,
+  "faces": [
+   {
+    "file": "obduck_value_ttf_nunito_800.c",
+    "font_id": "nunito_800",
+    "value_font": 1,
+    "family": "OBDuck Value 01",
+    "ttf_bytes": 2560,
+    "kerning_pairs": 4,
+    "ttf_sha256": "56f49915c976a14412edb1e7aa9f434f928b52daeec2a69af958798a4d77c4c2",
+    "sha256": "0e66a602000d8ec8280381067d5dacf86883077086f35e6f62c7fb92e2d70a1c"
+   },
+   {
+    "file": "obduck_value_ttf_outfit_500.c",
+    "font_id": "outfit_500",
+    "value_font": 2,
+    "family": "OBDuck Value 02",
+    "ttf_bytes": 2516,
+    "kerning_pairs": 52,
+    "ttf_sha256": "50513faa78881ba3d76b802709a2042cad83ff8a4a0b86f0450408ad896f0ba2",
+    "sha256": "b6c4082b91a4b4181e925041edc915322697841a59e316db5c2221c7c33e02f7"
+   },
+   {
+    "file": "obduck_value_ttf_inter_600.c",
+    "font_id": "inter_600",
+    "value_font": 3,
+    "family": "OBDuck Value 03",
+    "ttf_bytes": 2444,
+    "kerning_pairs": 35,
+    "ttf_sha256": "d744be54fb0ec899879ad0d06acd2637ee66fc257e9d840de3a183a44be28604",
+    "sha256": "3a9daaa132ff75142fbfbca4ec4dfa84dbd7bae54847c900a4a1d9575498419d"
+   },
+   {
+    "file": "obduck_value_ttf_manrope_700.c",
+    "font_id": "manrope_700",
+    "value_font": 4,
+    "family": "OBDuck Value 04",
+    "ttf_bytes": 2232,
+    "kerning_pairs": 17,
+    "ttf_sha256": "7cd446b2b0efd11fcea3c8d17d98f0c042f258192599d65e557fa2f57f8c8901",
+    "sha256": "412b4ad7b774bdd5bfc9b887162810eb2834410f5a14310ec00d1b50ff002342"
+   },
+   {
+    "file": "obduck_value_ttf_barlow_condensed_600.c",
+    "font_id": "barlow_condensed_600",
+    "value_font": 5,
+    "family": "OBDuck Value 05",
+    "ttf_bytes": 2820,
+    "kerning_pairs": 18,
+    "ttf_sha256": "e4ee3613d023366801662678bfac2ddf7400ca2c616a1990692284ff08686dc8",
+    "sha256": "5b7886cf861f81656bfc43303500a42ef4341d1ca49bc4b8620ac2f86db19471"
+   },
+   {
+    "file": "obduck_value_ttf_oswald_500.c",
+    "font_id": "oswald_500",
+    "value_font": 6,
+    "family": "OBDuck Value 06",
+    "ttf_bytes": 2344,
+    "kerning_pairs": 13,
+    "ttf_sha256": "9c6b6ebfaa45774c0df2a7991231c276d76394636ee1606a102688041a15d3a7",
+    "sha256": "f6714e44313403ba92f440e9945589ac2377555b3889fc83e3e0a00deae3f848"
+   },
+   {
+    "file": "obduck_value_ttf_jost_500.c",
+    "font_id": "jost_500",
+    "value_font": 7,
+    "family": "OBDuck Value 07",
+    "ttf_bytes": 2232,
+    "kerning_pairs": 7,
+    "ttf_sha256": "18249cd65a74ddc27feceb8eb554aaece5165f1d29fb3d7f64e6c9beb6cb9103",
+    "sha256": "104d8bd586541440b808a1d4399e195e4763815d1e73f29ec2d502c6c2930b33"
+   },
+   {
+    "file": "obduck_value_ttf_russo_one_400.c",
+    "font_id": "russo_one_400",
+    "value_font": 8,
+    "family": "OBDuck Value 08",
+    "ttf_bytes": 2060,
+    "kerning_pairs": 19,
+    "ttf_sha256": "4e246d3a31b994a12ea30f0dc01bb23624b60ec60ca994b8866c3e7141366eb9",
+    "sha256": "a96fe4c8502dff941042dbd65b31ef0793c844075fc875e268b2289664cc9a64"
+   },
+   {
+    "file": "obduck_value_ttf_orbitron_600.c",
+    "font_id": "orbitron_600",
+    "value_font": 9,
+    "family": "OBDuck Value 09",
+    "ttf_bytes": 2244,
+    "kerning_pairs": 0,
+    "ttf_sha256": "5058e79bdbb4dce8d3359a47b2cede46d0fb9c9a7ee228647bb6f18259bd3f52",
+    "sha256": "7365b49173bd7d502ac3b68ce2a8aca4bbf4fb4d7c7435922f894001a9e3d8e9"
+   },
+   {
+    "file": "obduck_value_ttf_audiowide_400.c",
+    "font_id": "audiowide_400",
+    "value_font": 10,
+    "family": "OBDuck Value 10",
+    "ttf_bytes": 2724,
+    "kerning_pairs": 32,
+    "ttf_sha256": "9e0a52d224a32a72f7426a73f393a2c876b25549d5f909041e5845fd8cd21802",
+    "sha256": "937f6d3380ba936a451ff9a0068dc95f83439c94330ebb04efc03041a8b1196f"
+   },
+   {
+    "file": "obduck_value_ttf_bebas_neue_400.c",
+    "font_id": "bebas_neue_400",
+    "value_font": 11,
+    "family": "OBDuck Value 11",
+    "ttf_bytes": 1924,
+    "kerning_pairs": 0,
+    "ttf_sha256": "7331a2a7ea9efd755c5aea00cf32d0779e7103db1f90aebbf598d058761f60a0",
+    "sha256": "a245a20fcae75482faeb228c3ad45e3c671e3a13d8e4e03ad8641b99cd3e7003"
+   },
+   {
+    "file": "obduck_value_ttf_space_grotesk_600.c",
+    "font_id": "space_grotesk_600",
+    "value_font": 12,
+    "family": "OBDuck Value 12",
+    "ttf_bytes": 2392,
+    "kerning_pairs": 34,
+    "ttf_sha256": "5aae4ce1f1447f1143c232facf4e192f44685e3a97d0655145e8d086f15e3711",
+    "sha256": "b8289eff56a4c807e7b0c03df5a0c5a1ff42c037b09c12fbcf29e54cade4f3df"
+   },
+   {
+    "file": "obduck_value_ttf_teko_600.c",
+    "font_id": "teko_600",
+    "value_font": 13,
+    "family": "OBDuck Value 13",
+    "ttf_bytes": 2180,
+    "kerning_pairs": 0,
+    "ttf_sha256": "95528143900ba9f7f3b7d517b00fe10d12eefb9519c848bb7e02d9f21078251b",
+    "sha256": "47e1c158b7702047353183a00790629c9dd95835b5e044e5fbc0bb724848d64c"
+   },
+   {
+    "file": "obduck_value_ttf_saira_condensed_700.c",
+    "font_id": "saira_condensed_700",
+    "value_font": 14,
+    "family": "OBDuck Value 14",
+    "ttf_bytes": 2156,
+    "kerning_pairs": 2,
+    "ttf_sha256": "327ae4588eff1556a1860a190372d996be00e3fdf0e42d3d9d191eb9940575c4",
+    "sha256": "67bd8ec0a4153074ce957cbd2ec129e5a8d1c5ac92ccb49d959d1d6b14b60bd8"
+   },
+   {
+    "file": "obduck_value_ttf_share_tech_mono_400.c",
+    "font_id": "share_tech_mono_400",
+    "value_font": 15,
+    "family": "OBDuck Value 15",
+    "ttf_bytes": 1960,
+    "kerning_pairs": 0,
+    "ttf_sha256": "dfd95bebd3df44e765e023bd137a0781f52bde53163b5032ad8ce5d76046ff86",
+    "sha256": "8ed3c085ed4584ccaeddafa8dc6112916acd58058ecf3d90711bc4336c19abbb"
+   },
+   {
+    "file": "obduck_value_ttf_saira_condensed_600.c",
+    "font_id": "saira_condensed_600",
+    "value_font": 16,
+    "family": "OBDuck Value 16",
+    "ttf_bytes": 2164,
+    "kerning_pairs": 2,
+    "ttf_sha256": "fa7960fbbb1ce9eec7efa01f2f1b673e9fa196072fea9c765ed402c4f20ada92",
+    "sha256": "e80850b1435e09e87adbb1ced9b37b7c8c5dd5eaabb899a57ac8e172fc6ed780"
+   },
+   {
+    "file": "obduck_value_ttf_chakra_petch_600.c",
+    "font_id": "chakra_petch_600",
+    "value_font": 17,
+    "family": "OBDuck Value 17",
+    "ttf_bytes": 2004,
+    "kerning_pairs": 20,
+    "ttf_sha256": "6c96844bcfcab649401b404f139e44cb8e51c6bf9511266f0315e801df051f53",
+    "sha256": "92880cb8f36ce0ef7aea59a4b40d82cb99d9543ef8748225333d6ddc4887e4b0"
+   },
+   {
+    "file": "obduck_value_ttf_inter_300.c",
+    "font_id": "inter_300",
+    "value_font": 18,
+    "family": "OBDuck Value 18",
+    "ttf_bytes": 2440,
+    "kerning_pairs": 35,
+    "ttf_sha256": "4d45bd5d6556b067b97e38514248fc1eb2a759a3aaed13b9649057da7ae830b6",
+    "sha256": "1ee0d744e43775b32f3e1c63fcfcb0531e40db166e71fb6cac0d3251a9e429cf"
+   },
+   {
+    "file": "obduck_value_ttf_jetbrains_mono_500.c",
+    "font_id": "jetbrains_mono_500",
+    "value_font": 19,
+    "family": "OBDuck Value 19",
+    "ttf_bytes": 2040,
+    "kerning_pairs": 0,
+    "ttf_sha256": "aa44b151020b6764db0698656feac18b0b0cb8030b7b80941c62e59eab683429",
+    "sha256": "7a9235e1f0c4fea71faa0f513ae4e165984e234cc54750e65e24eea8df4a3897"
+   }
+  ]
+ },
+ "licence": "Every face is under the SIL Open Font License 1.1; each converted font and each subset is a Modified Version, and no subset carries its face's name (D-102). The licence texts are in the @fontsource packages (rollout/execution/gv6-font-spike.md, section 2)."
 }

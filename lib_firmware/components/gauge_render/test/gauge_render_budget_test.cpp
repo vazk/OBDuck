@@ -13,6 +13,7 @@
 #include "host_display.hpp"
 #include "obduck_test.hpp"
 
+#include "obduck/gauge_render/fonts.hpp"
 #include "obduck/gauge_render/renderer.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
@@ -20,6 +21,7 @@
 
 #include "gauge_styles_generated.hpp"
 
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -367,11 +369,14 @@ OBDUCK_TEST(a_needle_a_segment_and_a_tick_step_repaint_only_what_moved) {
         OBDUCK_CHECK(s.invalidated < 25000u);
     }
     {
-        // tick_scale, 135 ticks over 270 degrees: 0.85 to 0.87 lights one more tick.
+        // tick_scale, 135 ticks over 270 degrees: 0.85 to 0.87 lights one more tick. Its first
+        // palette's face, Saira Condensed, is proportional, so under TrueType the centred value
+        // moves whole (0.85 to 0.87 changes its width); in the bitmap option it falls back to
+        // nunito_800, whose digits share an advance, and one cell changes.
         const float a[1] = {0.85f}, b[1] = {0.87f};
         one_widget_step(s, "tick_scale step, one tick more", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b, 0,
                         1000, 1040, gauge_ui::StyleId::TICK_SCALE);
-        OBDUCK_CHECK(s.invalidated < 25000u);
+        OBDUCK_CHECK(s.invalidated < 30000u);
     }
 }
 
@@ -573,4 +578,75 @@ OBDUCK_TEST(eight_widgets_changing_every_20_ms_for_2_s) {
     report_run("capped at 30 Hz, indicators easing", run);
     OBDUCK_CHECK(run.frames >= 59u && run.frames <= 63u);
     OBDUCK_CHECK(run.sent < capped.sent * 2u);
+}
+
+namespace {
+
+uint32_t elapsed_us(std::chrono::steady_clock::time_point since) {
+    return static_cast<uint32_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - since).count());
+}
+
+}  // namespace
+
+// D-102's case: a full-face number at the 140 px step, 88.8 to 88.9 in nunito_800, whose digits
+// share an advance, so one glyph cell changes. Each value-font build prints its own figures
+// (gauge_render_budget for TrueType, gauge_render_budget_bitmap for the bitmaps): the cell is the
+// ink's height either way, not the TrueType face's 190 px line. Then the first frame of a face no
+// frame has drawn, which under TrueType makes the font and rasterises its fourteen glyphs, and the
+// same frame again, warm, in host microseconds (the board's are in gv6-font-spike.md).
+OBDUCK_TEST(a_140_px_value_step_and_the_first_frame_of_a_new_face) {
+    gauge_render::host::start();
+    const char* option = gauge_render::value_fonts_truetype() ? "TrueType" : "bitmap";
+    const gauge_ui::Channel speed = channel("SPEED", 0.0f, 100.0f, 1);
+    {
+        const float a[1] = {88.8f}, b[1] = {88.9f};
+        char name[64];
+        std::snprintf(name, sizeof(name), "140 px value step 88.8 -> 88.9, %s", option);
+        Step s;
+        one_widget_step(s, name, WidgetKind::NUMBER, 0, 0, 466, 466, speed, 0, a, b);
+        const lv_font_t* font = gauge_render::compiled_value_font(rounded_ring().palettes[0].value_font, 140);
+        OBDUCK_CHECK(font != nullptr);
+        const gauge_render::TextInk ink = gauge_render::text_ink(font);
+        std::printf("    %-44s ink %d px tall, line %d px\n", "", ink.above + ink.below, static_cast<int>(font->line_height));
+        OBDUCK_CHECK_EQ(s.areas, 1u);
+        // One digit cell, about 80 x 106: the ink, not the line.
+        OBDUCK_CHECK(s.invalidated < 12000u);
+    }
+    {
+        // A face no frame has drawn at 140 px: needle_dial's last palette's under TrueType
+        // (russo_one_400), and in the bitmap option the nunito_800 it falls back to.
+        const gauge_ui::StyleId id = gauge_ui::StyleId::NEEDLE_DIAL;
+        const gauge_styles::StyleTables& tables = *gauge_styles::style_tables(static_cast<uint8_t>(id));
+        const uint8_t palette = static_cast<uint8_t>(tables.palette_count - 1);
+        const uint8_t face = tables.palettes[palette].value_font;
+        OBDUCK_CHECK(!gauge_render::value_font_made(face, 140));
+        gauge_render::GaugeRenderer& renderer = the_renderer();
+        Rig& rig = the_rig();
+        rig.clear();
+        rig.style = id;
+        rig.add(WidgetKind::NUMBER, 0, 0, 466, 466, speed);
+        const float v[1] = {88.8f};
+        rig.set(0, v, 1000);
+        const uint32_t made = gauge_render::value_fonts_made();
+        auto start = std::chrono::steady_clock::now();
+        build(renderer, rig, palette, 1000);
+        const uint32_t cold_us = elapsed_us(start);
+        start = std::chrono::steady_clock::now();
+        build(renderer, rig, palette, 1000);
+        const uint32_t warm_us = elapsed_us(start);
+        OBDUCK_CHECK_EQ(gauge_render::value_fonts_made(), made + (gauge_render::value_fonts_truetype() ? 1u : 0u));
+        // A font made alone, without a frame: another face no frame has drawn at 140 px.
+        uint32_t make_us = 0;
+        if (gauge_render::value_fonts_truetype()) {
+            const uint8_t other = tables.palettes[palette - 1].value_font;
+            OBDUCK_CHECK(!gauge_render::value_font_made(other, 140));
+            start = std::chrono::steady_clock::now();
+            OBDUCK_CHECK(gauge_render::compiled_value_font(other, 140) != nullptr);
+            make_us = elapsed_us(start);
+        }
+        std::printf("    first frame of a new face, full-face 88.8 at 140 px (%s): %u us cold, %u us warm; "
+                    "making one 140 px font alone %u us (host)\n",
+                    option, static_cast<unsigned>(cold_us), static_cast<unsigned>(warm_us), static_cast<unsigned>(make_us));
+    }
 }

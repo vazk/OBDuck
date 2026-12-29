@@ -1,4 +1,4 @@
-# Python packages for tools/fonts/measure_fonts.py (GV6).
+# Python packages for tools/fonts/measure_fonts.py (GV6) and gen_gauge_fonts.py (GV7, D-102).
 #
 #     python3 -m pip install -r tools/fonts/requirements.txt
 #

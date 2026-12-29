@@ -14,6 +14,7 @@
 #include "prims.hpp"
 #include "scene.hpp"
 
+#include "obduck/display_bundle/bundle.hpp"
 #include "obduck/gauge_render/fonts.hpp"
 #include "obduck/gauge_render/renderer.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
@@ -294,6 +295,14 @@ const gauge_styles::KindTables& kind_tables_of(const gauge_styles::StyleTables& 
 // drawn whole and then changing. The Gauge's pool is 40 KB (CONFIG_LV_MEM_SIZE).
 OBDUCK_TEST(eight_widgets_build_and_draw_within_the_gauges_lvgl_pool) {
     start();
+    // Under TrueType the palette's value font is made first, at every step. Its caches are in
+    // LVGL's pool here and in fw_gauge's PSRAM pools on the Gauge, not in the 40 KB the tree and
+    // its drawing are held to (D-102).
+    const uint32_t before_fonts = pool_used();
+    for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+        gauge_render::compiled_value_font(rounded_ring().palettes[0].value_font, rounded_ring().type.value_px[i]);
+    }
+    const uint32_t fonts = pool_used() - before_fonts;
     const uint32_t before = pool_used();
     static gauge_ui::View view;
     view = gauge_ui::View();
@@ -351,10 +360,70 @@ OBDUCK_TEST(eight_widgets_build_and_draw_within_the_gauges_lvgl_pool) {
     lv_mem_monitor(&monitor);
     std::printf("    LVGL pool: %u B before, %u B with the eight-widget tree, %u B peak while drawing; "
                 "renderer object %u B\n",
-                static_cast<unsigned>(before), static_cast<unsigned>(built), static_cast<unsigned>(monitor.max_used),
-                static_cast<unsigned>(sizeof(gauge_render::GaugeRenderer)));
-    OBDUCK_CHECK(monitor.max_used < 40960u);
+                static_cast<unsigned>(before - fonts), static_cast<unsigned>(built - fonts),
+                static_cast<unsigned>(monitor.max_used - fonts), static_cast<unsigned>(sizeof(gauge_render::GaugeRenderer)));
+    if (gauge_render::value_fonts_truetype()) {
+        std::printf("    TrueType value font, one face at %u steps: %u B of LVGL's pool, not counted above\n",
+                    static_cast<unsigned>(rounded_ring().type.value_count), static_cast<unsigned>(fonts));
+    }
+    OBDUCK_CHECK_EQ(fonts == 0u, !gauge_render::value_fonts_truetype());
+    OBDUCK_CHECK(monitor.max_used - fonts < 40960u);
     OBDUCK_CHECK(renderer.stats().list_overflows == 0u);
+}
+
+// The first frame that draws a face at a step makes its font and rasterises every value glyph and
+// every pair's kerning into Tiny TTF's caches. So a later value showing a digit the first frame
+// did not show allocates nothing, here or in LVGL's pool (D-092). Second, so the face is one no
+// test has drawn yet.
+OBDUCK_TEST(a_value_font_is_warmed_whole_when_first_drawn_so_later_digits_allocate_nothing) {
+    start();
+    if (!gauge_render::value_fonts_truetype()) {
+        std::printf("    bitmap value fonts: nothing is made or warmed\n");
+        OBDUCK_CHECK_EQ(gauge_render::value_fonts_made(), 0u);
+        return;
+    }
+    // needle_dial's first palette, whose face (barlow_condensed_600) the first test did not draw.
+    const gauge_ui::GaugeStyle style = style_for(0, gauge_ui::StyleId::NEEDLE_DIAL);
+    const uint8_t face = static_cast<uint8_t>(style.value_font);
+    for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+        OBDUCK_CHECK(!gauge_render::value_font_made(face, rounded_ring().type.value_px[i]));
+    }
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    make_view(view, WidgetKind::NUMBER);
+    // "1.11": two of the fourteen glyphs.
+    make_plan(plan, WidgetKind::NUMBER, WidgetState::VALUE, 1.11f, 0);
+    const uint32_t made = gauge_render::value_fonts_made();
+    fresh(renderer, view, style, plan);
+    OBDUCK_CHECK_EQ(gauge_render::value_fonts_made(), made + 1u);
+    // Every digit and the minus sign, none of them drawn yet at this face and step.
+    const float values[] = {-0.98f, -0.76f, 0.54f, 0.32f, 1.90f, 1.87f, 0.65f, 0.43f, 1.29f, -0.01f};
+    bool shown[128] = {};
+    for (float v : values) {
+        char text[16];
+        std::snprintf(text, sizeof(text), "%.2f", static_cast<double>(v));
+        for (const char* c = text; *c != '\0'; c++) {
+            shown[static_cast<uint8_t>(*c)] = true;
+        }
+    }
+    for (char c = '0'; c <= '9'; c++) {
+        OBDUCK_CHECK(shown[static_cast<uint8_t>(c)]);
+    }
+    const uint32_t used = pool_used();
+    g_allocations = 0;
+    g_counting = true;
+    uint32_t t = 0;
+    for (float v : values) {
+        t += 20u;
+        make_plan(plan, WidgetKind::NUMBER, WidgetState::VALUE, v, t);
+        renderer.apply(plan);
+        gauge_render::host::refresh();
+    }
+    g_counting = false;
+    OBDUCK_CHECK_EQ(g_allocations, 0u);
+    OBDUCK_CHECK_EQ(pool_used(), used);
+    OBDUCK_CHECK_EQ(gauge_render::value_fonts_made(), made + 1u);
 }
 
 OBDUCK_TEST(every_kind_paints_every_state_inside_its_lists_and_only_parts_its_draw_order_names) {
@@ -455,6 +524,234 @@ OBDUCK_TEST(rounded_rings_value_fonts_and_the_label_steps_are_compiled_and_steps
     OBDUCK_CHECK_EQ(gauge_render::pick_step(t.type.value_px, t.type.value_count, 20.0f), 44);
 }
 
+// GV9's exit criterion: the image draws every value font it reports (SUPPORTED_VALUE_FONTS, which
+// step 6 and GetObjectStatus read) at every value step, and no other. Under TrueType that is all
+// nineteen; under the bitmap option, rounded_ring's four.
+OBDUCK_TEST(the_image_draws_every_value_font_it_reports_and_no_other) {
+    start();
+    bool listed[64] = {};
+    for (uint32_t v : display_bundle::SUPPORTED_VALUE_FONTS) {
+        OBDUCK_CHECK(v < 64u);
+        listed[v] = true;
+    }
+    const uint32_t before = pool_used();
+    const uint32_t made = gauge_render::value_fonts_made();
+    uint32_t faces = 0;
+    uint32_t drawn = 0;
+    for (uint8_t v = 1; v < 64; v++) {
+        if (gauge_styles::value_font_info(v) == nullptr) {
+            OBDUCK_CHECK(!listed[v]);
+            continue;
+        }
+        faces++;
+        OBDUCK_CHECK_EQ(gauge_render::value_font_compiled(v), listed[v]);
+        bool every_step = true;
+        for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+            every_step = every_step && gauge_render::compiled_value_font(v, rounded_ring().type.value_px[i]) != nullptr;
+        }
+        OBDUCK_CHECK_EQ(every_step, listed[v]);
+        drawn += every_step ? 1u : 0u;
+    }
+    std::printf("    %u of %u value faces reported and drawn at every step", static_cast<unsigned>(drawn),
+                static_cast<unsigned>(faces));
+    if (gauge_render::value_fonts_truetype()) {
+        const uint32_t new_fonts = gauge_render::value_fonts_made() - made;
+        std::printf("; %u TrueType fonts made here, %u B of LVGL's pool (%u B a face at three steps)",
+                    static_cast<unsigned>(new_fonts), static_cast<unsigned>(pool_used() - before),
+                    static_cast<unsigned>(new_fonts == 0 ? 0 : (pool_used() - before) * 3u / new_fonts));
+    }
+    std::printf("\n");
+    OBDUCK_CHECK_EQ(faces, 19u);
+    OBDUCK_CHECK_EQ(drawn, static_cast<uint32_t>(sizeof(display_bundle::SUPPORTED_VALUE_FONTS) / sizeof(uint32_t)));
+}
+
+// A bitmap's line is lv_font_conv's union of its glyph boxes, so its ink is its line, and a text in
+// it is placed and repainted exactly as it was by the line. A TrueType line is the whole face's;
+// its value glyphs' ink is a little over half of it.
+OBDUCK_TEST(a_bitmaps_ink_is_its_line_and_a_truetype_fonts_is_its_value_glyphs) {
+    start();
+    const uint16_t label_px[] = {14, 24, 28, 34};
+    for (uint16_t px : label_px) {
+        const lv_font_t* font = gauge_render::compiled_label_font(px);
+        OBDUCK_CHECK(font != nullptr);
+        const gauge_render::TextInk ink = gauge_render::text_ink(font);
+        OBDUCK_CHECK_EQ(ink.above, font->line_height - font->base_line);
+        OBDUCK_CHECK_EQ(ink.below, font->base_line);
+        OBDUCK_CHECK_EQ(ink.drop, 0);
+    }
+    for (uint8_t v = 1; v < 64; v++) {
+        if (!gauge_render::value_font_compiled(v)) {
+            continue;
+        }
+        for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+            const uint16_t px = rounded_ring().type.value_px[i];
+            const lv_font_t* font = gauge_render::compiled_value_font(v, px);
+            OBDUCK_CHECK(font != nullptr);
+            const gauge_render::TextInk ink = gauge_render::text_ink(font);
+            if (!gauge_render::value_fonts_truetype()) {
+                OBDUCK_CHECK_EQ(ink.above, font->line_height - font->base_line);
+                OBDUCK_CHECK_EQ(ink.below, font->base_line);
+                OBDUCK_CHECK_EQ(ink.drop, 0);
+                continue;
+            }
+            OBDUCK_CHECK_EQ(ink.drop, 1);
+            // A digit reaches above the baseline most of the size, little below it, and the ink is
+            // well inside the face's line.
+            OBDUCK_CHECK(ink.above > px / 2 && ink.above <= px);
+            OBDUCK_CHECK(ink.below >= 0 && ink.below < px / 4);
+            OBDUCK_CHECK(ink.above + ink.below < font->line_height);
+            if (px == 140 && (v == 1 || v == 8 || v == 13)) {
+                std::printf("    ValueFont %2u at 140 px: ink %d px tall (%d above the baseline), line %d px\n",
+                            static_cast<unsigned>(v), ink.above + ink.below, ink.above,
+                            static_cast<int>(font->line_height));
+            }
+        }
+    }
+}
+
+extern "C" {
+extern const lv_font_t obduck_value_nunito_800_140;
+extern const lv_font_t obduck_value_nunito_800_84;
+extern const lv_font_t obduck_value_nunito_800_44;
+extern const lv_font_t obduck_value_outfit_500_140;
+extern const lv_font_t obduck_value_outfit_500_84;
+extern const lv_font_t obduck_value_outfit_500_44;
+extern const lv_font_t obduck_value_inter_600_140;
+extern const lv_font_t obduck_value_inter_600_84;
+extern const lv_font_t obduck_value_inter_600_44;
+extern const lv_font_t obduck_value_manrope_700_140;
+extern const lv_font_t obduck_value_manrope_700_84;
+extern const lv_font_t obduck_value_manrope_700_44;
+}
+
+namespace {
+
+// rounded_ring's four faces as lv_font_conv's bitmaps, which both builds link: ValueFont, step, font.
+struct BitmapValueFont {
+    uint8_t value_font;
+    uint16_t px;
+    const lv_font_t* font;
+};
+const BitmapValueFont BITMAP_VALUE_FONTS[] = {
+    {1, 140, &obduck_value_nunito_800_140},  {1, 84, &obduck_value_nunito_800_84},  {1, 44, &obduck_value_nunito_800_44},
+    {2, 140, &obduck_value_outfit_500_140},  {2, 84, &obduck_value_outfit_500_84},  {2, 44, &obduck_value_outfit_500_44},
+    {3, 140, &obduck_value_inter_600_140},   {3, 84, &obduck_value_inter_600_84},   {3, 44, &obduck_value_inter_600_44},
+    {4, 140, &obduck_value_manrope_700_140}, {4, 84, &obduck_value_manrope_700_84}, {4, 44, &obduck_value_manrope_700_44},
+};
+
+const char VALUE_GLYPHS[] = "0123456789.-+:";
+
+// One glyph's ink as LVGL draws it, from the pen position and the baseline, y down, with the
+// font's drop (fonts.hpp): the first and last rows and columns with any coverage, and the
+// coverage-weighted centre.
+struct GlyphInk {
+    bool any = false;
+    int top = 0, bottom = 0, left = 0, right = 0;
+    double cx = 0.0, cy = 0.0;
+    int advance = 0;
+};
+
+GlyphInk drawn_ink(const lv_font_t* font, uint32_t letter) {
+    GlyphInk ink;
+    lv_font_glyph_dsc_t g;
+    std::memset(&g, 0, sizeof(g));
+    if (!lv_font_get_glyph_dsc(font, &g, letter, 0) || g.box_w == 0 || g.box_h == 0) {
+        return ink;
+    }
+    ink.advance = g.adv_w;
+    const int drop = gauge_render::text_ink(font).drop;
+    lv_draw_buf_t* scratch = lv_draw_buf_create(g.box_w, g.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO);
+    const lv_draw_buf_t* buf = static_cast<const lv_draw_buf_t*>(lv_font_get_glyph_bitmap(&g, scratch));
+    const int y0 = -(static_cast<int>(g.box_h) + g.ofs_y) + drop;
+    double sum = 0.0;
+    for (uint32_t r = 0; buf != nullptr && r < g.box_h; r++) {
+        for (uint32_t c = 0; c < g.box_w; c++) {
+            const uint8_t a = buf->data[r * buf->header.stride + c];
+            if (a == 0) {
+                continue;
+            }
+            const int x = g.ofs_x + static_cast<int>(c);
+            const int y = y0 + static_cast<int>(r);
+            if (!ink.any) {
+                ink.top = ink.bottom = y;
+                ink.left = ink.right = x;
+                ink.any = true;
+            }
+            ink.top = y < ink.top ? y : ink.top;
+            ink.bottom = y > ink.bottom ? y : ink.bottom;
+            ink.left = x < ink.left ? x : ink.left;
+            ink.right = x > ink.right ? x : ink.right;
+            sum += a;
+            ink.cx += a * (x + 0.5);
+            ink.cy += a * (y + 0.5);
+        }
+    }
+    if (sum > 0.0) {
+        ink.cx /= sum;
+        ink.cy /= sum;
+    }
+    if (buf != nullptr) {
+        lv_font_glyph_release_draw_data(&g);
+    }
+    lv_draw_buf_destroy(scratch);
+    return ink;
+}
+
+}  // namespace
+
+// stb_truetype (Tiny TTF) and lv_font_conv rasterise the same outlines differently at the edges.
+// Placed by LVGL, with Tiny TTF's one-row drop, each value glyph's ink sits where the bitmap's
+// does, the bitmaps being what the golden images pass with: its first and last rows and columns
+// within a pixel, its centre within a quarter of a pixel across and a pixel and a quarter down (a
+// small glyph such as '.' moves most), each face's glyphs on average within about half a pixel
+// down, and the same advance to within a pixel. Under the bitmap option the fonts are the same and
+// every difference is 0.
+OBDUCK_TEST(a_value_glyph_sits_where_lv_font_convs_bitmap_puts_it) {
+    start();
+    int all_edge = 0, all_advance = 0;
+    double all_cx = 0.0, all_cy = 0.0, all_mean_cy = 0.0;
+    for (const BitmapValueFont& entry : BITMAP_VALUE_FONTS) {
+        const lv_font_t* font = gauge_render::compiled_value_font(entry.value_font, entry.px);
+        OBDUCK_CHECK(font != nullptr);
+        if (font == nullptr) {
+            continue;
+        }
+        int worst_edge = 0, worst_advance = 0;
+        double worst_cx = 0.0, worst_cy = 0.0, mean_cy = 0.0;
+        int glyphs = 0;
+        for (const char* c = VALUE_GLYPHS; *c != '\0'; c++) {
+            const GlyphInk a = drawn_ink(font, static_cast<uint8_t>(*c));
+            const GlyphInk b = drawn_ink(entry.font, static_cast<uint8_t>(*c));
+            OBDUCK_CHECK(a.any && b.any);
+            const int edges[] = {a.top - b.top, a.bottom - b.bottom, a.left - b.left, a.right - b.right};
+            for (int e : edges) {
+                worst_edge = std::abs(e) > worst_edge ? std::abs(e) : worst_edge;
+            }
+            worst_advance = std::abs(a.advance - b.advance) > worst_advance ? std::abs(a.advance - b.advance) : worst_advance;
+            worst_cx = std::fabs(a.cx - b.cx) > worst_cx ? std::fabs(a.cx - b.cx) : worst_cx;
+            worst_cy = std::fabs(a.cy - b.cy) > worst_cy ? std::fabs(a.cy - b.cy) : worst_cy;
+            mean_cy += a.cy - b.cy;
+            glyphs++;
+        }
+        mean_cy /= glyphs;
+        std::printf("    ValueFont %u at %3u px: edges within %d px, centre within %.2f x %.2f px (mean y %+.2f), "
+                    "advance within %d px\n",
+                    static_cast<unsigned>(entry.value_font), static_cast<unsigned>(entry.px), worst_edge, worst_cx, worst_cy,
+                    mean_cy, worst_advance);
+        all_edge = worst_edge > all_edge ? worst_edge : all_edge;
+        all_advance = worst_advance > all_advance ? worst_advance : all_advance;
+        all_cx = worst_cx > all_cx ? worst_cx : all_cx;
+        all_cy = worst_cy > all_cy ? worst_cy : all_cy;
+        all_mean_cy = std::fabs(mean_cy) > all_mean_cy ? std::fabs(mean_cy) : all_mean_cy;
+    }
+    OBDUCK_CHECK(all_edge <= 1);
+    OBDUCK_CHECK(all_cx <= 0.25 && all_cy <= 1.25);
+    // Without the drop, a face's glyphs sit about a pixel high on average (nunito_800 at 140 px:
+    // -1.2 px); with it, within about half a pixel either way.
+    OBDUCK_CHECK(all_mean_cy <= 0.6);
+    OBDUCK_CHECK(all_advance <= 1);
+}
+
 namespace {
 
 // One primitive list, drawn by its own object over the whole panel.
@@ -505,6 +802,36 @@ std::size_t pixels_outside_areas(uint64_t& areas_px, std::size_t& area_count) {
 }
 
 }  // namespace
+
+// A value text's areas are its glyphs' ink from its baseline, not its font's line: they hold every
+// pixel it draws, in every face the image draws at every step, and they are the ink's height and
+// no taller.
+OBDUCK_TEST(a_value_texts_areas_are_its_ink_and_hold_every_pixel_it_draws) {
+    start();
+    uint32_t texts = 0;
+    for (uint8_t v = 1; v < 64; v++) {
+        if (!gauge_render::value_font_compiled(v)) {
+            continue;
+        }
+        for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+            const lv_font_t* font = gauge_render::compiled_value_font(v, rounded_ring().type.value_px[i]);
+            const gauge_render::TextInk ink = gauge_render::text_ink(font);
+            g_shape.clear();
+            g_shape.text(gauge_styles::Part::VALUE, 0, 233.0f, 200.0f, gauge_render::Anchor::MIDDLE, font, 0xFFFFFFu, "-8.8");
+            g_shape.text(gauge_styles::Part::VALUE, 1, 233.0f, 380.0f, gauge_render::Anchor::MIDDLE, font, 0xFFFFFFu, "+1:0");
+            for (std::size_t t = 0; t < g_shape.count(); t++) {
+                const lv_area_t& box = g_shape.at(t).bbox;
+                // The ink's rows and a pixel of margin each side.
+                OBDUCK_CHECK_EQ(box.y2 - box.y1 + 1, ink.above + ink.below + 2);
+            }
+            uint64_t areas_px = 0;
+            std::size_t area_count = 0;
+            OBDUCK_CHECK_EQ(pixels_outside_areas(areas_px, area_count), 0u);
+            texts += 2;
+        }
+    }
+    std::printf("    %u value texts, every pixel inside their ink's areas\n", static_cast<unsigned>(texts));
+}
 
 OBDUCK_TEST(an_arcs_areas_are_slices_that_hold_every_pixel_it_draws) {
     start();

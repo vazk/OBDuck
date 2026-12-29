@@ -1,0 +1,32 @@
+# Component: gauge_render - which value fonts the image draws (D-102).
+#
+# The TrueType subsets are the default. The bitmaps stay as a build option until a board run with a
+# full layout proves TrueType; they carry rounded_ring's four faces only, so a bitmap image draws
+# any other palette's value in nunito_800 and reports only those four faces as supported
+# (display_bundle's SUPPORTED_VALUE_FONTS). The host build compiles both (CMakeLists.txt).
+
+menu "OBDuck gauge_render"
+
+    choice OBDUCK_GAUGE_RENDER_VALUE_FONTS
+        prompt "Value fonts"
+        default OBDUCK_GAUGE_VALUE_FONTS_TRUETYPE
+        help
+            How the Gauge draws a palette's value font (docs/18-gauge-styles.md "Fonts").
+
+        config OBDUCK_GAUGE_VALUE_FONTS_TRUETYPE
+            bool "TrueType subsets, rasterised by LVGL's Tiny TTF"
+            select LV_USE_TINY_TTF
+            help
+                Every one of the 19 value faces, as a subset of the value glyphs (about 43 KB of
+                flash for all of them). Each face is rasterised at a value step the first time it
+                is drawn there, into Tiny TTF's caches in LVGL's pool, which fw_gauge extends into
+                PSRAM (OBDUCK_GAUGE_LVGL_PSRAM_KB).
+
+        config OBDUCK_GAUGE_VALUE_FONTS_BITMAP
+            bool "Compiled 4 bpp raw bitmaps (rounded_ring's four faces)"
+            help
+                The fallback: the faces tools/fonts/gen_gauge_fonts.py converts with lv_font_conv,
+                at the three value steps. No rasterising on the Gauge, and no PSRAM pool.
+    endchoice
+
+endmenu

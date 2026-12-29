@@ -186,10 +186,11 @@ std::size_t prim_areas(const PrimList& list, const Prim& prim, lv_area_t* areas,
 // The width in pixels of `text` in `font` (LVGL's own measure, kerning included).
 int32_t text_width(const lv_font_t* font, const char* text);
 
-// Where a TEXT primitive's label is drawn: the left edge of its first glyph's pen position and the
-// top of its line box, in panel pixels. canvas.cpp draws there, and the dirty regions are measured
-// from there, so the two cannot disagree.
-void text_origin(const Prim& prim, int32_t& left, int32_t& top);
+// Where a TEXT primitive's label is drawn, in panel pixels: the left edge of its first glyph's pen
+// position, and the rows its glyphs' ink can reach, `top` to `bottom`, from the baseline by the
+// font's ink (fonts.hpp's text_ink), not by its line height. canvas.cpp draws there, and the dirty
+// regions are measured from there, so the two cannot disagree.
+void text_origin(const Prim& prim, int32_t& left, int32_t& top, int32_t& bottom);
 
 }  // namespace gauge_render
 }  // namespace obduck
