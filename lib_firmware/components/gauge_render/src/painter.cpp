@@ -1021,17 +1021,61 @@ void paint_strip(Ctx& c) {
     }
     const auto sx = [&](int i) { return px0 + (px1 - px0) * static_cast<float>(i) / static_cast<float>(n > 1 ? n - 1 : 1); };
     if (st != WidgetState::BLOCKED && any) {
-        if (g.plot_mode == gauge_styles::PlotMode::FILL && c.out.begin_points()) {
-            for (uint8_t i = 0; i < n; i++) {
-                c.out.add_point(sx(i), std::isfinite(s.strip[i]) ? sy(s.strip[i]) : gauge_ui::NOT_A_VALUE);
+        if (g.plot_mode == gauge_styles::PlotMode::BARS) {
+            // Every third sample, counted back from the newest so the newest is always a bar, from
+            // the origin line and at least 3 px tall. A bar keeps its instance while the plot
+            // scrolls, so a sample repaints each bar's change in height.
+            const float bw = (px1 - px0) / g.samples * 2.0f;
+            for (int i = (n - 1) % 3; i < n; i += 3) {
+                if (!std::isfinite(s.strip[i])) {
+                    continue;
+                }
+                const float v = sy(s.strip[i]);
+                const float o = sy(og);
+                c.out.rect(Part::PLOT_BARS, static_cast<uint8_t>(i), sx(i) - bw / 2.0f, v < o ? v : o, bw,
+                           std::fabs(o - v) > 3.0f ? std::fabs(o - v) : 3.0f, c.color(Part::PLOT_BARS));
             }
-            c.out.polyfill(Part::PLOT_FILL, 0, sy(og), c.color(Part::PLOT_FILL));
-        }
-        if (c.out.begin_points()) {
-            for (uint8_t i = 0; i < n; i++) {
-                c.out.add_point(sx(i), std::isfinite(s.strip[i]) ? sy(s.strip[i]) : gauge_ui::NOT_A_VALUE);
+        } else {
+            if (g.plot_mode == gauge_styles::PlotMode::FILL && c.out.begin_points()) {
+                for (uint8_t i = 0; i < n; i++) {
+                    c.out.add_point(sx(i), std::isfinite(s.strip[i]) ? sy(s.strip[i]) : gauge_ui::NOT_A_VALUE);
+                }
+                c.out.polyfill(Part::PLOT_FILL, 0, sy(og), c.color(Part::PLOT_FILL));
             }
-            c.out.polyline(Part::PLOT_LINE, 0, c.color(Part::PLOT_LINE), lw, true);
+            if (g.plot_mode == gauge_styles::PlotMode::STEPS && c.out.begin_points()) {
+                // gen.py's H x V y: each unbroken run held flat from every third sample to the
+                // next, then stepped. The thirds count back from the run's newest sample, so the
+                // line always reaches it.
+                int i = 0;
+                while (i < n) {
+                    if (!std::isfinite(s.strip[i])) {
+                        i++;
+                        continue;
+                    }
+                    int end = i;
+                    while (end + 1 < n && std::isfinite(s.strip[end + 1])) {
+                        end++;
+                    }
+                    float held = sy(s.strip[i]);
+                    c.out.add_point(sx(i), held);
+                    const int first = (end - i) % 3 == 0 ? 3 : (end - i) % 3;
+                    for (int k = i + first; k <= end; k += 3) {
+                        c.out.add_point(sx(k), held);
+                        held = sy(s.strip[k]);
+                        c.out.add_point(sx(k), held);
+                    }
+                    if (end + 1 < n) {
+                        c.out.add_point(sx(end), gauge_ui::NOT_A_VALUE);
+                    }
+                    i = end + 1;
+                }
+                c.out.polyline(Part::PLOT_LINE, 0, c.color(Part::PLOT_LINE), lw, true);
+            } else if (c.out.begin_points()) {
+                for (uint8_t i = 0; i < n; i++) {
+                    c.out.add_point(sx(i), std::isfinite(s.strip[i]) ? sy(s.strip[i]) : gauge_ui::NOT_A_VALUE);
+                }
+                c.out.polyline(Part::PLOT_LINE, 0, c.color(Part::PLOT_LINE), lw, true);
+            }
         }
         if (st == WidgetState::VALUE && newest == n - 1) {
             c.out.disc(Part::END_DOT, 0, sx(newest), sy(s.strip[newest]), g.end_dot_r_ratio * m,

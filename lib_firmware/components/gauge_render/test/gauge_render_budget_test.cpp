@@ -39,10 +39,10 @@ const gauge_styles::StyleTables& rounded_ring() {
     return *gauge_styles::style_tables(1);
 }
 
-gauge_ui::GaugeStyle style_for(uint8_t palette) {
-    const gauge_styles::Palette& p = rounded_ring().palettes[palette];
+gauge_ui::GaugeStyle style_for(gauge_ui::StyleId id, uint8_t palette) {
+    const gauge_styles::Palette& p = gauge_styles::style_tables(static_cast<uint8_t>(id))->palettes[palette];
     gauge_ui::GaugeStyle style;
-    style.style = gauge_ui::StyleId::ROUNDED_RING;
+    style.style = id;
     style.value_font = static_cast<gauge_ui::ValueFont>(p.value_font);
     style.light_face = p.light_face;
     style.colors.background_rgb = p.roles[0].rgb888;
@@ -94,8 +94,11 @@ struct Rig {
     gauge_ui::GforceHistory gforce[gauge_ui::MAX_WIDGETS_PER_VIEW];
     gauge_ui::XyTrace xy[gauge_ui::MAX_WIDGETS_PER_VIEW];
     gauge_ui::Channel specs[gauge_ui::MAX_CHANNELS_PER_VIEW];
+    // The style the view is drawn in; clear() sets rounded_ring.
+    gauge_ui::StyleId style = gauge_ui::StyleId::ROUNDED_RING;
 
     void clear() {
+        style = gauge_ui::StyleId::ROUNDED_RING;
         view = gauge_ui::View();
         std::snprintf(view.name, sizeof(view.name), "budget");
         plan = gauge_ui::RenderPlan();
@@ -218,7 +221,7 @@ Step step(gauge_render::GaugeRenderer& renderer, Rig& rig, uint32_t now_ms) {
 
 // Builds the rig's view and draws its plan whole at `now_ms`.
 void build(gauge_render::GaugeRenderer& renderer, Rig& rig, uint8_t palette, uint32_t now_ms) {
-    const gauge_ui::GaugeStyle style = style_for(palette);
+    const gauge_ui::GaugeStyle style = style_for(rig.style, palette);
     renderer.build_view(screen(), rig.view, &style, 1);
     step(renderer, rig, now_ms);
 }
@@ -277,6 +280,28 @@ void one_widget_step(Step& out, const char* name, WidgetKind kind, int x, int y,
     report(name, out);
     const std::vector<uint16_t> incremental = frame();
     OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, palette)), 0u);
+}
+
+// A full-face strip in `id`, full of a slow wave, then the sample that scrolls it by one. Checks the
+// result against a whole repaint.
+void strip_sample(gauge_ui::StyleId id, Step& out) {
+    gauge_render::GaugeRenderer& renderer = the_renderer();
+    Rig& rig = the_rig();
+    rig.clear();
+    rig.style = id;
+    rig.add(WidgetKind::STRIP, 0, 0, 466, 466, boost());
+    uint32_t t = 0;
+    for (int i = 0; i < 70; i++, t += 500) {
+        const float v[1] = {0.6f + 0.5f * std::sin(static_cast<float>(i) * 0.25f)};
+        rig.set(0, v, t);
+    }
+    build(renderer, rig, 0, t);
+    rig.settle();
+    const float v[1] = {0.6f + 0.5f * std::sin(70.0f * 0.25f)};
+    rig.set(0, v, t + 500);
+    out = step(renderer, rig, t + 500);
+    const std::vector<uint16_t> incremental = frame();
+    OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
 }
 
 }  // namespace
@@ -341,25 +366,25 @@ OBDUCK_TEST(the_other_common_cases_invalidate_what_they_change) {
     gauge_render::host::start();
     {
         // A full strip, then the sample that scrolls it by one.
-        gauge_render::GaugeRenderer& renderer = the_renderer();
-        Rig& rig = the_rig();
-        rig.clear();
-        rig.add(WidgetKind::STRIP, 0, 0, 466, 466, boost());
-        uint32_t t = 0;
-        for (int i = 0; i < 70; i++, t += 500) {
-            const float v[1] = {0.6f + 0.5f * std::sin(static_cast<float>(i) * 0.25f)};
-            rig.set(0, v, t);
-        }
-        build(renderer, rig, 0, t);
-        rig.settle();
-        const float v[1] = {0.6f + 0.5f * std::sin(70.0f * 0.25f)};
-        rig.set(0, v, t + 500);
-        const Step s = step(renderer, rig, t + 500);
+        Step s;
+        strip_sample(gauge_ui::StyleId::ROUNDED_RING, s);
         report("strip sample (the plot scrolls one sample)", s);
         // The band between the old and the new curve, column by column, not the plot.
         OBDUCK_CHECK(s.invalidated < 40000u);
-        const std::vector<uint16_t> incremental = frame();
-        OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
+    }
+    {
+        // flat_block's stepped plot: every step moves when the plot scrolls.
+        Step s;
+        strip_sample(gauge_ui::StyleId::FLAT_BLOCK, s);
+        report("strip sample, steps (flat_block)", s);
+        OBDUCK_CHECK(s.invalidated < 60000u);
+    }
+    {
+        // led_segments' bars: each bar's change in height, not the bars whole.
+        Step s;
+        strip_sample(gauge_ui::StyleId::LED_SEGMENTS, s);
+        report("strip sample, bars (led_segments)", s);
+        OBDUCK_CHECK(s.invalidated < 20000u);
     }
     {
         gauge_render::GaugeRenderer& renderer = the_renderer();

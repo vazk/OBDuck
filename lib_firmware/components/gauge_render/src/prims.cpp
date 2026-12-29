@@ -982,6 +982,22 @@ std::size_t diff(const PrimList& before, const PrimList& after, lv_area_t* areas
                 continue;
             }
         }
+        if (same_style(*a, b) && b.type == PrimType::RECT && same_float(a->p[0], b.p[0]) &&
+            same_float(a->p[2], b.p[2])) {
+            // A strip's bar grew or shrank from its base: the stretch between the old and the new
+            // far edge. One that crossed the base keeps neither edge, and is repainted whole.
+            const bool top_same = same_float(a->p[1], b.p[1]);
+            const bool bottom_same = same_float(a->p[1] + a->p[3], b.p[1] + b.p[3]);
+            if (top_same || bottom_same) {
+                const float ya = top_same ? a->p[1] + a->p[3] : a->p[1];
+                const float yb = top_same ? b.p[1] + b.p[3] : b.p[1];
+                Box box;
+                box.add(b.p[0], ya);
+                box.add(b.p[0] + b.p[2], yb);
+                sink.add(box.area());
+                continue;
+            }
+        }
         if (same_style(*a, b) && b.type == PrimType::TEXT && same_float(a->p[0], b.p[0]) &&
             same_float(a->p[1], b.p[1])) {
             // A value's digits: only the glyph cells that changed (88.8 to 88.9 is one cell).
