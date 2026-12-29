@@ -128,6 +128,8 @@ const plan = (change: Partial<DisplayInstallPlan> = {}): DisplayInstallPlan => (
 const layout_status = (change: Partial<DisplayLayoutStatus> = {}): DisplayLayoutStatus => ({
     device_id_hex: GAUGE_ID,
     record_name: "left",
+    in_project: true,
+    dictionary: { gauge_sha256_hex: "dd".repeat(32), console_sha256_hex: "dd".repeat(32), match: true, message: "This Gauge holds the dictionary this Console ships, so no project is needed." },
     hardware: "waveshare-amoled-143",
     firmware: "0.1.0",
     panel: { wire_profile: 2, profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300, product_name: "Waveshare ESP32-S3 Touch AMOLED 1.43 (CO5300)", controller: "co5300" },

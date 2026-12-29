@@ -29,13 +29,17 @@
 // revision, the log commands' `WRONG_STATE` says the Hub has no log storage, and
 // `REQUEST_ID_CONFLICT` is never taken for success. Nothing branches on `human_detail`.
 //
-// Step 7b's layouts (D-094): Display Studio's document is compiled here for one project Gauge,
-// named by its record's stable device ID and found among the last discovery's units by the ID its
-// Hello gave, never by port. The install runs `DisplayInstallSession` over its own link to that
+// Step 7b's layouts (D-094): Display Studio's document is compiled here for one Gauge, named by
+// its stable device ID and found among the last discovery's units by the ID its Hello gave, never
+// by port. A Gauge the open project records is compiled for as its record says; any other
+// attached Gauge, with no project open or outside it, by its own Hello and GetObjectStatus, and
+// the Gauge's GetStatus says whether it holds the dictionary the Console compiles with
+// (`install_target.ts`). The install runs `DisplayInstallSession` over its own link to that
 // port and holds the port as provisioning does, so a port held by provisioning, a live view or a
 // command is `DEVICE_BUSY`, and a port a layout install holds is busy to them. Every bundle
-// installed is kept by its hash in the project's `layouts/` folder with the record of what each
-// Gauge was given (`layout_store.ts`), so "Reinstall previous" is a reinstall (D-094 Q9). A
+// installed is kept by its hash in the project's `layouts/` folder, or the Console's own for a
+// Gauge outside the project, with the record of what each Gauge was given (`layout_store.ts`), so
+// "Restore the previous layout" is a reinstall (D-094 Q9). A
 // transfer the Console began is written down before Begin, so the next install of the same
 // bundle resumes it, and after a refused commit the status read decides (D-090). Cancel stops
 // the session and answers only once it has stopped and the port is released, so a cancelled
@@ -137,6 +141,7 @@ import { CommandNotSentError, CommandUnansweredError, DeviceConnection } from ".
 import { dictionary_sha256_of, layout_status_of, plan_layout } from "./display_layouts";
 import type { CompiledLayout, KnownGauge } from "./display_layouts";
 import { gauge_image_of } from "../display_install/install_plan";
+import { dictionary_decision } from "../display_install/install_target";
 import type { CommandExchange, ConnectionOptions } from "./device_connection";
 import {
     COMMAND_TITLES,
@@ -185,6 +190,9 @@ export interface ConsoleServiceDependencies {
     make_link: (open_path: string) => DeviceLink;
     /** The canonical dictionary text the Console provisions and decodes with. */
     load_dictionary: () => Promise<Uint8Array>;
+    /** Where the Console keeps the layouts it installs on a Gauge outside the open project (its
+     * own `layouts/` folder under this one). Absent: such a Gauge takes no layout. */
+    console_layouts_root?: string;
     choose_directory: (purpose: "create" | "open") => Promise<string | null>;
     emit: (event: ConsoleEvent) => void;
     /** Session timing for provisioning, live views and commands. */
@@ -212,6 +220,19 @@ export interface RecordingDependencies {
 interface HandleEntry {
     device_key: string;
     open_path: string;
+}
+
+/** The Gauge a layout goes to: the open project's record when it has one, otherwise what the
+ * attached Gauge's Hello says (D-094: a layout needs no project when the dictionary matches). */
+interface InstallTarget {
+    name: string;
+    device_id_hex: string;
+    /** Null for a record not yet provisioned. */
+    hardware: string | null;
+    provisioned: boolean;
+    in_project: boolean;
+    /** The folder whose `layouts/` keeps what this Gauge was given. */
+    layouts_root: string;
 }
 
 const provisioning_state_name = (state: number): ProvisioningStateName => {
@@ -843,16 +864,16 @@ export class ConsoleService {
 
     /** What an attached project Gauge shows: its panel, both slots, the boot outcome, staging. */
     async display_status(request: DisplayGaugeRequest): Promise<DisplayLayoutStatus> {
-        const store = this.#require_store();
-        const record = this.#gauge_record(store, request.device_id_hex);
+        const target = this.#install_target(request.device_id_hex);
         const entry = this.#attached_gauge(request.device_id_hex);
         return this.#with_device(entry.open_path, async () => {
             const session = this.#display_session(this.#deps.make_link(entry.open_path), () => undefined);
             try {
                 const hello = await session.connect();
-                this.#check_gauge_hello(hello, record);
+                this.#check_gauge_hello(hello, target);
+                const report = (await session.get_status()).report;
                 const objects = await this.#read_object_status(session);
-                return await this.#layout_status(store, record, hello, objects);
+                return await this.#layout_status(target, hello, objects, report === null ? "" : hex_of(report.dictionary_sha256));
             } finally {
                 await session.close();
             }
@@ -865,20 +886,19 @@ export class ConsoleService {
         if ("device_handle" in request) {
             return this.#identify_unit(request.device_handle, request.duration_ms);
         }
-        const store = this.#require_store();
-        const record = this.#gauge_record(store, request.device_id_hex);
+        const target = this.#install_target(request.device_id_hex);
         const entry = this.#attached_gauge(request.device_id_hex);
         return this.#with_device(entry.open_path, async () => {
             const session = this.#display_session(this.#deps.make_link(entry.open_path), () => undefined);
             try {
-                this.#check_gauge_hello(await session.connect(), record);
+                this.#check_gauge_hello(await session.connect(), target);
                 let answer;
                 try {
                     answer = await session.identify(clamp_identify_duration(request.duration_ms));
                 } catch (error: unknown) {
                     throw this.#object_refusal(error);
                 }
-                return { device_id_hex: record.device_id_hex, duration_ms: answer.duration_ms, shown_id: record.device_id_hex.slice(0, 8) };
+                return { device_id_hex: target.device_id_hex, duration_ms: answer.duration_ms, shown_id: target.device_id_hex.slice(0, 8) };
             } finally {
                 await session.close();
             }
@@ -916,14 +936,13 @@ export class ConsoleService {
 
     /** The editor's document compiled for a project Gauge and judged at the desk. Sends nothing. */
     async display_install_plan(request: DisplayInstallPlanRequest): Promise<DisplayInstallPlan> {
-        const store = this.#require_store();
-        const record = this.#gauge_record(store, request.device_id_hex);
+        const target = this.#install_target(request.device_id_hex);
         const dictionary_text = await this.#deps.load_dictionary();
-        if (record.hardware === null || record.provisioned_revision === null) {
+        if (target.hardware === null || !target.provisioned) {
             const document = request.document;
             return {
-                device_id_hex: record.device_id_hex,
-                record_name: record.name,
+                device_id_hex: target.device_id_hex,
+                record_name: target.name,
                 document: { id: document.id, name: document.name, revision: document.revision },
                 display_profile_id: document.display_profile_id,
                 retargeted_from: null,
@@ -932,7 +951,7 @@ export class ConsoleService {
                 issues: [{
                     severity: "error",
                     code: "NOT_PROVISIONED",
-                    message: `${record.name} has not been provisioned yet: it has no stable ID or dictionary to install a layout against. Provision it first.`
+                    message: `${target.name} has not been provisioned yet: it has no stable ID or dictionary to install a layout against. Provision it first.`
                 }],
                 sha256_hex: null,
                 encoded_size: null,
@@ -945,8 +964,8 @@ export class ConsoleService {
         try {
             planned = plan_layout(
                 request.document,
-                { device_id_hex: record.device_id_hex, record_name: record.name, hardware: record.hardware, dictionary_text },
-                this.#known_gauges.get(record.device_id_hex) ?? null
+                { device_id_hex: target.device_id_hex, record_name: target.name, hardware: target.hardware, dictionary_text },
+                this.#known_gauges.get(target.device_id_hex) ?? null
             );
         } catch (error: unknown) {
             // The router checked the shape; a document that still breaks the compiler is not one
@@ -969,8 +988,7 @@ export class ConsoleService {
 
     /** Installs a planned or kept bundle on the attached Gauge, and records what it then runs. */
     async display_install(request: DisplayInstallRequest): Promise<DisplayInstallResponse> {
-        const store = this.#require_store();
-        const record = this.#gauge_record(store, request.device_id_hex);
+        const record = this.#install_target(request.device_id_hex);
         const entry = this.#attached_gauge(request.device_id_hex);
         if (this.#installs.has(record.device_id_hex)) {
             throw new ConsoleError("DEVICE_BUSY", `an install on ${record.name} is already running`);
@@ -1004,7 +1022,7 @@ export class ConsoleService {
             }
         };
         try {
-            const layouts = new LayoutStore(store.directory);
+            const layouts = new LayoutStore(record.layouts_root);
             const planned = this.#plans.get(request.sha256_hex) ?? null;
             const bundle: KeptBundle | null = planned ?? await layouts.read(request.sha256_hex);
             if (bundle === null) {
@@ -1058,7 +1076,7 @@ export class ConsoleService {
                 progress(resuming ? "resuming the transfer this Console began on this Gauge" : null);
                 try {
                     const outcome = await session.install(plan);
-                    return await this.#installed(store, layouts, record, session, bundle, outcome);
+                    return await this.#installed(layouts, record, session, bundle, outcome);
                 } catch (error: unknown) {
                     if (error instanceof InstallCancelledError && !install_link.begin_sent) {
                         // Cancelled before Begin, while the port was opened or the Gauge checked:
@@ -1093,9 +1111,8 @@ export class ConsoleService {
     }
 
     async #installed(
-        store: ProjectStore,
         layouts: LayoutStore,
-        record: DeviceRecord,
+        record: InstallTarget,
         session: DisplayInstallSession,
         bundle: KeptBundle,
         outcome: InstallOutcome
@@ -1121,7 +1138,8 @@ export class ConsoleService {
             installed_utc: new Date().toISOString()
         }));
         const hello = session.device;
-        const status = hello === null ? null : await this.#layout_status(store, record, hello, outcome.status);
+        // The Gauge activated it, so it holds the dictionary the bundle was compiled against.
+        const status = hello === null ? null : await this.#layout_status(record, hello, outcome.status, hex_of(bundle.model.dictionary_sha256));
         return {
             outcome: outcome.kind,
             sha256_hex: bundle.sha256_hex,
@@ -1133,7 +1151,7 @@ export class ConsoleService {
     }
 
     /** What a failed install leaves in the record, and the error the window gets. */
-    async #install_failed(layouts: LayoutStore, record: DeviceRecord, link: InstallLink, error: unknown): Promise<unknown> {
+    async #install_failed(layouts: LayoutStore, record: InstallTarget, link: InstallLink, error: unknown): Promise<unknown> {
         const forget = async (): Promise<void> => {
             await layouts.update(record.device_id_hex, (current) => ({ ...current, pending: null })).catch(() => undefined);
         };
@@ -1205,6 +1223,50 @@ export class ConsoleService {
         return record;
     }
 
+    /**
+     * The Gauge a layout goes to. The open project's record names it when the project has one with
+     * this stable ID, and its layouts are kept in the project. Any other attached Gauge is named
+     * by its Hello, and its layouts are kept in the Console's own folder: a layout compiled with
+     * the Console's dictionary needs no project when the Gauge holds that dictionary.
+     */
+    #install_target(device_id_hex: string): InstallTarget {
+        const store = this.#store;
+        if (store !== null && store.device_by_id(device_id_hex) !== null) {
+            const record = this.#gauge_record(store, device_id_hex);
+            return {
+                name: record.name,
+                device_id_hex: record.device_id_hex,
+                hardware: record.hardware,
+                provisioned: record.hardware !== null && record.provisioned_revision !== null,
+                in_project: true,
+                layouts_root: store.directory
+            };
+        }
+        const unit = Array.from(this.#last_discovery.values()).find(
+            (device) => device.identification === "product" && device.hello !== null && device.hello.device_id_hex === device_id_hex
+        );
+        const hello = unit?.hello ?? null;
+        if (hello === null || device_id_hex === "") {
+            throw new ConsoleError("DEVICE_NOT_ATTACHED",
+                `no unit the last scan found is ${device_id_hex.slice(0, 8)}…; attach the Gauge over USB`);
+        }
+        if (hello.role !== "gauge") {
+            throw new ConsoleError("WRONG_DEVICE_KIND", `the unit ${device_id_hex.slice(0, 8)}… is a ${hello.role}, and only a Gauge takes a layout`);
+        }
+        const root = this.#deps.console_layouts_root;
+        if (root === undefined) {
+            throw new ConsoleError("LAYOUT_STORAGE", "this Console has no folder of its own for layouts: open the Gauge's project");
+        }
+        return {
+            name: `Gauge ${device_id_hex.slice(0, 8)}`,
+            device_id_hex,
+            hardware: hello.hardware,
+            provisioned: hello.provisioning_state === "provisioned",
+            in_project: false,
+            layouts_root: root
+        };
+    }
+
     /** The port of the unit the last discovery identified by this stable ID. */
     #attached_gauge(device_id_hex: string): HandleEntry {
         for (const [handle, device] of this.#last_discovery) {
@@ -1218,7 +1280,7 @@ export class ConsoleService {
     }
 
     /** Hello must show this record's Gauge before anything else is asked of it. */
-    #check_gauge_hello(hello: HelloResponse, record: DeviceRecord): void {
+    #check_gauge_hello(hello: HelloResponse, record: InstallTarget): void {
         if (hello.device_kind !== DEVICE_ROLE.GAUGE) {
             throw this.#layout_refused("NOT_A_GAUGE", "the unit that answered is not a Gauge");
         }
@@ -1263,16 +1325,26 @@ export class ConsoleService {
     }
 
     async #layout_status(
-        store: ProjectStore,
-        record: DeviceRecord,
+        record: InstallTarget,
         hello: HelloResponse,
-        objects: GetObjectStatusResponse
+        objects: GetObjectStatusResponse,
+        gauge_dictionary_hex: string
     ): Promise<DisplayLayoutStatus> {
-        const layouts = new LayoutStore(store.directory);
+        const layouts = new LayoutStore(record.layouts_root);
         const assignment = await layouts.assignment(record.device_id_hex);
+        const console_dictionary_hex = hex_of(dictionary_sha256_of(await this.#deps.load_dictionary()));
+        // A project provisions with the Console's dictionary: it holds no other of its own.
+        const decision = dictionary_decision(gauge_dictionary_hex, console_dictionary_hex, this.#store === null ? null : console_dictionary_hex);
         const status = await layout_status_of(objects, {
             device_id_hex: record.device_id_hex,
             record_name: record.name,
+            in_project: record.in_project,
+            dictionary: {
+                gauge_sha256_hex: gauge_dictionary_hex,
+                console_sha256_hex: console_dictionary_hex,
+                match: decision.match,
+                message: decision.message
+            },
             hardware: hello.hardware_revision,
             firmware: hello.firmware_version,
             installed_history: assignment.installed.map((entry) => entry.sha256_hex),
@@ -1286,7 +1358,8 @@ export class ConsoleService {
             max_encoded_bytes: status.max_encoded_bytes,
             active_sha256_hex: status.active?.sha256_hex ?? null,
             supported_formats: [...status.supported_formats],
-            image: gauge_image_of(objects)
+            image: gauge_image_of(objects),
+            dictionary_sha256_hex: gauge_dictionary_hex
         });
         return status;
     }

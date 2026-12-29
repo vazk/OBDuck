@@ -556,7 +556,8 @@ export interface StoredLayout {
     sha256_hex: string;
     encoded_size: number;
     format_version: number;
-    /** The project keeps this bundle by its hash, so it can be installed again. */
+    /** The project, or for a Gauge outside it the Console, keeps this bundle by its hash, so it
+     * can be installed again. */
     kept_in_project: boolean;
     /** The Display Studio document it was compiled from, when the project kept it. */
     document: { id: string; name: string; revision: number } | null;
@@ -565,7 +566,14 @@ export interface StoredLayout {
 /** What a Gauge says it shows, from Hello and `GetObjectStatus`, beside the project's record. */
 export interface DisplayLayoutStatus {
     device_id_hex: string;
+    /** The project record's name, or "Gauge" and the start of its stable ID when the Gauge is not
+     * in the open project. */
     record_name: string;
+    /** The Gauge is a record of the open project: its layouts are kept there. Otherwise they are
+     * kept in the Console's own folder. */
+    in_project: boolean;
+    /** The dictionary the Gauge holds (GetStatus) against the one the Console compiles with. */
+    dictionary: { gauge_sha256_hex: string; console_sha256_hex: string; match: boolean; message: string };
     hardware: string;
     firmware: string;
     /** The panel the Gauge identified at boot, or null when its display did not start. */
@@ -587,7 +595,7 @@ export interface DisplayLayoutStatus {
     pending_transaction_id_hex: string;
     /** The bundle the project recorded as installed last on this Gauge, or null. */
     recorded_sha256_hex: string | null;
-    /** The bundle "Reinstall previous" installs (D-094: rollback is a reinstall), or null when the
+    /** The bundle "Restore the previous layout" installs (D-094: rollback is a reinstall), or null when the
      * project keeps none to go back to. */
     reinstall_previous: StoredLayout | null;
 }
@@ -884,7 +892,7 @@ export interface IpcMethods {
     display_install_plan: {
         request: DisplayInstallPlanRequest;
         response: DisplayInstallPlan;
-        errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "NOT_IN_PROJECT" | "WRONG_DEVICE_KIND" | "INTERNAL";
+        errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "NOT_IN_PROJECT" | "WRONG_DEVICE_KIND" | "DEVICE_NOT_ATTACHED" | "LAYOUT_STORAGE" | "INTERNAL";
     };
     /** Installs a planned or kept bundle on the attached Gauge: staging, chunks, commit, restart,
      * and the reconnecting Gauge's own report. Progress arrives as `display_install_progress`. */

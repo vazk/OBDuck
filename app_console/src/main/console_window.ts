@@ -17,6 +17,7 @@ import { create_safe_storage_backend } from "../secret_store/safe_storage_backen
 import type { EncryptionBackend } from "../secret_store/secret_store";
 import { default_store_file_path, SecretStore } from "../secret_store/secret_store";
 import { ConsoleService } from "./console_service";
+import type { ConsoleServiceDependencies } from "./console_service";
 import { IPC_LIST_USB_DEVICES, IPC_SECRET_STORE_STATUS } from "./ipc_channels";
 import type { SecretStoreStatus } from "./ipc_channels";
 import { register_console_ipc } from "./ipc_router";
@@ -101,7 +102,11 @@ export const stop_recording_for_quit = async (): Promise<void> => {
     await console_service?.stop_recording_for_quit();
 };
 
-export const register_ipc_handlers = (): void => {
+/** What a local capture script may put in place of the real ports, to show the window with a
+ * simulated Gauge. The product passes nothing. */
+export type IpcHandlerOverrides = Partial<Pick<ConsoleServiceDependencies, "list_usb_devices" | "make_link" | "console_layouts_root">>;
+
+export const register_ipc_handlers = (overrides: IpcHandlerOverrides = {}): void => {
     if (registered) {
         return;
     }
@@ -121,6 +126,8 @@ export const register_ipc_handlers = (): void => {
         list_usb_devices,
         make_link: (open_path) => new SerialLink(open_path),
         load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
+        // A Gauge outside the open project keeps its layouts here, beside the secret store.
+        console_layouts_root: app.getPath("userData"),
         choose_directory,
         emit: broadcast_event,
         session_options: {},
@@ -128,7 +135,8 @@ export const register_ipc_handlers = (): void => {
         probe_options: { request_timeout_ms: PROBE_TIMEOUT_MS, reconnect_attempts: 1, reconnect_delay_ms: 100 },
         live_flush_interval_ms: LIVE_FLUSH_INTERVAL_MS,
         live_reconnect_delay_ms: LIVE_RECONNECT_DELAY_MS,
-        recording: { console_version: app.getVersion() }
+        recording: { console_version: app.getVersion() },
+        ...overrides
     });
     console_service = service;
 
