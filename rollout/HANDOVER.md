@@ -143,13 +143,17 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   long press, on Exit or after 10 s. Built; not yet run on a board.
 - **D-105 (2026-12-29):** display bundle format 2 is frozen, changing only by addition; format 1
   is retired everywhere. Format 2's messages keep their `V2` names.
-- **D-106 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
+- **D-106 (2026-12-29):** OBDuck owns the Gauge styles: `tools/gauge_gen/gen.py` is their source,
+  not the designer's renders. One size rule for small features (ticks and segments at least 4 px,
+  gaps at least 3 px, counts from the length available), with the owner's other review choices
+  (GV9b in `execution/04-gauge-v2.md`). Being built.
+- **D-107 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
   it holds no authority key. The receive-only build check stays until V1-B1.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107.
 
-**The next decision is D-107.**
+**The next decision is D-108.**
 
 ## In flight
 

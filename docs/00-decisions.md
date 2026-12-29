@@ -3410,7 +3410,7 @@ available, not fixed.**
 
 `18-gauge-styles.md` is rewritten to match as the changes land, and the GV9 plan carries them.
 
-## D-106 — The V1 Bridge transmits on pairwise `ctl`
+## D-107 — The V1 Bridge transmits on pairwise `ctl`
 
 D-069 made MVP's Bridge receive-only: it transmits nothing, relays nothing and holds no pair
 root, and `make firmware-build` fails a Bridge image that links a send function. It deferred the
