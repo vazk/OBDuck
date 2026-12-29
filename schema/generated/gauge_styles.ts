@@ -2020,9 +2020,9 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { part: "unavailable_mark", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                 ],
                 size_steps: [
-                    { basis: "bounds", min_px: 475, show: ["value", "label", "unit", "secondary", "peak_marker"] },
-                    { basis: "bounds", min_px: 275, show: ["value", "label", "peak_marker"] },
-                    { basis: "bounds", min_px: 150, show: ["value"] },
+                    { basis: "bounds", min_px: 380, show: ["value", "label", "unit", "secondary", "peak_marker"] },
+                    { basis: "bounds", min_px: 220, show: ["value", "label", "peak_marker"] },
+                    { basis: "bounds", min_px: 120, show: ["value"] },
                 ],
                 content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.5, r: 0.4785, x: 0, y: 0, w: 0, h: 0, when: "" }], [{ shape: "circle", of_s: true, cx: 0.5, cy: 0.5, r: 0.4785, x: 0, y: 0, w: 0, h: 0, when: "" }]],
                 level_bar_shapes: [],
@@ -2044,7 +2044,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 size_steps: [
                     { basis: "height", min_px: 380, show: ["value", "label", "unit", "secondary"] },
                     { basis: "height", min_px: 300, show: ["value", "label", "unit"] },
-                    { basis: "height", min_px: 80, show: ["value", "label"] },
+                    { basis: "height", min_px: 64, show: ["value", "label"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.2, y: 0.17, w: 0.6, h: 0.62, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.33, y: 0.8, w: 0.34, h: 0.09, when: "show_peak and height >= 380" }]],
                 level_bar_shapes: [{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.2, y: 0.17, w: 0.6, h: 0.62, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.17, y: 0.79, w: 0.66, h: 0.1, when: "show_level_bar" }],
@@ -2067,7 +2067,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { part: "unavailable_mark", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                 ],
                 size_steps: [
-                    { basis: "height", min_px: 60, show: ["value", "label"] },
+                    { basis: "height", min_px: 48, show: ["value", "label"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0, y: 0.12, w: 1, h: 0.8, when: "" }], [{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.2, y: 0, w: 0.6, h: 1, when: "" }]],
                 level_bar_shapes: [],
@@ -2083,7 +2083,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { part: "unavailable_mark", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                 ],
                 size_steps: [
-                    { basis: "height", min_px: 60, show: ["label"] },
+                    { basis: "height", min_px: 48, show: ["label"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.05, y: 0.1, w: 0.9, h: 0.8, when: "" }]],
                 level_bar_shapes: [],
@@ -2112,8 +2112,8 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { part: "unavailable_mark", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                 ],
                 size_steps: [
-                    { basis: "bounds", min_px: 475, show: ["value", "label"] },
-                    { basis: "bounds", min_px: 250, show: ["value"] },
+                    { basis: "bounds", min_px: 380, show: ["value", "label"] },
+                    { basis: "bounds", min_px: 200, show: ["value"] },
                 ],
                 content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.5, r: 0.4785, x: 0, y: 0, w: 0, h: 0, when: "" }]],
                 level_bar_shapes: [],
@@ -2138,7 +2138,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 ],
                 size_steps: [
                     { basis: "height", min_px: 380, show: ["value", "label", "numbers", "secondary"] },
-                    { basis: "height", min_px: 250, show: ["value", "label", "numbers"] },
+                    { basis: "height", min_px: 200, show: ["value", "label", "numbers"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.17, y: 0.16, w: 0.66, h: 0.12, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.17, y: 0.3, w: 0.66, h: 0.5, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.33, y: 0.8, w: 0.34, h: 0.07, when: "" }]],
                 level_bar_shapes: [],
@@ -2162,8 +2162,8 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { part: "unavailable_mark", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                 ],
                 size_steps: [
-                    { basis: "bounds", min_px: 375, show: ["value", "ring_label", "peak_envelope"] },
-                    { basis: "bounds", min_px: 225, show: ["value"] },
+                    { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
+                    { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
                 content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
@@ -2187,7 +2187,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 ],
                 size_steps: [
                     { basis: "height", min_px: 380, show: ["value", "label", "secondary"] },
-                    { basis: "height", min_px: 200, show: ["value", "label"] },
+                    { basis: "height", min_px: 160, show: ["value", "label"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.28, y: 0.09, w: 0.44, h: 0.26, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.12, y: 0.4, w: 0.78, h: 0.36, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.33, y: 0.79, w: 0.34, h: 0.08, when: "" }]],
                 level_bar_shapes: [],
@@ -2210,7 +2210,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 ],
                 size_steps: [
                     { basis: "height", min_px: 300, show: ["value", "label", "axis_labels"] },
-                    { basis: "height", min_px: 250, show: ["value", "label"] },
+                    { basis: "height", min_px: 200, show: ["value", "label"] },
                 ],
                 content_shapes: [[{ shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.28, y: 0.09, w: 0.44, h: 0.26, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.16, y: 0.4, w: 0.7, h: 0.335, when: "" }, { shape: "rect", of_s: false, cx: 0, cy: 0, r: 0, x: 0.16, y: 0.755, w: 0.7, h: 0.05, when: "" }]],
                 level_bar_shapes: [],

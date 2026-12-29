@@ -31,7 +31,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - Rings and scales sit 10 px from the edge.
 - The indicator grew from 6 px to 18 px at full size, to be visible on the 1.43 inch panel.
 - blueprint lost its background gradient and its tick scale.
-- Minimum sizes are 1.25 times those of the other styles.
+- Minimum widget sizes are 1.25 times those of the other styles. Which parts show at a size is the same as in the other styles, so a full-face dial keeps its label, unit and peak line.
 
 ## Content shapes and overlays
 

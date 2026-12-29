@@ -76,8 +76,16 @@ describe("font and size steps", () => {
         expect([...shown_parts(dial, 100, 100)!]).toStrictEqual(["value"]);
         const number = tables_of("rounded_ring")!.kinds.number.size_steps;
         expect(shown_parts(number, 120, 320)!.has("unit")).toBe(true);
-        // fine_line's steps are 1.25 times the others': a full face does not reach its top step.
-        expect(shown_parts(tables_of("fine_line")!.kinds.dial.size_steps, 466, 466)!.has("secondary")).toBe(false);
+        // Every style has the same steps, the ones gen.py draws by: a full-face fine_line dial
+        // keeps its unit and peak line, and a full-face dual its labels.
+        const thresholds = (tables: (typeof GAUGE_STYLES)[number]): number[][] =>
+            Object.values(tables.kinds).map((kind) => kind.size_steps.map((step) => step.min_px));
+        for (const tables of GAUGE_STYLES) {
+            expect(thresholds(tables), tables.style_id).toStrictEqual(thresholds(tables_of("rounded_ring")!));
+        }
+        expect(shown_parts(tables_of("fine_line")!.kinds.dial.size_steps, 466, 466)!.has("secondary")).toBe(true);
+        expect(shown_parts(tables_of("fine_line")!.kinds.dial.size_steps, 466, 466)!.has("unit")).toBe(true);
+        expect(shown_parts(tables_of("fine_line")!.kinds.dual.size_steps, 466, 466)!.has("label")).toBe(true);
     });
 });
 

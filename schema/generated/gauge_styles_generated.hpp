@@ -2014,9 +2014,9 @@ constexpr DrawStep FINE_LINE_DIAL_DRAW_ORDER[] = {
     {Part::UNAVAILABLE_MARK, {{SourceKind::ROLE, 3}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, false}},
 };
 constexpr SizeStep FINE_LINE_DIAL_SIZE_STEPS[] = {
-    {SizeBasis::BOUNDS, 475, 0x1Fu},  // value, label, unit, secondary, peak_marker
-    {SizeBasis::BOUNDS, 275, 0x13u},  // value, label, peak_marker
-    {SizeBasis::BOUNDS, 150, 0x1u},  // value
+    {SizeBasis::BOUNDS, 380, 0x1Fu},  // value, label, unit, secondary, peak_marker
+    {SizeBasis::BOUNDS, 220, 0x13u},  // value, label, peak_marker
+    {SizeBasis::BOUNDS, 120, 0x1u},  // value
 };
 constexpr ContentShape FINE_LINE_DIAL_SHAPES_0[] = {
     {Shape::CIRCLE, true, 0.5f, 0.5f, 0.4785f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
@@ -2038,7 +2038,7 @@ constexpr DrawStep FINE_LINE_NUMBER_DRAW_ORDER[] = {
 constexpr SizeStep FINE_LINE_NUMBER_SIZE_STEPS[] = {
     {SizeBasis::HEIGHT, 380, 0xFu},  // value, label, unit, secondary
     {SizeBasis::HEIGHT, 300, 0x7u},  // value, label, unit
-    {SizeBasis::HEIGHT, 80, 0x3u},  // value, label
+    {SizeBasis::HEIGHT, 64, 0x3u},  // value, label
 };
 constexpr ContentShape FINE_LINE_NUMBER_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.2f, 0.17f, 0.6f, 0.62f, ""},
@@ -2063,7 +2063,7 @@ constexpr DrawStep FINE_LINE_BAR_DRAW_ORDER[] = {
     {Part::UNAVAILABLE_MARK, {{SourceKind::ROLE, 3}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, false}},
 };
 constexpr SizeStep FINE_LINE_BAR_SIZE_STEPS[] = {
-    {SizeBasis::HEIGHT, 60, 0x3u},  // value, label
+    {SizeBasis::HEIGHT, 48, 0x3u},  // value, label
 };
 constexpr ContentShape FINE_LINE_BAR_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.0f, 0.12f, 1.0f, 0.8f, ""},
@@ -2079,7 +2079,7 @@ constexpr DrawStep FINE_LINE_LAMP_DRAW_ORDER[] = {
     {Part::UNAVAILABLE_MARK, {{SourceKind::ROLE, 3}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, false}},
 };
 constexpr SizeStep FINE_LINE_LAMP_SIZE_STEPS[] = {
-    {SizeBasis::HEIGHT, 60, 0x2u},  // label
+    {SizeBasis::HEIGHT, 48, 0x2u},  // label
 };
 constexpr ContentShape FINE_LINE_LAMP_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.05f, 0.1f, 0.9f, 0.8f, ""},
@@ -2105,8 +2105,8 @@ constexpr DrawStep FINE_LINE_DUAL_DRAW_ORDER[] = {
     {Part::UNAVAILABLE_MARK, {{SourceKind::ROLE, 3}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, false}},
 };
 constexpr SizeStep FINE_LINE_DUAL_SIZE_STEPS[] = {
-    {SizeBasis::BOUNDS, 475, 0x3u},  // value, label
-    {SizeBasis::BOUNDS, 250, 0x1u},  // value
+    {SizeBasis::BOUNDS, 380, 0x3u},  // value, label
+    {SizeBasis::BOUNDS, 200, 0x1u},  // value
 };
 constexpr ContentShape FINE_LINE_DUAL_SHAPES_0[] = {
     {Shape::CIRCLE, true, 0.5f, 0.5f, 0.4785f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
@@ -2128,7 +2128,7 @@ constexpr DrawStep FINE_LINE_COLUMNS_DRAW_ORDER[] = {
 };
 constexpr SizeStep FINE_LINE_COLUMNS_SIZE_STEPS[] = {
     {SizeBasis::HEIGHT, 380, 0x2Bu},  // value, label, numbers, secondary
-    {SizeBasis::HEIGHT, 250, 0x23u},  // value, label, numbers
+    {SizeBasis::HEIGHT, 200, 0x23u},  // value, label, numbers
 };
 constexpr ContentShape FINE_LINE_COLUMNS_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.17f, 0.16f, 0.66f, 0.12f, ""},
@@ -2151,8 +2151,8 @@ constexpr DrawStep FINE_LINE_GFORCE_DRAW_ORDER[] = {
     {Part::UNAVAILABLE_MARK, {{SourceKind::ROLE, 3}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, {SourceKind::NONE, 0}, false}},
 };
 constexpr SizeStep FINE_LINE_GFORCE_SIZE_STEPS[] = {
-    {SizeBasis::BOUNDS, 375, 0xC1u},  // value, ring_label, peak_envelope
-    {SizeBasis::BOUNDS, 225, 0x1u},  // value
+    {SizeBasis::BOUNDS, 300, 0xC1u},  // value, ring_label, peak_envelope
+    {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape FINE_LINE_GFORCE_SHAPES_0[] = {
     {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
@@ -2174,7 +2174,7 @@ constexpr DrawStep FINE_LINE_STRIP_DRAW_ORDER[] = {
 };
 constexpr SizeStep FINE_LINE_STRIP_SIZE_STEPS[] = {
     {SizeBasis::HEIGHT, 380, 0xBu},  // value, label, secondary
-    {SizeBasis::HEIGHT, 200, 0x3u},  // value, label
+    {SizeBasis::HEIGHT, 160, 0x3u},  // value, label
 };
 constexpr ContentShape FINE_LINE_STRIP_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.28f, 0.09f, 0.44f, 0.26f, ""},
@@ -2196,7 +2196,7 @@ constexpr DrawStep FINE_LINE_XY_DRAW_ORDER[] = {
 };
 constexpr SizeStep FINE_LINE_XY_SIZE_STEPS[] = {
     {SizeBasis::HEIGHT, 300, 0x103u},  // value, label, axis_labels
-    {SizeBasis::HEIGHT, 250, 0x3u},  // value, label
+    {SizeBasis::HEIGHT, 200, 0x3u},  // value, label
 };
 constexpr ContentShape FINE_LINE_XY_SHAPES_0[] = {
     {Shape::RECT, false, 0.0f, 0.0f, 0.0f, 0.28f, 0.09f, 0.44f, 0.26f, ""},

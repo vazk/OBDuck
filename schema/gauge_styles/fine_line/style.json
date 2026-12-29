@@ -276,7 +276,7 @@
    ],
    "size_steps": [
     {
-     "min_bounds_px": 475,
+     "min_bounds_px": 380,
      "show": [
       "value",
       "label",
@@ -286,7 +286,7 @@
      ]
     },
     {
-     "min_bounds_px": 275,
+     "min_bounds_px": 220,
      "show": [
       "value",
       "label",
@@ -294,7 +294,7 @@
      ]
     },
     {
-     "min_bounds_px": 150,
+     "min_bounds_px": 120,
      "show": [
       "value"
      ]
@@ -397,7 +397,7 @@
      ]
     },
     {
-     "min_height_px": 80,
+     "min_height_px": 64,
      "show": [
       "value",
       "label"
@@ -522,7 +522,7 @@
    ],
    "size_steps": [
     {
-     "min_height_px": 60,
+     "min_height_px": 48,
      "show": [
       "value",
       "label"
@@ -573,7 +573,7 @@
    ],
    "size_steps": [
     {
-     "min_height_px": 60,
+     "min_height_px": 48,
      "show": [
       "label"
      ]
@@ -670,14 +670,14 @@
    ],
    "size_steps": [
     {
-     "min_bounds_px": 475,
+     "min_bounds_px": 380,
      "show": [
       "value",
       "label"
      ]
     },
     {
-     "min_bounds_px": 250,
+     "min_bounds_px": 200,
      "show": [
       "value"
      ]
@@ -792,7 +792,7 @@
      ]
     },
     {
-     "min_height_px": 250,
+     "min_height_px": 200,
      "show": [
       "value",
       "label",
@@ -901,7 +901,7 @@
    ],
    "size_steps": [
     {
-     "min_bounds_px": 375,
+     "min_bounds_px": 300,
      "show": [
       "value",
       "ring_label",
@@ -909,7 +909,7 @@
      ]
     },
     {
-     "min_bounds_px": 225,
+     "min_bounds_px": 180,
      "show": [
       "value"
      ]
@@ -1020,7 +1020,7 @@
      ]
     },
     {
-     "min_height_px": 200,
+     "min_height_px": 160,
      "show": [
       "value",
       "label"
@@ -1127,7 +1127,7 @@
      ]
     },
     {
-     "min_height_px": 250,
+     "min_height_px": 200,
      "show": [
       "value",
       "label"

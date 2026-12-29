@@ -101,7 +101,7 @@ STYLES = [
  dict(style_id='fine_line', name='Fine line', mode='fill', caps='round', track_w=0.013, ind_w=0.039, dual_w=0.039, plot='line', band='solid', thin_bars=True,
       intent='A slim arc on a hairline track with light type; as little ink as possible.',
       essential=['The track is a hairline, 0.013 of the widget size; the indicator is three times as wide.', 'Light-weight value type.'],
-      changed=['The indicator grew from 6 px to 18 px at full size, to be visible on the 1.43 inch panel.', 'blueprint lost its background gradient and its tick scale.', 'Minimum sizes are 1.25 times those of the other styles.'],
+      changed=['The indicator grew from 6 px to 18 px at full size, to be visible on the 1.43 inch panel.', 'blueprint lost its background gradient and its tick scale.', 'Minimum widget sizes are 1.25 times those of the other styles. Which parts show at a size is the same as in the other styles, so a full-face dial keeps its label, unit and peak line.'],
       palettes=[P('stealth', 'dark', 'inter_300', 1.0, ['#000000', '#E0E0E0', '#FFFFFF', '#8A8A8A', '#FF453A', '#2A2A2A', '#8F8F8F']),
                 P('blueprint', 'dark', 'jetbrains_mono_500', 0.76, ['#0B3A8C', '#FFFFFF', '#FFFFFF', '#B4CCF2', '#FFAB8F', '#3D6CC4', '#FFD34D'])]),
 ]
@@ -299,6 +299,13 @@ def line(id, x0, y0, x1, y1, color, w, cap='butt', dash=None):
 def slash(c, id, cx, cy, S):
     g = G['dial']['unavailable_mark']; d = g['half_span_ratio'] * S
     return line(id, cx - d, cy + d, cx + d, cy - d, c.muted, max(3, g['width_ratio'] * S), 'round')
+def shows(kind, part, w, h):
+    """Whether the style's size_steps show `part` of `kind` at bounds w x h: the first step the widget reaches, or the
+    smallest step below them all."""
+    steps = size_steps(kind)
+    for k in steps:
+        if (h if 'min_height_px' in k else min(w, h)) >= k.get('min_height_px', k.get('min_bounds_px')): return part in k['show']
+    return part in steps[-1]['show']
 def cstate(ch, v):
     f = (v - ch['min']) / float(ch['max'] - ch['min'])
     warn = ('warn_hi' in ch and v > ch['warn_hi']) or ('warn_lo' in ch and v < ch['warn_lo'])
@@ -324,7 +331,7 @@ def dial_needle(c, box, ch, v, st, variant, flags, peak, p):
     ls = pick(LSTEPS, g['label_h_ratio'] * S); ly = top + V['label_cy'] * S + ls * 0.36
     if st == 'unavailable':
         o.append(slash(c, p + 'unavailable_mark', cx, cy, S))
-        if 'show_label' in flags and S >= 220: o.append(c.tl(p + 'label', cx, ly, ch['label'], ls, c.muted))
+        if 'show_label' in flags and shows('dial', 'label', w, h): o.append(c.tl(p + 'label', cx, ly, ch['label'], ls, c.muted))
         return o
     nmaj = T['major_count_variant_0'] if variant == 0 else T['major_count_variant_1']; per = T['minor_per_major'] + 1; total = (nmaj - 1) * per
     mj = []; mn = []
@@ -337,7 +344,7 @@ def dial_needle(c, box, ch, v, st, variant, flags, peak, p):
     sa = g['scale_arc']; Rs = Ro - sa['r_inset_ratio'] * S; sw = sa['width_ratio'] * S
     if 'warn_hi' in ch: o.append(arc_path(p + 'warning_band_hi', cx, cy, Rs, ang(fr(ch['warn_hi'])), a1, c.band, sw, 'butt'))
     if 'warn_lo' in ch: o.append(arc_path(p + 'warning_band_lo', cx, cy, Rs, a0, ang(fr(ch['warn_lo'])), c.band, sw, 'butt'))
-    if S >= 220:
+    if shows('dial', 'tick_labels', w, h):
         nn = T['numerals_variant_0'] if variant == 0 else T['numerals_variant_1']; ns = pick(LSTEPS, T['numeral_h_ratio'] * S); big = max(abs(ch['min']), abs(ch['max'])) >= 1000
         nums = []
         for i in range(nn):
@@ -349,7 +356,7 @@ def dial_needle(c, box, ch, v, st, variant, flags, peak, p):
     if st == 'blocked': return o + hub
     warn = False; txt = '---'
     if 'target' in ch: o.append(tri(p + 'target_marker', cx, cy, ang(fr(ch['target'])), Ro - (T['major_length_ratio'] + 0.045) * S, Ro - (T['major_length_ratio'] + 0.005) * S, 0.022 * S, c.accent2))
-    if 'show_peak' in flags and peak is not None and S >= 220:
+    if 'show_peak' in flags and peak is not None and shows('dial', 'peak_marker', w, h):
         k = g['peak_marker']; rt = Ro - k['gap_ratio'] * S; o.append(tri(p + 'peak_marker', cx, cy, ang(fr(peak)), rt, rt - k['height_ratio'] * S, k['half_width_ratio'] * S, c.accent2))
     if st == 'value':
         f, warn, over = cstate(ch, v); txt = fmt(v, ch['decimals']); col = c.warning if warn else c.accent; a = ang(f)
@@ -366,8 +373,8 @@ def dial_needle(c, box, ch, v, st, variant, flags, peak, p):
     if warn: o.append(edge_band(c, cx, cy, S, p))
     if 'show_value' in flags:
         vsz = pick(VSTEPS, g['value_h_ratio'] * S * c.vs); vy = top + V['value_cy'] * S; o += c.value(p, cx, vy, txt, vsz, st, warn)
-        if S >= 380 and st == 'value': o.append(c.tl(p + 'unit', cx + len(txt) * vsz * 0.27 + 8, vy + vsz * 0.355, ch.get('unit_text', ''), 24, c.muted, 'start'))
-    if 'show_label' in flags and S >= 220: o.append(c.tl(p + 'label', cx, ly, ch['label'], ls, c.muted))
+        if shows('dial', 'unit', w, h) and st == 'value': o.append(c.tl(p + 'unit', cx + len(txt) * vsz * 0.27 + 8, vy + vsz * 0.355, ch.get('unit_text', ''), 24, c.muted, 'start'))
+    if 'show_label' in flags and shows('dial', 'label', w, h): o.append(c.tl(p + 'label', cx, ly, ch['label'], ls, c.muted))
     return o
 
 def dial(c, box, ch, v=None, st='value', variant=0, flags=FV, peak=None, p=''):
@@ -379,7 +386,7 @@ def dial(c, box, ch, v=None, st='value', variant=0, flags=FV, peak=None, p=''):
     ls = pick(LSTEPS, g['label_h_ratio'] * S)
     if st == 'unavailable':
         o.append(slash(c, p + 'unavailable_mark', cx, cy, S))
-        if 'show_label' in flags and S >= 220: o.append(c.tl(p + 'label', cx, top + V['label_cy'] * S + ls * 0.36, ch['label'], ls, c.muted))
+        if 'show_label' in flags and shows('dial', 'label', w, h): o.append(c.tl(p + 'label', cx, top + V['label_cy'] * S + ls * 0.36, ch['label'], ls, c.muted))
         return o
     warn = False; ind = []; glow = []
     if st == 'value':
@@ -406,16 +413,16 @@ def dial(c, box, ch, v=None, st='value', variant=0, flags=FV, peak=None, p=''):
     if 'target' in ch:
         t = g['target_marker']; ax, ay = pt(cx, cy, R + wm / 2 + t['overshoot_ratio'] * S, ang(fr(ch['target']))); bx, by = pt(cx, cy, R - wm / 2 - t['overshoot_ratio'] * S, ang(fr(ch['target'])))
         o.append(line(p + 'target_marker', ax, ay, bx, by, c.accent2, t['width_px']))
-    if 'show_peak' in flags and peak is not None and S >= 220:
+    if 'show_peak' in flags and peak is not None and shows('dial', 'peak_marker', w, h):
         k = g['peak_marker']; rt = R - wm / 2 - k['gap_ratio'] * S
         o.append(tri(p + 'peak_marker', cx, cy, ang(fr(peak)), rt, rt - k['height_ratio'] * S, k['half_width_ratio'] * S, c.accent2))
     if warn: o.append(edge_band(c, cx, cy, S, p))
     txt = '---' if st == 'no_data' else fmt(v, ch['decimals'])
     if 'show_value' in flags: o += c.value(p, cx, top + V['value_cy'] * S, txt, pick(VSTEPS, g['value_h_ratio'] * S * c.vs), st, warn)
-    if 'show_label' in flags and S >= 220: o.append(c.tl(p + 'label', cx, top + V['label_cy'] * S + ls * 0.36, ch['label'], ls, c.muted))
-    if 'show_value' in flags and S >= 380:
-        o.append(c.tl(p + 'unit', cx, top + V['unit_cy'] * S + ls * 0.36, ch.get('unit_text', ''), ls, c.muted))
-        if 'show_peak' in flags and peak is not None:
+    if 'show_label' in flags and shows('dial', 'label', w, h): o.append(c.tl(p + 'label', cx, top + V['label_cy'] * S + ls * 0.36, ch['label'], ls, c.muted))
+    if 'show_value' in flags:
+        if shows('dial', 'unit', w, h): o.append(c.tl(p + 'unit', cx, top + V['unit_cy'] * S + ls * 0.36, ch.get('unit_text', ''), ls, c.muted))
+        if 'show_peak' in flags and peak is not None and shows('dial', 'secondary', w, h):
             ss = pick(LSTEPS, g['secondary_h_ratio'] * S); o.append(c.tl(p + 'secondary', cx, top + V['secondary_cy'] * S + ss * 0.36, 'PK ' + fmt(peak, ch['decimals']), ss, c.foreground))
     return o
 
@@ -444,8 +451,8 @@ def number(c, box, ch, v=None, st='value', flags=FV, peak=None, p=''):
     vsz = pick(VSTEPS, min(g['value_h_of_height'] * h, w * g['value_width_fill'] / (widest * g['glyph_advance'])) * c.vs)
     if 'show_value' in flags: o += c.value(p, cx, y + (g['value_cy'] if has_label else 0.5) * h, txt, vsz, st, warn)
     if has_label: o.append(c.tl(p + 'label', cx, y + g['label_by'] * h, ch['label'], ls, c.muted))
-    if h >= g['unit_min_height_px']: o.append(c.tl(p + 'unit', cx, y + g['unit_by'] * h + ls * 0.36, ch.get('unit_text', ''), ls, c.muted))
-    if h >= g['secondary_min_height_px'] and 'show_peak' in flags and peak is not None and not bar_on:
+    if shows('number', 'unit', w, h): o.append(c.tl(p + 'unit', cx, y + g['unit_by'] * h + ls * 0.36, ch.get('unit_text', ''), ls, c.muted))
+    if shows('number', 'secondary', w, h) and 'show_peak' in flags and peak is not None and not bar_on:
         o.append(c.tl(p + 'secondary', cx, y + g['secondary_by'] * h, 'PK ' + fmt(peak, ch['decimals']), LSTEPS[0], c.foreground))
     if warn:
         if min(w, h) < 380: o.append('<rect id="%sedge_band" x="%s" y="%s" width="%s" height="%s" rx="10" fill="none" stroke="%s" stroke-width="5"/>' % (p, n(x + 3), n(y + 3), n(w - 6), n(h - 6), c.warning))
@@ -540,7 +547,7 @@ def dual(c, box, chs, vs=None, sts=('value', 'value'), flags=FV, p=''):
         if st == 'unavailable':
             if not all(s == 'unavailable' for s in sts): over_.append(line(q + 'unavailable_mark', cx - 0.07 * S, vy + 0.035 * S, cx + 0.07 * S, vy - 0.035 * S, c.muted, 5, 'round'))
         elif 'show_value' in flags: over_ += c.value(q, cx, vy, txt, vsz, st, warn)
-        if 'show_label' in flags and S >= 380:
+        if 'show_label' in flags and shows('dual', 'label', w, h):
             tw_est = len(ch['label']) * ls * 0.68; r = g['dot_r_ratio'] * S; lx = cx - (tw_est + 3 * r) / 2
             over_.append('<circle id="%sdot" cx="%s" cy="%s" r="%s" fill="%s"/>' % (q, n(lx + r), n(ly), n(r), col))
             over_.append(c.tl(q + 'label', lx + 3 * r, ly + ls * 0.36, ch['label'], ls, c.muted, 'start'))
@@ -579,7 +586,7 @@ def columns(c, box, chs, vs=None, sts=None, flags=FV, p=''):
     if 'show_value' in flags:
         txt = fmt(vs[hi], ch0['decimals']) if hi is not None else '---'; warnhi = hi is not None and cstate(ch0, vs[hi])[1]
         o += c.value(p, x + g['value_x'] * w, y + g['header_by'] * h - vsz * 0.355, txt, vsz, 'value' if hi is not None else 'no_data', warnhi, 'end')
-    if len(live) > 1 and h >= 380:
+    if len(live) > 1 and shows('columns', 'secondary', w, h):
         sp = max(vs[i] for i in live) - min(vs[i] for i in live)
         o.append(c.tl(p + 'secondary', x + w / 2.0, y + g['secondary_by'] * h + ls * 0.36, 'SPREAD ' + fmt(sp, ch0['decimals']), ls, c.muted))
     if anywarn: o.append(edge_band(c, x + w / 2.0, y + h / 2.0, min(w, h), p))
@@ -594,10 +601,10 @@ def gforce(c, box, chs, v=None, st='value', flags=('show_value', 'show_peak'), t
     rm = g['rings_g'][-1] * k
     o.append(line(p + 'cross_h', cx - rm, cy, cx + rm, cy, c.track, 2.5)); o.append(line(p + 'cross_v', cx, cy - rm, cx, cy + rm, c.track, 2.5))
     if st == 'blocked': return o
-    if 'show_peak' in flags and S >= 300:
+    if 'show_peak' in flags and shows('gforce', 'peak_envelope', w, h):
         pts = ' '.join('%s,%s' % (n(cx + r * k * math.sin(math.radians(i * 30))), n(cy - r * k * math.cos(math.radians(i * 30)))) for i, r in enumerate(ENV)); e = g['envelope']
         o.append('<polygon id="%speak_envelope" points="%s" fill="none" stroke="%s" stroke-width="%s" stroke-dasharray="%s" stroke-linejoin="round"/>' % (p, pts, c.accent2, e['width_px'], ' '.join(str(d) for d in e['dash_px'])))
-    if S >= 300: o.append(c.tl(p + 'ring_label', cx + 10, cy - k + 28, '1g', 24, c.muted, 'start'))
+    if shows('gforce', 'ring_label', w, h): o.append(c.tl(p + 'ring_label', cx + 10, cy - k + 28, '1g', 24, c.muted, 'start'))
     txt = '---'
     if st == 'value':
         mag = math.hypot(v[0], v[1]); txt = fmt(mag, 2); lim = g['rings_g'][-1]; t = g['trail']
@@ -659,7 +666,7 @@ def strip(c, box, ch, data=None, st='value', flags=FV + ('show_peak',), p=''):
     o += body; warn = bool(st == 'value' and data and cstate(ch, data[-1])[1]); txt = fmt(data[-1], ch['decimals']) if st == 'value' else '---'
     if 'show_label' in flags: o.append(c.tl(p + 'label', cx, y + g['label_by'] * h, ch['label'], ls, c.muted))
     if 'show_value' in flags: o += c.value(p, cx, y + g['value_cy'] * h, txt, vsz, st, warn)
-    if 'show_peak' in flags and data and h >= 380: o.append(c.tl(p + 'secondary', cx, y + g['secondary_by'] * h + 12, 'PK ' + fmt(max(data), ch['decimals']), LSTEPS[0], c.foreground))
+    if 'show_peak' in flags and data and shows('strip', 'secondary', w, h): o.append(c.tl(p + 'secondary', cx, y + g['secondary_by'] * h + 12, 'PK ' + fmt(max(data), ch['decimals']), LSTEPS[0], c.foreground))
     if warn: o.append(edge_band(c, cx, y + h / 2.0, m, p))
     return o
 
@@ -683,7 +690,7 @@ def xy(c, box, chs, upto=None, st='value', flags=FV, ref=True, p='', gain=1.0):
         o.append('<circle id="%sdot" cx="%s" cy="%s" r="%s" fill="%s"/>' % (p, n(sx(upto)), n(sy(yv)), n(g['dot_r_ratio'] * m), c.warning if warn else c.accent))
     if 'show_label' in flags: o.append(c.tl(p + 'label', cx, y + g['label_by'] * h, cy_['label'], ls, c.muted))
     if 'show_value' in flags: o += c.value(p, cx, y + g['value_cy'] * h, txt, vsz, st, warn)
-    if h >= 300:
+    if shows('xy', 'axis_labels', w, h):
         o.append(c.tl(p + 'axis_min', px0, y + g['axis_labels_by'] * h, fmt(cx_['min'], cx_['decimals']), 24, c.muted, 'start'))
         o.append(c.tl(p + 'axis_max', px1, y + g['axis_labels_by'] * h, fmt(cx_['max'], cx_['decimals']), 24, c.muted, 'end'))
     if warn: o.append(edge_band(c, cx, y + h / 2.0, m, p))
@@ -821,17 +828,19 @@ def parts_of(kind):
     }
     return D[kind]
 def size_steps(kind):
-    k = 1.25 if ST['style_id'] == 'fine_line' else 1.0; r = lambda v: int(round(v * k))
+    """Which parts a kind shows at a size, the same in every style. The drawing asks shows(), so the steps here are the
+    ones the kinds are drawn by. fine_line's larger minimum sizes are its widget minimums (the catalogue's
+    style_exceptions), not other steps: a full-face fine_line dial or dual keeps its label, unit and peak line."""
     needle = ST.get('dial') == 'needle'
-    S = {'dial': [dict(min_bounds_px=r(380), show=['value', 'label', 'unit', 'tick_labels', 'peak_marker'] if needle else ['value', 'label', 'unit', 'secondary', 'peak_marker']),
-                  dict(min_bounds_px=r(220), show=['value', 'label', 'tick_labels', 'peak_marker'] if needle else ['value', 'label', 'peak_marker']), dict(min_bounds_px=r(120), show=['value'])],
-         'dual': [dict(min_bounds_px=r(380), show=['value', 'label']), dict(min_bounds_px=r(200), show=['value'])],
-         'gforce': [dict(min_bounds_px=r(300), show=['value', 'ring_label', 'peak_envelope']), dict(min_bounds_px=r(180), show=['value'])],
-         'number': [dict(min_height_px=380, show=['value', 'label', 'unit', 'secondary']), dict(min_height_px=300, show=['value', 'label', 'unit']), dict(min_height_px=r(64), show=['value', 'label'])],
-         'bar': [dict(min_height_px=r(48), show=['value', 'label'])], 'lamp': [dict(min_height_px=r(48), show=['label'])],
-         'columns': [dict(min_height_px=380, show=['value', 'label', 'numbers', 'secondary']), dict(min_height_px=r(200), show=['value', 'label', 'numbers'])],
-         'strip': [dict(min_height_px=380, show=['value', 'label', 'secondary']), dict(min_height_px=r(160), show=['value', 'label'])],
-         'xy': [dict(min_height_px=300, show=['value', 'label', 'axis_labels']), dict(min_height_px=r(200), show=['value', 'label'])]}
+    S = {'dial': [dict(min_bounds_px=380, show=['value', 'label', 'unit', 'tick_labels', 'peak_marker'] if needle else ['value', 'label', 'unit', 'secondary', 'peak_marker']),
+                  dict(min_bounds_px=220, show=['value', 'label', 'tick_labels', 'peak_marker'] if needle else ['value', 'label', 'peak_marker']), dict(min_bounds_px=120, show=['value'])],
+         'dual': [dict(min_bounds_px=380, show=['value', 'label']), dict(min_bounds_px=200, show=['value'])],
+         'gforce': [dict(min_bounds_px=300, show=['value', 'ring_label', 'peak_envelope']), dict(min_bounds_px=180, show=['value'])],
+         'number': [dict(min_height_px=380, show=['value', 'label', 'unit', 'secondary']), dict(min_height_px=300, show=['value', 'label', 'unit']), dict(min_height_px=64, show=['value', 'label'])],
+         'bar': [dict(min_height_px=48, show=['value', 'label'])], 'lamp': [dict(min_height_px=48, show=['label'])],
+         'columns': [dict(min_height_px=380, show=['value', 'label', 'numbers', 'secondary']), dict(min_height_px=200, show=['value', 'label', 'numbers'])],
+         'strip': [dict(min_height_px=380, show=['value', 'label', 'secondary']), dict(min_height_px=160, show=['value', 'label'])],
+         'xy': [dict(min_height_px=300, show=['value', 'label', 'axis_labels']), dict(min_height_px=200, show=['value', 'label'])]}
     return S[kind]
 KIND_FIELDS = {'dial': dict(channels=1, thresholds='per channel', origin_target=True, variants=[0, 1]), 'number': dict(channels=1, thresholds='per channel', origin_target=False),
                'bar': dict(channels=1, thresholds='per channel', origin_target=True, variants=[0, 1]), 'lamp': dict(channels=1, thresholds='none', origin_target=False),
