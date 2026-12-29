@@ -123,6 +123,7 @@ beforeEach(async () => {
             return wrap_link === null ? gauge : wrap_link(gauge);
         },
         load_dictionary: async () => Uint8Array.from(await readFile(DICTIONARY_PATH)),
+        console_layouts_root: join(scratch, "console-data"),
         choose_directory: () => Promise.resolve(null),
         emit: (event) => {
             events.push(event);
@@ -241,7 +242,7 @@ describe("installing a layout from Display Studio", () => {
         expect(begins_of(gauge)).toBe(1);
     });
 
-    it("judges a document at the desk, sends nothing it refuses, and names a Gauge only by a project record", async () => {
+    it("judges a document at the desk, sends nothing it refuses, and names a Gauge by a record or an attached unit", async () => {
         const { id } = await provisioned_gauge("gauge-1");
         const refused = await ok("display_install_plan", { device_id_hex: id, document: layout("A LABEL FAR TOO LONG FOR A GAUGE") });
         expect(refused.ok).toBe(false);
@@ -249,7 +250,7 @@ describe("installing a layout from Display Studio", () => {
         expect(refused.issues.some((issue) => issue.severity === "error" && issue.code === "LABEL_TOO_LONG")).toBe(true);
 
         expect((await failure("display_install", { device_id_hex: id, sha256_hex: "ab".repeat(32) })).code).toBe("LAYOUT_NOT_FOUND");
-        expect((await failure("display_install_plan", { device_id_hex: "11".repeat(16), document: layout() })).code).toBe("NOT_IN_PROJECT");
+        expect((await failure("display_install_plan", { device_id_hex: "11".repeat(16), document: layout() })).code).toBe("DEVICE_NOT_ATTACHED");
         await ok("project_add_bridge", { name: "bridge-1" });
         const bridge = (await ok("project_get", {}))?.devices.find((device) => device.role === "bridge");
         expect((await failure("display_status", { device_id_hex: bridge?.device_id_hex })).code).toBe("WRONG_DEVICE_KIND");
@@ -550,6 +551,51 @@ describe("installing a layout from Display Studio", () => {
         gauge.object_service = false;
         const old_firmware = await failure("display_status", { device_id_hex: id });
         expect([old_firmware.code, old_firmware.refusal]).toStrictEqual(["LAYOUT_REFUSED", "OBJECT_TRANSFER_UNSUPPORTED"]);
+    });
+
+    it("installs on a Gauge with no project open when it holds the Console's dictionary, and keeps the bundle in the Console", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        await ok("project_close", {});
+        await ok("devices_discover", { include_unknown_vendors: false });
+
+        const status = await ok("display_status", { device_id_hex: id });
+        expect(status.in_project).toBe(false);
+        expect(status.record_name).toBe(`Gauge ${id.slice(0, 8)}`);
+        expect(status.dictionary.match).toBe(true);
+        expect(status.dictionary.gauge_sha256_hex).toBe(status.dictionary.console_sha256_hex);
+        expect(status.built_in_layout).toBe(true);
+        expect(status.reinstall_previous).toBeNull();
+
+        // Compiled for the Gauge's own ID, hardware string and panel, from Hello and GetObjectStatus.
+        const first = await ok("display_install_plan", { device_id_hex: id, document: layout("FIRST") });
+        expect(first.ok).toBe(true);
+        expect(first.panel_known).toBe(true);
+        const installed = await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
+        expect(installed.outcome).toBe("installed");
+        expect(installed.status?.in_project).toBe(false);
+        expect(Buffer.from(gauge.active?.sha256 ?? []).toString("hex")).toBe(first.sha256_hex);
+        await readFile(join(scratch, "console-data", "layouts", "bundles", `${first.sha256_hex!}.bin`));
+
+        // The Console keeps the bundles, so the previous layout can be restored.
+        const second = await ok("display_install_plan", { device_id_hex: id, document: layout("SECOND") });
+        const after = await ok("display_install", { device_id_hex: id, sha256_hex: second.sha256_hex! });
+        expect(after.status?.reinstall_previous?.sha256_hex).toBe(first.sha256_hex);
+        const back = await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
+        expect(back.status?.active?.sha256_hex).toBe(first.sha256_hex);
+    });
+
+    it("says a Gauge provisioned with another dictionary needs its project, and refuses at the desk", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        await ok("project_close", {});
+        await ok("devices_discover", { include_unknown_vendors: false });
+        gauge.holds_other_dictionary = new Uint8Array(32).fill(0xee);
+        const status = await ok("display_status", { device_id_hex: id });
+        expect(status.dictionary).toMatchObject({ match: false, gauge_sha256_hex: "ee".repeat(32) });
+        expect(status.dictionary.message).toBe("This Gauge was provisioned with another dictionary; open its project.");
+        const plan = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(plan.ok).toBe(false);
+        expect(plan.issues.map((issue) => issue.code)).toContain("DICTIONARY_MISMATCH");
+        expect(gauge.received.filter((type) => type === MESSAGE_TYPE.BEGIN_OBJECT_TRANSFER)).toStrictEqual([]);
     });
 
     it("tells a Gauge whose firmware runs format 1 to update, at the desk and at install, and sends it nothing", async () => {

@@ -111,8 +111,16 @@ What blocks each package:
   27,674 bytes. `tools/tests/test_display_v2_vector.py` replays every case through its own
   decoder and validator, written from `docs/14`, and reads the rule list from the doc's text.
   Class 14 retires at GV11.
-- [ ] Build the catalogue's `rounded_ring` screens into class 17 encode cases, once GV4's
-  compiler exists.
+- [ ] Build the catalogue's `rounded_ring` screens into class 17 encode cases. GV4's compiler
+  exists, and `gauge_catalogue.test.ts` already compiles and encodes all six screens, but no
+  vector pins their bytes. What stops it: the six screens read eight signals, and the class 17
+  fixture dictionary has four (`engine_rpm`, `coolant_c`, `map_kpa`, `mil_on`).
+  `vehicle_speed`, `throttle_pct`, `intake_air_c` and `control_module_voltage_v` are missing, so
+  a screen as written would boot with those channels `UNAVAILABLE`. Add the four to the fixture,
+  which changes its hash and so every case's bytes, or add a second fixture dictionary for these
+  cases. The generator also turns the screen notation into a bundle model itself, from
+  `docs/14`, not by copying `screens.ts`; where `docs/14` is silent, as on a lamp's null numbers,
+  the choice is a question, not a copy.
 
 ## GV2: the firmware decoder and store
 
@@ -161,7 +169,8 @@ Done by an agent in its own worktree and cherry-picked (`fe87fe1`, `350e13a`). G
   - `xy`'s 51 bins, each cleared after 10 s.
 - [x] `gauge_records_test` and `gauge_channels_test`, 32 cases, including sweeps over all nine
   kinds for invariants 1 and 2.
-- [ ] The long-press menu calls `reset_peaks()` (GV7, with the menu).
+- [ ] The long-press menu calls `reset_peaks()` (GV7). No menu exists yet: `OPEN_MENU` only
+  logs (`fw_gauge/main/gauge_main.cpp`).
 - [ ] **Watch the main stack.** A render plan is now about 1.2 KB, about 700 B more, on the
   Gauge's 10 KB main stack, which had about 5 KB of measured headroom. Measure it on the board
   in GV7. `LayoutInterpreter` is about 57 KB and lives in PSRAM.
@@ -216,7 +225,8 @@ Done with GV7's host half, by one agent in its own worktree, and cherry-picked (
 
 ## GV6: the font spike, on the board
 
-The host half is done (`gv6-font-spike.md`). The board run waits for a Gauge on USB.
+Done on the board on 2026-12-28 (`gv6-font-spike.md` §4 and §5). The decision is not yet
+recorded, though the firmware already draws raw 4 bpp (`0a81269`).
 
 - [x] Measured flash, with `tools/fonts/measure_fonts.py` (lv_font_conv 1.5.3 and fontTools,
   pinned). Every font is compiled with the ESP-IDF xtensa gcc, and the link map agrees. The 19
@@ -233,10 +243,13 @@ The host half is done (`gv6-font-spike.md`). The board run waits for a Gauge on 
   flashed. It prints one block every 10 s, read by `tools/fonts/read_spike_log.py`. The block
   times digits at 140 and 200 px, cold and warm, for Tiny TTF and for RLE, raw and 2 bpp bitmaps.
   It also counts LVGL's own allocations over 300 frames, and the system heap.
-- [ ] The board run: `python3 tools/flash_board.py build/fw_gauge_font_spike`, capture the block,
-  then reflash `build/fw_gauge`.
-- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. The recommendation, pending
-  the board run, is bitmaps, option A at 4 bpp RLE, with a 200 px step affordable.
+- [x] The board run (2026-12-28). A 140 px value took 22.6 ms from 4 bpp RLE, over the 20 ms
+  frame, and 7.1 ms raw. Tiny TTF took 15 ms once the panel link's tick wait was fixed
+  (`e2979a9`). `0a81269` regenerated `rounded_ring`'s fonts raw.
+- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. The recommendation is bitmaps,
+  option A at **4 bpp raw**: about 2.44 MB of firmware with all 19 faces, 78 % of the app
+  partition. A 200 px step does not fit raw; Tiny TTF is the route to one. The firmware already
+  draws raw, so the decision approves what is built or reverses it.
 - [ ] **Owner: confirm the font licences.** All 19 faces are OFL-1.1. Five declare a Reserved
   Font Name: Russo One, Orbitron, Audiowide, Saira Condensed and Share Tech Mono. A bitmap or
   subset conversion is a Modified Version under the OFL, which may not be distributed under the
@@ -257,11 +270,16 @@ Gauge on USB.
 
   Its 74 KB of state is reserved at construction, in PSRAM. `fw_gauge` draws with it, and the
   image is 1.50 MB, 47.5 % of the app partition.
-- [x] Bitmap fonts at 4 bpp RLE from `tools/fonts/gen_gauge_fonts.py`: `rounded_ring`'s four
+- [x] Bitmap fonts, raw 4 bpp since `0a81269` (RLE until then), from
+  `tools/fonts/gen_gauge_fonts.py`: `rounded_ring`'s four
   value faces at 140, 84 and 44 px, and Montserrat at 34, 28, 24 and 14 px with the degree
   sign. The sources are committed, with a `--check`. Montserrat's kerning is flattened into a
   kern table, because lv_font_conv dropped it.
 - [x] Light-face brightness capped through a hook, at 60 % (the level is unspecified).
+- [ ] Apply the cap to the panel. `GaugeRenderer::brightness_cap_percent()` computes it at each
+  view build and `lvgl_brightness_cap_percent()` returns it, but nothing calls
+  `panel_set_brightness()` with it: the panel stays at `DEFAULT_BRIGHTNESS` from `panel_init()`.
+  Until this is done, the board run cannot judge the cap.
 - [x] `gauge_render_golden`, a ctest of about 3 s:
   - it renders every `rounded_ring` golden case and the three system screens into an RGB565
     buffer;
@@ -304,11 +322,17 @@ Gauge on USB.
   - what one invalidated area costs, against `AREA_COST_PX`'s 384 px, and whether a larger
     `LV_INV_BUF_SIZE` pays;
   - the main stack and the LVGL pool peak (15.5 KB on the host);
-  - RLE decode speed for 140 px digits;
+  - raw 4 bpp digits at 140 px in a full layout (7.1 ms alone on the spike);
   - PSRAM reads in the draw callbacks;
   - gestures on the new root, and the edge band at the panel's edge.
-- [ ] The 120 ms indicator easing.
-- [ ] The long-press menu calls `reset_peaks()`.
+- [ ] The 120 ms indicator easing (`style.json`'s `motion.indicator_easing_ms`, already in the
+  generated tables as `indicator_easing_ms`). The arc end, bar end or needle only; text,
+  colours and states change at once. It needs an eased indicator value per channel, kept apart
+  from the value the text shows, and a widget that is still easing repaints on the next frame
+  even when its plan is not dirty.
+- [ ] The long-press menu, with "Reset peaks" calling `LayoutInterpreter::reset_peaks()`. No
+  menu exists yet: `OPEN_MENU` only logs. `10-display-ui.md` lists brightness, view selection,
+  reset peaks and device info, with no nested menus and targets of about 15 mm.
 
 ## GV8: the Console preview and gauge designer, `rounded_ring`
 
@@ -359,8 +383,13 @@ screenshots are in `build/gv8-screens/`, which is not committed.
     SIZE_STEP, dials publish a `keep_clear` for their open bottom, and the lamp defaults to
     100 × 48;
   - **issues are plain selectable text,** with a select button per row.
-- [ ] A validator error carries no widget ID, so it cannot be clicked to select its gauge.
-- [ ] The 1.43 and 1.75 inch physical-size toggle in the preview.
+- [ ] A validator error outside `BLOCKED_VALIDATION_CODES` carries no widget ID, so it cannot be
+  clicked to select its gauge. The codes in that table already become design issues with their
+  widget (`design_check.ts`); `gauge_designer.ts`'s `render_issues()` lists the rest as bare
+  messages. Wait for the Console restructure (`console-ux-redesign.md`), which rebuilds the
+  Issues panel.
+- [ ] The 1.43 and 1.75 inch physical-size toggle in the preview. Wait for the Console
+  restructure too.
 - [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.
 - [ ] `gen_gauge_styles.py` should write the Console's copy of the tables
   (`display_studio/preview/gauge_styles_generated.ts`) itself. Today a test holds it equal to
@@ -369,8 +398,10 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   - `fine_line`'s size steps are 1.25 times the others in the tables, but `gen.py` hard-codes
     `S >= 380`, so its golden images show labels that the tables drop.
   - `needle_dial`'s numerals stay in `blocked`, where the doc says "no text".
-- [ ] **Catalogue conflict for the designer.** `status_lamp` is 100 × 44 in the toolbox and in
-  screen 02, but its minimum is 48 × 48, so the designer flags screen 02's lamp.
+- [ ] **Lamp size, for the designer.** Screen 02's lamp is now 100 × 60, and its note calls 60
+  px the minimum in every style. `types.json` still gives `status_lamp` a `min_size_px` of
+  48 × 48, and the Console's lamp defaults to 100 × 48. Which minimum holds is the design
+  agent's to say.
 
 ## GV9: the other six styles
 
@@ -385,7 +416,8 @@ the validator, with the vectors passing their fixture's full set.
   fan, the glow layers, square caps, and the fine line.
 - [ ] Each style passes the host render harness against its golden images.
 - [ ] The Console preview draws all seven.
-- [ ] The value fonts for every palette, as GV6 decided.
+- [ ] The value fonts for every palette, as GV6's decision says (raw 4 bpp, if the
+  recommendation is accepted).
 
 ## GV10: the 1.75 inch board
 

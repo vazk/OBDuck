@@ -115,8 +115,6 @@ const sessions = new Map<DisplayProfileId, EditorSession>();
 const baselines = new Map<DisplayProfileId, string | null>();
 /** The style the examples load in. */
 let example_style: GaugeStyleId = "rounded_ring";
-/** The right column's tab. */
-let right_tab: "properties" | "install" = "properties";
 const saved_revisions = new Map<string, number>();
 let active_profile_id = Object.keys(DISPLAY_PROFILES)[0] as DisplayProfileId;
 let active_session: EditorSession;
@@ -129,7 +127,7 @@ let snap_on = true;
 let preview_size: PreviewSize = "1.43";
 /** Display Studio's keyboard shortcuts apply only while its screen is shown. */
 let studio_active = false;
-/** The Console's controller, once the window is up: Display Studio's install pane is its. */
+/** The Console's controller, once the window is up: Display Studio's Install dialog is its. */
 let console_controller: ConsoleController | null = null;
 let console_view: ConsoleView | null = null;
 
@@ -272,29 +270,10 @@ const designer = new GaugeDesigner({
         return { width_px: profile.width_px, height_px: profile.height_px };
     },
     confirm: (question) => window.confirm(question),
-    api: () => (window as unknown as { obduck_console?: RendererBridge }).obduck_console?.api ?? null,
-    strip_changed: () => console_view?.refresh_install()
+    api: () => (window as unknown as { obduck_console?: RendererBridge }).obduck_console?.api ?? null
 });
 
-const show_right_tab = (tab: "properties" | "install"): void => {
-    right_tab = tab;
-    const install = tab === "install";
-    required_element<HTMLElement>("inspector_panel").hidden = install;
-    required_element<HTMLElement>("install_pane").hidden = !install;
-    for (const [id, selected] of [["properties_tab", !install], ["install_tab", install]] as const) {
-        const button = required_element<HTMLButtonElement>(id);
-        button.setAttribute("aria-selected", selected ? "true" : "false");
-        button.setAttribute("aria-pressed", selected ? "true" : "false");
-        button.tabIndex = selected ? 0 : -1;
-    }
-    required_element<HTMLButtonElement>("install_open_button").setAttribute("aria-pressed", install ? "true" : "false");
-};
-
 const select_widget_from_event = (widget_id: string, event: MouseEvent): void => {
-    // A gauge picked on the canvas is to be edited: its properties come forward.
-    if (right_tab !== "properties") {
-        show_right_tab("properties");
-    }
     const state = active_state();
     const view = active_view();
     const clicked = designer.expand_selection(view, [widget_id]);
@@ -752,8 +731,6 @@ const render_editor = (): void => {
     designer.render_strip();
     render_inspector();
     designer.render_issues();
-    // The strip may have gone stale with this edit: the install pane says so.
-    console_view?.refresh_install();
 };
 
 const save_draft = async (): Promise<void> => {
@@ -1226,11 +1203,8 @@ const bind_static_controls = (): void => {
             close_screen_menu();
         }
     });
-    required_element<HTMLButtonElement>("properties_tab").addEventListener("click", () => show_right_tab("properties"));
-    required_element<HTMLButtonElement>("install_tab").addEventListener("click", () => show_right_tab("install"));
     required_element<HTMLButtonElement>("install_open_button").addEventListener("click", () => {
-        show_right_tab("install");
-        required_element<HTMLElement>("install_pane").querySelector<HTMLElement>("select, button:not(:disabled)")?.focus();
+        console_view?.open_install();
     });
     required_element<HTMLButtonElement>("export_button").addEventListener("click", () => {
         close_layout_menu();
@@ -1298,7 +1272,7 @@ const initialize = (): void => {
         if (studio_active) {
             render_editor();
         }
-    }, () => active_state().document, () => designer.strip_review());
+    }, () => active_state().document, () => designer.install_preview());
     console_controller = controller;
     console_view = view;
     view.mount();

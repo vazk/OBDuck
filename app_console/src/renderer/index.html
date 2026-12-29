@@ -307,7 +307,7 @@
                     <button id="redo_button" class="icon-button toolbar-icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z"></button>
                     <span class="toolbar-spacer"></span>
                     <button id="issues_count_button" class="issue-count" type="button" aria-controls="issue_list" aria-expanded="false" title="Issues"><span class="issue-count-icon" data-icon="alert" aria-hidden="true"></span><span id="issues_count_text">0</span></button>
-                    <button id="install_open_button" class="button primary compact-button" type="button" aria-controls="install_pane" title="Compile this layout for a Gauge and install it">Install</button>
+                    <button id="install_open_button" class="button primary compact-button" type="button" aria-haspopup="dialog" aria-controls="install_dialog" title="Install this layout on a Gauge attached over USB">Install</button>
                 </div>
                 <aside class="library-pane" aria-label="Gauge designer library and layers">
                     <section class="pane-section library-section">
@@ -430,12 +430,8 @@
 
                 </section>
 
-                <aside class="inspector-pane" aria-label="Properties and install">
-                    <div class="pane-tabs segmented" role="tablist" aria-label="Right panel">
-                        <button id="properties_tab" type="button" role="tab" aria-selected="true" aria-pressed="true" aria-controls="inspector_panel">Properties</button>
-                        <button id="install_tab" type="button" role="tab" aria-selected="false" aria-pressed="false" aria-controls="install_pane">Install on a Gauge</button>
-                    </div>
-                    <div id="inspector_panel" class="inspector-panel" role="tabpanel" aria-labelledby="properties_tab">
+                <aside class="inspector-pane" aria-label="Properties">
+                    <div id="inspector_panel" class="inspector-panel">
                         <div class="section-heading inspector-heading">
                             <div>
                                 <span class="eyebrow">Inspector</span>
@@ -445,48 +441,6 @@
                         </div>
                         <div id="inspector_content" class="inspector-content"></div>
                     </div>
-
-                    <section id="install_pane" class="install-pane" role="tabpanel" aria-labelledby="install_heading" hidden>
-                        <div class="section-heading compact">
-                            <div>
-                                <span class="eyebrow">Gauge</span>
-                                <h2 id="install_heading">Install on a Gauge</h2>
-                            </div>
-                            <button id="install_scan_button" class="button quiet compact-button" type="button">Scan</button>
-                        </div>
-                        <label class="install-field">
-                            <span>Project Gauge</span>
-                            <select id="install_gauge" class="wizard-select"></select>
-                        </label>
-                        <p id="install_gauge_note" class="install-note" aria-live="polite"></p>
-                        <div class="install-actions">
-                            <button id="install_status_button" class="button quiet compact-button" type="button">Read status</button>
-                            <button id="install_identify_button" class="button quiet compact-button" type="button">Identify</button>
-                        </div>
-                        <div class="install-status-head">
-                            <span id="install_status_heading" class="phase-badge tone-neutral">Status not read</span>
-                        </div>
-                        <p id="install_status_explanation" class="install-note"></p>
-                        <dl id="install_status_facts" class="project-facts install-facts"></dl>
-                        <div class="install-actions">
-                            <button id="install_plan_button" class="button quiet compact-button" type="button">Compile for this Gauge</button>
-                        </div>
-                        <p id="install_plan_summary" class="install-note" aria-live="polite"></p>
-                        <ul id="install_plan_issues" class="install-issues"></ul>
-                        <p id="install_strip_note" class="install-note tone-text-warn" aria-live="polite" hidden></p>
-                        <div class="install-actions">
-                            <button id="install_button" class="button primary compact-button" type="button">Install</button>
-                            <button id="install_cancel_button" class="button danger-quiet compact-button" type="button">Cancel</button>
-                        </div>
-                        <div class="install-actions">
-                            <button id="install_reinstall_button" class="button quiet compact-button" type="button">Reinstall previous</button>
-                        </div>
-                        <div id="install_progress" class="install-progress" hidden>
-                            <progress id="install_progress_bar" max="100" value="0"></progress>
-                            <p id="install_progress_text" class="install-note" aria-live="polite"></p>
-                        </div>
-                        <pre id="install_log" class="provision-log install-log" hidden></pre>
-                    </section>
                 </aside>
             </main>
 
@@ -518,6 +472,59 @@
                 <button id="system_toggle" class="status-icon-button" type="button" aria-expanded="false" aria-controls="system_drawer" aria-label="System status and recent messages" title="System status and recent messages"></button>
             </footer>
         </div>
+
+        <dialog id="install_dialog" class="install-dialog" aria-labelledby="install_heading">
+            <div class="install-dialog-head">
+                <div>
+                    <span class="eyebrow">Display Studio</span>
+                    <h2 id="install_heading">Install on a Gauge</h2>
+                </div>
+                <div class="install-dialog-tools">
+                    <div class="install-menu-anchor">
+                        <button id="install_menu_button" class="icon-button" type="button" aria-label="More install actions" aria-haspopup="menu" aria-expanded="false" aria-controls="install_menu">⋯</button>
+                        <div id="install_menu" class="install-menu" role="menu" hidden>
+                            <button id="install_restore_button" type="button" role="menuitem">Restore the previous layout</button>
+                            <button id="install_identify_button" type="button" role="menuitem">Show IDENTIFY on the Gauge</button>
+                        </div>
+                    </div>
+                    <button id="install_close_button" class="icon-button" type="button" aria-label="Close">✕</button>
+                </div>
+            </div>
+            <section class="install-section" aria-labelledby="install_gauge_heading">
+                <h3 id="install_gauge_heading">Gauge</h3>
+                <div id="install_gauges" class="install-gauges" role="radiogroup" aria-label="Attached Gauges"></div>
+                <p id="install_gauge_note" class="install-note" aria-live="polite"></p>
+            </section>
+            <section id="install_now_section" class="install-section" aria-labelledby="install_now_heading" hidden>
+                <h3 id="install_now_heading">Runs now</h3>
+                <div class="install-status-head">
+                    <span id="install_current_badge" class="phase-badge tone-neutral"></span>
+                </div>
+                <p id="install_current_text" class="install-note"></p>
+                <p id="install_dictionary" class="install-note"></p>
+                <dl id="install_status_facts" class="project-facts install-facts"></dl>
+            </section>
+            <section id="install_send_section" class="install-section" aria-labelledby="install_send_heading" hidden>
+                <h3 id="install_send_heading">Will be sent</h3>
+                <div id="install_states" class="install-states"></div>
+                <p id="install_plan_summary" class="install-note" aria-live="polite"></p>
+                <ul id="install_plan_issues" class="install-issues"></ul>
+            </section>
+            <p id="install_error" class="install-note tone-text-bad" role="alert" hidden></p>
+            <div id="install_progress" class="install-progress" hidden>
+                <progress id="install_progress_bar" max="100" value="0"></progress>
+                <p id="install_progress_text" class="install-note" aria-live="polite"></p>
+            </div>
+            <details id="install_log_details" class="install-log-details" hidden>
+                <summary>Transfer log</summary>
+                <pre id="install_log" class="provision-log install-log"></pre>
+            </details>
+            <div class="install-dialog-actions">
+                <button id="install_cancel_button" class="button danger-quiet" type="button" hidden>Cancel install</button>
+                <button id="install_done_button" class="button quiet" type="button">Close</button>
+                <button id="install_button" class="button primary" type="button">Install</button>
+            </div>
+        </dialog>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
         <section id="notice_stack" class="notice-stack" aria-label="Console messages" aria-live="polite"></section>

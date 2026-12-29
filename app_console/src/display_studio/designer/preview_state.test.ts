@@ -3,15 +3,13 @@ import { describe, expect, it } from "vitest";
 import type { DisplayView, GaugeInstance } from "../domain/model";
 import {
     DEFAULT_PREVIEW_CONTROL,
-    install_gate,
     preview_value_of,
     STRIP_STATES,
-    strip_fingerprint,
     strip_frames,
     view_preview,
     widget_preview
 } from "./preview_state";
-import { custom_of, document_of, gauge_of, record_of } from "./test_support";
+import { custom_of, gauge_of, record_of } from "./test_support";
 
 const STYLE = record_of("rounded_ring");
 const [BOOST] = gauge_of("boost_centre_zero", STYLE);
@@ -92,17 +90,5 @@ describe("the strip before install", () => {
         expect(preview_value_of(oil!, 0, { kind: "warning" })).toBeCloseTo(0.5);
         const plain = { ...oil!, channels: [{ ...oil!.channels[0]!, warn_lo: null }] };
         expect(widget_preview(plain, "value", (index) => preview_value_of(plain, index, { kind: "warning" }), true).warning).toBe(false);
-    });
-
-    it("offers Install once the strip was shown for each view as it is now", () => {
-        const document = { ...document_of([BOOST!], [STYLE]), views: [view_of([BOOST!]), { id: "view-2", name: "Second", widgets: [] }] };
-        const shown = new Set<string>([strip_fingerprint(document, "view-1")]);
-        expect(install_gate(document, shown)).toStrictEqual({ ready: false, missing: ["Second"] });
-        shown.add(strip_fingerprint(document, "view-2"));
-        expect(install_gate(document, shown)).toStrictEqual({ ready: true, missing: [] });
-        const edited = { ...document, views: [view_of([{ ...BOOST!, bounds: { ...BOOST!.bounds, x: 2 } }]), document.views[1]!] };
-        expect(install_gate(edited, shown)).toStrictEqual({ ready: false, missing: ["Main"] });
-        const restyled = { ...document, styles: [{ ...STYLE, palette_id: "ice" }] };
-        expect(install_gate(restyled, shown).missing).toStrictEqual(["Main"]);
     });
 });

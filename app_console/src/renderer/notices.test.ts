@@ -202,7 +202,7 @@ describe("notices that dismiss themselves", () => {
         expect(controller.state.recent_notices).toHaveLength(MAX_RECENT_NOTICES);
     });
 
-    it("keep an unconfirmed install readable in the install pane after its notice has gone", async () => {
+    it("keep an unconfirmed install readable in the Install dialog after its notice has gone", async () => {
         await controller.open_project("/projects/sti");
         controller.choose_display_gauge(GAUGE_ID);
         expect(await controller.plan_display_install(create_display_document({ id: "road", name: "Road" }))).toBe(true);
@@ -212,7 +212,7 @@ describe("notices that dismiss themselves", () => {
         vi.advanceTimersByTime(ERROR_DISMISS_MS);
         expect(controller.state.notices).toHaveLength(0);
         expect(controller.state.recent_notices.map((notice) => notice.title)).toContain("Road is not confirmed");
-        const pane = install_display(controller.state.display, { project: controller.state.project, devices: [], operation: null });
+        const pane = install_display(controller.state.display, { project: controller.state.project, devices: [] });
         expect(pane.progress).toMatchObject({
             visible: true,
             text: "The commit was sent, and the Gauge has not confirmed it: it may have activated Road. Read its status.",

@@ -30,6 +30,7 @@ import {
 } from "../display_studio/domain/profiles";
 import type { GetObjectStatusResponse, StoredObject } from "../protocol/object_messages";
 import { OBJECT_BOOT_OUTCOME } from "../protocol/usb_constants";
+import { NO_DICTIONARY_MESSAGE, OTHER_DICTIONARY_MESSAGE } from "../display_install/install_target";
 import { CANONICAL_FORM_V1 } from "../provisioning/telemetry_view";
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -83,6 +84,8 @@ export interface KnownGauge {
      * (`gauge_image_of()`); null when it reports none, and then every value display.proto lists
      * is assumed. */
     image: BundleImage | null;
+    /** `GetStatus.dictionary_sha256`, hex: the dictionary the Gauge holds; null when not read. */
+    dictionary_sha256_hex: string | null;
 }
 
 export interface PlanTarget {
@@ -138,6 +141,10 @@ export const plan_layout = (
         const listed = known.supported_formats.length === 0 ? "no layout format" : `layout format ${known.supported_formats.join(", ")}`;
         issues.push(refused("FORMAT_UNSUPPORTED",
             `this Gauge's firmware takes ${listed}, and this Console compiles format ${String(DISPLAY_BUNDLE_FORMAT_VERSION)}: update the Gauge's firmware`));
+    }
+    // The Gauge activates a bundle only under the dictionary it holds (docs/17 step 2).
+    if (known?.dictionary_sha256_hex !== null && known?.dictionary_sha256_hex !== undefined && known.dictionary_sha256_hex !== hex(dictionary_sha256)) {
+        issues.push(refused("DICTIONARY_MISMATCH", known.dictionary_sha256_hex === "" ? NO_DICTIONARY_MESSAGE : OTHER_DICTIONARY_MESSAGE));
     }
     const base = {
         device_id_hex: target.device_id_hex,
@@ -238,6 +245,8 @@ const stored_layout = async (stored: StoredObject | null, describe: DescribeKept
 export interface StatusContext {
     device_id_hex: string;
     record_name: string;
+    in_project: boolean;
+    dictionary: DisplayLayoutStatus["dictionary"];
     hardware: string;
     firmware: string;
     /** What the project recorded on this Gauge, newest first. */
@@ -246,9 +255,9 @@ export interface StatusContext {
 }
 
 /**
- * A Gauge's `GetObjectStatus` in the contract's words. "Reinstall previous" is the other slot's
- * bundle when the project keeps it; otherwise the newest bundle the project recorded on this
- * Gauge that is not the one active now and that it keeps.
+ * A Gauge's `GetObjectStatus` in the contract's words. "Restore the previous layout" is the other
+ * slot's bundle when the project (or, for a Gauge outside it, the Console) keeps it; otherwise the
+ * newest bundle recorded on this Gauge that is not the one active now and that is kept.
  */
 export const layout_status_of = async (status: GetObjectStatusResponse, context: StatusContext): Promise<DisplayLayoutStatus> => {
     const active = await stored_layout(status.active, context.describe);
@@ -277,6 +286,8 @@ export const layout_status_of = async (status: GetObjectStatusResponse, context:
     return {
         device_id_hex: context.device_id_hex,
         record_name: context.record_name,
+        in_project: context.in_project,
+        dictionary: context.dictionary,
         hardware: context.hardware,
         firmware: context.firmware,
         panel: wire_profile === 0

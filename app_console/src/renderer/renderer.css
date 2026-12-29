@@ -2623,19 +2623,6 @@ button:disabled {
     padding: 0;
 }
 
-/* The right column's two tabs: the inspector, and installing on a Gauge. */
-.pane-tabs {
-    display: flex;
-    width: 100%;
-    margin-bottom: var(--space-4);
-}
-
-.pane-tabs button {
-    flex: 1;
-    min-height: 32px;
-    font-size: 0.72rem;
-}
-
 .inspector-pane {
     padding-top: var(--space-3);
 }
@@ -3026,23 +3013,200 @@ button:disabled {
     font-size: 0.72rem;
 }
 
-.install-pane {
+/* The Install dialog: opened by the top bar's Install button, the only way in. */
+.install-dialog {
+    width: min(720px, calc(100vw - 32px));
+    max-height: calc(100vh - 48px);
+    padding: var(--space-4) var(--space-6) var(--space-4);
+    overflow: auto;
+    color: var(--ink);
+    background: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: 0 24px 64px oklch(20% 0.02 60 / 0.32);
+}
+
+.install-dialog[open] {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.install-dialog::backdrop {
+    background: oklch(15% 0.01 60 / 0.45);
+}
+
+.install-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-4);
+}
+
+.install-dialog-head h2 {
+    margin: 0;
+    color: var(--ink-strong);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+}
+
+.install-dialog-tools {
+    display: flex;
+    gap: var(--space-2);
+}
+
+.install-menu-anchor {
+    position: relative;
+}
+
+.install-menu {
+    position: absolute;
+    z-index: 10;
+    top: calc(100% + 6px);
+    right: 0;
+    display: grid;
+    min-width: 260px;
+    padding: var(--space-1);
+    background: var(--surface-raised);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-md);
+    box-shadow: 0 14px 36px oklch(20% 0.02 60 / 0.26);
+}
+
+.install-menu[hidden] {
+    display: none;
+}
+
+.install-menu button {
+    padding: var(--space-2) var(--space-3);
+    color: var(--ink);
+    font: inherit;
+    font-size: 0.78rem;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.install-menu button:hover:not(:disabled),
+.install-menu button:focus-visible {
+    background: var(--surface-soft);
+}
+
+.install-menu button:disabled {
+    color: var(--ink-muted);
+    opacity: 0.6;
+    cursor: default;
+}
+
+.install-section {
+    display: grid;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+}
+
+.install-section[hidden] {
+    display: none;
+}
+
+.install-section h3 {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.install-gauges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.install-gauges:empty {
+    display: none;
+}
+
+.install-gauge {
+    display: grid;
+    gap: 2px;
+    min-width: 200px;
+    padding: var(--space-2) var(--space-3);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    background: var(--surface-base);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    cursor: pointer;
+}
+
+.install-gauge strong {
+    color: var(--ink-strong);
+    font-size: 0.82rem;
+}
+
+.install-gauge span {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+}
+
+.install-gauge[aria-checked="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.install-gauge:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.install-states {
     display: grid;
     gap: var(--space-2);
 }
 
-.install-pane[hidden],
+.install-states .strip-frames {
+    gap: var(--space-2);
+}
+
+.install-states .strip-panel {
+    max-width: 88px;
+    border-width: 2px;
+}
+
+.install-state-view {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.7rem;
+}
+
+.install-dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--line);
+}
+
+.install-dialog-actions [hidden],
+.install-log-details[hidden] {
+    display: none;
+}
+
+.install-log-details summary {
+    color: var(--ink-muted);
+    font-size: 0.7rem;
+    cursor: pointer;
+}
+
 .inspector-panel[hidden],
 .empty-canvas[hidden],
 .examples-menu[hidden] {
     display: none;
-}
-
-.install-field {
-    display: grid;
-    gap: 4px;
-    color: var(--ink-muted);
-    font-size: 0.72rem;
 }
 
 .install-note {
@@ -3050,12 +3214,6 @@ button:disabled {
     color: var(--ink-muted);
     font-size: 0.72rem;
     line-height: 1.5;
-}
-
-.install-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
 }
 
 .install-status-head {

@@ -4,7 +4,7 @@
 //
 // It opens the window hidden, switches to Display Studio, drives the designer through its main
 // states by clicking its own controls (the styled preview in each preview state, the state strip,
-// the sample screens in several styles, the toolbox's thumbnails, the install tab and a new
+// the sample screens in several styles, the toolbox's thumbnails, the Install dialog and a new
 // layout), and writes one PNG per state. `ux` runs the library's replace and add, the left
 // panel's restyle, the issue list, a predefined gauge's fixed fields and the undo and redo
 // buttons instead. `model` runs the editing model: a sample screen loaded with no issue, "+ Add
@@ -126,10 +126,11 @@ const STEPS = [
         style.value = 'needle_dial';
         style.dispatchEvent(new Event('change'));
     `],
-    ["21-install-tab", `
+    ["21-install-dialog", `
         document.getElementById('install_open_button').click();
     `],
     ["22-new-layout-empty", `
+        document.getElementById('install_close_button').click();
         document.getElementById('new_layout_button').click();
         document.querySelector('[data-designer-mode="predefined"]').click();
     `],

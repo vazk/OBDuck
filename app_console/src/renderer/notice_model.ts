@@ -7,7 +7,7 @@
 // messages, so a missed one can still be read.
 //
 // What a notice must not lose by going is never only in a notice: a layout install whose commit
-// may have taken effect says so in the install pane too (`display_install_model.ts`).
+// may have taken effect says so in the Install dialog too (`display_install_model.ts`).
 //
 // No DOM and no timers here: the controller keeps the timers, and the view draws.
 
