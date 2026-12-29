@@ -3317,3 +3317,42 @@ confirmed by "Peaks reset" for about a second, with no second question.**
   that one Gauge's change reaches the others; and view selection.
 
 `10-display-ui.md` § *Interaction model* is rewritten to match.
+
+## D-105 — Display bundle format 2 is frozen, and format 1 is retired
+
+D-100 made format 2 a candidate until four things existed: `display.proto` and `display.options`
+for it, the validator's rule order, a vector class written by a generator with a Python
+self-check, and the style generator producing `rounded_ring`'s tables and golden images. All four
+exist (class 17 with the catalogue's screens, `tools/gen_gauge_styles.py`, and every style drawn
+by the firmware). D-101 added `brightness_percent` while it was still a candidate. The owner chose
+on 2026-12-29 to freeze it now rather than after a board run with a Hub, knowing that a later
+change would need a decision of its own.
+
+**Display bundle format 2 is frozen. Its fields, numbers, enum values, bounds and rules are
+final, and change only by addition: a new optional field, a new enum value that an older Gauge
+refuses as unknown, or a new rule for a new field. Format 1 is retired: its section of
+`14-wire-format.md`, its messages in `display.proto`, vector class 14 and every code path that
+reads or writes it are removed, and a Gauge refuses a format 1 bundle at its format check.
+Format 2's messages keep their `V2` names.**
+
+- **Why now.** No format 2 Gauge is in a car, and nothing open needs a wire change. Freezing lets
+  format 1 go, which removes a second decoder, a second vector class and a format that every
+  document still had to describe.
+- **What a later change costs.** An addition is cheap: it is format 2 still. Changing an existing
+  field's meaning needs a new decision and a new format number. Until Gauges are in cars that is
+  cheap too, because the Console recompiles every layout from its saved document (D-100), but it
+  is no longer a quiet edit.
+- **The `V2` names stay.** Renaming `DisplayBundleV2` and its family once format 1 is gone would
+  change no byte on the wire, and would touch the generated C and TypeScript, the vectors and
+  every document that names them. The name is the cost of having had a format 1.
+- **Display profile 5,** the 1.75 inch board, stays reserved in format 2, and is named for its
+  panel controller when the board is identified (GV10). Naming a value changes no byte.
+- **Sizes.** The largest encoding, 31,308 bytes, is final for format 2, and the display
+  partitions are sized for it.
+
+- **Rejected:** freezing after the board run, which the owner judged not worth the wait; and
+  keeping format 1 decodable, which D-100 had already rejected.
+
+`14-wire-format.md`'s format 2 section becomes frozen and absorbs what it took from format 1's,
+which is removed. `10-display-ui.md` and `17-mvp-usb-protocol.md` are rewritten to the built
+state.
