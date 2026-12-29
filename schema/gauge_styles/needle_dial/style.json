@@ -232,9 +232,9 @@
       "of": "S",
       "keep_clear": {
        "x": 0.3,
-       "y": 0.905,
+       "y": 0.86,
        "w": 0.4,
-       "h": 0.095
+       "h": 0.14
       }
      }
     ],
@@ -265,13 +265,13 @@
       "sweep_start_deg": 150,
       "sweep_end_deg": 30,
       "value_cy": 0.745,
-      "label_cy": 0.868
+      "label_cy": 0.34
      },
      "1": {
       "sweep_start_deg": 180,
       "sweep_end_deg": 0,
       "value_cy": 0.7,
-      "label_cy": 0.815
+      "label_cy": 0.32
      }
     },
     "value_h_ratio": 0.185,

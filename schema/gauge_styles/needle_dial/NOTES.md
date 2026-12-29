@@ -7,6 +7,7 @@ A printed tick scale with numerals and a tapered needle; the classic pod gauge, 
 - The tapered needle and its hub.
 - The dial sweeps 240 degrees, not 270, so the end numerals clear the value. Four numerals on that sweep, three on the 180 degree sweep.
 - The value sits below the hub, so the needle never crosses it.
+- The label sits above the hub, centred between it and the top numerals, clear of both.
 
 ## May be dropped if it costs too much
 
@@ -32,7 +33,6 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 
 - Rings and scales sit 10 px from the edge.
 - The bezel ring on chronograph and white_face_tuner is dropped.
-- The label moved from above the hub to the bottom line.
 - Every palette now draws the thin value arc.
 - The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.
 - The numerals are in the palette's value face, about 40 px at full size, not 34 px Montserrat: the label font has no larger step, and the face gives each palette's scale its character.

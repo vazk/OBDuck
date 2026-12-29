@@ -67,8 +67,8 @@ STYLES = [
                 P('ice', 'light', 'manrope_700', 0.95, ['#FFFFFF', '#0F2540', '#0A84FF', '#566B82', '#E0245E', '#D2DCE7', '#0F2540'])]),
  dict(style_id='needle_dial', name='Needle dial', mode='fill', caps='butt', dial='needle', track_w=0.055, ind_w=0.055, dual_w=0.055, plot='line', band='solid', thin_bars=True,
       intent='A printed tick scale with numerals and a tapered needle; the classic pod gauge, and the best style for reading rate of change.',
-      essential=['The tapered needle and its hub.', 'The dial sweeps 240 degrees, not 270, so the end numerals clear the value. Four numerals on that sweep, three on the 180 degree sweep.', 'The value sits below the hub, so the needle never crosses it.'],
-      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'The label moved from above the hub to the bottom line.', 'Every palette now draws the thin value arc.', 'The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.', 'The numerals are in the palette\'s value face, about 40 px at full size, not 34 px Montserrat: the label font has no larger step, and the face gives each palette\'s scale its character.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
+      essential=['The tapered needle and its hub.', 'The dial sweeps 240 degrees, not 270, so the end numerals clear the value. Four numerals on that sweep, three on the 180 degree sweep.', 'The value sits below the hub, so the needle never crosses it.', 'The label sits above the hub, centred between it and the top numerals, clear of both.'],
+      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'Every palette now draws the thin value arc.', 'The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.', 'The numerals are in the palette\'s value face, about 40 px at full size, not 34 px Montserrat: the label font has no larger step, and the face gives each palette\'s scale its character.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
       palettes=[P('motorsport_classic', 'dark', 'barlow_condensed_600', 1.0, ['#000000', '#F5F5F5', '#E5231B', '#9A9A9A', '#E5231B', '#2A2A2A', '#FFB300']),
                 P('flieger', 'dark', 'oswald_500', 1.0, ['#000000', '#F2EDE0', '#F2EDE0', '#A39E92', '#D7332A', '#333333', '#E3A008']),
                 P('chronograph', 'light', 'jost_500', 1.0, ['#EFE8D8', '#1B1B1B', '#D9480F', '#5F5A4E', '#B3261E', '#CFC7B2', '#1F4E79']),
@@ -150,7 +150,7 @@ def geometry(st):
                          ticks=dict(major_count_variant_0=7, major_count_variant_1=5, minor_per_major=4, major_length_ratio=0.077, major_width_px=8, minor_length_ratio=0.038, minor_width_px=4,
                                     numerals_variant_0=4, numerals_variant_1=3, numeral_r_inset_ratio=0.135, numeral_h_ratio=0.086),
                          scale_arc=dict(r_inset_ratio=0.015, width_ratio=0.03), peak_marker=dict(gap_ratio=0.078, height_ratio=0.047, half_width_ratio=0.028))
-        g['dial']['variants'] = {'0': dict(sweep_start_deg=150, sweep_end_deg=30, value_cy=0.745, label_cy=0.868), '1': dict(sweep_start_deg=180, sweep_end_deg=0, value_cy=0.70, label_cy=0.815)}
+        g['dial']['variants'] = {'0': dict(sweep_start_deg=150, sweep_end_deg=30, value_cy=0.745, label_cy=0.34), '1': dict(sweep_start_deg=180, sweep_end_deg=0, value_cy=0.70, label_cy=0.32)}
         g['dial']['value_h_ratio'] = 0.185; g['dial']['unit'] = 'after the value, baseline-aligned, 8 px gap, label font'
     return g
 G = geometry(ST)
@@ -158,12 +158,12 @@ G = geometry(ST)
 def keep_clear_top(kind, variant=0):
     """Where a dial's or dual's open bottom starts, as a ratio of S. Below it, between 0.30 and 0.70 of S, the kind draws
     nothing in any state or size: the 270 degree sweep (240 on needle_dial) and the 180 degree one leave the bottom open,
-    and the lowest text there is the dial's secondary line (0.842), needle_dial's label (0.904, its deepest descender at
-    220 px), the semicircle's secondary line (0.882) or dual's inner label (0.800). The warning edge_band, a full circle, is
-    outside the content shape anyway."""
+    and the lowest text there is the dial's secondary line (0.842), needle_dial's value and unit (0.81; its label is above
+    the hub), the semicircle's secondary line (0.882) or dual's inner label (0.800). The warning edge_band, a full circle,
+    is outside the content shape anyway."""
     if kind == 'dual': return 0.86
     if variant == 1: return 0.90
-    return 0.905 if ST.get('dial') == 'needle' else 0.86
+    return 0.86
 def content_shapes(kind, variant=0, flags=()):
     """The outer edge of what a kind draws, as ratios of its bounds. Radial kinds: of S = min(w, h), centred.
     A dial's or dual's circle names its open bottom as keep_clear: the circle minus that rectangle is what it draws."""

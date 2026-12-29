@@ -159,7 +159,7 @@ Each kind has the same parts in every style. The style decides how the indicator
 
 | `style_id` | `dial` and `dual` | `bar` and `columns` | `strip` and `xy` plot |
 | --- | --- | --- | --- |
-| `needle_dial` | Tapered needle over a tick scale, with a thin arc from origin to value. The sweep is 240°, so the end numerals clear the value below the hub. | Thin track, thin fill, pointer triangle | Line |
+| `needle_dial` | Tapered needle over a tick scale, with a thin arc from origin to value. The sweep is 240°, so the end numerals clear the value below the hub. The label sits above the hub, between it and the top numerals. | Thin track, thin fill, pointer triangle | Line |
 | `glow_arc` | Round-capped fill arc with a glow drawn as two wider arcs behind it | Round-capped fill with glow | Line with area fill |
 | `rounded_ring` | Round-capped fill arc | Round-capped fill | Line with area fill |
 | `flat_block` | Square-cut fill arc | Square-cut fill | Stepped line |
@@ -268,7 +268,7 @@ Light faces cost power and panel life, and glare at night. Each palette carries 
 
 Every part drawn at less than full opacity is listed in `style.json` as one blended colour against the part beneath it, so the acceptance check compares exact values. The draw order is fixed so that no part is blended twice.
 
-Each kind publishes its `content_shape`: the outline of what it draws, as circles and rectangles in ratios of its bounds, per style. The Console checks it against the safe circle and the badge zone. A dial (both variants) and `dual` publish their circle with a `keep_clear` rectangle for the open bottom of the sweep: x 0.30 to 0.70 of the dial size, from 0.86 down (0.905 for `needle_dial`'s dial, 0.90 for the 180° dial). Nothing is drawn there in any state, so the degraded badge can sit in it. The firmware does not read content shapes.
+Each kind publishes its `content_shape`: the outline of what it draws, as circles and rectangles in ratios of its bounds, per style. The Console checks it against the safe circle and the badge zone. A dial (both variants) and `dual` publish their circle with a `keep_clear` rectangle for the open bottom of the sweep: x 0.30 to 0.70 of the dial size, from 0.86 down (0.90 for the 180° dial). Nothing is drawn there in any state, so the degraded badge can sit in it. The firmware does not read content shapes.
 
 ### Drawing beyond the listed primitives
 

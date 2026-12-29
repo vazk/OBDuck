@@ -156,7 +156,8 @@ describe("check_design", () => {
     it("reads a dial's keep_clear rectangle, and measures a shape inside it from its sides", () => {
         const [circle] = sheet("dial").content_shapes;
         expect(circle).toMatchObject({ shape: "circle", keep_clear: { x: 0.3, y: 0.86, w: 0.4 } });
-        expect(sheet("dial", "needle_dial").content_shapes[0]).toMatchObject({ keep_clear: { y: 0.905 } });
+        // needle_dial's label sits above its hub (D-106), so its open bottom starts where the others' does.
+        expect(sheet("dial", "needle_dial").content_shapes[0]).toMatchObject({ keep_clear: { y: 0.86 } });
         expect(sheet("number").content_shapes[0]).not.toHaveProperty("keep_clear");
         const dial = { shape: "circle" as const, cx: 233, cy: 233, r: 223, keep_clear: { x: 140, y: 400, width: 186, height: 66 } };
         // Inside the open bottom: 23 px from its top, however much of the circle it covers.
