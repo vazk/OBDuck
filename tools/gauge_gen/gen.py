@@ -135,8 +135,8 @@ def geometry(st):
                   label0_cy=0.305, value0_cy=0.42, divider_cy=0.53, value1_cy=0.64, label1_cy=0.765, value_h_ratio=0.19, label_h_ratio=0.062, dot_r_ratio=0.019),
      'columns': dict(area=dict(x0=0.17, x1=0.83, y0=0.34, y1=0.68), column_fill_of_pitch=(0.36 if st.get('thin_bars') else 0.68), track_width_px=(6 if st.get('thin_bars') else None),
                      header_by=0.265, label_x=0.17, value_x=0.83, value_h_of_height=0.18, numbers_by=0.762, secondary_by=0.832, marker=dict(height_ratio=0.043, half_width_ratio=0.026)),
-     'gforce': dict(cy_ratio=0.44, g_radius_ratio=0.223, rings_g=[0.5, 1.0, 1.5], ring_width_px=3.5, dot_r_ratio=0.045, halo_r_ratio=0.066,
-                    trail=dict(samples=8, width_min_px=4, width_max_px=11), envelope=dict(directions=12, width_px=3.5, dash_px=[8, 7]), value_cy=0.83, value_h_ratio=0.125),
+     'gforce': dict(cy_ratio=0.448, g_radius_ratio=0.24, rings_g=[0.5, 1.0, 1.5], ring_width_px=3.5, dot_r_ratio=0.045, halo_r_ratio=0.066,
+                    trail=dict(samples=8, width_min_px=4, width_max_px=11), envelope=dict(directions=12, width_px=3.5, dash_px=[8, 7]), value_cy=0.86, value_h_ratio=0.115),
      'strip': dict(label_by=0.14, value_cy=0.275, value_h_of_height=0.20, plot=dict(x0=0.12, x1=0.90, y0=0.42, y1=0.74), plot_mode=st['plot'],
                    line_width_ratio=0.013, end_dot_r_ratio=0.026, secondary_by=0.82, samples=60, fill_opacity=0.25),
      'xy': dict(label_by=0.14, value_cy=0.275, value_h_of_height=0.20, plot=dict(x0=0.16, x1=0.86, y0=0.40, y1=0.735),
@@ -172,7 +172,7 @@ def content_shapes(kind, variant=0, flags=()):
         top = keep_clear_top(kind, variant)
         return [dict(shape='circle', cx=0.5, cy=0.5, r=round(r, 4), of='S', keep_clear=dict(x=0.3, y=top, w=0.4, h=round(1 - top, 4)))]
     if kind == 'gforce':
-        g = G['gforce']; return [dict(shape='circle', cx=0.5, cy=g['cy_ratio'], r=round(g['g_radius_ratio'] * 1.5, 4), of='S'), dict(shape='rect', x=0.36, y=0.78, w=0.30, h=0.09, of='S')]
+        g = G['gforce']; return [dict(shape='circle', cx=0.5, cy=g['cy_ratio'], r=round(g['g_radius_ratio'] * 1.5, 4), of='S'), dict(shape='rect', x=0.36, y=round(g['value_cy'] - 0.05, 4), w=0.30, h=0.09, of='S')]
     if kind == 'number':
         o = [dict(shape='rect', x=0.2, y=0.17, w=0.6, h=0.62)]
         if 'show_level_bar' in flags: o.append(dict(shape='rect', x=0.17, y=0.79, w=0.66, h=0.10, when='show_level_bar'))
@@ -926,6 +926,7 @@ def notes_md(nimg):
     if any(C(p_).mono for p_ in ST['palettes']): L.append('- **Single-hue palettes** draw the warning value inverted: `background` text on a `foreground` box named `value_box`.')
     L += ['', '## Sizes', '', 'Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 14 px for labels. A widget takes the largest step not above its target height, and the smallest if none fits. Values that the canvas drew near 200 px are 140 px here until the run-time font test.',
           '', '## Where the panel rules changed the drawing', '', '- Rings and scales sit 10 px from the edge.' if not ST.get('glow') else '- The outer glow sits 10 px from the edge, and the ring 29 px.'] + ['- ' + s for s in ST['changed']]
+    L.append('- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.')
     L += ['', '## Content shapes and overlays', '', 'Each kind lists its drawn extent in `style.json` as `content_shape`. The Console checks those shapes against the safe circle, so a full-face dial passes. A dial and a dual name `keep_clear`, the open bottom of their sweep, where they draw nothing: the degraded badge sits there on a full-face dial without touching it.',
           'The degraded badge is 32 px across at `(233, 439)` and is drawn last. The built-in-layout notice is 24 px text above it and appears only on the built-in layout.',
           '', '## Golden images', '', '%d images, listed in `renders/index.json` with kind, state, bounds, values and palette. Pixels outside the circle are `#202020` and are not compared. The first palette has every state. Each other palette has one image per kind.' % nimg, '']
@@ -946,6 +947,12 @@ def main():
             if kind != 'overlay':
                 d = farthest(bounds, kind, info.get('variant', 0), info.get('flags', ('show_peak',) if kind == 'number' else ()))
                 assert d <= SAFE_R + 0.6, (st['style_id'], name, d)
+            if kind == 'gforce' and bounds == FULL:
+                # A full-face g-force plot, and its reading below it, stay above the degraded badge's zone.
+                B = OVERLAYS['degraded_badge']
+                for sh in content_shapes('gforce'):
+                    e = shape_extent(bounds, sh); low = e[2] + e[3] if e[0] == 'circle' else e[2] + e[4]
+                    assert low <= B['cy'] - B['r'], (st['style_id'], name, low)
             if state == 'value-mid' or (kind == 'lamp' and state == 'value-high'): wr(os.path.join(sdir, 'kinds', kind + '.svg'), svg(c0, parts))
         for pal in st['palettes'][1:]:
             c = C(pal)

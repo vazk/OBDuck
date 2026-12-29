@@ -37,6 +37,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - The gaps are 4 px, not 3, and a bar or column has as many blocks as its length holds at 12 px (16 on the vertical bar, not 26), to be seen on the 1.43 inch panel.
 - carbon_race is upright: Saira Condensed has no italic.
 - lcd_retro is single-hue, so its warning state inverts the value.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 

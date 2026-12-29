@@ -120,7 +120,7 @@ describe("radial kinds", () => {
         expect([tall.cx, tall.cy]).toStrictEqual([100, 200]);
         const gforce = of_part(paint(scene_of("rounded_ring", "gforce", { bounds: [100, 0, 300, 466] })), "ring")[0] as ArcPrim;
         expect(gforce.cx).toBe(250);
-        expect(gforce.cy).toBeCloseTo(83 + 0.44 * 300);
+        expect(gforce.cy).toBeCloseTo(83 + 0.448 * 300);
     });
 });
 

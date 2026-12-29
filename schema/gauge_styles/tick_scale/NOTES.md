@@ -35,6 +35,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - Both palettes are true black.
 - The ticks are 5 px with gaps of 3 px or more, not 135 ticks of 3 px with 3.5 px gaps over 270 degrees (and 0.2 px on the vertical bar), to be seen on the 1.43 inch panel.
 - accent2 differs from accent only in lightness, so dual and the xy reference run are weak in this style.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 

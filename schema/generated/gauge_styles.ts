@@ -600,7 +600,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -619,7 +619,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -874,7 +874,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -893,7 +893,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -1129,7 +1129,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1148,7 +1148,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -1389,7 +1389,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1408,7 +1408,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -1648,7 +1648,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1667,7 +1667,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -1897,7 +1897,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -1916,7 +1916,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {
@@ -2147,7 +2147,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             gforce: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { cy_ratio: 0.44, g_radius_ratio: 0.223, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.83, value_h_ratio: 0.125 },
+                geometry: { cy_ratio: 0.448, g_radius_ratio: 0.24, rings_g: [0.5, 1, 1.5], ring_width_px: 3.5, dot_r_ratio: 0.045, halo_r_ratio: 0.066, trail: { samples: 8, width_min_px: 4, width_max_px: 11 }, envelope: { directions: 12, width_px: 3.5, dash_px: [8, 7] }, value_cy: 0.86, value_h_ratio: 0.115 },
                 draw_order: [
                     { part: "ring", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "cross_h", color: { base: { kind: "role", name: "track" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -2166,7 +2166,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                     { basis: "bounds", min_px: 300, show: ["value", "ring_label", "peak_envelope"] },
                     { basis: "bounds", min_px: 180, show: ["value"] },
                 ],
-                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.44, r: 0.3345, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.78, w: 0.3, h: 0.09, when: "" }]],
+                content_shapes: [[{ shape: "circle", of_s: true, cx: 0.5, cy: 0.448, r: 0.36, x: 0, y: 0, w: 0, h: 0, when: "" }, { shape: "rect", of_s: true, cx: 0, cy: 0, r: 0, x: 0.36, y: 0.81, w: 0.3, h: 0.09, when: "" }]],
                 level_bar_shapes: [],
             },
             strip: {

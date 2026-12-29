@@ -37,6 +37,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - The ring sits 0.04 of the size further in than the other styles' rings, so its outer glow ends where theirs do, inside the safe circle.
 - neon_grid and synthwave lost their background gradients; neon_grid is true black.
 - synthwave: warning is now gold and accent2 is cyan, so warning differs from the pink accent.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 

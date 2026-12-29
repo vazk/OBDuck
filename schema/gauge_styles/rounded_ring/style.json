@@ -929,22 +929,22 @@
     {
      "shape": "circle",
      "cx": 0.5,
-     "cy": 0.44,
-     "r": 0.3345,
+     "cy": 0.448,
+     "r": 0.36,
      "of": "S"
     },
     {
      "shape": "rect",
      "x": 0.36,
-     "y": 0.78,
+     "y": 0.81,
      "w": 0.3,
      "h": 0.09,
      "of": "S"
     }
    ],
    "geometry": {
-    "cy_ratio": 0.44,
-    "g_radius_ratio": 0.223,
+    "cy_ratio": 0.448,
+    "g_radius_ratio": 0.24,
     "rings_g": [
      0.5,
      1.0,
@@ -966,8 +966,8 @@
       7
      ]
     },
-    "value_cy": 0.83,
-    "value_h_ratio": 0.125
+    "value_cy": 0.86,
+    "value_h_ratio": 0.115
    },
    "draw_order": [
     {

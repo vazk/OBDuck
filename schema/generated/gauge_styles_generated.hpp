@@ -815,8 +815,8 @@ constexpr SizeStep ROUNDED_RING_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape ROUNDED_RING_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep ROUNDED_RING_STRIP_DRAW_ORDER[] = {
@@ -1047,8 +1047,8 @@ constexpr SizeStep NEEDLE_DIAL_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape NEEDLE_DIAL_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep NEEDLE_DIAL_STRIP_DRAW_ORDER[] = {
@@ -1272,8 +1272,8 @@ constexpr SizeStep GLOW_ARC_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape GLOW_ARC_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep GLOW_ARC_STRIP_DRAW_ORDER[] = {
@@ -1496,8 +1496,8 @@ constexpr SizeStep FLAT_BLOCK_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape FLAT_BLOCK_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep FLAT_BLOCK_STRIP_DRAW_ORDER[] = {
@@ -1719,8 +1719,8 @@ constexpr SizeStep LED_SEGMENTS_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape LED_SEGMENTS_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep LED_SEGMENTS_STRIP_DRAW_ORDER[] = {
@@ -1938,8 +1938,8 @@ constexpr SizeStep TICK_SCALE_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape TICK_SCALE_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep TICK_SCALE_STRIP_DRAW_ORDER[] = {
@@ -2158,8 +2158,8 @@ constexpr SizeStep FINE_LINE_GFORCE_SIZE_STEPS[] = {
     {SizeBasis::BOUNDS, 180, 0x1u},  // value
 };
 constexpr ContentShape FINE_LINE_GFORCE_SHAPES_0[] = {
-    {Shape::CIRCLE, true, 0.5f, 0.44f, 0.3345f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
-    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.78f, 0.3f, 0.09f, ""},
+    {Shape::CIRCLE, true, 0.5f, 0.448f, 0.36f, 0.0f, 0.0f, 0.0f, 0.0f, ""},
+    {Shape::RECT, true, 0.0f, 0.0f, 0.0f, 0.36f, 0.81f, 0.3f, 0.09f, ""},
 };
 
 constexpr DrawStep FINE_LINE_STRIP_DRAW_ORDER[] = {
@@ -2230,7 +2230,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.064f, 0.064f, 0.013f, EndCaps::ROUND, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::FILL, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2256,7 +2256,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.055f, 0.055f, 0.013f, EndCaps::BUTT, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.36f, 6.0f, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::LINE, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2282,7 +2282,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0615f, 0.055f, 0.055f, 0.013f, EndCaps::ROUND, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::FILL, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2308,7 +2308,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.064f, 0.064f, 0.013f, EndCaps::BUTT, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::STEPS, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2334,7 +2334,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.064f, 0.064f, 0.013f, EndCaps::BUTT, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::BARS, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2360,7 +2360,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.064f, 0.064f, 0.013f, EndCaps::BUTT, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::LINE, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },
@@ -2386,7 +2386,7 @@ constexpr StyleTables STYLES[] = {
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
         {0.0215f, 0.013f, 0.039f, 0.013f, EndCaps::ROUND, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.36f, 6.0f, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
-        {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
+        {0.448f, 0.24f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.86f, 0.115f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::LINE, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry
         {0.14f, 0.275f, 0.2f, {0.16f, 0.86f, 0.4f, 0.735f}, 0.013f, 4.0f, {9.0f, 8.0f}, 2, 0.028f, 0.8f, 51.0f},  // xy geometry
     },

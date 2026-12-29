@@ -34,6 +34,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - soft_slate and ice lost their background gradients.
 - infograph lost its fine tick scale and slimmer ring, because geometry is fixed per style.
 - activity_rings lost its per-ring tinted tracks: there is one track colour per palette.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 

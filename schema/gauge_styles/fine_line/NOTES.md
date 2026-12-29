@@ -32,6 +32,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - The indicator grew from 6 px to 18 px at full size, to be visible on the 1.43 inch panel.
 - blueprint lost its background gradient and its tick scale.
 - Minimum widget sizes are 1.25 times those of the other styles. Which parts show at a size is the same as in the other styles, so a full-face dial keeps its label, unit and peak line.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 

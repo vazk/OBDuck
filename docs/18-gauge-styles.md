@@ -268,7 +268,7 @@ Light faces cost power and panel life, and glare at night. Each palette carries 
 
 Every part drawn at less than full opacity is listed in `style.json` as one blended colour against the part beneath it, so the acceptance check compares exact values. The draw order is fixed so that no part is blended twice.
 
-Each kind publishes its `content_shape`: the outline of what it draws, as circles and rectangles in ratios of its bounds, per style. The Console checks it against the safe circle and the badge zone. A dial (both variants) and `dual` publish their circle with a `keep_clear` rectangle for the open bottom of the sweep: x 0.30 to 0.70 of the dial size, from 0.86 down (0.90 for the 180° dial). Nothing is drawn there in any state, so the degraded badge can sit in it. The firmware does not read content shapes.
+Each kind publishes its `content_shape`: the outline of what it draws, as circles and rectangles in ratios of its bounds, per style. The Console checks it against the safe circle and the badge zone. A dial (both variants) and `dual` publish their circle with a `keep_clear` rectangle for the open bottom of the sweep: x 0.30 to 0.70 of the dial size, from 0.86 down (0.90 for the 180° dial). Nothing is drawn there in any state, so the degraded badge can sit in it. A full-face `gforce` plot is 0.24 of the size per g, centred 0.448 of the size down, so its 1.5 g ring is 0.36 of the size in radius; its reading is centred at 0.86, below the plot and above the badge's zone (D-106). The firmware does not read content shapes.
 
 ### Drawing beyond the listed primitives
 

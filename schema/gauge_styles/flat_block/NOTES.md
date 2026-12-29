@@ -33,6 +33,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - night_block is new: the dark default palette the style lacked.
 - heritage_livery lost its background gradient.
 - e_paper no longer draws a fine tick scale.
+- The g-force plot is 0.24 of the size per g, not 0.223, and its reading sits at 0.86, not 0.83: the plot is larger, and the reading stays below it and above the degraded badge.
 
 ## Content shapes and overlays
 
