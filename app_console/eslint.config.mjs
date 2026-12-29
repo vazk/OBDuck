@@ -15,9 +15,8 @@ const RESERVED_METHOD_NAMES = "^(toString|toJSON)$";
 
 export default tseslint.config(
     {
-        // gauge_styles_generated.ts is tools/gen_gauge_styles.py's output, copied byte for byte
-        // from schema/generated/ (its test holds the copy to the source); its names are the
-        // generator's.
+        // gauge_styles_generated.ts is tools/gen_gauge_styles.py's output, written beside
+        // schema/generated/gauge_styles.ts and equal to it; its names are the generator's.
         ignores: ["dist/**", "node_modules/**", "src/display_studio/preview/gauge_styles_generated.ts"]
     },
     {

@@ -25,7 +25,7 @@ Three generators write into `generated/`, and each has a `--check` mode that CI 
 |---|---|---|
 | `../tools/gen_schema.py` | `sigdict_generated.h`, `signals.ts`, `sigdict_canonical_v1.txt`, two vector files, `slots.lock.json` | `signals.yaml` |
 | `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `display.pb.{c,h}`, `usb.pb.{c,h}`, `provisioning.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
-| `../tools/gen_gauge_styles.py` | `gauge_styles_generated.hpp`, `gauge_styles.ts`: the style tables and the unit text | `gauge_styles/*/style.json`, `gauge_styles/_system/`, `gauge_catalogue/types.json`, `display.proto`'s enum numbers, D-100 |
+| `../tools/gen_gauge_styles.py` | `gauge_styles_generated.hpp`, `gauge_styles.ts`: the style tables and the unit text, and the Console's copy of `gauge_styles.ts` in `app_console/src/display_studio/preview/` | `gauge_styles/*/style.json`, `gauge_styles/_system/`, `gauge_catalogue/types.json`, `display.proto`'s enum numbers, D-100 |
 
 `gauge_styles/` and `gauge_catalogue/` are written by `../tools/gauge_gen/` (its README has the
 rebuild), never by hand. The golden PNGs need Chromium to rebuild, so CI does not regenerate

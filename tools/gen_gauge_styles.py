@@ -5,10 +5,12 @@
     schema/gauge_catalogue/types.json        the unit text
     schema/display.proto                     the GaugeStyle, ValueFont and DisplayUnit numbers
         -> schema/generated/gauge_styles_generated.hpp   C++ constexpr tables, for the Gauge
-        -> schema/generated/gauge_styles.ts              the same tables, for the Console
+        -> schema/generated/gauge_styles.ts              the same tables, in TypeScript
+        -> app_console/src/display_studio/preview/gauge_styles_generated.ts
+                                                         the Console's copy of gauge_styles.ts
 
-    python3 tools/gen_gauge_styles.py           write both outputs
-    python3 tools/gen_gauge_styles.py --check   write nothing; fail if either output is stale
+    python3 tools/gen_gauge_styles.py           write every output
+    python3 tools/gen_gauge_styles.py --check   write nothing; fail if any output is stale
 
 style.json is the source and nobody edits the tables by hand (docs/18-gauge-styles.md). The
 generator reads every style in index.json, not only the one the firmware draws today, so a style
@@ -49,6 +51,11 @@ import check_gauge_enums  # noqa: E402  (display.proto's enum reader, shared)
 GENERATOR = "tools/gen_gauge_styles.py"
 HPP_NAME = "gauge_styles_generated.hpp"
 TS_NAME = "gauge_styles.ts"
+# The Console compiles only app_console/src, so it gets its own copy, written here like
+# gen_schema.py's Console signals rather than copied by hand.
+DEFAULT_CONSOLE_STYLES = os.path.join(
+    REPO_ROOT, "app_console", "src", "display_studio", "preview", "gauge_styles_generated.ts"
+)
 
 ROLES = ["background", "foreground", "accent", "muted", "warning", "track", "accent2"]
 KINDS = ["dial", "number", "bar", "lamp", "dual", "columns", "gforce", "strip", "xy"]
@@ -1434,6 +1441,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--schema-dir", default=os.path.join(REPO_ROOT, "schema"))
     parser.add_argument("--out-dir", default=None, help="default: <schema-dir>/generated")
+    parser.add_argument("--console-styles", default=DEFAULT_CONSOLE_STYLES,
+                        help="the Console's copy of %s" % TS_NAME)
     parser.add_argument("--check", action="store_true", help="write nothing; fail if an output is stale")
     args = parser.parse_args(argv)
     out_dir = args.out_dir or os.path.join(args.schema_dir, "generated")
@@ -1442,9 +1451,11 @@ def main(argv=None):
     except (GenerationError, OSError, ValueError, KeyError, TypeError, ET.ParseError) as error:
         print("gen_gauge_styles: FAIL - %s" % error, file=sys.stderr)
         return 2
+    paths = [(os.path.join(out_dir, name), text) for name, text in outputs.items()]
+    paths.append((args.console_styles, outputs[TS_NAME]))
     stale = []
-    for name, text in outputs.items():
-        path = os.path.join(out_dir, name)
+    for path, text in paths:
+        name = os.path.basename(path)
         current = None
         if os.path.exists(path):
             with io.open(path, encoding="utf-8", newline="") as handle:
@@ -1457,7 +1468,7 @@ def main(argv=None):
             for line in list(diff)[:40]:
                 print(line)
         else:
-            os.makedirs(out_dir, exist_ok=True)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
             with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(text)
             print("gen_gauge_styles: wrote %s" % os.path.relpath(path, REPO_ROOT))
@@ -1465,7 +1476,7 @@ def main(argv=None):
         print("gen_gauge_styles: FAIL - stale: %s. Run 'python3 %s'." % (", ".join(stale), GENERATOR))
         return 1
     if args.check:
-        print("gen_gauge_styles: OK - %s and %s are current" % (HPP_NAME, TS_NAME))
+        print("gen_gauge_styles: OK - %s are current" % ", ".join(os.path.basename(path) for path, _ in paths))
     return 0
 
 

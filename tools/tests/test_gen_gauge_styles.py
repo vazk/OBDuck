@@ -8,6 +8,10 @@ import unittest
 
 import support
 
+CONSOLE_STYLES = os.path.join(
+    support.REPO_ROOT, "app_console", "src", "display_studio", "preview", "gauge_styles_generated.ts"
+)
+
 
 def ignore_images(directory, names):
     # The golden PNGs and the kinds' SVGs are not inputs; _system's SVGs are.
@@ -27,12 +31,17 @@ class GaugeStyleTablesTests(unittest.TestCase):
             shutil.copytree(os.path.join(support.SCHEMA_DIR, name), os.path.join(self.schema, name), ignore=ignore_images)
         for name in ("gauge_styles_generated.hpp", "gauge_styles.ts"):
             shutil.copy(os.path.join(support.SCHEMA_DIR, "generated", name), os.path.join(self.schema, "generated"))
+        # Always passed, so no run here can write the Console's own copy.
+        self.console_styles = os.path.join(self.temp, "console", "gauge_styles_generated.ts")
+        os.makedirs(os.path.dirname(self.console_styles))
+        shutil.copy(CONSOLE_STYLES, self.console_styles)
 
     def tearDown(self):
         shutil.rmtree(self.temp)
 
     def run_generator(self, *extra):
-        completed = support.run_tool("gen_gauge_styles.py", "--schema-dir", self.schema, *extra)
+        completed = support.run_tool(
+            "gen_gauge_styles.py", "--schema-dir", self.schema, "--console-styles", self.console_styles, *extra)
         return completed.returncode, completed.stdout + completed.stderr
 
     def edit_style(self, change, style_id="rounded_ring"):
@@ -60,7 +69,7 @@ class GaugeStyleTablesTests(unittest.TestCase):
         def change(style):
             style["kinds"]["dial"]["geometry"]["track_width_ratio"] = 0.09
         self.edit_style(change)
-        self.assert_check_fails(1, "stale: gauge_styles_generated.hpp, gauge_styles.ts")
+        self.assert_check_fails(1, "stale: gauge_styles_generated.hpp, gauge_styles.ts, gauge_styles_generated.ts")
 
     def test_a_changed_colour_in_another_style_makes_the_tables_stale(self):
         def change(style):
@@ -125,7 +134,22 @@ class GaugeStyleTablesTests(unittest.TestCase):
         status, output = self.run_generator("--check")
         self.assertEqual(status, 0, output)
         with open(os.path.join(self.schema, "generated", "gauge_styles.ts"), encoding="utf-8") as handle:
-            self.assertIn("dot_r_ratio: 0.05,", handle.read())
+            schema_typescript = handle.read()
+        with open(self.console_styles, encoding="utf-8") as handle:
+            console_typescript = handle.read()
+        self.assertIn("dot_r_ratio: 0.05,", schema_typescript)
+        self.assertEqual(console_typescript, schema_typescript)
+
+    def test_an_edited_console_copy_is_stale(self):
+        with open(self.console_styles, "a", encoding="utf-8") as handle:
+            handle.write("// edited by hand\n")
+        self.assert_check_fails(1, "stale: gauge_styles_generated.ts")
+
+    def test_the_console_copy_is_the_schema_copy(self):
+        with open(os.path.join(support.SCHEMA_DIR, "generated", "gauge_styles.ts"), encoding="utf-8") as handle:
+            schema_typescript = handle.read()
+        with open(CONSOLE_STYLES, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), schema_typescript)
 
 
 if __name__ == "__main__":
