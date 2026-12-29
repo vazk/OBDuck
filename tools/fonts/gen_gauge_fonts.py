@@ -308,10 +308,17 @@ def check(repo, out_dir, fontsource, converter):
             print("gen_gauge_fonts: FAIL - %s" % problem)
         print("gen_gauge_fonts: run 'python3 %s'" % GENERATOR)
         return 1
-    if not os.path.isfile(converter) or not os.path.isdir(fontsource):
+    try:
+        import fontTools  # noqa: F401  (the conversion reads kerning with it)
+        has_fonttools = True
+    except ImportError:
+        has_fonttools = False
+    if not os.path.isfile(converter) or not os.path.isdir(fontsource) or not has_fonttools:
         print("gen_gauge_fonts: OK - %d fonts match the manifest and what style.json asks for" % len(manifest["fonts"]))
-        print("SKIPPED: lv_font_conv or the @fontsource packages are not installed, so the fonts were not "
-              "converted again and compared. Run 'npm install --prefix tools/gauge_gen && npm install --prefix tools/fonts'.")
+        print("SKIPPED: lv_font_conv, the @fontsource packages or fontTools are not installed, so the fonts were "
+              "not converted again and compared. Run 'npm install --prefix tools/gauge_gen && npm install "
+              "--prefix tools/fonts' and 'python3 -m pip install -r tools/fonts/requirements.txt'. Under "
+              "ESP-IDF's export.sh, python3 is ESP-IDF's own, which has no fontTools.")
         return 0
     scratch = tempfile.mkdtemp()
     try:
