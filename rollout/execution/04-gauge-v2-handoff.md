@@ -142,7 +142,6 @@ Each becomes a `D-nnn` (the next is **D-102**; D-101 settled brightness), with t
 | Value fonts | Bitmaps, option A, **4 bpp raw**: 19 faces at 140, 84 and 44 px, about 2.44 MB of firmware, 78 % of the app. RLE missed the frame budget (22.6 ms per 140 px value). Tiny TTF is viable since the link fix (15 ms), and is the route to a 200 px gear digit if one is wanted | `gv6-font-spike.md` §4 and §5 |
 | Five fonts whose OFL reserves their name (Russo One, Orbitron, Audiowide, Saira Condensed, Share Tech Mono) | Keep them, and never present a converted face under its reserved name in the firmware or the Console. Otherwise, replace them | `04-gauge-v2.md` GV6 |
 | Where format 2 sits in the rollout | Owner's call. It is an open row in `MVP-PLAN.md` | `MVP-PLAN.md` § *Open decisions* |
-| CI's Git LFS bandwidth | It fetches about 4 MB per run. Watch the quota, and cache if it bites | `.github/workflows/ci.yml` |
 
 ### 3. GV7's remaining code
 
@@ -172,16 +171,21 @@ listed (`04-gauge-v2.md` GV9). What is left: the value fonts for every palette, 
 step 2's font decision, and the questions below. The list that follows is the original plan,
 kept for its references.
 
-**Questions the GV9 work raised, for the owner or the design agent:**
-- Strip samples: the firmware keeps 60, gen.py draws 61, so step and bar plots drift up to 6 px.
-  Change the firmware to 61, or regenerate the images at 60?
-- gen.py rounds dash lengths to 0.1 px, so the track, band and indicator patterns drift apart
-  along a sweep, up to 5 px on dual's outer ring. `svg_px()` copies this in the firmware and the
-  Console. Regenerate the images with unrounded dashes and drop `svg_px()`?
-- CI fetches only `rounded_ring`'s images from LFS, so the six other golden ctests skip there.
-  Fetching them costs about 8 MB more per run.
-- Still open: `needle_dial`'s numerals in `blocked`, `fine_line`'s size steps, and `glow_arc`'s
-  glow past the panel's edge (below).
+**The image batch** (owner, 2026-12-28): the golden images are regenerated once, with the
+design agent's agreement, for every fix that belongs in `tools/gauge_gen/gen.py`:
+- strip plots at 60 samples, as `style.json`'s `samples: 60` and docs/18 say; gen.py draws 61
+  points, so step and bar plots drift up to 6 px. The firmware follows the spec and stays at 60;
+- dash lengths unrounded: gen.py rounds them to 0.1 px, so the track, band and indicator
+  patterns drift apart along a sweep, up to 5 px on dual's outer ring. Then `svg_px()`, which
+  copies that drift in the firmware and the Console, is removed from both;
+- `glow_arc`'s glow and markers inside the safe circle, and `fine_line`'s size steps (below);
+- GV0's leftover: the rebuild with Playwright 1.63.0's Chromium.
+
+Still open with the design agent: `needle_dial`'s numerals in `blocked`.
+
+CI fetches every style's images on Linux (21 MB) and `rounded_ring`'s on macOS (3.3 MB), cached
+under their LFS object IDs, so a run downloads them only when an image changes. No hosted run
+has proved it yet.
 
 
 - **Exit criterion: the Gauge draws everything it reports.** `SUPPORTED_GAUGE_STYLES` and

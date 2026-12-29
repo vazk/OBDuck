@@ -34,10 +34,26 @@ jobs:
       - uses: actions/checkout@v4
 
       # gauge_render_golden compares the renderer with the golden images, which live in Git
-      # LFS (GV0). Fetch only the styles the renderer draws, about 4 MB, not all 22 MB; the
-      # harness skips, loudly, any image left as a pointer.
+      # LFS (GV0), and LFS bandwidth is metered. The renderer draws the same pixels on either
+      # OS, so Linux fetches every style's images (21 MB) and macOS only rounded_ring's and the
+      # system screens (3.3 MB). The LFS objects are cached under a key made of their object
+      # IDs, so a run downloads them only when an image changes. The harness skips, loudly, any
+      # image left as a pointer.
+      - name: List the golden images' LFS objects
+        env:
+          GOLDEN: ${{ runner.os == 'Linux' && 'schema/gauge_styles/*/renders/*.png,schema/gauge_styles/_system/*.png' || 'schema/gauge_styles/rounded_ring/renders/*.png,schema/gauge_styles/_system/*.png' }}
+        run: |
+          echo "GOLDEN=$GOLDEN" >> "$GITHUB_ENV"
+          git lfs ls-files --long --include="$GOLDEN" | cut -d' ' -f1 | sort > golden-lfs-objects.txt
+
+      - name: Restore the golden images' LFS objects
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs/objects
+          key: golden-lfs-${{ runner.os }}-${{ hashFiles('golden-lfs-objects.txt') }}
+
       - name: Fetch the golden images the renderer is compared with
-        run: git lfs pull --include="schema/gauge_styles/rounded_ring/renders/*.png,schema/gauge_styles/_system/*.png"
+        run: git lfs pull --include="$GOLDEN"
 
       # The only firmware code path that is genuinely verifiable without hardware:
       # lib_firmware built with the host compiler and exercised against link_loopback.
