@@ -301,7 +301,11 @@ struct Endpoint : public Receiver {
 
 // A Hub at 0x01 and a Gauge at 0x20, paired, each with a transport and an echo responder.
 struct Rig {
-    explicit Rig(std::size_t hub_slot_count = SLOTS) : hub_slot_count_(hub_slot_count) {
+    // `hub_counter_ceiling` below the frozen maximum makes the Hub's epoch roll over within one
+    // boot after that many frames, as a real one does near 0xFFFF0000.
+    explicit Rig(std::size_t hub_slot_count = SLOTS,
+                 uint32_t hub_counter_ceiling = obduck::wire::COUNTER_MAX)
+        : hub_slot_count_(hub_slot_count), hub_counter_ceiling_(hub_counter_ceiling) {
         hub.configure(config_for(HUB_ADDRESS, keys().hub_id));
         gauge.configure(config_for(GAUGE_ADDRESS, keys().gauge_id));
         hub.add_peer(GAUGE_ADDRESS, GAUGE_MAC, keys().gauge_id, keys().pair_root);
@@ -426,12 +430,13 @@ struct Rig {
 
     uint64_t now = 0;
     std::size_t hub_slot_count_ = SLOTS;
+    uint32_t hub_counter_ceiling_ = obduck::wire::COUNTER_MAX;
     LoopbackNetwork network;
     LoopbackLink hub_link{network, HUB_MAC};
     LoopbackLink gauge_link{network, GAUGE_MAC};
     MemoryEpochStore hub_store;
     MemoryEpochStore gauge_store;
-    NonceSequencer hub_sequencer;
+    NonceSequencer hub_sequencer{hub_counter_ceiling_};
     NonceSequencer gauge_sequencer;
     RadioSession hub{hub_link, hub_sequencer};
     RadioSession gauge{gauge_link, gauge_sequencer};
@@ -934,19 +939,104 @@ OBDUCK_TEST(a_third_stream_to_one_peer_is_busy_on_either_side) {
     OBDUCK_CHECK_EQ(b.code, code_of(CloseCode::BUSY));
 }
 
-OBDUCK_TEST(a_peer_that_restarts_mid_stream_closes_it_peer_restarted) {
+// --- Peer restarts (D-109 part 3) -------------------------------------------------------------
+
+namespace {
+
+using obduck::ctl_transport::PeerBootNonce;
+
+PeerBootNonce boot_nonce(uint8_t fill) {
+    PeerBootNonce nonce = {};
+    nonce.fill(fill);
+    return nonce;
+}
+
+// Keeps every frame a link at `mac` hears on `network`, as a radio recording the air would.
+struct Recorder {
+    Recorder(LoopbackNetwork& network, const Address& mac) : link(network, mac) {
+        link.set_receive_handler(&Recorder::keep, this);
+    }
+
+    static void keep(void* context, const Frame& frame) {
+        static_cast<Recorder*>(context)->frames.push_back(frame);
+    }
+
+    LoopbackLink link;
+    std::vector<Frame> frames;
+};
+
+}  // namespace
+
+OBDUCK_TEST(a_new_boot_nonce_closes_the_peers_streams_peer_restarted) {
     Rig rig;
+    // The first nonce heard from a peer is learned, and hearing it again changes nothing.
+    OBDUCK_CHECK(!rig.gauge_ctl.on_peer_boot_nonce(HUB_ADDRESS, boot_nonce(0xA1), rig.now, 0));
+    OBDUCK_CHECK(!rig.gauge_ctl.on_peer_boot_nonce(HUB_ADDRESS, boot_nonce(0xA1), rig.now, 0));
+    PeerBootNonce known = {};
+    OBDUCK_CHECK(rig.gauge_ctl.peer_boot_nonce(HUB_ADDRESS, known));
+    OBDUCK_CHECK(known == boot_nonce(0xA1));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().peer_restarts, 0u);
+
     Outcome outcome;
     OBDUCK_CHECK(rig.gauge_asks(pattern(1000, 1), outcome) == OpenStatus::OK);
-    // The Gauge first hears the Hub under its old epoch: the ACK of the OPEN.
     rig.step();
     rig.step();
-    OBDUCK_CHECK(rig.gauge_ctl.counters().frames_received > 0u);
-    // The Hub boots again: a new, higher epoch on everything it sends from now on.
-    OBDUCK_CHECK(rig.hub_sequencer.begin_boot(rig.hub_store) == obduck::wire::SequencerStatus::OK);
-    OBDUCK_CHECK(rig.run_until_done(outcome, 1000 * MS));
+    OBDUCK_CHECK(!outcome.done());
+    // An authenticated answer reports another boot: the Hub restarted, and its half of the
+    // stream is gone.
+    const uint32_t sent = rig.gauge_ctl.counters().frames_sent;
+    OBDUCK_CHECK(rig.gauge_ctl.on_peer_boot_nonce(HUB_ADDRESS, boot_nonce(0xB2), rig.now, 0));
+    OBDUCK_CHECK_EQ(outcome.calls, 1);
     OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::PEER_RESTARTED));
     OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().peer_restarts, 1u);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.open_streams(), static_cast<std::size_t>(0));
+    // Nothing is sent to a boot that never knew the stream.
+    rig.gauge_ctl.poll(rig.now);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().frames_sent, sent);
+    OBDUCK_CHECK(rig.gauge_ctl.peer_boot_nonce(HUB_ADDRESS, known));
+    OBDUCK_CHECK(known == boot_nonce(0xB2));
+}
+
+OBDUCK_TEST(an_epoch_roll_over_within_one_boot_does_not_close_streams) {
+    // The Hub's epoch rolls over every three frames, as it does within one boot when its
+    // counter nears 0xFFFF0000. That is no restart: the stream runs on and completes.
+    Rig rig(SLOTS, 3);
+    rig.hub_responder.use_fixed = true;
+    rig.hub_responder.fixed = pattern(1000, 8);
+    const uint16_t epoch_before = rig.hub_sequencer.epoch();
+    Outcome outcome;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(1000, 1), outcome) == OpenStatus::OK);
+    OBDUCK_CHECK(rig.run_until_done(outcome, 1000 * MS));
+    OBDUCK_CHECK(rig.hub_sequencer.epoch() > epoch_before);
+    OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
+    OBDUCK_CHECK(outcome.response == rig.hub_responder.fixed);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().peer_restarts, 0u);
+}
+
+OBDUCK_TEST(a_replayed_old_frame_after_a_receiver_reboot_does_not_close_streams) {
+    // A frame the Hub sent in an earlier boot, recorded off the air.
+    std::vector<Frame> recorded;
+    {
+        Rig before;
+        Recorder recorder(before.network, GAUGE_MAC);
+        before.sends_close(before.hub, GAUGE_ADDRESS, 0x1234, CloseCode::UNKNOWN_STREAM);
+        before.network.pump();
+        recorded = recorder.frames;
+    }
+    OBDUCK_CHECK_EQ(recorded.size(), static_cast<std::size_t>(1));
+
+    // The Hub has booted again since, and the Gauge has just booted with empty replay windows,
+    // so the old frame authenticates and is accepted under its older epoch.
+    Rig rig;
+    OBDUCK_CHECK(rig.hub_sequencer.begin_boot(rig.hub_store) == obduck::wire::SequencerStatus::OK);
+    Outcome outcome;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(1000, 1), outcome) == OpenStatus::OK);
+    rig.gauge_link.accept(recorded[0]);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().frames_received, 1u);
+    // Then the Hub's own frames, under its current epoch. Neither epoch says the Hub restarted.
+    OBDUCK_CHECK(rig.run_until_done(outcome, 1000 * MS));
+    OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::COMPLETE));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().peer_restarts, 0u);
 }
 
 OBDUCK_TEST(a_one_way_message_is_unsupported_in_this_build) {

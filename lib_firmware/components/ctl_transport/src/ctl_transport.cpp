@@ -407,19 +407,11 @@ void CtlTransport::open_responder_stream(const radio_session::Peer& peer, const 
 
 void CtlTransport::on_frame(const radio_session::RxMeta& meta, const radio_session::Peer& peer,
                             const uint8_t* body, std::size_t length, uint64_t now_us) {
+    // The header's epoch says nothing about a restart here: the peer's boot nonce does
+    // (on_peer_boot_nonce(), D-109).
+    (void)meta;
     counters_.frames_received = counters_.frames_received + 1;
     const uint8_t address = peer.logical_address;
-
-    // A higher epoch means the peer restarted: its half of every open stream is gone. The
-    // session already refused anything older.
-    PeerState* state = peer_state(address);
-    if (state != nullptr) {
-        if (state->epoch_known && meta.header.epoch != state->epoch) {
-            peer_restarted(address, now_us);
-        }
-        state->epoch_known = true;
-        state->epoch = meta.header.epoch;
-    }
 
     Fragment fragment;
     if (!parse_fragment(body, length, fragment)) {
@@ -760,18 +752,58 @@ void CtlTransport::finish(StreamSlot& slot, uint16_t code, int32_t close_to_send
     }
 }
 
-void CtlTransport::peer_restarted(uint8_t peer_address, uint64_t now_us) {
+// --- Peer restarts ---------------------------------------------------------------------------
+
+const CtlTransport::PeerState* CtlTransport::find_peer_state(uint8_t address) const {
+    for (const PeerState& state : peers_) {
+        if (state.in_use && state.address == address) {
+            return &state;
+        }
+    }
+    return nullptr;
+}
+
+bool CtlTransport::on_peer_boot_nonce(uint8_t peer_address, const PeerBootNonce& nonce,
+                                      uint64_t now_us, uint16_t answered_stream_id) {
+    bool zero = true;
+    for (const uint8_t byte : nonce) {
+        zero = zero && byte == 0;
+    }
+    PeerState* state = zero ? nullptr : peer_state(peer_address);
+    if (state == nullptr) {
+        return false;
+    }
+    const bool restarted = state->boot_known && state->boot_nonce != nonce;
+    state->boot_known = true;
+    state->boot_nonce = nonce;
+    if (restarted) {
+        peer_restarted(*state, answered_stream_id, now_us);
+    }
+    return restarted;
+}
+
+bool CtlTransport::peer_boot_nonce(uint8_t peer_address, PeerBootNonce& nonce_out) const {
+    const PeerState* state = find_peer_state(peer_address);
+    if (state == nullptr || !state->boot_known) {
+        return false;
+    }
+    nonce_out = state->boot_nonce;
+    return true;
+}
+
+void CtlTransport::peer_restarted(PeerState& state, uint16_t keep_stream_id, uint64_t now_us) {
     counters_.peer_restarts = counters_.peer_restarts + 1;
+    const uint8_t peer_address = state.address;
     for (std::size_t index = 0; index < slot_count_; ++index) {
         StreamSlot& slot = slots_[index];
         if (slot.phase != StreamPhase::FREE && slot.peer_address == peer_address) {
             finish(slot, static_cast<uint16_t>(CloseCode::PEER_RESTARTED), -1, now_us);
         }
     }
-    // The new boot may reuse any ID: forget the old one's.
-    PeerState* state = peer_state(peer_address);
-    if (state != nullptr) {
-        for (ClosedStream& closed : state->closed) {
+    // The new boot may reuse any ID: forget the old one's, those just closed included, but for
+    // the stream whose answer the new boot sent.
+    for (ClosedStream& closed : state.closed) {
+        if (keep_stream_id == 0 || closed.stream_id != keep_stream_id) {
             closed = ClosedStream();
         }
     }

@@ -580,7 +580,7 @@ USB and radio.
 | 7 | `TOO_LARGE` | Over the receiver's declared limit, refused before any data |
 | 8 | `INTEGRITY_FAILED` | Reassembled length or SHA-256 did not match the manifest |
 | 9 | `BUSY` | No free stream slot for this peer |
-| 10 | `PEER_RESTARTED` | The peer's epoch advanced mid-stream, so its state is gone |
+| 10 | `PEER_RESTARTED` | The peer reported another boot nonce mid-stream: it restarted, so its state is gone (§ *Streams*) |
 | 11 | `INTERNAL_ERROR` | |
 | 12 | `UNKNOWN_STREAM` | A frame named a stream the receiver has no record of. Never sent in answer to a `CLOSE` |
 | 13 | `RATE_LIMITED` | The receiver refuses this kind of request above its stated rate; echo's is 10 a second per peer |
@@ -644,6 +644,17 @@ A message longer than one fragment travels as 211-byte fragments, with up to 4 i
 - **Opening the window.** An initiator sends only its `OPEN` fragment until it is acknowledged,
   then opens its window. A later fragment that overtook the `OPEN` would otherwise draw
   `UNKNOWN_STREAM`.
+- **Peer restarts.** A device recognises that a peer restarted from the peer's `boot_nonce`,
+  as an authenticated answer on their pairwise `ctl` session reports it: the Hub's in a
+  `StatusReport`; in V1 also the Bridge's in its `GetStatus` answer and a Gauge's in its sealed
+  `ManagementChallenge` (§ *`epoch` and `boot_nonce` are independent*). The first nonce it hears
+  from a peer is learned. A different one later means the peer restarted: every open stream with
+  that peer closes `PEER_RESTARTED`, without sending anything, and the peer's closed-stream
+  memory is forgotten, because a new boot may reuse any ID; the stream whose answer reported
+  the nonce is still remembered. A change of the peer's `epoch` is not a restart: the epoch also
+  advances within one boot when the counter nears its limit, and after a receiver reboots a
+  replayed old frame can carry an older one. On an epoch change alone, streams run on and end by
+  their own deadlines (D-109).
 
 ### Bounds
 

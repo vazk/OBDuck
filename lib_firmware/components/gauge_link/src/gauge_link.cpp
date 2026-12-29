@@ -197,6 +197,12 @@ void HubJoin::answered(const ctl_transport::Completion& completion) {
     counters_.proofs = counters_.proofs + 1;
     hub_status_.known = true;
     copy_field(hub_status_.boot_nonce, answer.report.boot_nonce);
+    // The Hub's boot, as the pair key proves it: how the transport tells a Hub restart from an
+    // epoch that merely moved (D-109).
+    if (answer.report.boot_nonce.size == hub_status_.boot_nonce.size()) {
+        transport_.on_peer_boot_nonce(HUB_ADDRESS, hub_status_.boot_nonce, completion.closed_at_us,
+                                      completion.stream_id);
+    }
     hub_status_.project_revision = answer.report.project_revision;
     hub_status_.state_revision = answer.report.state_revision;
     hub_status_.streaming = answer.report.streaming;

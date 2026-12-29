@@ -270,6 +270,10 @@ void CtlDriver::judge_status(const ctl_transport::Completion& completion, CtlFie
     if (nonce_whole) {
         std::memcpy(nonce_.data(), report.boot_nonce.bytes, nonce_.size());
         have_nonce_ = true;
+        // The other board's boot, under the pair key: a different one is how the transport
+        // learns it restarted (D-109).
+        transport_.on_peer_boot_nonce(config_.peer_address, nonce_, completion.closed_at_us,
+                                      completion.stream_id);
     }
     const bool matches =
         nonce_whole &&

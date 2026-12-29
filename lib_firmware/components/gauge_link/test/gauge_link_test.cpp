@@ -149,6 +149,11 @@ OBDUCK_TEST(the_beacon_installs_the_hub_as_a_peer_and_a_pairwise_get_status_prov
     OBDUCK_CHECK(world.gauge.join->hub_status().streaming);
     OBDUCK_CHECK(world.gauge.join->hub_status().boot_nonce == HUB_BOOT_NONCE);
     OBDUCK_CHECK_EQ(world.gauge.join->hub_status().project_revision, REVISION);
+    // The transport knows the Hub's boot from the proof, so a later answer naming another boot
+    // is a restart (D-109).
+    ctl_transport::PeerBootNonce hub_boot = {};
+    OBDUCK_CHECK(world.gauge.transport.peer_boot_nonce(gauge_link::HUB_ADDRESS, hub_boot));
+    OBDUCK_CHECK(hub_boot == HUB_BOOT_NONCE);
     OBDUCK_CHECK_EQ(world.hub.dispatch.counters().status_reports, 1u);
 
     // Beacons keep arriving; nothing is installed twice and nothing is asked again.

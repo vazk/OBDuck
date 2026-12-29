@@ -38,6 +38,7 @@
 #include "obduck/ctl_transport/fragment.hpp"
 #include "obduck/radio_session/radio_session.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -77,6 +78,10 @@ constexpr uint64_t RT_RUNNING_US = 250000;
 // D-077 rule 6.
 constexpr std::size_t CLOSED_MEMORY_PER_PEER = 8;
 constexpr uint64_t CLOSED_MEMORY_US = 2000000;
+
+// A peer's 16-byte boot nonce (docs/14 § "epoch and boot_nonce are independent"):
+// boot_identity's BootNonce, which this component does not depend on.
+using PeerBootNonce = std::array<uint8_t, 16>;
 
 // Bare CLOSEs waiting for budget. One that cannot be queued is dropped and counted: the peer
 // then times out, which is explicit, and a repeated final fragment draws the CLOSE again.
@@ -312,6 +317,23 @@ public:
     // Timers, the budget refill, and the only place anything is sent.
     void poll(uint64_t now_us);
 
+    // A peer's boot nonce, as an authenticated answer on this pairwise session reported it: a
+    // StatusReport from the Hub; in V1 also the Bridge's GetStatus answer and a Gauge's
+    // ManagementChallenge. The first one recorded for a peer is learned. Another one later
+    // means the peer restarted (D-109): every open stream with it closes PEER_RESTARTED, without
+    // sending anything, and its closed-stream memory is forgotten, because a new boot may reuse
+    // any ID. The memory of `answered_stream_id`, the stream whose answer carried the nonce,
+    // is kept: the new boot sent that answer. An all-zero nonce names no boot and is ignored.
+    // True when it was a restart.
+    //
+    // The peer's epoch is not used for this. It also advances within one boot, and after this
+    // side reboots a replayed old frame can carry an older one.
+    bool on_peer_boot_nonce(uint8_t peer_address, const PeerBootNonce& nonce, uint64_t now_us,
+                            uint16_t answered_stream_id);
+
+    // The boot nonce last recorded for a peer. False when none is.
+    bool peer_boot_nonce(uint8_t peer_address, PeerBootNonce& nonce_out) const;
+
     // RT just left: one frame more in the bucket, up to 4 (D-109). Sends nothing.
     void on_rt_sent(uint64_t now_us);
 
@@ -338,8 +360,8 @@ private:
     struct PeerState {
         bool in_use = false;
         uint8_t address = 0;
-        bool epoch_known = false;
-        uint16_t epoch = 0;
+        bool boot_known = false;
+        PeerBootNonce boot_nonce = {};
         ClosedStream closed[CLOSED_MEMORY_PER_PEER];
         uint8_t next_closed = 0;
     };
@@ -388,7 +410,8 @@ private:
     // unless it is negative, remembers the ID, frees the slot, and runs an initiator's handler.
     void finish(StreamSlot& slot, uint16_t code, int32_t close_to_send, uint64_t now_us,
                 const uint8_t* response = nullptr, std::size_t response_length = 0);
-    void peer_restarted(uint8_t peer_address, uint64_t now_us);
+    void peer_restarted(PeerState& state, uint16_t keep_stream_id, uint64_t now_us);
+    const PeerState* find_peer_state(uint8_t address) const;
 
     void run_timers(uint64_t now_us);
     void service(uint64_t now_us);
