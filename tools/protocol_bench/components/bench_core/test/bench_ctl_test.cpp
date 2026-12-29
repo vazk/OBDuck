@@ -323,6 +323,7 @@ struct Board {
                         &obduck::radio_session::lane_for);
         link.set_receive_handler(&Board::on_frame, this);
         ctl.set_random(&next_random, &random_state);
+        peer.set_transport(&ctl);
         runner.set_transport(&ctl);
         runner.set_receiver(&listener);
         publisher.session = &session;
@@ -376,7 +377,7 @@ struct Board {
         runner.run_once(now_us);
         Address heard = {};
         if (listener.learner.take(heard)) {
-            peer.learn(heard);
+            peer.learn(heard, now_us);
         }
     }
 
@@ -621,19 +622,19 @@ OBDUCK_TEST(peer_keys_install_once_replace_on_a_new_mac_and_roll_back_a_refusal)
     Rig rig;
     bench::PeerKeys& peer = rig.b.peer;
     rig.b.native.refuse_adds = true;
-    OBDUCK_CHECK(peer.learn(A_MAC) == InstallStatus::REFUSED_BY_LINK);
+    OBDUCK_CHECK(peer.learn(A_MAC, rig.now) == InstallStatus::REFUSED_BY_LINK);
     OBDUCK_CHECK(!peer.installed());
     OBDUCK_CHECK(rig.b.session.find_peer(bench::ADDRESS_A) == nullptr);
 
     rig.b.native.refuse_adds = false;
-    OBDUCK_CHECK(peer.learn(A_MAC) == InstallStatus::OK);
+    OBDUCK_CHECK(peer.learn(A_MAC, rig.now) == InstallStatus::OK);
     OBDUCK_CHECK(peer.installed());
     OBDUCK_CHECK_EQ(rig.b.native.adds, 1);
-    OBDUCK_CHECK(peer.learn(A_MAC) == InstallStatus::OK);
+    OBDUCK_CHECK(peer.learn(A_MAC, rig.now) == InstallStatus::OK);
     OBDUCK_CHECK_EQ(rig.b.native.adds, 1);
 
     // A board swapped in at another MAC replaces the peer in both tables.
-    OBDUCK_CHECK(peer.learn(OTHER_MAC) == InstallStatus::OK);
+    OBDUCK_CHECK(peer.learn(OTHER_MAC, rig.now) == InstallStatus::OK);
     OBDUCK_CHECK(peer.mac() == OTHER_MAC);
     OBDUCK_CHECK(rig.b.native.lmk_for(A_MAC) == nullptr);
     OBDUCK_CHECK(rig.b.native.lmk_for(OTHER_MAC) != nullptr);
@@ -645,7 +646,7 @@ OBDUCK_TEST(the_key_commands_change_only_the_native_peer_and_the_label_says_whic
     bench::PeerKeys& peer = rig.b.peer;
     OBDUCK_CHECK(!peer.set_lmk(false));
     OBDUCK_CHECK(!peer.unpeer());
-    OBDUCK_CHECK(peer.learn(A_MAC) == InstallStatus::OK);
+    OBDUCK_CHECK(peer.learn(A_MAC, rig.now) == InstallStatus::OK);
     const uint8_t* right = rig.b.session.find_peer(bench::ADDRESS_A)->lmk.data();
 
     OBDUCK_CHECK(peer.set_lmk(false));

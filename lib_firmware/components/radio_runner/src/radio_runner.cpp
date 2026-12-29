@@ -121,12 +121,18 @@ InstallStatus install_peer(radio_session::RadioSession& session, NativePeers& na
 }
 
 bool remove_peer(radio_session::RadioSession& session, NativePeers& native,
-                 uint8_t logical_address) {
+                 uint8_t logical_address, ctl_transport::CtlTransport* transport,
+                 uint64_t now_us) {
     const radio_session::Peer* peer = session.find_peer(logical_address);
     if (peer == nullptr) {
         return false;
     }
     const link::Address mac = peer->mac;
+    // The transport first, while the peer is still the session's: its streams end and their
+    // handlers run before the keys go.
+    if (transport != nullptr) {
+        transport->forget_peer(logical_address, now_us);
+    }
     session.remove_peer(logical_address);
     native.remove_native_peer(mac);
     return true;

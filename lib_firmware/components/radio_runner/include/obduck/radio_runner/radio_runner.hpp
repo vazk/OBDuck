@@ -160,9 +160,13 @@ InstallStatus install_peer(radio_session::RadioSession& session, NativePeers& na
                            const pair_keys::PairRoot& pair_root,
                            radio_session::PeerStatus* session_status_out = nullptr);
 
-// Removes the peer from both. False when the session has no such peer.
+// Removes the peer from the session and the native table, and frees the transport's state
+// for it (CtlTransport::forget_peer()), so a peer that leaves the roster, or is replaced at its
+// address, leaves nothing behind. `transport` is nullptr on a device with none. False when
+// the session has no such peer.
 bool remove_peer(radio_session::RadioSession& session, NativePeers& native,
-                 uint8_t logical_address);
+                 uint8_t logical_address, ctl_transport::CtlTransport* transport,
+                 uint64_t now_us);
 
 }  // namespace radio_runner
 }  // namespace obduck

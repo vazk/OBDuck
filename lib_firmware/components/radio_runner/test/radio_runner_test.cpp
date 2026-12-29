@@ -543,13 +543,47 @@ OBDUCK_TEST(a_session_that_refuses_at_the_commit_has_the_native_peer_removed_aga
     OBDUCK_CHECK(native.table.empty());
 }
 
-OBDUCK_TEST(removing_a_peer_removes_it_from_both) {
+namespace {
+
+struct Ended {
+    int calls = 0;
+    uint16_t code = 0;
+
+    static void record(void* context, const obduck::ctl_transport::Completion& completion) {
+        Ended* ended = static_cast<Ended*>(context);
+        ended->calls = ended->calls + 1;
+        ended->code = completion.code;
+    }
+};
+
+}  // namespace
+
+OBDUCK_TEST(removing_a_peer_removes_it_from_the_session_the_link_and_the_transport) {
     Lone lone;
     FakeNative native;
+    StreamSlot slots[2];
+    CtlTransport transport(lone.session, slots, 2);
+    uint32_t random_state = 3;
+    transport.set_random(&next_random, &random_state);
     OBDUCK_CHECK(install_peer(lone.session, native, GAUGE_ADDRESS, GAUGE_MAC, keys().gauge_id,
                               keys().pair_root) == InstallStatus::OK);
-    OBDUCK_CHECK(remove_peer(lone.session, native, GAUGE_ADDRESS));
+    const uint8_t message[20] = {};
+    Ended ended;
+    OBDUCK_CHECK(transport.request(GAUGE_ADDRESS, message, sizeof(message), false, &Ended::record,
+                                   &ended, 0) == obduck::ctl_transport::OpenStatus::OK);
+    OBDUCK_CHECK_EQ(transport.peers_known(), static_cast<std::size_t>(1));
+
+    OBDUCK_CHECK(remove_peer(lone.session, native, GAUGE_ADDRESS, &transport, 1000));
     OBDUCK_CHECK(lone.session.find_peer(GAUGE_ADDRESS) == nullptr);
     OBDUCK_CHECK(native.table.empty());
-    OBDUCK_CHECK(!remove_peer(lone.session, native, GAUGE_ADDRESS));
+    // The transport's state for the peer goes too: its stream ends once, and nothing is kept.
+    OBDUCK_CHECK_EQ(ended.calls, 1);
+    OBDUCK_CHECK_EQ(ended.code, static_cast<uint16_t>(obduck::ctl_transport::CloseCode::CANCELLED));
+    OBDUCK_CHECK_EQ(transport.open_streams(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(transport.peers_known(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK(!remove_peer(lone.session, native, GAUGE_ADDRESS, &transport, 2000));
+    // A device with no transport passes none.
+    OBDUCK_CHECK(install_peer(lone.session, native, GAUGE_ADDRESS, GAUGE_MAC, keys().gauge_id,
+                              keys().pair_root) == InstallStatus::OK);
+    OBDUCK_CHECK(remove_peer(lone.session, native, GAUGE_ADDRESS, nullptr, 3000));
 }

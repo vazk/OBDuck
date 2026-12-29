@@ -840,7 +840,8 @@ void learn_peer(const link::Address& mac) {
     if (was_installed && g_peer.mac() == mac) {
         return;
     }
-    const radio_runner::InstallStatus status = g_peer.learn(mac);
+    const radio_runner::InstallStatus status =
+        g_peer.learn(mac, static_cast<uint64_t>(esp_timer_get_time()));
     Notice notice;
     bench::LineBuilder builder(notice.text, sizeof(notice.text), "peer");
     builder.add("t", esp_timer_get_time())
@@ -1457,6 +1458,7 @@ extern "C" void app_main(void) {
     g_session.set_cycle_clock(&cycle_clock);
     g_session.configure(session_config());
     g_ctl.set_random(&transport_random, nullptr);
+    g_peer.set_transport(&g_ctl);
     g_driver.configure(driver_config());
     if (ROLE_A) {
         g_foreign_sequencer.begin_boot(g_foreign_store);

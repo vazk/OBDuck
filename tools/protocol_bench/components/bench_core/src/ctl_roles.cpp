@@ -126,14 +126,15 @@ bool PeerKeys::installed() const {
     return session_.find_peer(peer_address_) != nullptr;
 }
 
-radio_runner::InstallStatus PeerKeys::learn(const link::Address& mac) {
+radio_runner::InstallStatus PeerKeys::learn(const link::Address& mac, uint64_t now_us) {
     const radio_session::Peer* current = session_.find_peer(peer_address_);
     if (current != nullptr && current->mac == mac) {
         return radio_runner::InstallStatus::OK;
     }
     if (current != nullptr) {
-        // Another board answers at this address now: the old peer goes from both tables.
-        radio_runner::remove_peer(session_, native_, peer_address_);
+        // Another board answers at this address now: the old peer goes from both tables, and
+        // from the transport.
+        radio_runner::remove_peer(session_, native_, peer_address_, transport_, now_us);
         native_present_ = false;
     }
     const radio_runner::InstallStatus status = radio_runner::install_peer(

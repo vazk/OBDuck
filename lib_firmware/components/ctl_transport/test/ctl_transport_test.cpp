@@ -1630,6 +1630,59 @@ OBDUCK_TEST(with_no_rt_the_budget_refills_every_sixtieth_of_a_second) {
     OBDUCK_CHECK(rig.hub_ctl.counters().frames_sent <= 4 * windows);
 }
 
+// --- A peer that leaves --------------------------------------------------------------------
+
+OBDUCK_TEST(forgetting_a_peer_ends_its_streams_once_and_frees_its_state) {
+    Rig rig;
+    OBDUCK_CHECK(!rig.gauge_ctl.on_peer_boot_nonce(HUB_ADDRESS, boot_nonce(0xA1), rig.now, 0));
+    Outcome first;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(20, 1), first) == OpenStatus::OK);
+    OBDUCK_CHECK(rig.run_until_done(first, 100 * MS));
+    Outcome open;
+    OBDUCK_CHECK(rig.gauge_asks(pattern(1000, 2), open) == OpenStatus::OK);
+    rig.step();
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.peers_known(), static_cast<std::size_t>(1));
+    OBDUCK_CHECK(!open.done());
+
+    rig.gauge_ctl.forget_peer(HUB_ADDRESS, rig.now);
+    OBDUCK_CHECK_EQ(open.calls, 1);
+    OBDUCK_CHECK_EQ(open.code, code_of(CloseCode::CANCELLED));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.open_streams(), static_cast<std::size_t>(0));
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.peers_known(), static_cast<std::size_t>(0));
+    PeerBootNonce known = {};
+    OBDUCK_CHECK(!rig.gauge_ctl.peer_boot_nonce(HUB_ADDRESS, known));
+    // Nothing more goes to the peer, the CLOSE the cancel would have sent included.
+    const uint32_t sent = rig.gauge_ctl.counters().frames_sent;
+    rig.settle(100 * MS);
+    OBDUCK_CHECK_EQ(rig.gauge_ctl.counters().frames_sent, sent);
+    OBDUCK_CHECK_EQ(open.calls, 1);
+}
+
+OBDUCK_TEST(a_full_peer_table_reclaims_a_peer_the_session_no_longer_holds) {
+    // Eight more peers than the Hub's Gauge, to fill the transport's table.
+    Rig rig;
+    rig.hub.remove_peer(GAUGE_ADDRESS);
+    for (uint8_t index = 0; index < 8; ++index) {
+        Address mac = GAUGE_MAC;
+        mac[5] = static_cast<uint8_t>(0x10 + index);
+        OBDUCK_CHECK(rig.hub.add_peer(static_cast<uint8_t>(0x30 + index), mac, keys().gauge_id,
+                                      keys().pair_root) == obduck::radio_session::PeerStatus::OK);
+        rig.hub_ctl.on_peer_boot_nonce(static_cast<uint8_t>(0x30 + index), boot_nonce(index + 1),
+                                       rig.now, 0);
+    }
+    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), static_cast<std::size_t>(8));
+    // One leaves the session without anyone telling the transport; a ninth joins.
+    OBDUCK_CHECK(rig.hub.remove_peer(0x33));
+    OBDUCK_CHECK(rig.hub.add_peer(0x40, GAUGE_MAC, keys().gauge_id, keys().pair_root) ==
+                 obduck::radio_session::PeerStatus::OK);
+    rig.hub_ctl.on_peer_boot_nonce(0x40, boot_nonce(0x40), rig.now, 0);
+    PeerBootNonce known = {};
+    OBDUCK_CHECK(rig.hub_ctl.peer_boot_nonce(0x40, known));
+    OBDUCK_CHECK(known == boot_nonce(0x40));
+    OBDUCK_CHECK(!rig.hub_ctl.peer_boot_nonce(0x33, known));
+    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), static_cast<std::size_t>(8));
+}
+
 // --- One frame in flight (D-109 part 4) ------------------------------------------------------
 
 OBDUCK_TEST(only_one_ctl_frame_is_in_flight_on_a_link_at_a_time) {

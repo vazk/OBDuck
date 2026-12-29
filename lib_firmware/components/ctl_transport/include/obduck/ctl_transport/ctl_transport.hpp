@@ -348,6 +348,17 @@ public:
     // The boot nonce last recorded for a peer. False when none is.
     bool peer_boot_nonce(uint8_t peer_address, PeerBootNonce& nonce_out) const;
 
+    // The peer has left the roster, or is about to be replaced at its address: every open
+    // stream with it closes CANCELLED, its handler run, without telling the peer, whose keys
+    // go with it; its queued CLOSEs are dropped; and its state, closed-stream memory and boot
+    // nonce included, is freed. radio_runner::remove_peer() calls this with the session's and
+    // the link's removal. Should a caller forget, a full peer table also reclaims the entry of
+    // a peer the session no longer holds.
+    void forget_peer(uint8_t peer_address, uint64_t now_us);
+
+    // Peers the transport holds state for: at most radio_session::MAX_CTL_PEERS.
+    std::size_t peers_known() const;
+
     // RT just left: one frame more in the bucket, up to 4 (D-109). Sends nothing.
     void on_rt_sent(uint64_t now_us);
 
@@ -387,7 +398,8 @@ private:
         uint16_t code = 0;
     };
 
-    PeerState* peer_state(uint8_t address);
+    // The peer's state, made on first use. nullptr when the table is full.
+    PeerState* peer_state(uint8_t address, uint64_t now_us);
     StreamSlot* find_stream(uint8_t peer_address, uint16_t stream_id);
     StreamSlot* free_slot();
     uint32_t streams_with(uint8_t peer_address, StreamRole role) const;

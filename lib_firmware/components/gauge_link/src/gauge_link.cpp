@@ -120,7 +120,7 @@ void HubJoin::on_candidate(const link::Address& mac, uint64_t now_us) {
         if (request_open_) {
             transport_.cancel(HUB_ADDRESS, stream_id_, now_us);
         }
-        radio_runner::remove_peer(session_, native_, HUB_ADDRESS);
+        radio_runner::remove_peer(session_, native_, HUB_ADDRESS, &transport_, now_us);
         installed_ = false;
     }
     radio_session::PeerStatus why = radio_session::PeerStatus::OK;

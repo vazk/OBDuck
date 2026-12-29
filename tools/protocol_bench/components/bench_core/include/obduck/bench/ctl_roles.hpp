@@ -10,6 +10,7 @@
 
 #include "obduck/bench/records.hpp"
 #include "obduck/ctl_dispatch/dispatcher.hpp"
+#include "obduck/ctl_transport/ctl_transport.hpp"
 #include "obduck/link/lane_queues.hpp"
 #include "obduck/link/link.hpp"
 #include "obduck/pair_keys/pair_keys.hpp"
@@ -132,8 +133,9 @@ public:
 // learns B's from the source of B's hello (build_hello()), both authenticated under the
 // broadcast key. The first MAC installs the peer through radio_runner::install_peer(), so the
 // session and the native table change together or not at all; the same MAC again changes
-// nothing; a different one, a board swapped, replaces the peer. Installing derives the keys,
-// which allocates inside mbedTLS, so it happens once, near boot, not in steady state.
+// nothing; a different one, a board swapped, replaces the peer, and the old one's transport
+// state goes with it (radio_runner::remove_peer()). Installing derives the keys, which
+// allocates inside mbedTLS, so it happens once, near boot, not in steady state.
 //
 // THE KEY COMMANDS change only the native peer and never derive anything:
 //
@@ -152,7 +154,12 @@ public:
     PeerKeys(const PeerKeys& other) = delete;
     PeerKeys& operator=(const PeerKeys& other) = delete;
 
-    radio_runner::InstallStatus learn(const link::Address& mac);
+    // The board's ctl transport, whose state for a replaced peer is freed. nullptr: none.
+    void set_transport(ctl_transport::CtlTransport* transport) {
+        transport_ = transport;
+    }
+
+    radio_runner::InstallStatus learn(const link::Address& mac, uint64_t now_us);
 
     bool installed() const;
 
@@ -177,6 +184,7 @@ private:
 
     radio_session::RadioSession& session_;
     NativeRadio& native_;
+    ctl_transport::CtlTransport* transport_ = nullptr;
     uint8_t peer_address_ = 0;
     pair_keys::DeviceId peer_device_id_ = {};
     pair_keys::PairRoot pair_root_ = {};

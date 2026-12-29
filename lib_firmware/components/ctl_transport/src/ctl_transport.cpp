@@ -112,7 +112,7 @@ std::size_t CtlTransport::open_streams() const {
 
 // --- Peers, slots and stream IDs -------------------------------------------------------------
 
-CtlTransport::PeerState* CtlTransport::peer_state(uint8_t address) {
+CtlTransport::PeerState* CtlTransport::peer_state(uint8_t address, uint64_t now_us) {
     PeerState* unused = nullptr;
     for (PeerState& state : peers_) {
         if (state.in_use && state.address == address) {
@@ -120,6 +120,17 @@ CtlTransport::PeerState* CtlTransport::peer_state(uint8_t address) {
         }
         if (!state.in_use && unused == nullptr) {
             unused = &state;
+        }
+    }
+    if (unused == nullptr) {
+        // A full table: the entry of a peer the session no longer holds is free to take, should
+        // whoever removed it not have called forget_peer().
+        for (PeerState& state : peers_) {
+            if (session_.find_peer(state.address) == nullptr) {
+                forget_peer(state.address, now_us);
+                unused = &state;
+                break;
+            }
         }
     }
     if (unused != nullptr) {
@@ -179,7 +190,7 @@ CtlTransport::ClosedStream* CtlTransport::remembered(uint8_t peer_address, uint1
 
 void CtlTransport::remember(uint8_t peer_address, uint16_t stream_id, uint16_t code,
                             bool close_sent, uint64_t now_us) {
-    PeerState* state = peer_state(peer_address);
+    PeerState* state = peer_state(peer_address, now_us);
     if (state == nullptr) {
         return;
     }
@@ -303,7 +314,7 @@ OpenStatus CtlTransport::request(uint8_t peer_address, const uint8_t* message, s
     }
     StreamSlot* slot = free_slot();
     uint16_t stream_id = 0;
-    if (slot == nullptr || peer_state(peer_address) == nullptr ||
+    if (slot == nullptr || peer_state(peer_address, now_us) == nullptr ||
         !pick_stream_id(peer_address, now_us, stream_id)) {
         return OpenStatus::BUSY;
     }
@@ -769,7 +780,7 @@ bool CtlTransport::on_peer_boot_nonce(uint8_t peer_address, const PeerBootNonce&
     for (const uint8_t byte : nonce) {
         zero = zero && byte == 0;
     }
-    PeerState* state = zero ? nullptr : peer_state(peer_address);
+    PeerState* state = zero ? nullptr : peer_state(peer_address, now_us);
     if (state == nullptr) {
         return false;
     }
@@ -807,6 +818,35 @@ void CtlTransport::peer_restarted(PeerState& state, uint16_t keep_stream_id, uin
             closed = ClosedStream();
         }
     }
+}
+
+void CtlTransport::forget_peer(uint8_t peer_address, uint64_t now_us) {
+    for (std::size_t index = 0; index < slot_count_; ++index) {
+        StreamSlot& slot = slots_[index];
+        if (slot.phase != StreamPhase::FREE && slot.peer_address == peer_address) {
+            // Nothing is sent: the peer's keys are going.
+            finish(slot, static_cast<uint16_t>(CloseCode::CANCELLED), -1, now_us);
+        }
+    }
+    for (PendingClose& pending : pending_) {
+        if (pending.in_use && pending.peer_address == peer_address) {
+            pending = PendingClose();
+        }
+    }
+    // Last, since closing a stream remembers it.
+    for (PeerState& state : peers_) {
+        if (state.in_use && state.address == peer_address) {
+            state = PeerState();
+        }
+    }
+}
+
+std::size_t CtlTransport::peers_known() const {
+    std::size_t count = 0;
+    for (const PeerState& state : peers_) {
+        count = count + (state.in_use ? 1 : 0);
+    }
+    return count;
 }
 
 // --- Time and sending --------------------------------------------------------------------------
