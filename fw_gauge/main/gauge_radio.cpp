@@ -348,6 +348,23 @@ void notice(char* out, std::size_t capacity) {
     }
 }
 
+void dictionary_id(char* out, std::size_t capacity) {
+    if (capacity == 0) {
+        return;
+    }
+    if (g_state.load() == State::NOT_PROVISIONED) {
+        std::snprintf(out, capacity, "NOT PROVISIONED");
+        return;
+    }
+    if (!g_dictionary_given) {
+        std::snprintf(out, capacity, "REFUSED");
+        return;
+    }
+    char hash[(2 * NOTICE_HASH_BYTES) + 1];
+    hex(g_dictionary.identity().data(), NOTICE_HASH_BYTES, hash);
+    std::snprintf(out, capacity, "%s", hash);
+}
+
 const char* screen_reason() {
     const State state = g_state.load();
     if (state == State::NOT_PROVISIONED) {

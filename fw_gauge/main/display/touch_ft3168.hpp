@@ -21,8 +21,8 @@
 // there, and nothing here depends on which of the two is fitted.
 //
 // docs/10-display-ui.md's interaction model is the requirement this serves: horizontal
-// swipe is the primary interaction because it needs no aiming, long-press opens a menu
-// because a tap is what happens when you brush the screen over a bump, and targets are
+// swipe is the primary interaction because it needs no aiming, long-press opens settings mode
+// (D-104) because a tap is what happens when you brush the screen over a bump, and targets are
 // ~15 mm minimum. LVGL 9's own gesture recognition (LV_EVENT_GESTURE) does the swipe
 // detection, so nothing here writes a recogniser.
 

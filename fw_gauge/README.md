@@ -109,7 +109,9 @@ simulated values, and the stale group the Hub's simulated source holds, come fro
 | `COOLANT` reading `NO DATA` for about 8 s of every 30 s, while RPM and speed keep moving | Its acquisition group alone is held stale; the frames keep flowing. Invariant 2's hard case |
 | The whole picture stepping by a pixel or two every 30 s | Burn-in pixel shift. Shipping cadence is three minutes (`gauge_ui`); the demo runs it faster so it can be seen |
 
-A horizontal swipe changes view locally. A long press logs a menu request.
+A horizontal swipe changes view locally. A long press opens settings mode (D-104): swipe up or down
+through Reset peaks, Device info and Exit, tap the round button to act; a long press, Exit or 10 s
+without a touch closes it.
 
 The positive half of the dictionary proof, a layout rendering a signal added after the firmware
 was built, is `gauge_layout_test`, because it has to be testable without a board.
@@ -239,7 +241,7 @@ touch: responding, reg A3=0x.. A6=0x.. A8=0x.., presses ..., last (x, y), read e
 | A signal the dictionary lacks | `OIL` shows `N/A` and everything else keeps working | Something has broken the per-widget degrade. Log the plan and stop |
 | One group held stale | Every 30 s the log says `holding coolant_c's acquisition group`; about 2 s later `COOLANT` shows `NO DATA` in red while RPM and speed keep moving; it recovers when the log says `releasing` | If RPM and speed stop too, the whole feed stopped and the check proves nothing. If `COOLANT` keeps a number, that is an invariant 2 failure: stop and report it |
 | Pixel shift | Log `burn-in shift to (x, y)` every 30 s and the picture moves by up to 2 px. The first board logs the shifts; nobody has watched the picture move | No log line: the policy is not running. Log line but no movement: the root container is not being moved |
-| Touch | `touch: responding`. Swiping left or right changes view (the demo has two, so both directions reach the other one), and a long press logs `long press requested the device menu`. The first board also logs an I2C read error about every 4 s; touch works through them | `NOT RESPONDING` or `no touch controller answered at 0x38`: check I2C. Responding but gestures do nothing: watch `presses` and `last (x, y)`. Present but insensitive: see `touch_ft3168.hpp`, which names the likely cause |
+| Touch | `touch: responding`. Swiping left or right changes view (the demo has two, so both directions reach the other one), and a long press opens settings mode (`settings: reset peaks`); a swipe up or down pages it, a tap on the button acts, and it closes after 10 s untouched (`settings closed: 10 s without a touch`). The first board also logs an I2C read error about every 4 s; touch works through them | `NOT RESPONDING` or `no touch controller answered at 0x38`: check I2C. Responding but gestures do nothing: watch `presses` and `last (x, y)`. Present but insensitive: see `touch_ft3168.hpp`, which names the likely cause |
 | Stable over time | `lowest` free RAM steady, `stack free` above 1 KB, no reset | A reset loop is a crash: the panic is on UART0 (header J10). Save it |
 
 Rotation is not settled by any of this. The vendor's demo rotates its picture 90° in software

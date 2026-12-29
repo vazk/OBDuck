@@ -205,9 +205,13 @@ event into a Hub stream/log/plan mutation or log marker; those controls belong t
 
 LVGL 9's input device abstraction takes the FT3168 directly; gestures
 (`LV_EVENT_GESTURE`) give you swipe detection without writing a recogniser. The current adapter
-queues next/previous actions until LVGL returns, changes the interpreter's active view locally, and
-rebuilds one root object tree as a cut. It deliberately does not delete the event's object while the
-callback is running and does not allocate one full-screen tree per installed view. Phase 5 must
+queues one input a press (a swipe, a long press, or a short click that neither swiped nor moved,
+because LVGL also reports a click on a swipe's release) until LVGL returns. gauge_ui's settings
+mode says what it means; a view change changes the interpreter's active view locally and
+rebuilds one root object tree as a cut. Settings mode's page is drawn over that tree in the
+layout's palette, and a tap acts only on the page's button. It deliberately does not delete the
+event's object while the callback is running and does not allocate one full-screen tree per
+installed view. Phase 5 must
 profile that cut on hardware before adding animation: a full-screen slide is exactly the
 whole-framebuffer redraw the partial-buffer strategy is trying to avoid.
 

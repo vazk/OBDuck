@@ -24,6 +24,7 @@
 // The renderer owns the root object and the burn-in shift, which moves that one root, so a shift
 // costs one full repaint every few minutes and nothing in between.
 
+#include "obduck/gauge_render/settings.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
 
@@ -34,11 +35,17 @@
 namespace obduck_gauge {
 namespace display {
 
+// One recognised touch, at most one a press (gauge_ui's PressInputs). A swipe is named by the way
+// the finger moved. What it means is gauge_ui's SettingsMode's to say (D-104): outside settings
+// mode a horizontal swipe changes views and nothing else acts.
 enum class DisplayAction : uint8_t {
     NONE = 0,
-    NEXT_VIEW,
-    PREVIOUS_VIEW,
-    OPEN_MENU
+    SWIPE_LEFT,
+    SWIPE_RIGHT,
+    SWIPE_UP,
+    SWIPE_DOWN,
+    LONG_PRESS,
+    TAP
 };
 
 // Render timing over one reporting window. A frame is a refresh that sent pixels, measured
@@ -80,8 +87,10 @@ void lvgl_show_identify(const char* code);
 void lvgl_hide_identify();
 
 // Applies a plan. `reason`, when not null, replaces the generic words of the dictionary-updating
-// screen: why nothing is renderable (RADIO OFF, OUT OF SYNC).
-void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = nullptr);
+// screen: why nothing is renderable (RADIO OFF, OUT OF SYNC). `settings`, when not null, is settings
+// mode's page, drawn over everything while the plan is applied underneath (D-104).
+void lvgl_apply(const obduck::gauge_ui::RenderPlan& plan, const char* reason = nullptr,
+                const obduck::gauge_render::SettingsScreen* settings = nullptr);
 
 // The view's brightness cap, in percent of the Gauge's level: below 100 while the view has a
 // light-face palette (docs/18 "Panel rules"). lvgl_build_view() sends the panel the capped level.
@@ -93,7 +102,8 @@ void lvgl_set_brightness_level(uint8_t level);
 
 // Touch callbacks only queue an action. The application consumes it after lv_timer_handler()
 // returns, so rebuilding a view can never delete the object currently dispatching its event.
-bool lvgl_take_action(DisplayAction& action_out);
+// `x_out` and `y_out` are where the press was, in panel pixels: what a tap is judged by.
+bool lvgl_take_action(DisplayAction& action_out, int32_t& x_out, int32_t& y_out);
 
 // Runs LVGL's timer handler. Returns the milliseconds until it next wants to be called.
 uint32_t lvgl_tick();

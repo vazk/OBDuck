@@ -46,6 +46,10 @@ void evaluate(obduck::gauge_ui::LayoutInterpreter& interpreter, obduck::gauge_ui
 // nothing is shown.
 void notice(char* out, std::size_t capacity);
 
+// Device info's dictionary line (D-104): the provisioned dictionary's hash, shortened as the foot
+// of the screen shows it, or why there is none.
+void dictionary_id(char* out, std::size_t capacity);
+
 // Why nothing can render, in a word or two for the screen's centre, or null when the radio is
 // running and bound (the interpreter's own screen state then says the rest).
 const char* screen_reason();

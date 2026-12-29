@@ -8,6 +8,7 @@
 
 #include "obduck/gauge_render/fonts.hpp"
 #include "obduck/gauge_render/renderer.hpp"
+#include "obduck/gauge_ui/settings.hpp"
 
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
@@ -212,34 +213,62 @@ uint32_t lvgl_millis() {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000);
 }
 
-void on_gesture(lv_event_t* event) {
-    // docs/10-display-ui.md: horizontal swipe is next/previous view, and it needs no aiming.
-    // Long-press opens the menu because "a tap is what happens when you brush the screen
-    // over a bump". LVGL 9 recognises both, so no recogniser is written here.
-    //
-    // A view change is LOCAL and INSTANT: docs/10 says never round-trip a local view change
-    // through device A. Nothing in this handler sends anything anywhere, and a Gauge never
-    // turns an input event into a Hub stream/log/plan mutation (PROJECT.md invariant 12 and
-    // the Gauge's permissions).
-    const lv_dir_t direction = lv_indev_get_gesture_dir(lv_indev_active());
-    switch (direction) {
-        case LV_DIR_LEFT:
-            g_pending_action = DisplayAction::NEXT_VIEW;
-            break;
-        case LV_DIR_RIGHT:
-            g_pending_action = DisplayAction::PREVIOUS_VIEW;
-            break;
-        default:
-            break;
+// The touch events below only recognise and queue; what an input means is gauge_ui's
+// SettingsMode's (D-104, docs/10-display-ui.md § Interaction model): outside settings mode a
+// horizontal swipe changes views and a long press opens settings mode, and a tap does nothing,
+// because "a tap is what happens when you brush the screen over a bump". LVGL 9 recognises the
+// swipes, the long press and the short click, so no recogniser is written here; PressInputs keeps
+// it to one input a press. Nothing here sends anything anywhere: a view change is local and
+// instant, and a Gauge never turns an input event into a Hub stream/log/plan mutation (PROJECT.md
+// invariant 12 and the Gauge's permissions).
+obduck::gauge_ui::PressInputs g_press;
+int32_t g_pending_x = 0;
+int32_t g_pending_y = 0;
+
+void queue_press_event(obduck::gauge_ui::PressEvent event) {
+    lv_indev_t* indev = lv_indev_active();
+    obduck::gauge_ui::TouchInput input = obduck::gauge_ui::TouchInput::TAP_ELSEWHERE;
+    if (!g_press.on(event, indev != nullptr && lv_indev_get_press_moved(indev), input)) {
+        return;
     }
-    (void)event;
+    switch (input) {
+        case obduck::gauge_ui::TouchInput::SWIPE_LEFT: g_pending_action = DisplayAction::SWIPE_LEFT; break;
+        case obduck::gauge_ui::TouchInput::SWIPE_RIGHT: g_pending_action = DisplayAction::SWIPE_RIGHT; break;
+        case obduck::gauge_ui::TouchInput::SWIPE_UP: g_pending_action = DisplayAction::SWIPE_UP; break;
+        case obduck::gauge_ui::TouchInput::SWIPE_DOWN: g_pending_action = DisplayAction::SWIPE_DOWN; break;
+        case obduck::gauge_ui::TouchInput::LONG_PRESS: g_pending_action = DisplayAction::LONG_PRESS; break;
+        case obduck::gauge_ui::TouchInput::TAP_ON_BUTTON:
+        case obduck::gauge_ui::TouchInput::TAP_ELSEWHERE: g_pending_action = DisplayAction::TAP; break;
+    }
+    lv_point_t point = {0, 0};
+    if (indev != nullptr) {
+        lv_indev_get_point(indev, &point);
+    }
+    g_pending_x = point.x;
+    g_pending_y = point.y;
 }
 
-void on_long_press(lv_event_t* event) {
-    // A tap has no global meaning: it is too easy to trigger accidentally while driving.
-    // Only LVGL's explicit long-press event requests the shallow device menu.
-    g_pending_action = DisplayAction::OPEN_MENU;
-    (void)event;
+void on_pressed(lv_event_t*) {
+    queue_press_event(obduck::gauge_ui::PressEvent::PRESSED);
+}
+
+void on_gesture(lv_event_t*) {
+    switch (lv_indev_get_gesture_dir(lv_indev_active())) {
+        case LV_DIR_LEFT: queue_press_event(obduck::gauge_ui::PressEvent::SWIPE_LEFT); break;
+        case LV_DIR_RIGHT: queue_press_event(obduck::gauge_ui::PressEvent::SWIPE_RIGHT); break;
+        case LV_DIR_TOP: queue_press_event(obduck::gauge_ui::PressEvent::SWIPE_UP); break;
+        case LV_DIR_BOTTOM: queue_press_event(obduck::gauge_ui::PressEvent::SWIPE_DOWN); break;
+        default: break;
+    }
+}
+
+void on_long_press(lv_event_t*) {
+    queue_press_event(obduck::gauge_ui::PressEvent::LONG_PRESSED);
+}
+
+// LVGL sends it on a release before the long press, a swipe's included: PressInputs drops those.
+void on_short_click(lv_event_t*) {
+    queue_press_event(obduck::gauge_ui::PressEvent::SHORT_RELEASED);
 }
 
 // Sends the panel the Gauge's level under the view's cap: a light face gets a share of the
@@ -380,8 +409,10 @@ esp_err_t lvgl_build_view(const View& view,
     // that bubbled gestures would hand them to the screen, where nothing is listening.
     lv_obj_set_scrollable(root, false);
     lv_obj_set_gesture_bubble(root, false);
+    lv_obj_add_event_cb(root, on_pressed, LV_EVENT_PRESSED, nullptr);
     lv_obj_add_event_cb(root, on_gesture, LV_EVENT_GESTURE, nullptr);
     lv_obj_add_event_cb(root, on_long_press, LV_EVENT_LONG_PRESSED, nullptr);
+    lv_obj_add_event_cb(root, on_short_click, LV_EVENT_SHORT_CLICKED, nullptr);
     apply_brightness();
 
     ESP_LOGI(TAG, "view built: %u widgets, brightness cap %u%%", static_cast<unsigned>(view.widget_count),
@@ -451,12 +482,13 @@ void lvgl_hide_identify() {
     }
 }
 
-void lvgl_apply(const RenderPlan& plan, const char* reason) {
+void lvgl_apply(const RenderPlan& plan, const char* reason, const obduck::gauge_render::SettingsScreen* settings) {
     if (g_renderer == nullptr) {
         return;
     }
     obduck::gauge_render::ApplyOptions options;
     options.reason = reason;
+    options.settings = settings;
     options.built_in_notice = g_built_in;
     options.notice = g_notice_text;
     g_renderer->apply(plan, options);
@@ -470,11 +502,13 @@ void lvgl_set_brightness_level(uint8_t level) {
     g_brightness_level = level;
 }
 
-bool lvgl_take_action(DisplayAction& action_out) {
+bool lvgl_take_action(DisplayAction& action_out, int32_t& x_out, int32_t& y_out) {
     if (g_pending_action == DisplayAction::NONE) {
         return false;
     }
     action_out = g_pending_action;
+    x_out = g_pending_x;
+    y_out = g_pending_y;
     g_pending_action = DisplayAction::NONE;
     return true;
 }

@@ -46,10 +46,12 @@
 // configuration, supplied BY NAME. lib_firmware knows none of them.
 
 #include "obduck/gauge_render/fonts.hpp"
+#include "obduck/gauge_render/settings.hpp"
 #include "obduck/gauge_ui/burn_in.hpp"
 #include "obduck/gauge_ui/identify.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
+#include "obduck/gauge_ui/settings.hpp"
 
 #include "gauge_radio.hpp"
 #include "gauge_usb.hpp"
@@ -112,6 +114,15 @@ bool g_built_in_notice = false;
 // 6 on a Gauge with none. Set once at boot, from what Hello reports.
 char g_identify_code[IDENTIFY_CODE_CHARS + 1] = {};
 bool g_identify_shown = false;
+
+// Settings mode (D-104): its rules are gauge_ui's, its pages gauge_render's. This file routes the
+// touches to it, resets the peaks it asks for, and hands the renderer the page it shows, with
+// Device info's lines. Nothing in it leaves the Gauge (invariant 12).
+SettingsMode g_settings;
+// The firmware's version string, as Hello reports it, copied at boot.
+char g_info_firmware[obduck::gauge_render::SETTINGS_LINE_CHARS + 1] = {};
+char g_info_dictionary[obduck::gauge_render::SETTINGS_LINE_CHARS + 1] = {};
+char g_info_brightness[obduck::gauge_render::SETTINGS_LINE_CHARS + 1] = {};
 
 // The sign-off, read through volatile on purpose. board::PINS_VERIFIED is a compile-time
 // false until the owner signs off, so a plain `if` lets the optimiser delete the whole display
@@ -234,6 +245,8 @@ void on_configuration(const obduck::product_stack::BootConfiguration& configurat
                   state.device_id.length(),
                   state.factory_wifi_mac.empty() ? nullptr : state.factory_wifi_mac.data(),
                   state.factory_wifi_mac.length(), g_identify_code, sizeof(g_identify_code));
+    std::snprintf(g_info_firmware, sizeof(g_info_firmware), "%.*s", static_cast<int>(state.firmware_version.length()),
+                  state.firmware_version.data());
 }
 
 void on_display(const obduck::product_stack::BootDisplay& display, void* context) {
@@ -288,26 +301,89 @@ esp_err_t build_current_view() {
     return obduck_gauge::display::lvgl_build_view(g_interpreter->current_view(), styles);
 }
 
-void handle_display_action() {
+const char* settings_page_name(SettingsPage page) {
+    switch (page) {
+        case SettingsPage::RESET_PEAKS: return "reset peaks";
+        case SettingsPage::DEVICE_INFO: return "device info";
+        case SettingsPage::EXIT: return "exit";
+    }
+    return "?";
+}
+
+// The page settings mode shows at `now`, with Device info's lines, or null when it is closed.
+// Device info shows what the Gauge already knows: the code IdentifyGauge shows (the stable ID's
+// first digits, the Console's name for this Gauge), the firmware's version string, the provisioned
+// dictionary's hash as the foot of the screen shortens it, and the brightness level in percent of
+// the panel's maximum, the layout's or the built-in one (D-101).
+const obduck::gauge_render::SettingsScreen* settings_screen(uint32_t now) {
+    static obduck::gauge_render::SettingsScreen screen;
+    if (!g_settings.open()) {
+        return nullptr;
+    }
+    screen.page = g_settings.page();
+    screen.peaks_reset = g_settings.peaks_reset_shown(now);
+    if (screen.page == SettingsPage::DEVICE_INFO) {
+        obduck_gauge::radio::dictionary_id(g_info_dictionary, sizeof(g_info_dictionary));
+        const uint8_t percent = g_interpreter->brightness_percent();
+        const uint8_t level = brightness_level(percent, obduck_gauge::board::DEFAULT_BRIGHTNESS);
+        const unsigned shown = (static_cast<unsigned>(level) * 100u + 127u) / 255u;
+        std::snprintf(g_info_brightness, sizeof(g_info_brightness), "%u%%%s", shown,
+                      percent == BRIGHTNESS_PERCENT_UNSET ? " (BUILT-IN)" : "");
+        screen.name = g_identify_code;
+        screen.firmware = g_info_firmware;
+        screen.dictionary = g_info_dictionary;
+        screen.brightness = g_info_brightness;
+    }
+    return &screen;
+}
+
+TouchInput touch_input(obduck_gauge::display::DisplayAction action, int32_t x, int32_t y) {
+    switch (action) {
+        case obduck_gauge::display::DisplayAction::SWIPE_LEFT: return TouchInput::SWIPE_LEFT;
+        case obduck_gauge::display::DisplayAction::SWIPE_RIGHT: return TouchInput::SWIPE_RIGHT;
+        case obduck_gauge::display::DisplayAction::SWIPE_UP: return TouchInput::SWIPE_UP;
+        case obduck_gauge::display::DisplayAction::SWIPE_DOWN: return TouchInput::SWIPE_DOWN;
+        case obduck_gauge::display::DisplayAction::LONG_PRESS: return TouchInput::LONG_PRESS;
+        case obduck_gauge::display::DisplayAction::TAP:
+        case obduck_gauge::display::DisplayAction::NONE:
+            break;
+    }
+    // The page is drawn moved by the burn-in shift; the button is judged where it is drawn.
+    const bool on_button =
+        g_settings.open() && obduck::gauge_render::settings_button_hit(g_settings.page(), x - g_pixel_shift.shift_x(),
+                                                                       y - g_pixel_shift.shift_y());
+    return on_button ? TouchInput::TAP_ON_BUTTON : TouchInput::TAP_ELSEWHERE;
+}
+
+void handle_display_action(uint32_t now) {
     obduck_gauge::display::DisplayAction action;
-    if (!obduck_gauge::display::lvgl_take_action(action)) {
+    int32_t x = 0;
+    int32_t y = 0;
+    if (!obduck_gauge::display::lvgl_take_action(action, x, y)) {
         return;
     }
 
     bool view_changed = false;
-    switch (action) {
-        case obduck_gauge::display::DisplayAction::NEXT_VIEW:
+    switch (g_settings.input(touch_input(action, x, y), now)) {
+        case SettingsEffect::NEXT_VIEW:
             view_changed = g_interpreter->next_view();
             break;
-        case obduck_gauge::display::DisplayAction::PREVIOUS_VIEW:
+        case SettingsEffect::PREVIOUS_VIEW:
             view_changed = g_interpreter->previous_view();
             break;
-        case obduck_gauge::display::DisplayAction::OPEN_MENU:
-            // The shallow brightness/view/device-info menu is a later device-view tree. The
-            // policy boundary is active now: only a long press can request it; taps cannot.
-            ESP_LOGI(TAG, "long press requested the device menu");
+        case SettingsEffect::RESET_PEAKS:
+            // Local (D-100): every peak and gforce envelope, in every view. Nothing is sent.
+            g_interpreter->reset_peaks();
+            ESP_LOGI(TAG, "settings: peaks reset");
             return;
-        case obduck_gauge::display::DisplayAction::NONE:
+        case SettingsEffect::OPENED:
+        case SettingsEffect::PAGE_CHANGED:
+            ESP_LOGI(TAG, "settings: %s", settings_page_name(g_settings.page()));
+            return;
+        case SettingsEffect::CLOSED:
+            ESP_LOGI(TAG, "settings closed");
+            return;
+        case SettingsEffect::NONE:
             return;
     }
 
@@ -428,10 +504,15 @@ void tick(uint32_t now) {
     if (g_display_ready) {
         obduck_gauge::display::lvgl_set_notice(notice);
         obduck_gauge::display::lvgl_set_built_in(g_built_in_notice);
-        obduck_gauge::display::lvgl_apply(plan, obduck_gauge::radio::screen_reason());
+        // Settings mode covers the gauges, so it never stays open on its own past its timeout.
+        // The plan is applied under it all the same: leaving shows the view as it is now.
+        if (g_settings.advance(now)) {
+            ESP_LOGI(TAG, "settings closed: %u s without a touch", static_cast<unsigned>(SETTINGS_TIMEOUT_MS / 1000u));
+        }
+        obduck_gauge::display::lvgl_apply(plan, obduck_gauge::radio::screen_reason(), settings_screen(now));
         update_identify();
         obduck_gauge::display::lvgl_tick();
-        handle_display_action();
+        handle_display_action(now);
     } else {
         // No display. Report the plan instead of drawing it, once a second, so a bring-up
         // run on a bare board still says what a screen would have shown.
