@@ -12,13 +12,15 @@
 /* Enum definitions */
 /* The exact panel a bundle was compiled for. Hardware revisions stay separate identities even
  where their geometry matches (D-067, D-071); the geometry comes from the profile, never from
- the wire. Values are permanent. An unknown value is refused, never mapped. */
+ the wire. Values are permanent. An unknown value is refused, never mapped. Format 2 takes 1, 2
+ and 5, the 1.75 inch board, which is named for its panel controller once the board is
+ identified (D-105). The portrait values 3 and 4 are refused. */
 typedef enum _obduck_display_DisplayProfile {
     obduck_display_DisplayProfile_DISPLAY_PROFILE_UNSPECIFIED = 0,
     obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_143_SH8601 = 1, /* 466 x 466, round */
     obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_143_CO5300 = 2, /* 466 x 466, round */
-    obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 = 3, /* 280 x 456, portrait */
-    obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4 /* 280 x 456, portrait */
+    obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 = 3, /* 280 x 456, portrait; refused */
+    obduck_display_DisplayProfile_DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4 /* 280 x 456, portrait; refused */
 } obduck_display_DisplayProfile;
 
 typedef enum _obduck_display_WidgetKind {
@@ -27,7 +29,6 @@ typedef enum _obduck_display_WidgetKind {
     obduck_display_WidgetKind_WIDGET_KIND_NUMBER = 2,
     obduck_display_WidgetKind_WIDGET_KIND_BAR = 3,
     obduck_display_WidgetKind_WIDGET_KIND_LAMP = 4, /* the only kind that takes a bool signal */
-    /* Format 2 only (D-100). Format 1's decoders map 1 to 4 explicitly and refuse these. */
     obduck_display_WidgetKind_WIDGET_KIND_DUAL = 5,
     obduck_display_WidgetKind_WIDGET_KIND_COLUMNS = 6,
     obduck_display_WidgetKind_WIDGET_KIND_GFORCE = 7,
@@ -101,36 +102,6 @@ typedef enum _obduck_display_WidgetFlag {
 } obduck_display_WidgetFlag;
 
 /* Struct definitions */
-/* Fixed colour roles, each 24-bit RGB (at most 0xFFFFFF). How a kind draws them is the
- firmware's decision; what each role means is not. */
-typedef struct _obduck_display_Colors {
-    uint32_t background_rgb;
-    uint32_t foreground_rgb;
-    uint32_t accent_rgb;
-    uint32_t muted_rgb;
-    uint32_t warning_rgb;
-} obduck_display_Colors;
-
-typedef struct _obduck_display_Style {
-    obduck_display_WidgetKind kind;
-    bool has_colors;
-    obduck_display_Colors colors; /* required, even when every colour is 0 */
-} obduck_display_Style;
-
-/* Invariant 8: a name, never a slot. The widget kind implies the type: a lamp takes bool and
- every other kind takes f32. */
-typedef struct _obduck_display_SignalBinding {
-    char signal_name[40]; /* 1 to 39 bytes, [a-z][a-z0-9_]* */
-    char expected_unit[12]; /* empty accepts the dictionary's unit; else [A-Za-z][A-Za-z0-9_]* */
-} obduck_display_SignalBinding;
-
-typedef struct _obduck_display_Scale {
-    float minimum; /* finite, and below maximum */
-    float maximum; /* finite */
-    uint32_t decimals; /* 0 to 6 */
-    float dirty_epsilon; /* finite and at least 0 */
-} obduck_display_Scale;
-
 /* Panel pixels before the burn-in shift. width and height at least 1, and the rectangle inside
  the panel the display profile names. */
 typedef struct _obduck_display_Bounds {
@@ -139,42 +110,6 @@ typedef struct _obduck_display_Bounds {
     uint32_t width;
     uint32_t height;
 } obduck_display_Bounds;
-
-typedef struct _obduck_display_Widget {
-    obduck_display_WidgetKind kind;
-    uint32_t style_index; /* a style of this widget's own kind */
-    char label[16]; /* 0 to 15 bytes of printable ASCII */
-    bool has_signal;
-    obduck_display_SignalBinding signal; /* required */
-    bool has_scale;
-    obduck_display_Scale scale; /* required */
-    bool has_bounds;
-    obduck_display_Bounds bounds; /* required */
-} obduck_display_Widget;
-
-typedef struct _obduck_display_View {
-    char name[24]; /* 1 to 23 bytes of printable ASCII */
-    pb_size_t widgets_count;
-    obduck_display_Widget widgets[8]; /* 0 to 8; order is paint order */
-} obduck_display_View;
-
-typedef PB_BYTES_ARRAY_T(16) obduck_display_DisplayBundle_target_device_id_t;
-typedef PB_BYTES_ARRAY_T(32) obduck_display_DisplayBundle_dictionary_sha256_t;
-/* The bundle binds to its target, not to a project (D-094). The SHA-256 the object transfer
- carries covers these exact bytes, never a canonical form of them. */
-typedef struct _obduck_display_DisplayBundle {
-    uint32_t format_version; /* 1, and equal to the manifest's */
-    obduck_display_DisplayBundle_target_device_id_t target_device_id; /* 16 bytes, the Gauge's stable device ID */
-    char target_hardware[33]; /* the board's hardware string, as in provisioning */
-    obduck_display_DisplayProfile display_profile;
-    obduck_display_DisplayBundle_dictionary_sha256_t dictionary_sha256; /* 32 bytes: the dictionary this was compiled against */
-    bool follow_group;
-    uint32_t default_view_index; /* below the number of views */
-    pb_size_t styles_count;
-    obduck_display_Style styles[16]; /* 0 to 16 */
-    pb_size_t views_count;
-    obduck_display_View views[8]; /* 1 to 8; order is swipe order */
-} obduck_display_DisplayBundle;
 
 /* Seven colour roles, each 24-bit RGB (at most 0xFFFFFF). */
 typedef struct _obduck_display_ColorsV2 {
@@ -253,15 +188,16 @@ typedef struct _obduck_display_ViewV2 {
 
 typedef PB_BYTES_ARRAY_T(16) obduck_display_DisplayBundleV2_target_device_id_t;
 typedef PB_BYTES_ARRAY_T(32) obduck_display_DisplayBundleV2_dictionary_sha256_t;
-/* Fields 1 to 7 mean what they mean in format 1. format_version is 2. */
+/* The bundle binds to its target, not to a project (D-094). The SHA-256 the object transfer
+ carries covers these exact bytes, never a canonical form of them. */
 typedef struct _obduck_display_DisplayBundleV2 {
-    uint32_t format_version;
-    obduck_display_DisplayBundleV2_target_device_id_t target_device_id;
-    char target_hardware[33];
-    obduck_display_DisplayProfile display_profile; /* the portrait values 3 and 4 are refused */
-    obduck_display_DisplayBundleV2_dictionary_sha256_t dictionary_sha256;
+    uint32_t format_version; /* 2, and equal to the manifest's */
+    obduck_display_DisplayBundleV2_target_device_id_t target_device_id; /* 16 bytes, the Gauge's stable device ID */
+    char target_hardware[33]; /* the board's hardware string, as in provisioning */
+    obduck_display_DisplayProfile display_profile; /* 1, 2 or 5 */
+    obduck_display_DisplayBundleV2_dictionary_sha256_t dictionary_sha256; /* 32 bytes: the dictionary this was compiled against */
     bool follow_group;
-    uint32_t default_view_index;
+    uint32_t default_view_index; /* below the number of views */
     pb_size_t styles_count;
     obduck_display_StyleV2 styles[16]; /* 0 to 16, each a style with one palette */
     pb_size_t views_count;
@@ -300,16 +236,6 @@ extern "C" {
 #define _obduck_display_WidgetFlag_ARRAYSIZE ((obduck_display_WidgetFlag)(obduck_display_WidgetFlag_WIDGET_FLAG_SHOW_LEVEL_BAR+1))
 
 
-#define obduck_display_Style_kind_ENUMTYPE obduck_display_WidgetKind
-
-
-
-
-#define obduck_display_Widget_kind_ENUMTYPE obduck_display_WidgetKind
-
-
-#define obduck_display_DisplayBundle_display_profile_ENUMTYPE obduck_display_DisplayProfile
-
 
 #define obduck_display_StyleV2_style_ENUMTYPE obduck_display_GaugeStyle
 #define obduck_display_StyleV2_value_font_ENUMTYPE obduck_display_ValueFont
@@ -324,14 +250,7 @@ extern "C" {
 
 
 /* Initializer values for message structs */
-#define obduck_display_Colors_init_default       {0, 0, 0, 0, 0}
-#define obduck_display_Style_init_default        {_obduck_display_WidgetKind_MIN, false, obduck_display_Colors_init_default}
-#define obduck_display_SignalBinding_init_default {"", ""}
-#define obduck_display_Scale_init_default        {0, 0, 0, 0}
 #define obduck_display_Bounds_init_default       {0, 0, 0, 0}
-#define obduck_display_Widget_init_default       {_obduck_display_WidgetKind_MIN, 0, "", false, obduck_display_SignalBinding_init_default, false, obduck_display_Scale_init_default, false, obduck_display_Bounds_init_default}
-#define obduck_display_View_init_default         {"", 0, {obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default, obduck_display_Widget_init_default}}
-#define obduck_display_DisplayBundle_init_default {0, {0, {0}}, "", _obduck_display_DisplayProfile_MIN, {0, {0}}, 0, 0, 0, {obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default, obduck_display_Style_init_default}, 0, {obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default, obduck_display_View_init_default}}
 #define obduck_display_ColorsV2_init_default     {0, 0, 0, 0, 0, 0, 0}
 #define obduck_display_StyleV2_init_default      {false, obduck_display_ColorsV2_init_default, _obduck_display_GaugeStyle_MIN, _obduck_display_ValueFont_MIN, 0}
 #define obduck_display_Channel_init_default      {"", "", "", _obduck_display_DisplayUnit_MIN, 0, 0, 0, 0, 0, 0, false, 0, false, 0, false, 0, false, 0}
@@ -339,14 +258,7 @@ extern "C" {
 #define obduck_display_WidgetV2_init_default     {_obduck_display_WidgetKind_MIN, 0, false, obduck_display_Bounds_init_default, 0, 0, 0, 0, 0}
 #define obduck_display_ViewV2_init_default       {"", 0, {obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default, obduck_display_WidgetV2_init_default}, 0, {obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default, obduck_display_Channel_init_default}, 0, {obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default, obduck_display_Point_init_default}}
 #define obduck_display_DisplayBundleV2_init_default {0, {0, {0}}, "", _obduck_display_DisplayProfile_MIN, {0, {0}}, 0, 0, 0, {obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default, obduck_display_StyleV2_init_default}, 0, {obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default, obduck_display_ViewV2_init_default}, 0}
-#define obduck_display_Colors_init_zero          {0, 0, 0, 0, 0}
-#define obduck_display_Style_init_zero           {_obduck_display_WidgetKind_MIN, false, obduck_display_Colors_init_zero}
-#define obduck_display_SignalBinding_init_zero   {"", ""}
-#define obduck_display_Scale_init_zero           {0, 0, 0, 0}
 #define obduck_display_Bounds_init_zero          {0, 0, 0, 0}
-#define obduck_display_Widget_init_zero          {_obduck_display_WidgetKind_MIN, 0, "", false, obduck_display_SignalBinding_init_zero, false, obduck_display_Scale_init_zero, false, obduck_display_Bounds_init_zero}
-#define obduck_display_View_init_zero            {"", 0, {obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero, obduck_display_Widget_init_zero}}
-#define obduck_display_DisplayBundle_init_zero   {0, {0, {0}}, "", _obduck_display_DisplayProfile_MIN, {0, {0}}, 0, 0, 0, {obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero, obduck_display_Style_init_zero}, 0, {obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero, obduck_display_View_init_zero}}
 #define obduck_display_ColorsV2_init_zero        {0, 0, 0, 0, 0, 0, 0}
 #define obduck_display_StyleV2_init_zero         {false, obduck_display_ColorsV2_init_zero, _obduck_display_GaugeStyle_MIN, _obduck_display_ValueFont_MIN, 0}
 #define obduck_display_Channel_init_zero         {"", "", "", _obduck_display_DisplayUnit_MIN, 0, 0, 0, 0, 0, 0, false, 0, false, 0, false, 0, false, 0}
@@ -356,40 +268,10 @@ extern "C" {
 #define obduck_display_DisplayBundleV2_init_zero {0, {0, {0}}, "", _obduck_display_DisplayProfile_MIN, {0, {0}}, 0, 0, 0, {obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero, obduck_display_StyleV2_init_zero}, 0, {obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero, obduck_display_ViewV2_init_zero}, 0}
 
 /* Field tags (for use in manual encoding/decoding) */
-#define obduck_display_Colors_background_rgb_tag 1
-#define obduck_display_Colors_foreground_rgb_tag 2
-#define obduck_display_Colors_accent_rgb_tag     3
-#define obduck_display_Colors_muted_rgb_tag      4
-#define obduck_display_Colors_warning_rgb_tag    5
-#define obduck_display_Style_kind_tag            1
-#define obduck_display_Style_colors_tag          2
-#define obduck_display_SignalBinding_signal_name_tag 1
-#define obduck_display_SignalBinding_expected_unit_tag 2
-#define obduck_display_Scale_minimum_tag         1
-#define obduck_display_Scale_maximum_tag         2
-#define obduck_display_Scale_decimals_tag        3
-#define obduck_display_Scale_dirty_epsilon_tag   4
 #define obduck_display_Bounds_x_tag              1
 #define obduck_display_Bounds_y_tag              2
 #define obduck_display_Bounds_width_tag          3
 #define obduck_display_Bounds_height_tag         4
-#define obduck_display_Widget_kind_tag           1
-#define obduck_display_Widget_style_index_tag    2
-#define obduck_display_Widget_label_tag          3
-#define obduck_display_Widget_signal_tag         4
-#define obduck_display_Widget_scale_tag          5
-#define obduck_display_Widget_bounds_tag         6
-#define obduck_display_View_name_tag             1
-#define obduck_display_View_widgets_tag          2
-#define obduck_display_DisplayBundle_format_version_tag 1
-#define obduck_display_DisplayBundle_target_device_id_tag 2
-#define obduck_display_DisplayBundle_target_hardware_tag 3
-#define obduck_display_DisplayBundle_display_profile_tag 4
-#define obduck_display_DisplayBundle_dictionary_sha256_tag 5
-#define obduck_display_DisplayBundle_follow_group_tag 6
-#define obduck_display_DisplayBundle_default_view_index_tag 7
-#define obduck_display_DisplayBundle_styles_tag  8
-#define obduck_display_DisplayBundle_views_tag   9
 #define obduck_display_ColorsV2_background_rgb_tag 1
 #define obduck_display_ColorsV2_foreground_rgb_tag 2
 #define obduck_display_ColorsV2_accent_rgb_tag   3
@@ -441,36 +323,6 @@ extern "C" {
 #define obduck_display_DisplayBundleV2_brightness_percent_tag 10
 
 /* Struct field encoding specification for nanopb */
-#define obduck_display_Colors_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UINT32,   background_rgb,    1) \
-X(a, STATIC,   SINGULAR, UINT32,   foreground_rgb,    2) \
-X(a, STATIC,   SINGULAR, UINT32,   accent_rgb,        3) \
-X(a, STATIC,   SINGULAR, UINT32,   muted_rgb,         4) \
-X(a, STATIC,   SINGULAR, UINT32,   warning_rgb,       5)
-#define obduck_display_Colors_CALLBACK NULL
-#define obduck_display_Colors_DEFAULT NULL
-
-#define obduck_display_Style_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  colors,            2)
-#define obduck_display_Style_CALLBACK NULL
-#define obduck_display_Style_DEFAULT NULL
-#define obduck_display_Style_colors_MSGTYPE obduck_display_Colors
-
-#define obduck_display_SignalBinding_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, STRING,   signal_name,       1) \
-X(a, STATIC,   SINGULAR, STRING,   expected_unit,     2)
-#define obduck_display_SignalBinding_CALLBACK NULL
-#define obduck_display_SignalBinding_DEFAULT NULL
-
-#define obduck_display_Scale_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, FLOAT,    minimum,           1) \
-X(a, STATIC,   SINGULAR, FLOAT,    maximum,           2) \
-X(a, STATIC,   SINGULAR, UINT32,   decimals,          3) \
-X(a, STATIC,   SINGULAR, FLOAT,    dirty_epsilon,     4)
-#define obduck_display_Scale_CALLBACK NULL
-#define obduck_display_Scale_DEFAULT NULL
-
 #define obduck_display_Bounds_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   x,                 1) \
 X(a, STATIC,   SINGULAR, UINT32,   y,                 2) \
@@ -478,41 +330,6 @@ X(a, STATIC,   SINGULAR, UINT32,   width,             3) \
 X(a, STATIC,   SINGULAR, UINT32,   height,            4)
 #define obduck_display_Bounds_CALLBACK NULL
 #define obduck_display_Bounds_DEFAULT NULL
-
-#define obduck_display_Widget_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UENUM,    kind,              1) \
-X(a, STATIC,   SINGULAR, UINT32,   style_index,       2) \
-X(a, STATIC,   SINGULAR, STRING,   label,             3) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  signal,            4) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  scale,             5) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  bounds,            6)
-#define obduck_display_Widget_CALLBACK NULL
-#define obduck_display_Widget_DEFAULT NULL
-#define obduck_display_Widget_signal_MSGTYPE obduck_display_SignalBinding
-#define obduck_display_Widget_scale_MSGTYPE obduck_display_Scale
-#define obduck_display_Widget_bounds_MSGTYPE obduck_display_Bounds
-
-#define obduck_display_View_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, STRING,   name,              1) \
-X(a, STATIC,   REPEATED, MESSAGE,  widgets,           2)
-#define obduck_display_View_CALLBACK NULL
-#define obduck_display_View_DEFAULT NULL
-#define obduck_display_View_widgets_MSGTYPE obduck_display_Widget
-
-#define obduck_display_DisplayBundle_FIELDLIST(X, a) \
-X(a, STATIC,   SINGULAR, UINT32,   format_version,    1) \
-X(a, STATIC,   SINGULAR, BYTES,    target_device_id,   2) \
-X(a, STATIC,   SINGULAR, STRING,   target_hardware,   3) \
-X(a, STATIC,   SINGULAR, UENUM,    display_profile,   4) \
-X(a, STATIC,   SINGULAR, BYTES,    dictionary_sha256,   5) \
-X(a, STATIC,   SINGULAR, BOOL,     follow_group,      6) \
-X(a, STATIC,   SINGULAR, UINT32,   default_view_index,   7) \
-X(a, STATIC,   REPEATED, MESSAGE,  styles,            8) \
-X(a, STATIC,   REPEATED, MESSAGE,  views,             9)
-#define obduck_display_DisplayBundle_CALLBACK NULL
-#define obduck_display_DisplayBundle_DEFAULT NULL
-#define obduck_display_DisplayBundle_styles_MSGTYPE obduck_display_Style
-#define obduck_display_DisplayBundle_views_MSGTYPE obduck_display_View
 
 #define obduck_display_ColorsV2_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   background_rgb,    1) \
@@ -598,14 +415,7 @@ X(a, STATIC,   SINGULAR, UINT32,   brightness_percent,  10)
 #define obduck_display_DisplayBundleV2_styles_MSGTYPE obduck_display_StyleV2
 #define obduck_display_DisplayBundleV2_views_MSGTYPE obduck_display_ViewV2
 
-extern const pb_msgdesc_t obduck_display_Colors_msg;
-extern const pb_msgdesc_t obduck_display_Style_msg;
-extern const pb_msgdesc_t obduck_display_SignalBinding_msg;
-extern const pb_msgdesc_t obduck_display_Scale_msg;
 extern const pb_msgdesc_t obduck_display_Bounds_msg;
-extern const pb_msgdesc_t obduck_display_Widget_msg;
-extern const pb_msgdesc_t obduck_display_View_msg;
-extern const pb_msgdesc_t obduck_display_DisplayBundle_msg;
 extern const pb_msgdesc_t obduck_display_ColorsV2_msg;
 extern const pb_msgdesc_t obduck_display_StyleV2_msg;
 extern const pb_msgdesc_t obduck_display_Channel_msg;
@@ -615,14 +425,7 @@ extern const pb_msgdesc_t obduck_display_ViewV2_msg;
 extern const pb_msgdesc_t obduck_display_DisplayBundleV2_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
-#define obduck_display_Colors_fields &obduck_display_Colors_msg
-#define obduck_display_Style_fields &obduck_display_Style_msg
-#define obduck_display_SignalBinding_fields &obduck_display_SignalBinding_msg
-#define obduck_display_Scale_fields &obduck_display_Scale_msg
 #define obduck_display_Bounds_fields &obduck_display_Bounds_msg
-#define obduck_display_Widget_fields &obduck_display_Widget_msg
-#define obduck_display_View_fields &obduck_display_View_msg
-#define obduck_display_DisplayBundle_fields &obduck_display_DisplayBundle_msg
 #define obduck_display_ColorsV2_fields &obduck_display_ColorsV2_msg
 #define obduck_display_StyleV2_fields &obduck_display_StyleV2_msg
 #define obduck_display_Channel_fields &obduck_display_Channel_msg
@@ -636,18 +439,11 @@ extern const pb_msgdesc_t obduck_display_DisplayBundleV2_msg;
 #define obduck_display_Bounds_size               24
 #define obduck_display_Channel_size              124
 #define obduck_display_ColorsV2_size             42
-#define obduck_display_Colors_size               30
 #define obduck_display_DisplayBundleV2_size      31308
-#define obduck_display_DisplayBundle_size        9414
 #define obduck_display_Point_size                10
-#define obduck_display_Scale_size                21
-#define obduck_display_SignalBinding_size        54
 #define obduck_display_StyleV2_size              50
-#define obduck_display_Style_size                34
 #define obduck_display_ViewV2_size               3793
-#define obduck_display_View_size                 1089
 #define obduck_display_WidgetV2_size             64
-#define obduck_display_Widget_size               130
 
 #ifdef __cplusplus
 } /* extern "C" */

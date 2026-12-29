@@ -10,7 +10,7 @@ signals.yaml                 SignalDictionary — the wire contract
 control.proto (+ .options)   ctl messages, compiled by nanopb and ts-proto
 usb.proto (+ .options)       Console USB product protocol payloads (D-047)
 provisioning.proto (+ .options)  the provisioning bundle (D-068)
-display.proto (+ .options)   the display bundle, format 1 (D-094)
+display.proto (+ .options)   the display bundle, format 2 (D-100, D-105)
 gauge_styles/<style_id>/     a Gauge style: style.json, kind SVGs, golden images (Git LFS), notes (D-100)
 gauge_catalogue/             the Console's gauge types, units, presets, editor rules and example screens
 slots.lock.json              append-only registry of every slot ever issued (invariant 7)
@@ -47,7 +47,7 @@ real regression:
 | **Generated** | `sigdict_identity_v1.json`, `signal_decode_v1.json` | Written by `gen_schema.py`. Editing `signals.yaml` **must** change them; `--check` fails when they are stale |
 | **Generated from a fixture** | `sigdict_tombstone_v1.json` | Written by `gen_schema.py` from `tools/testdata/slots/tombstoned.yaml` (D-062), because the committed dictionary has no retired slot. Editing `signals.yaml` **must not** change it; `--check` still fails when it is stale |
 | **Hand-authored** | the `radio_*`, `usb_*` and `pair_root_kdf_*` files | Written from a specification — `docs/14-wire-format.md` and `docs/17-mvp-usb-protocol.md`. Editing `signals.yaml` **must not** touch them |
-| **Hand-authored, by a generator** | `display_bundle_v1.json`, `usb_object_exchanges_v1.json` | Expectations written by hand from D-094 in `../tools/vectors/gen_display_vectors.py` and `gen_object_exchanges.py`, which carry their own fixture dictionary. Editing `signals.yaml` **must not** touch them; `make schema-test` runs each generator's `--check` and a Python model of each file |
+| **Hand-authored, by a generator** | `display_bundle_v2.json`, `usb_object_exchanges_v1.json` | Expectations written by hand from D-100 in `../tools/vectors/gen_display_v2_vectors.py` and from D-094 in `gen_object_exchanges.py`, which carry their own fixture dictionary. `gen_display_v2_vectors.py` also reads the catalogue's `rounded_ring` screens, so a catalogue edit makes it stale. Editing `signals.yaml` **must not** touch them; `make schema-test` runs each generator's `--check` and a Python model of each file |
 
 There is a third, easy to miss: `../tools/testdata/invalid_vectors/` holds deliberately
 corrupt copies of the two *generated* files, so the runner can be watched failing. They are
@@ -72,7 +72,7 @@ consumes radio wire-format classes 1, 2, and 6–8 before the bench; the bench f
 selected-RT classes 3–5. These are firmware formats, so production Console TypeScript is not
 a required runner. G2 consumes the core/step-6 USB framing, provisioning, and live-telemetry
 corpus. Step 7 consumes command-semantic class 9 and `ExecuteCommand` cases; step 7b consumes
-display-bundle class 14 and the object-transfer corpus; step 8 consumes
+display-bundle class 17 and the object-transfer corpus; step 8 consumes
 the log-transfer cases. Firmware C/C++ and Console TypeScript must both pass each USB subset
 because they are the actual endpoints. A vector JSON committed without every applicable
 endpoint runner is not a closed gate.

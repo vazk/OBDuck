@@ -1,14 +1,13 @@
 """The fixture the format 2 display-bundle generator uses: a dictionary, the Gauges, the model.
 
 The fixture dictionary is canonical `obduck/sigdict-canonical/v1` text written here, never read
-from `signals.yaml`, for the reason display_fixture.py gives: these are hand-authored vectors,
-and `schema/README.md` says they must not move when the project's dictionary does. It holds the
+from `signals.yaml`: these are hand-authored vectors, and `schema/README.md` says they must not
+move when the project's dictionary does. It holds the
 signals D-100's vectors need: three f32 signals with units (one of them `map_kpa`, for the
 boost-in-bar conversion), one bool, and one retired name; then, appended as slots 5 to 8, the
 four f32 signals the catalogue's rounded_ring screens also read (`vehicle_speed` kph,
 `throttle_pct` pct, `intake_air_c` degC, `control_module_voltage_v` V), so each of those screens
-installs on the fixture Gauge with every channel resolved. It is not format 1's fixture, whose
-text stays as class 14 pins it.
+installs on the fixture Gauge with every channel resolved. gen_object_exchanges.py uses it too.
 
 A bundle model is a dict shaped like `obduck.display.DisplayBundleV2`, with proto field names,
 bytes as `<field>_hex`, enums by name (or by number when the value has no name), and floats as

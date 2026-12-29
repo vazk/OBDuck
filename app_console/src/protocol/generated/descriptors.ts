@@ -182,14 +182,6 @@ const OBDUCK_DISPLAY_CHANNEL: MessageSpec = {
     14: { name: "origin", wire_types: [5], shape: "scalar" },
 };
 
-const OBDUCK_DISPLAY_COLORS: MessageSpec = {
-    1: { name: "background_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-    2: { name: "foreground_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-    3: { name: "accent_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-    4: { name: "muted_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-    5: { name: "warning_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-};
-
 const OBDUCK_DISPLAY_COLORS_V2: MessageSpec = {
     1: { name: "background_rgb", wire_types: [0], shape: "scalar", bits: 32 },
     2: { name: "foreground_rgb", wire_types: [0], shape: "scalar", bits: 32 },
@@ -198,18 +190,6 @@ const OBDUCK_DISPLAY_COLORS_V2: MessageSpec = {
     5: { name: "warning_rgb", wire_types: [0], shape: "scalar", bits: 32 },
     6: { name: "track_rgb", wire_types: [0], shape: "scalar", bits: 32 },
     7: { name: "accent2_rgb", wire_types: [0], shape: "scalar", bits: 32 },
-};
-
-const OBDUCK_DISPLAY_DISPLAY_BUNDLE: MessageSpec = {
-    1: { name: "format_version", wire_types: [0], shape: "scalar", bits: 32 },
-    2: { name: "target_device_id", wire_types: [2], shape: "bytes", bound: 16 },
-    3: { name: "target_hardware", wire_types: [2], shape: "string", bound: 32 },
-    4: { name: "display_profile", wire_types: [0], shape: "scalar", bits: 32 },
-    5: { name: "dictionary_sha256", wire_types: [2], shape: "bytes", bound: 32 },
-    6: { name: "follow_group", wire_types: [0], shape: "scalar", bits: 32 },
-    7: { name: "default_view_index", wire_types: [0], shape: "scalar", bits: 32 },
-    8: { name: "styles", wire_types: [2], shape: "repeated", message: "obduck.display.Style", bound: 16 },
-    9: { name: "views", wire_types: [2], shape: "repeated", message: "obduck.display.View", bound: 8 },
 };
 
 const OBDUCK_DISPLAY_DISPLAY_BUNDLE_V2: MessageSpec = {
@@ -230,23 +210,6 @@ const OBDUCK_DISPLAY_POINT: MessageSpec = {
     2: { name: "y", wire_types: [5], shape: "scalar" },
 };
 
-const OBDUCK_DISPLAY_SCALE: MessageSpec = {
-    1: { name: "minimum", wire_types: [5], shape: "scalar" },
-    2: { name: "maximum", wire_types: [5], shape: "scalar" },
-    3: { name: "decimals", wire_types: [0], shape: "scalar", bits: 32 },
-    4: { name: "dirty_epsilon", wire_types: [5], shape: "scalar" },
-};
-
-const OBDUCK_DISPLAY_SIGNAL_BINDING: MessageSpec = {
-    1: { name: "signal_name", wire_types: [2], shape: "string", bound: 39 },
-    2: { name: "expected_unit", wire_types: [2], shape: "string", bound: 11 },
-};
-
-const OBDUCK_DISPLAY_STYLE: MessageSpec = {
-    1: { name: "kind", wire_types: [0], shape: "scalar", bits: 32 },
-    2: { name: "colors", wire_types: [2], shape: "message", message: "obduck.display.Colors" },
-};
-
 const OBDUCK_DISPLAY_STYLE_V2: MessageSpec = {
     2: { name: "colors", wire_types: [2], shape: "message", message: "obduck.display.ColorsV2" },
     3: { name: "style", wire_types: [0], shape: "scalar", bits: 32 },
@@ -254,25 +217,11 @@ const OBDUCK_DISPLAY_STYLE_V2: MessageSpec = {
     5: { name: "light_face", wire_types: [0], shape: "scalar", bits: 32 },
 };
 
-const OBDUCK_DISPLAY_VIEW: MessageSpec = {
-    1: { name: "name", wire_types: [2], shape: "string", bound: 23 },
-    2: { name: "widgets", wire_types: [2], shape: "repeated", message: "obduck.display.Widget", bound: 8 },
-};
-
 const OBDUCK_DISPLAY_VIEW_V2: MessageSpec = {
     1: { name: "name", wire_types: [2], shape: "string", bound: 23 },
     2: { name: "widgets", wire_types: [2], shape: "repeated", message: "obduck.display.WidgetV2", bound: 8 },
     3: { name: "channels", wire_types: [2], shape: "repeated", message: "obduck.display.Channel", bound: 16 },
     4: { name: "reference_points", wire_types: [2], shape: "repeated", message: "obduck.display.Point", bound: 102 },
-};
-
-const OBDUCK_DISPLAY_WIDGET: MessageSpec = {
-    1: { name: "kind", wire_types: [0], shape: "scalar", bits: 32 },
-    2: { name: "style_index", wire_types: [0], shape: "scalar", bits: 32 },
-    3: { name: "label", wire_types: [2], shape: "string", bound: 15 },
-    4: { name: "signal", wire_types: [2], shape: "message", message: "obduck.display.SignalBinding" },
-    5: { name: "scale", wire_types: [2], shape: "message", message: "obduck.display.Scale" },
-    6: { name: "bounds", wire_types: [2], shape: "message", message: "obduck.display.Bounds" },
 };
 
 const OBDUCK_DISPLAY_WIDGET_V2: MessageSpec = {
@@ -613,18 +562,11 @@ export const MESSAGES: Readonly<Record<string, MessageSpec>> = {
     "obduck.ctl.StopLogCommand": OBDUCK_CTL_STOP_LOG_COMMAND,
     "obduck.display.Bounds": OBDUCK_DISPLAY_BOUNDS,
     "obduck.display.Channel": OBDUCK_DISPLAY_CHANNEL,
-    "obduck.display.Colors": OBDUCK_DISPLAY_COLORS,
     "obduck.display.ColorsV2": OBDUCK_DISPLAY_COLORS_V2,
-    "obduck.display.DisplayBundle": OBDUCK_DISPLAY_DISPLAY_BUNDLE,
     "obduck.display.DisplayBundleV2": OBDUCK_DISPLAY_DISPLAY_BUNDLE_V2,
     "obduck.display.Point": OBDUCK_DISPLAY_POINT,
-    "obduck.display.Scale": OBDUCK_DISPLAY_SCALE,
-    "obduck.display.SignalBinding": OBDUCK_DISPLAY_SIGNAL_BINDING,
-    "obduck.display.Style": OBDUCK_DISPLAY_STYLE,
     "obduck.display.StyleV2": OBDUCK_DISPLAY_STYLE_V2,
-    "obduck.display.View": OBDUCK_DISPLAY_VIEW,
     "obduck.display.ViewV2": OBDUCK_DISPLAY_VIEW_V2,
-    "obduck.display.Widget": OBDUCK_DISPLAY_WIDGET,
     "obduck.display.WidgetV2": OBDUCK_DISPLAY_WIDGET_V2,
     "obduck.provisioning.ProvisioningBundle": OBDUCK_PROVISIONING_PROVISIONING_BUNDLE,
     "obduck.provisioning.RosterEntry": OBDUCK_PROVISIONING_ROSTER_ENTRY,

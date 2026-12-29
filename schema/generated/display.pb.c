@@ -6,28 +6,7 @@
 #error Regenerate this file with the current version of nanopb generator.
 #endif
 
-PB_BIND(obduck_display_Colors, obduck_display_Colors, AUTO)
-
-
-PB_BIND(obduck_display_Style, obduck_display_Style, AUTO)
-
-
-PB_BIND(obduck_display_SignalBinding, obduck_display_SignalBinding, AUTO)
-
-
-PB_BIND(obduck_display_Scale, obduck_display_Scale, AUTO)
-
-
 PB_BIND(obduck_display_Bounds, obduck_display_Bounds, AUTO)
-
-
-PB_BIND(obduck_display_Widget, obduck_display_Widget, AUTO)
-
-
-PB_BIND(obduck_display_View, obduck_display_View, 2)
-
-
-PB_BIND(obduck_display_DisplayBundle, obduck_display_DisplayBundle, 4)
 
 
 PB_BIND(obduck_display_ColorsV2, obduck_display_ColorsV2, AUTO)

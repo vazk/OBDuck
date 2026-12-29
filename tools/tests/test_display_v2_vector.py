@@ -155,6 +155,26 @@ FIELDS = {
                         10: ("brightness_percent", "uint32", None)},
 }
 
+# Format 1's message as D-094 froze it, which display.proto no longer has (D-105). Only the
+# format_1_bundle case is read with it: the bytes a Gauge flashed over format 1 may still hold.
+FORMAT_1_FIELDS = {
+    "Colors": {index + 1: (name, "uint32", None) for index, name in enumerate(COLORS[:5])},
+    "Style": {1: ("kind", "enum:kind", None), 2: ("colors", "Colors", None)},
+    "SignalBinding": {1: ("signal_name", "string", SIGNAL_NAME_BYTES),
+                      2: ("expected_unit", "string", SOURCE_UNIT_BYTES)},
+    "Scale": {1: ("minimum", "float", None), 2: ("maximum", "float", None),
+              3: ("decimals", "uint32", None), 4: ("dirty_epsilon", "float", None)},
+    "Bounds": FIELDS["Bounds"],
+    "Widget": {1: ("kind", "enum:kind", None), 2: ("style_index", "uint32", None),
+               3: ("label", "string", LABEL_BYTES), 4: ("signal", "SignalBinding", None),
+               5: ("scale", "Scale", None), 6: ("bounds", "Bounds", None)},
+    "View": {1: ("name", "string", VIEW_NAME_BYTES),
+             2: ("widgets", "repeated:Widget", WIDGETS_PER_VIEW)},
+    "DisplayBundle": {**{number: FIELDS["DisplayBundleV2"][number] for number in range(1, 8)},
+                      8: ("styles", "repeated:Style", STYLES),
+                      9: ("views", "repeated:View", VIEWS)},
+}
+
 
 class DecodeFailed(Exception):
     pass
@@ -192,7 +212,7 @@ def float_value(raw):
     return value
 
 
-def default(kind):
+def default(kind, table=FIELDS):
     if kind == "bool":
         return False
     if kind == "float":
@@ -205,17 +225,17 @@ def default(kind):
         return []
     if kind.startswith("enum:"):
         return ENUMS[kind.split(":")[1]][0]
-    if kind == "optfloat" or kind in FIELDS:
+    if kind == "optfloat" or kind in table:
         return None     # absent
     return 0
 
 
-def decode(message, data, bounded=True):
+def decode(message, data, bounded=True, table=FIELDS):
     """A model of the bytes, skipping unknown fields. Raises DecodeFailed as the firmware's
     bounded decoder must: truncation, a known field of the wrong wire type, a value too wide for
     a uint32, or a string, bytes or count over its bound."""
-    fields = FIELDS[message]
-    out = {name: default(kind) for name, kind, _ in fields.values()}
+    fields = table[message]
+    out = {name: default(kind, table) for name, kind, _ in fields.values()}
     position = 0
     while position < len(data):
         key, position = read_varint(data, position)
@@ -258,9 +278,9 @@ def decode(message, data, bounded=True):
         elif kind.startswith("repeated:"):
             if bounded and len(out[name]) >= bound:
                 raise DecodeFailed("{0}.{1} over {2} entries".format(message, name, bound))
-            out[name].append(decode(kind.split(":")[1], raw, bounded))
+            out[name].append(decode(kind.split(":")[1], raw, bounded, table))
         else:
-            out[name] = decode(kind, raw, bounded)
+            out[name] = decode(kind, raw, bounded, table)
     return out
 
 
@@ -709,9 +729,6 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
                           "throttle_pct": ("active", "f32", "pct"),
                           "intake_air_c": ("active", "f32", "degC"),
                           "control_module_voltage_v": ("active", "f32", "V")})
-        format_1 = load(os.path.join(support.VECTORS, "display_bundle_v1.json"))
-        self.assertNotEqual(format_1["fixture"]["dictionary"]["sha256_hex"],
-                            dictionary["sha256_hex"])
 
     def test_the_devices_are_the_two_round_143_gauges(self):
         self.assertEqual(sorted(device["panel"] for device in self.devices.values()),
@@ -785,6 +802,18 @@ class DisplayBundleV2VectorTests(unittest.TestCase):
             self.assertEqual(entry["verdicts"]["boot"]["unavailable_channels"], [], path)
             self.assertEqual(sum(len(view["channels"]) for view in entry["model"]["views"]),
                              screen["channel_count"], path)
+
+    def test_the_format_1_bundle_is_format_1s_message(self):
+        # D-105: display.proto no longer has format 1, so these bytes are checked here against
+        # D-094's message, read by the same reader with format 1's field table.
+        entry = [item for item in self.vector["refused"] if item["name"] == "format_1_bundle"][0]
+        data = bytes.fromhex(entry["hex"])
+        decoded = as_model(decode("DisplayBundle", data, table=FORMAT_1_FIELDS))
+        self.assertTrue(same_floats(decoded, entry["format_1_model"]),
+                        "decodes to\n{0}\nnot\n{1}".format(json.dumps(decoded),
+                                                           json.dumps(entry["format_1_model"])))
+        self.assertEqual(decoded["format_version"], 1)
+        self.assertEqual(len(decoded["views"][0]["widgets"]), 1)
 
     def test_an_optional_float_of_zero_is_on_the_wire(self):
         # kind_dial's origin is 0 and present: field 14, fixed32 0 (75 00 00 00 00).

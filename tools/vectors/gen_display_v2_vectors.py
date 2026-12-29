@@ -9,8 +9,11 @@ that text, judged at the two stages docs/14 names: `install`, a CommitObjectTran
 fixture Gauge, and `boot`, the Gauge choosing a stored bundle. The verdicts are written below by
 hand from docs/14-wire-format.md section "Display bundle format 2 - candidate", never computed by
 a codec; tools/tests/test_display_v2_vector.py replays every one through a decoder and validator
-of its own, written from the same section. Format 1's class 14 (gen_display_vectors.py) is the
-model this follows, and its docs/17 mapping of rules to commit answers is reused unchanged.
+of its own, written from the same section. A refused commit answers as docs/17's mapping of
+rules to commit answers says (COMMIT_FOR_RULE).
+
+display.proto no longer has format 1's messages (D-105), so the one format 1 bundle here,
+`format_1_bundle`, is written field by field by format_1_bytes(), from the message D-094 froze.
 
 Besides display.proto, through protoc, the generator reads the catalogue's rounded_ring example
 screens, `schema/gauge_catalogue/screens/rounded_ring/*.json`, and each screen's palette face from
@@ -25,25 +28,39 @@ import argparse
 import hashlib
 import json
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import display_fixture as fx1  # noqa: E402
 import display_v2_fixture as fx  # noqa: E402
-from gen_display_vectors import COMMIT_FOR_RULE, DETAIL, STATUS  # noqa: E402
 from vector_common import (  # noqa: E402
     EXIT_FAILED, GeneratorError, REPO_ROOT, SCHEMA_DIR, VECTORS_DIR, f32, f32_bits,
     length_delimited, protoc_encode, varint, write_or_check)
 
 OUT = os.path.join(VECTORS_DIR, "display_bundle_v2.json")
 MESSAGE = "obduck.display.DisplayBundleV2"
-FORMAT_1_MESSAGE = "obduck.display.DisplayBundle"
 PROTO = "display.proto"
 MAX_ENCODED_BYTES = 31308
 CATALOGUE_STYLE = "rounded_ring"
 SCREENS_DIR = os.path.join(SCHEMA_DIR, "gauge_catalogue", "screens", CATALOGUE_STYLE)
 STYLES_DIR = os.path.join(SCHEMA_DIR, "gauge_styles")
+
+# docs/17's registry numbers, the names usb_authority_v1.json pins.
+STATUS = {"OK": 0, "INVALID_ARGUMENT": 1, "UNSUPPORTED": 2, "WRONG_STATE": 3}
+DETAIL = {"MALFORMED_PAYLOAD": 6, "WRONG_TARGET": 7, "UNSUPPORTED_BUNDLE_FORMAT": 8,
+          "DICTIONARY_MISMATCH": 19, "BUNDLE_CONTENT_INVALID": 23}
+
+# docs/17 § Object transfer and layout install: what a CommitObjectTransfer answers for the
+# first rule a bundle breaks. Every rule not listed is BUNDLE_CONTENT_INVALID.
+COMMIT_FOR_RULE = {
+    "DECODE_FAILED": ("INVALID_ARGUMENT", "MALFORMED_PAYLOAD"),
+    "FORMAT_UNSUPPORTED": ("UNSUPPORTED", "UNSUPPORTED_BUNDLE_FORMAT"),
+    "DEVICE_MISMATCH": ("INVALID_ARGUMENT", "WRONG_TARGET"),
+    "HARDWARE_MISMATCH": ("INVALID_ARGUMENT", "WRONG_TARGET"),
+    "DISPLAY_PROFILE_MISMATCH": ("INVALID_ARGUMENT", "WRONG_TARGET"),
+    "DICTIONARY_MISMATCH": ("WRONG_STATE", "DICTIONARY_MISMATCH"),
+}
 
 
 # --- Verdicts --------------------------------------------------------------------------------
@@ -441,6 +458,88 @@ def rich_with(extra):
     return lambda: fx.rich_bundle(extra())
 
 
+def format_1_model():
+    """D-094's minimal format 1 bundle on the MVP board: one style, one view, one number widget.
+
+    The model is shaped like format 1's `obduck.display.DisplayBundle`, with proto field names,
+    bytes as `<field>_hex` and enums by name, as class 14 wrote it."""
+    bundle = fx.envelope("gauge_143_co5300")
+    colors = {name: fx.PALETTE[name] for name in FORMAT_1_COLORS}
+    return {
+        "format_version": 1,
+        "target_device_id_hex": bundle["target_device_id_hex"],
+        "target_hardware": bundle["target_hardware"],
+        "display_profile": bundle["display_profile"],
+        "dictionary_sha256_hex": bundle["dictionary_sha256_hex"],
+        "follow_group": False,
+        "default_view_index": 0,
+        "styles": [{"kind": "WIDGET_KIND_NUMBER", "colors": colors}],
+        "views": [{"name": "Main", "widgets": [{
+            "kind": "WIDGET_KIND_NUMBER", "style_index": 0, "label": "RPM",
+            "signal": {"signal_name": "engine_rpm", "expected_unit": "rpm"},
+            "scale": {"minimum": 0.0, "maximum": f32(8000.0), "decimals": 0,
+                      "dirty_epsilon": f32(25.0)},
+            "bounds": {"x": 83, "y": 183, "width": 300, "height": 100}}]}],
+    }
+
+
+# Format 1's message as D-094 froze it: the five colour roles, and the field numbers of each
+# message, which format 2 reserves where it does not reuse them with the same meaning.
+FORMAT_1_COLORS = ("background_rgb", "foreground_rgb", "accent_rgb", "muted_rgb", "warning_rgb")
+FORMAT_1_KINDS = {"WIDGET_KIND_DIAL": 1, "WIDGET_KIND_NUMBER": 2, "WIDGET_KIND_BAR": 3,
+                  "WIDGET_KIND_LAMP": 4}
+
+
+def _varint_field(number, value):
+    return varint(number << 3) + varint(value) if value else b""
+
+
+def _float_field(number, value):
+    return varint((number << 3) | 5) + struct.pack("<f", value) if value != 0.0 else b""
+
+
+def _text_field(number, value):
+    return length_delimited(number, value.encode("ascii")) if value else b""
+
+
+def format_1_bytes(bundle):
+    """A format 1 model's bytes as protoc writes them: field-number order, defaults omitted,
+    and every style's `colors` and every widget's `signal`, `scale` and `bounds` present."""
+    out = _varint_field(1, bundle["format_version"])
+    out += length_delimited(2, bytes.fromhex(bundle["target_device_id_hex"]))
+    out += _text_field(3, bundle["target_hardware"])
+    out += _varint_field(4, fx.PROFILES[bundle["display_profile"]])
+    out += length_delimited(5, bytes.fromhex(bundle["dictionary_sha256_hex"]))
+    out += _varint_field(6, int(bundle["follow_group"]))
+    out += _varint_field(7, bundle["default_view_index"])
+    for item in bundle["styles"]:
+        colors = b"".join(_varint_field(number, item["colors"][name])
+                          for number, name in enumerate(FORMAT_1_COLORS, 1))
+        out += length_delimited(8, _varint_field(1, FORMAT_1_KINDS[item["kind"]]) +
+                                length_delimited(2, colors))
+    for view in bundle["views"]:
+        body = _text_field(1, view["name"])
+        for item in view["widgets"]:
+            signal = item["signal"]
+            scale = item["scale"]
+            bounds = item["bounds"]
+            widget = _varint_field(1, FORMAT_1_KINDS[item["kind"]])
+            widget += _varint_field(2, item["style_index"])
+            widget += _text_field(3, item["label"])
+            widget += length_delimited(4, _text_field(1, signal["signal_name"]) +
+                                       _text_field(2, signal["expected_unit"]))
+            widget += length_delimited(5, _float_field(1, scale["minimum"]) +
+                                       _float_field(2, scale["maximum"]) +
+                                       _varint_field(3, scale["decimals"]) +
+                                       _float_field(4, scale["dirty_epsilon"]))
+            widget += length_delimited(6, b"".join(
+                _varint_field(number, bounds[name])
+                for number, name in enumerate(("x", "y", "width", "height"), 1)))
+            body += length_delimited(2, widget)
+        out += length_delimited(9, body)
+    return out
+
+
 def format_1_as_format_2(bundle):
     """What a format 1 bundle decodes to as a DisplayBundleV2: a style's kind (field 1) and a
     widget's label, signal and scale (3, 4 and 5) are reserved in format 2 and skipped."""
@@ -533,13 +632,18 @@ def refused_cases():
         mutate(rich, long_label), refused("DECODE_FAILED", 1))
 
     # 2. Format.
-    format_1 = fx1.minimal_bundle()
+    format_1 = format_1_model()
     add("format_1_bundle",
-        "display_fixture's minimal format 1 bundle, on the same Gauge. As a DisplayBundleV2 it "
-        "decodes, since format 1's other field numbers are reserved in format 2 and skipped, "
-        "and is refused at the format check. model is that format 2 reading.",
+        "A minimal format 1 bundle, as a Gauge flashed over format 1 firmware may still hold, "
+        "on the same Gauge. As a DisplayBundleV2 it decodes, since format 1's other field "
+        "numbers are reserved in format 2 and skipped, and is refused at the format check. "
+        "model is that format 2 reading; format_1_model is the bundle as format 1 reads it.",
         format_1_as_format_2(format_1), refused("FORMAT_UNSUPPORTED", 2),
-        text=fx1.to_protoc_text(format_1), message=FORMAT_1_MESSAGE,
+        data=format_1_bytes(format_1),
+        payload_note="protoc_text is the model, the format 2 reading. hex is format_1_model "
+                     "written field by field as format 1's DisplayBundle, which display.proto "
+                     "no longer has: field-number order, defaults omitted, a style's kind as "
+                     "field 1, and a widget's label, signal and scale as fields 3, 4 and 5.",
         extra={"format_1_model": format_1})
 
     def format_version(value):

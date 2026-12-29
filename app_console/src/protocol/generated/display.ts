@@ -19,7 +19,9 @@ export const protobufPackage = "obduck.display";
 /**
  * The exact panel a bundle was compiled for. Hardware revisions stay separate identities even
  * where their geometry matches (D-067, D-071); the geometry comes from the profile, never from
- * the wire. Values are permanent. An unknown value is refused, never mapped.
+ * the wire. Values are permanent. An unknown value is refused, never mapped. Format 2 takes 1, 2
+ * and 5, the 1.75 inch board, which is named for its panel controller once the board is
+ * identified (D-105). The portrait values 3 and 4 are refused.
  */
 export enum DisplayProfile {
   DISPLAY_PROFILE_UNSPECIFIED = 0,
@@ -27,9 +29,9 @@ export enum DisplayProfile {
   DISPLAY_PROFILE_WAVESHARE_143_SH8601 = 1,
   /** DISPLAY_PROFILE_WAVESHARE_143_CO5300 - 466 x 466, round */
   DISPLAY_PROFILE_WAVESHARE_143_CO5300 = 2,
-  /** DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 - 280 x 456, portrait */
+  /** DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 - 280 x 456, portrait; refused */
   DISPLAY_PROFILE_WAVESHARE_164_CO5300_V1 = 3,
-  /** DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 - 280 x 456, portrait */
+  /** DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 - 280 x 456, portrait; refused */
   DISPLAY_PROFILE_WAVESHARE_164_CO5300_V2 = 4,
 }
 
@@ -40,7 +42,6 @@ export enum WidgetKind {
   WIDGET_KIND_BAR = 3,
   /** WIDGET_KIND_LAMP - the only kind that takes a bool signal */
   WIDGET_KIND_LAMP = 4,
-  /** WIDGET_KIND_DUAL - Format 2 only (D-100). Format 1's decoders map 1 to 4 explicitly and refuse these. */
   WIDGET_KIND_DUAL = 5,
   WIDGET_KIND_COLUMNS = 6,
   WIDGET_KIND_GFORCE = 7,
@@ -120,46 +121,6 @@ export enum WidgetFlag {
 }
 
 /**
- * Fixed colour roles, each 24-bit RGB (at most 0xFFFFFF). How a kind draws them is the
- * firmware's decision; what each role means is not.
- */
-export interface Colors {
-  background_rgb: number;
-  foreground_rgb: number;
-  accent_rgb: number;
-  muted_rgb: number;
-  warning_rgb: number;
-}
-
-export interface Style {
-  kind: WidgetKind;
-  /** required, even when every colour is 0 */
-  colors: Colors | undefined;
-}
-
-/**
- * Invariant 8: a name, never a slot. The widget kind implies the type: a lamp takes bool and
- * every other kind takes f32.
- */
-export interface SignalBinding {
-  /** 1 to 39 bytes, [a-z][a-z0-9_]* */
-  signal_name: string;
-  /** empty accepts the dictionary's unit; else [A-Za-z][A-Za-z0-9_]* */
-  expected_unit: string;
-}
-
-export interface Scale {
-  /** finite, and below maximum */
-  minimum: number;
-  /** finite */
-  maximum: number;
-  /** 0 to 6 */
-  decimals: number;
-  /** finite and at least 0 */
-  dirty_epsilon: number;
-}
-
-/**
  * Panel pixels before the burn-in shift. width and height at least 1, and the rectangle inside
  * the panel the display profile names.
  */
@@ -168,54 +129,6 @@ export interface Bounds {
   y: number;
   width: number;
   height: number;
-}
-
-export interface Widget {
-  kind: WidgetKind;
-  /** a style of this widget's own kind */
-  style_index: number;
-  /** 0 to 15 bytes of printable ASCII */
-  label: string;
-  /** required */
-  signal:
-    | SignalBinding
-    | undefined;
-  /** required */
-  scale:
-    | Scale
-    | undefined;
-  /** required */
-  bounds: Bounds | undefined;
-}
-
-export interface View {
-  /** 1 to 23 bytes of printable ASCII */
-  name: string;
-  /** 0 to 8; order is paint order */
-  widgets: Widget[];
-}
-
-/**
- * The bundle binds to its target, not to a project (D-094). The SHA-256 the object transfer
- * carries covers these exact bytes, never a canonical form of them.
- */
-export interface DisplayBundle {
-  /** 1, and equal to the manifest's */
-  format_version: number;
-  /** 16 bytes, the Gauge's stable device ID */
-  target_device_id: Uint8Array;
-  /** the board's hardware string, as in provisioning */
-  target_hardware: string;
-  display_profile: DisplayProfile;
-  /** 32 bytes: the dictionary this was compiled against */
-  dictionary_sha256: Uint8Array;
-  follow_group: boolean;
-  /** below the number of views */
-  default_view_index: number;
-  /** 0 to 16 */
-  styles: Style[];
-  /** 1 to 8; order is swipe order */
-  views: View[];
 }
 
 /** Seven colour roles, each 24-bit RGB (at most 0xFFFFFF). */
@@ -315,15 +228,23 @@ export interface ViewV2 {
   reference_points: Point[];
 }
 
-/** Fields 1 to 7 mean what they mean in format 1. format_version is 2. */
+/**
+ * The bundle binds to its target, not to a project (D-094). The SHA-256 the object transfer
+ * carries covers these exact bytes, never a canonical form of them.
+ */
 export interface DisplayBundleV2 {
+  /** 2, and equal to the manifest's */
   format_version: number;
+  /** 16 bytes, the Gauge's stable device ID */
   target_device_id: Uint8Array;
+  /** the board's hardware string, as in provisioning */
   target_hardware: string;
-  /** the portrait values 3 and 4 are refused */
+  /** 1, 2 or 5 */
   display_profile: DisplayProfile;
+  /** 32 bytes: the dictionary this was compiled against */
   dictionary_sha256: Uint8Array;
   follow_group: boolean;
+  /** below the number of views */
   default_view_index: number;
   /** 0 to 16, each a style with one palette */
   styles: StyleV2[];
@@ -332,289 +253,6 @@ export interface DisplayBundleV2 {
   /** 0 is unset (the Gauge's built-in level), else 20 to 100 */
   brightness_percent: number;
 }
-
-function createBaseColors(): Colors {
-  return { background_rgb: 0, foreground_rgb: 0, accent_rgb: 0, muted_rgb: 0, warning_rgb: 0 };
-}
-
-export const Colors: MessageFns<Colors> = {
-  encode(message: Colors, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.background_rgb !== 0) {
-      writer.uint32(8).uint32(message.background_rgb);
-    }
-    if (message.foreground_rgb !== 0) {
-      writer.uint32(16).uint32(message.foreground_rgb);
-    }
-    if (message.accent_rgb !== 0) {
-      writer.uint32(24).uint32(message.accent_rgb);
-    }
-    if (message.muted_rgb !== 0) {
-      writer.uint32(32).uint32(message.muted_rgb);
-    }
-    if (message.warning_rgb !== 0) {
-      writer.uint32(40).uint32(message.warning_rgb);
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): Colors {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseColors();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 8) {
-              break;
-            }
-
-            message.background_rgb = reader.uint32();
-            continue;
-          }
-          case 2: {
-            if (tag !== 16) {
-              break;
-            }
-
-            message.foreground_rgb = reader.uint32();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-
-            message.accent_rgb = reader.uint32();
-            continue;
-          }
-          case 4: {
-            if (tag !== 32) {
-              break;
-            }
-
-            message.muted_rgb = reader.uint32();
-            continue;
-          }
-          case 5: {
-            if (tag !== 40) {
-              break;
-            }
-
-            message.warning_rgb = reader.uint32();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseStyle(): Style {
-  return { kind: 0, colors: undefined };
-}
-
-export const Style: MessageFns<Style> = {
-  encode(message: Style, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.kind !== 0) {
-      writer.uint32(8).int32(message.kind);
-    }
-    if (message.colors !== undefined) {
-      Colors.encode(message.colors, writer.uint32(18).fork()).join();
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): Style {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseStyle();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 8) {
-              break;
-            }
-
-            message.kind = reader.int32() as any;
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.colors = Colors.decode(reader, reader.uint32());
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseSignalBinding(): SignalBinding {
-  return { signal_name: "", expected_unit: "" };
-}
-
-export const SignalBinding: MessageFns<SignalBinding> = {
-  encode(message: SignalBinding, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.signal_name !== "") {
-      writer.uint32(10).string(message.signal_name);
-    }
-    if (message.expected_unit !== "") {
-      writer.uint32(18).string(message.expected_unit);
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): SignalBinding {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseSignalBinding();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.signal_name = reader.string();
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.expected_unit = reader.string();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseScale(): Scale {
-  return { minimum: 0, maximum: 0, decimals: 0, dirty_epsilon: 0 };
-}
-
-export const Scale: MessageFns<Scale> = {
-  encode(message: Scale, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.minimum !== 0) {
-      writer.uint32(13).float(message.minimum);
-    }
-    if (message.maximum !== 0) {
-      writer.uint32(21).float(message.maximum);
-    }
-    if (message.decimals !== 0) {
-      writer.uint32(24).uint32(message.decimals);
-    }
-    if (message.dirty_epsilon !== 0) {
-      writer.uint32(37).float(message.dirty_epsilon);
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): Scale {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseScale();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 13) {
-              break;
-            }
-
-            message.minimum = reader.float();
-            continue;
-          }
-          case 2: {
-            if (tag !== 21) {
-              break;
-            }
-
-            message.maximum = reader.float();
-            continue;
-          }
-          case 3: {
-            if (tag !== 24) {
-              break;
-            }
-
-            message.decimals = reader.uint32();
-            continue;
-          }
-          case 4: {
-            if (tag !== 37) {
-              break;
-            }
-
-            message.dirty_epsilon = reader.float();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
 
 function createBaseBounds(): Bounds {
   return { x: 0, y: 0, width: 0, height: 0 };
@@ -680,308 +318,6 @@ export const Bounds: MessageFns<Bounds> = {
             }
 
             message.height = reader.uint32();
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseWidget(): Widget {
-  return { kind: 0, style_index: 0, label: "", signal: undefined, scale: undefined, bounds: undefined };
-}
-
-export const Widget: MessageFns<Widget> = {
-  encode(message: Widget, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.kind !== 0) {
-      writer.uint32(8).int32(message.kind);
-    }
-    if (message.style_index !== 0) {
-      writer.uint32(16).uint32(message.style_index);
-    }
-    if (message.label !== "") {
-      writer.uint32(26).string(message.label);
-    }
-    if (message.signal !== undefined) {
-      SignalBinding.encode(message.signal, writer.uint32(34).fork()).join();
-    }
-    if (message.scale !== undefined) {
-      Scale.encode(message.scale, writer.uint32(42).fork()).join();
-    }
-    if (message.bounds !== undefined) {
-      Bounds.encode(message.bounds, writer.uint32(50).fork()).join();
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): Widget {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseWidget();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 8) {
-              break;
-            }
-
-            message.kind = reader.int32() as any;
-            continue;
-          }
-          case 2: {
-            if (tag !== 16) {
-              break;
-            }
-
-            message.style_index = reader.uint32();
-            continue;
-          }
-          case 3: {
-            if (tag !== 26) {
-              break;
-            }
-
-            message.label = reader.string();
-            continue;
-          }
-          case 4: {
-            if (tag !== 34) {
-              break;
-            }
-
-            message.signal = SignalBinding.decode(reader, reader.uint32());
-            continue;
-          }
-          case 5: {
-            if (tag !== 42) {
-              break;
-            }
-
-            message.scale = Scale.decode(reader, reader.uint32());
-            continue;
-          }
-          case 6: {
-            if (tag !== 50) {
-              break;
-            }
-
-            message.bounds = Bounds.decode(reader, reader.uint32());
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseView(): View {
-  return { name: "", widgets: [] };
-}
-
-export const View: MessageFns<View> = {
-  encode(message: View, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.name !== "") {
-      writer.uint32(10).string(message.name);
-    }
-    for (const v of message.widgets) {
-      Widget.encode(v!, writer.uint32(18).fork()).join();
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): View {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseView();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 10) {
-              break;
-            }
-
-            message.name = reader.string();
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.widgets.push(Widget.decode(reader, reader.uint32()));
-            continue;
-          }
-        }
-        if ((tag & 7) === 4 || tag === 0) {
-          break;
-        }
-        reader.skip(tag & 7);
-      }
-      return message;
-    } finally {
-      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
-    }
-  },
-};
-
-function createBaseDisplayBundle(): DisplayBundle {
-  return {
-    format_version: 0,
-    target_device_id: new Uint8Array(0),
-    target_hardware: "",
-    display_profile: 0,
-    dictionary_sha256: new Uint8Array(0),
-    follow_group: false,
-    default_view_index: 0,
-    styles: [],
-    views: [],
-  };
-}
-
-export const DisplayBundle: MessageFns<DisplayBundle> = {
-  encode(message: DisplayBundle, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
-    if (message.format_version !== 0) {
-      writer.uint32(8).uint32(message.format_version);
-    }
-    if (message.target_device_id.length !== 0) {
-      writer.uint32(18).bytes(message.target_device_id);
-    }
-    if (message.target_hardware !== "") {
-      writer.uint32(26).string(message.target_hardware);
-    }
-    if (message.display_profile !== 0) {
-      writer.uint32(32).int32(message.display_profile);
-    }
-    if (message.dictionary_sha256.length !== 0) {
-      writer.uint32(42).bytes(message.dictionary_sha256);
-    }
-    if (message.follow_group !== false) {
-      writer.uint32(48).bool(message.follow_group);
-    }
-    if (message.default_view_index !== 0) {
-      writer.uint32(56).uint32(message.default_view_index);
-    }
-    for (const v of message.styles) {
-      Style.encode(v!, writer.uint32(66).fork()).join();
-    }
-    for (const v of message.views) {
-      View.encode(v!, writer.uint32(74).fork()).join();
-    }
-    return writer;
-  },
-
-  decode(input: BinaryReader | Uint8Array, length?: number): DisplayBundle {
-    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
-    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
-    if (previousRecursionDepth >= 100) {
-      throw new globalThis.Error("protobuf decode recursion limit exceeded");
-    }
-    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
-    try {
-      const end = length === undefined ? reader.len : reader.pos + length;
-      const message = createBaseDisplayBundle();
-      while (reader.pos < end) {
-        const tag = reader.uint32();
-        switch (tag >>> 3) {
-          case 1: {
-            if (tag !== 8) {
-              break;
-            }
-
-            message.format_version = reader.uint32();
-            continue;
-          }
-          case 2: {
-            if (tag !== 18) {
-              break;
-            }
-
-            message.target_device_id = reader.bytes();
-            continue;
-          }
-          case 3: {
-            if (tag !== 26) {
-              break;
-            }
-
-            message.target_hardware = reader.string();
-            continue;
-          }
-          case 4: {
-            if (tag !== 32) {
-              break;
-            }
-
-            message.display_profile = reader.int32() as any;
-            continue;
-          }
-          case 5: {
-            if (tag !== 42) {
-              break;
-            }
-
-            message.dictionary_sha256 = reader.bytes();
-            continue;
-          }
-          case 6: {
-            if (tag !== 48) {
-              break;
-            }
-
-            message.follow_group = reader.bool();
-            continue;
-          }
-          case 7: {
-            if (tag !== 56) {
-              break;
-            }
-
-            message.default_view_index = reader.uint32();
-            continue;
-          }
-          case 8: {
-            if (tag !== 66) {
-              break;
-            }
-
-            message.styles.push(Style.decode(reader, reader.uint32()));
-            continue;
-          }
-          case 9: {
-            if (tag !== 74) {
-              break;
-            }
-
-            message.views.push(View.decode(reader, reader.uint32()));
             continue;
           }
         }

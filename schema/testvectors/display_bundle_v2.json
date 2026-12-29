@@ -14320,14 +14320,14 @@
     },
     {
       "name": "format_1_bundle",
-      "description": "display_fixture's minimal format 1 bundle, on the same Gauge. As a DisplayBundleV2 it decodes, since format 1's other field numbers are reserved in format 2 and skipped, and is refused at the format check. model is that format 2 reading.",
+      "description": "A minimal format 1 bundle, as a Gauge flashed over format 1 firmware may still hold, on the same Gauge. As a DisplayBundleV2 it decodes, since format 1's other field numbers are reserved in format 2 and skipped, and is refused at the format check. model is that format 2 reading; format_1_model is the bundle as format 1 reads it.",
       "device": "gauge_143_co5300",
       "model": {
         "format_version": 1,
         "target_device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
         "target_hardware": "waveshare-amoled-143",
         "display_profile": "DISPLAY_PROFILE_WAVESHARE_143_CO5300",
-        "dictionary_sha256_hex": "d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b30",
+        "dictionary_sha256_hex": "169ce3569a5520e636d038778b1170d41a1e0be2353c51642bc314671381fe51",
         "follow_group": false,
         "default_view_index": 0,
         "brightness_percent": 0,
@@ -14372,11 +14372,11 @@
           }
         ]
       },
-      "protoc_message": "obduck.display.DisplayBundle",
-      "protoc_text": "format_version: 1\ntarget_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\ntarget_hardware: \"waveshare-amoled-143\"\ndisplay_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300\ndictionary_sha256: \"\\xd7\\xe6\\x96\\xb3\\x39\\xdd\\xbc\\x41\\xc2\\xcd\\xdc\\x37\\xc4\\x2f\\xa2\\xb8\\x83\\x1a\\x7b\\xc0\\x8a\\xe4\\x40\\x33\\x31\\x62\\x9c\\x5c\\x37\\x79\\x5b\\x30\"\nstyles { kind: WIDGET_KIND_NUMBER colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nviews { name: \"Main\" widgets { kind: WIDGET_KIND_NUMBER label: \"RPM\" signal { signal_name: \"engine_rpm\" expected_unit: \"rpm\" } scale { maximum: 8000 dirty_epsilon: 25 } bounds { x: 83 y: 183 width: 300 height: 100 } } }\n",
-      "hex": "08011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b3042180802121410e8ddc30718abcaa20720efe6c10328bfb6bd074a3a0a044d61696e123208021a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a085310b70118ac022064",
+      "protoc_text": "format_version: 1\ntarget_device_id: \"\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf\"\ntarget_hardware: \"waveshare-amoled-143\"\ndisplay_profile: DISPLAY_PROFILE_WAVESHARE_143_CO5300\ndictionary_sha256: \"\\x16\\x9c\\xe3\\x56\\x9a\\x55\\x20\\xe6\\x36\\xd0\\x38\\x77\\x8b\\x11\\x70\\xd4\\x1a\\x1e\\x0b\\xe2\\x35\\x3c\\x51\\x64\\x2b\\xc3\\x14\\x67\\x13\\x81\\xfe\\x51\"\nstyles { colors { foreground_rgb: 15789800 accent_rgb: 15246635 muted_rgb: 7369583 warning_rgb: 15686463 } }\nviews { name: \"Main\" widgets { kind: WIDGET_KIND_NUMBER bounds { x: 83 y: 183 width: 300 height: 100 } } }\n",
+      "payload_note": "protoc_text is the model, the format 2 reading. hex is format_1_model written field by field as format 1's DisplayBundle, which display.proto no longer has: field-number order, defaults omitted, a style's kind as field 1, and a widget's label, signal and scale as fields 3, 4 and 5.",
+      "hex": "08011210c0c1c2c3c4c5c6c7c8c9cacbcccdcecf1a147761766573686172652d616d6f6c65642d31343320022a20169ce3569a5520e636d038778b1170d41a1e0be2353c51642bc314671381fe5142180802121410e8ddc30718abcaa20720efe6c10328bfb6bd074a3a0a044d61696e123208021a0352504d22110a0a656e67696e655f72706d120372706d2a0a150000fa45250000c841320a085310b70118ac022064",
       "encoded_size": 164,
-      "sha256_hex": "6922e9e98a47d045f09104371b2b5b187583f265b92d1b84c8b869df1110e3a6",
+      "sha256_hex": "e884cedaba742714e18a8617c577c9d04422fe481a3c9596c28c24b48e5314ec",
       "verdicts": {
         "install": {
           "accepted": false,
@@ -14402,7 +14402,7 @@
         "target_device_id_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
         "target_hardware": "waveshare-amoled-143",
         "display_profile": "DISPLAY_PROFILE_WAVESHARE_143_CO5300",
-        "dictionary_sha256_hex": "d7e696b339ddbc41c2cddc37c42fa2b8831a7bc08ae4403331629c5c37795b30",
+        "dictionary_sha256_hex": "169ce3569a5520e636d038778b1170d41a1e0be2353c51642bc314671381fe51",
         "follow_group": false,
         "default_view_index": 0,
         "styles": [
