@@ -267,10 +267,11 @@ Rig& the_rig() {
 // result against a whole repaint.
 void one_widget_step(Step& out, const char* name, WidgetKind kind, int x, int y, int w, int h, const gauge_ui::Channel& spec,
                      uint8_t palette, const float* first, const float* next, uint32_t warning_since = 0,
-                     uint32_t t0 = 1000, uint32_t t1 = 1040) {
+                     uint32_t t0 = 1000, uint32_t t1 = 1040, gauge_ui::StyleId id = gauge_ui::StyleId::ROUNDED_RING) {
     gauge_render::GaugeRenderer& renderer = the_renderer();
     Rig& rig = the_rig();
     rig.clear();
+    rig.style = id;
     rig.add(kind, x, y, w, h, spec);
     rig.set(0, first, t0, warning_since);
     build(renderer, rig, palette, t0);
@@ -343,6 +344,34 @@ OBDUCK_TEST(a_value_step_repaints_only_the_glyph_cells_that_changed) {
         const float a[1] = {0.50f}, b[1] = {0.52f};
         one_widget_step(s, "bar step 0.50 -> 0.52", WidgetKind::BAR, 80, 183, 306, 100, boost(), 0, a, b);
         OBDUCK_CHECK(s.invalidated < 3000u);
+    }
+}
+
+OBDUCK_TEST(a_needle_a_segment_and_a_tick_step_repaint_only_what_moved) {
+    gauge_render::host::start();
+    Step s;
+    {
+        // needle_dial, boost -1 to 2 bar over 240 degrees: 0.85 to 0.86 turns the needle 0.8
+        // degrees. Slices across where it was and where it is, the value arc's end and the changed
+        // digit, not the needle's box.
+        const float a[1] = {0.85f}, b[1] = {0.86f};
+        one_widget_step(s, "needle_dial value step 0.85 -> 0.86", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b, 0,
+                        1000, 1040, gauge_ui::StyleId::NEEDLE_DIAL);
+        OBDUCK_CHECK(s.invalidated < 30000u);
+    }
+    {
+        // led_segments, 54 segments over 270 degrees: 0.85 to 0.91 lights one more segment.
+        const float a[1] = {0.85f}, b[1] = {0.91f};
+        one_widget_step(s, "led_segments step, one segment more", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b, 0,
+                        1000, 1040, gauge_ui::StyleId::LED_SEGMENTS);
+        OBDUCK_CHECK(s.invalidated < 25000u);
+    }
+    {
+        // tick_scale, 135 ticks over 270 degrees: 0.85 to 0.87 lights one more tick.
+        const float a[1] = {0.85f}, b[1] = {0.87f};
+        one_widget_step(s, "tick_scale step, one tick more", WidgetKind::DIAL, 0, 0, 466, 466, boost(), 0, a, b, 0,
+                        1000, 1040, gauge_ui::StyleId::TICK_SCALE);
+        OBDUCK_CHECK(s.invalidated < 25000u);
     }
 }
 
