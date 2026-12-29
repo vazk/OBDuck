@@ -1106,8 +1106,9 @@ bool CtlTransport::link_free(uint64_t now_us) {
 
 void CtlTransport::service(uint64_t now_us) {
     // One frame in flight per link (D-109): each pass sends at most one, and the next waits
-    // for the link's report of it.
-    while (budget_ > 0 && link_free(now_us)) {
+    // for the link's report of it. The link is looked at first, budget or not, so the wait for
+    // a report is timed from the send and never from a look long past.
+    while (link_free(now_us) && budget_ > 0) {
         bool sent = false;
 
         for (PendingClose& pending : pending_) {
