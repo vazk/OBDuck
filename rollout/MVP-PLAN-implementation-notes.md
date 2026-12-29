@@ -2845,6 +2845,23 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## The designer's editing model: one gauge type per screen — 2026-12-28
+
+The owner's second session found the screen still filling with pieces of gauges after loading
+an example and picking a type. The lead traced it: `document_from_screen` kept `type_ref` but
+not `type_group`, so every sample widget was "customised" and a type click replaced one widget.
+A sample's warnings were also noise: SIZE_STEP on every recipe cell, a false BADGE_ZONE on
+full-face dials, and the lamp's size conflict.
+
+An agent made a type click replace the whole screen by default, with "+ Add" for a second gauge.
+It rebuilt `type_group` for samples from the catalogue's recipes. In the generator, dials gained
+a `keep_clear` for their open bottom, checked by rasterising every state from 120 to 466 px, and
+the lamp's default became 100 × 48 so it keeps its label. Every sample now loads with no warning
+in all seven styles.
+
+After the merge, `gen.py` and `catalogue.py` reproduced every changed file byte for byte. Gates:
+vitest 2,259, `schema_validate.sh`, and the host golden harness at 103/107.
+
 ## The designer's first real use: six fixes — 2026-12-28
 
 The owner used the designer for the first time and found that picking a type added a full-face

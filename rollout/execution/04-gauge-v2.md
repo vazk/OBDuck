@@ -348,6 +348,17 @@ screenshots are in `build/gv8-screens/`, which is not committed.
 - [x] The owner's first-use fixes (`36bea3f`, `2ab623e`, `0a43bfc`): a type replaces the
   selected gauge, or goes into free space; the left style and palette restyle the selection or
   the view; copyable issues naming their gauge; read-only fixed fields; undo and redo icons.
+- [x] The editing model, after the owner's second use (`8c6ae26`, `1e91cf1`, `c254333`,
+  `2b17782`). Loading an example, then picking a type, filled the screen with pieces of
+  gauges: samples loaded every widget as customised, so a type replaced one piece. Now:
+  - **one gauge type per screen:** a click replaces the view's gauges, "+ Add" or Shift+click
+    adds one alongside, and with one gauge selected on a screen of several, a click replaces
+    that gauge;
+  - **"Sample screens"** load as predefined gauges, each with its `type_group`;
+  - **every sample loads with no warning,** in all seven styles. Predefined widgets never raise
+    SIZE_STEP, dials publish a `keep_clear` for their open bottom, and the lamp defaults to
+    100 × 48;
+  - **issues are plain selectable text,** with a select button per row.
 - [ ] A validator error carries no widget ID, so it cannot be clicked to select its gauge.
 - [ ] The 1.43 and 1.75 inch physical-size toggle in the preview.
 - [ ] `designer/test_support.ts` is compiled into `dist`. Rename it or exclude it.

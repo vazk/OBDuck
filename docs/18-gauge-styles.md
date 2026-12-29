@@ -208,7 +208,7 @@ The shape from the original prompt is kept. Six things change.
     "dial": {
       "ref_size_px": 466,
       "ratio_base": "S = min(width, height), centred in bounds",
-      "content_shape": "circle inscribed in bounds",
+      "content_shape": [ { "circle": "drawn outline" }, { "keep_clear": "the open bottom" } ],
       "geometry": {
         "inset_ratio": 0.0215, "track_width_ratio": 0.086, "end_caps": "round", "indicator_mode": "fill_arc",
         "variants": {
@@ -258,6 +258,8 @@ Six rules from the original prompt are kept, three are changed, and the design g
 Light faces cost power and panel life, and glare at night. Each palette carries `face`. The firmware caps brightness on light palettes at a compiled level, and the first palette of every style is dark. There is no automatic night switch, because the Gauge has no ambient-light sensor.
 
 Every part drawn at less than full opacity is listed in `style.json` as one blended colour against the part beneath it, so the acceptance check compares exact values. The draw order is fixed so that no part is blended twice.
+
+Each kind publishes its `content_shape`: the outline of what it draws, as circles and rectangles in ratios of its bounds, per style. The Console checks it against the safe circle and the badge zone. A dial (both variants) and `dual` publish their circle with a `keep_clear` rectangle for the open bottom of the sweep: x 0.30 to 0.70 of the dial size, from 0.86 down (0.905 for `needle_dial`'s dial, 0.90 for the 180° dial). Nothing is drawn there in any state, so the degraded badge can sit in it. The firmware does not read content shapes.
 
 ### Drawing beyond the listed primitives
 
