@@ -802,6 +802,13 @@ button:disabled {
     font-size: 0.76rem;
 }
 
+/* A length, so the screen strip reads it computed and sizes the neighbours to the selected screen. */
+@property --panel-reserve {
+    syntax: "<length>";
+    inherits: true;
+    initial-value: 0px;
+}
+
 .workspace {
     display: flex;
     flex-direction: column;
@@ -899,16 +906,6 @@ button:disabled {
     gap: 10px;
 }
 
-.screen-strip.is-compact .screen-thumb {
-    width: 64px;
-}
-
-.screen-strip.is-compact .screen-thumb-face {
-    width: 48px;
-    height: 48px;
-    border-width: 2px;
-}
-
 .screen-strip.is-compact .screen-add {
     width: 32px;
     height: 32px;
@@ -973,7 +970,8 @@ button:disabled {
     flex: none;
     justify-items: center;
     gap: 6px;
-    width: 96px;
+    /* The face is sized to the selected screen by the strip's rules, and 4 px either side. */
+    width: calc(var(--neighbour-face, 72px) + 8px);
     padding: 6px 4px;
     color: var(--ink-muted);
     background: transparent;
@@ -991,8 +989,8 @@ button:disabled {
 
 .screen-thumb-face {
     display: block;
-    width: 72px;
-    height: 72px;
+    width: var(--neighbour-face, 72px);
+    height: var(--neighbour-face, 72px);
     overflow: hidden;
     background: #000;
     border: 3px solid oklch(20% 0.01 70);
@@ -1022,6 +1020,14 @@ button:disabled {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* The count after the neighbours and "+" share one column, the count above. */
+.screen-ends {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    gap: 8px;
 }
 
 .screen-more {

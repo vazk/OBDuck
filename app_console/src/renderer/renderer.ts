@@ -41,11 +41,9 @@ import type { ConsoleMode } from "./console_view";
 import { DESIGNER_CONTEXT, EXAMPLE_SCREENS } from "./designer_data";
 import {
     adjacent_screen,
-    neighbours_that_fit,
-    screen_strip,
-    strip_room,
+    fit_strip,
     type ScreenEntry,
-    type StripItem
+    type StripFit
 } from "../display_studio/designer/screen_strip";
 import { toolbar_icon } from "./device_icons";
 import { COMPONENT_DRAG_TYPE, GaugeDesigner } from "./gauge_designer";
@@ -125,6 +123,8 @@ let save_in_flight = false;
 /** Whether a drag snaps to the designer's grid. */
 let snap_on = true;
 let preview_size: PreviewSize = "1.43";
+/** What fitted when the screen strip was last drawn: a resize draws it again only when that changes. */
+let screens_drawn = "";
 /** Display Studio's keyboard shortcuts apply only while its screen is shown. */
 let studio_active = false;
 /** The Console's controller, once the window is up: Display Studio's Install dialog is its. */
@@ -458,12 +458,26 @@ const screen_more = (count: number, next: string | null, before: boolean): HTMLE
     return button;
 };
 
+/** The strip that fits the centre now. The selected screen's full size is the target size, held to
+ * the height the workspace leaves it, as the panel's own width is (`--panel-reserve`). */
+const screens_fit = (): StripFit => {
+    const state = active_state();
+    const workspace = document.querySelector<HTMLElement>(".workspace");
+    const target_px = get_display_profile(active_profile_id)!.width_px * (preview_size === "1.75" ? 1 : 1.43 / 1.75);
+    const reserve = workspace === null ? Number.NaN : Number.parseFloat(getComputedStyle(workspace).getPropertyValue("--panel-reserve"));
+    const panel_px = Number.isFinite(reserve) ? Math.min(target_px, window.innerHeight - reserve) : target_px;
+    return fit_strip(state.document, state.selected_view_id, DESIGNER_CONTEXT.catalogue.rules.limits.views, workspace?.clientWidth ?? 0, panel_px);
+};
+
+const fit_key = (fit: StripFit): string =>
+    JSON.stringify([fit.strip.before.map((entry) => entry.view_id), fit.strip.after.map((entry) => entry.view_id), fit.room]);
+
 /** The layout's screens side by side, in swipe order: the selected one full size in the centre,
  * its neighbours smaller either side, and "+" after the last. */
 const render_screens = (): void => {
-    const state = active_state();
-    const width = document.querySelector<HTMLElement>(".workspace")?.clientWidth ?? 0;
-    const strip = screen_strip(state.document, state.selected_view_id, neighbours_that_fit(width), DESIGNER_CONTEXT.catalogue.rules.limits.views);
+    const fit = screens_fit();
+    const { strip, room } = fit;
+    screens_drawn = fit_key(fit);
     const add = document.createElement("button");
     add.type = "button";
     add.className = "screen-add";
@@ -474,18 +488,19 @@ const render_screens = (): void => {
     add.addEventListener("click", () => designer.add_screen());
     const more_before = screen_more(strip.hidden_before.count, strip.hidden_before.next, true);
     const more_after = screen_more(strip.hidden_after.count, strip.hidden_after.next, false);
+    // The count after the neighbours and "+" share one column, the count above.
+    const ends = document.createElement("div");
+    ends.className = "screen-ends";
+    ends.append(...(more_after === null ? [] : [more_after]), add);
     const before = [...(more_before === null ? [] : [more_before]), ...strip.before.map(screen_thumb)];
-    const after = [...strip.after.map(screen_thumb), ...(more_after === null ? [] : [more_after]), add];
+    const after = [...strip.after.map(screen_thumb), ends];
     required_element<HTMLElement>("screens_before").replaceChildren(...before);
     required_element<HTMLElement>("screens_after").replaceChildren(...after);
-    const items = (count: number, more: HTMLElement | null, with_add: boolean): StripItem[] =>
-        [...(more === null ? [] : ["more" as const]), ...Array.from({ length: count }, () => "screen" as const), ...(with_add ? ["add" as const] : [])];
-    const panel_px = get_display_profile(active_profile_id)!.width_px * (preview_size === "1.75" ? 1 : 1.43 / 1.75);
-    const room = strip_room(width, items(strip.before.length, more_before, false), items(strip.after.length, more_after, true), panel_px);
     const holder = required_element<HTMLElement>("screen_strip");
     holder.classList.toggle("is-compact", room.compact);
     holder.classList.toggle("is-centred", room.centred);
     holder.style.setProperty("--side-reserve", `${String(room.reserve_px)}px`);
+    holder.style.setProperty("--neighbour-face", `${String(room.face_px)}px`);
     required_element<HTMLElement>("screen_caption_name").textContent = strip.selected.name;
     required_element<HTMLElement>("screen_caption_place").textContent = strip.total === 1 ? "" : `${String(strip.selected.index + 1)} of ${String(strip.total)}`;
 };
@@ -1258,15 +1273,13 @@ const bind_static_controls = (): void => {
             (event.clientY - bounds.top) * profile.height_px / bounds.height);
     });
     document.addEventListener("keydown", handle_keyboard_shortcuts);
-    // The neighbours that fit beside the selected screen change with the centre's width.
-    let last_width = 0;
+    // The neighbours that fit beside the selected screen, and their size, change with the centre's
+    // width and with the height the States strip and the Issues panel leave the selected screen.
     new ResizeObserver(() => {
-        const width = document.querySelector<HTMLElement>(".workspace")?.clientWidth ?? 0;
-        if (studio_active && neighbours_that_fit(width) !== neighbours_that_fit(last_width)) {
+        if (studio_active && fit_key(screens_fit()) !== screens_drawn) {
             render_screens();
         }
-        last_width = width;
-    }).observe(required_element<HTMLElement>("main_content"));
+    }).observe(document.querySelector<HTMLElement>(".workbench")!);
 };
 
 const initialize = (): void => {

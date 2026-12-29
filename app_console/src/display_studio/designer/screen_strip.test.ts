@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DisplayDocument } from "../domain/model";
-import { adjacent_screen, neighbours_that_fit, screen_strip, strip_room } from "./screen_strip";
+import { adjacent_screen, fit_strip, screen_strip, strip_items, strip_room } from "./screen_strip";
 import { document_of, gauge_of, record_of } from "./test_support";
 
 const STYLE = record_of("rounded_ring");
@@ -73,16 +73,49 @@ describe("the screens side by side", () => {
         expect(adjacent_screen(document, "gone", 1)).toBeNull();
     });
 
-    it("fits two neighbours each side in a wide centre, one in a narrow one, none in a very narrow one", () => {
-        expect([neighbours_that_fit(1200), neighbours_that_fit(700), neighbours_that_fit(300)]).toStrictEqual([2, 1, 0]);
+    it("keeps the selected screen centred while that leaves it its full size, and gives it the room otherwise", () => {
+        const wide = strip_room(900, ["screen"], ["screen", "add"], 381, 96);
+        expect(wide).toStrictEqual({ compact: false, face_px: 96, before_px: 118, after_px: 176, centred: true, reserve_px: 352 });
+        const tight = strip_room(700, ["screen"], ["screen", "add"], 381, 96);
+        expect(tight).toMatchObject({ centred: false, reserve_px: 294 });
+        // Below 640 px the counts and "+" are smaller, and a count and "+" share one column.
+        expect(strip_room(450, ["more"], ["screen", "more", "add"], 381, 64)).toStrictEqual({ compact: true, face_px: 64, before_px: 50, after_px: 132, centred: false, reserve_px: 182 });
+    });
+});
+
+describe("how many neighbours fit, and how large", () => {
+    const fit = (count: number, selected: string, width: number, panel_px = 381) => fit_strip(layout(count), selected, 8, width, panel_px);
+    const shown = (result: ReturnType<typeof fit>): [string[], string[], number] => [ids(result.strip.before), ids(result.strip.after), result.room.face_px];
+
+    it("shows two neighbours each side at half the selected screen's size when they fit", () => {
+        const wide = fit(5, "s3", 1600);
+        expect(shown(wide)).toStrictEqual([["s1", "s2"], ["s4", "s5"], 191]);
+        expect(wide.room).toMatchObject({ centred: true, reserve_px: 968 });
+        expect(strip_items(wide.strip)).toStrictEqual({ before: ["screen", "screen"], after: ["screen", "screen", "add"] });
     });
 
-    it("keeps the selected screen centred while that leaves it its full size, and gives it the room otherwise", () => {
-        const wide = strip_room(900, ["screen"], ["screen", "add"], 381);
-        expect(wide).toStrictEqual({ compact: false, before_px: 110, after_px: 168, centred: true, reserve_px: 336 });
-        const tight = strip_room(700, ["screen"], ["screen", "add"], 381);
-        expect(tight).toMatchObject({ centred: false, reserve_px: 278 });
-        // Below 640 px the neighbours and "+" are smaller.
-        expect(strip_room(450, ["more"], ["screen", "add"], 381)).toStrictEqual({ compact: true, before_px: 50, after_px: 116, centred: false, reserve_px: 166 });
+    it("shows fewer neighbours before smaller ones: one each side at half rather than two smaller", () => {
+        expect(shown(fit(5, "s3", 1300))).toStrictEqual([["s2"], ["s4"], 191]);
+    });
+
+    it("shrinks the last neighbour each side down to a third of the selected screen, centred, then shows none", () => {
+        const laptop = fit(5, "s3", 884);
+        expect(shown(laptop)).toStrictEqual([["s2"], ["s4"], 147]);
+        expect(laptop.room).toMatchObject({ centred: true, before_px: 223, after_px: 227 });
+        expect([laptop.strip.hidden_before.count, laptop.strip.hidden_after.count]).toStrictEqual([1, 1]);
+        const narrower = fit(5, "s3", 724);
+        expect(shown(narrower)).toStrictEqual([[], [], 0]);
+        expect(narrower.room).toMatchObject({ centred: true, before_px: 54, after_px: 58 });
+        expect([narrower.strip.hidden_before.count, narrower.strip.hidden_after.count]).toStrictEqual([2, 2]);
+    });
+
+    it("gives the selected screen's room to the counts and + only when they alone do not fit", () => {
+        expect(fit(5, "s3", 436).room).toMatchObject({ compact: true, face_px: 0, centred: false, reserve_px: 100 });
+    });
+
+    it("never draws a neighbour under the floor, even beside a small selected screen", () => {
+        // A third of 180 px is 60, under the 80 px floor.
+        expect(fit(2, "s1", 488, 180).room.face_px).toBe(0);
+        expect(fit(2, "s1", 528, 180).room.face_px).toBe(90);
     });
 });
