@@ -11,10 +11,10 @@
 // WHAT IT CHECKS, by docs/18-gauge-styles.md "Acceptance":
 //
 //   Colour and geometry, per colour class. A class is one RGB565 value the palette lists: each
-//   role except background, and each blend the style lists (warning band, plot fill). A golden
-//   pixel belongs to a class when its RGB565 is that value exactly, and so does a rendered pixel.
-//   Anti-aliased edges and glyph edges are blends of two colours and belong to no class, so they
-//   are not compared. For each class:
+//   role except background, and each blend the style lists (warning band, plot fill, glow) that a
+//   part of the case's kind is drawn in. A golden pixel belongs to a class when its RGB565 is that
+//   value exactly, and so does a rendered pixel. Anti-aliased edges and glyph edges are blends of
+//   two colours and belong to no class, so they are not compared. For each class:
 //     missing = golden pixels of the class with no rendered pixel of the class within 2 px;
 //     extra   = rendered pixels of the class with no golden pixel of the class within 2 px.
 //   A class passes when each is at most max(ABS_TOLERANCE, FRACTION_TOLERANCE x its class's pixel
@@ -23,7 +23,9 @@
 //   not compared.
 //
 //   States. The rendered images of one kind's states must differ from each other in at least
-//   DISTINCT_PIXELS pixels, so no two states look alike.
+//   DISTINCT_PIXELS pixels, so no two states look alike. Where the golden images of a pair differ
+//   in fewer (fine_line's 6 px target marker is the whole of its two cases' difference), the
+//   rendered pair must differ in at least half as many as the golden pair.
 //
 // The system screens (_system/*.png) are compared the same way, with system.json's colours.
 //
@@ -411,6 +413,26 @@ const char* const BLEND_NAMES[] = {"glow_inner_accent", "glow_inner_accent2", "g
                                    "glow_outer_accent2", "glow_outer_warning", "plot_fill", "warning_band"};
 static_assert(sizeof(BLEND_NAMES) / sizeof(BLEND_NAMES[0]) == gauge_styles::BLEND_COUNT, "blend names");
 
+// Whether a kind draws any part in blend `b`: a draw-order colour that names it, or, for a glow
+// blend, a glow layer's colour. A blend no part is drawn in is in the image only as an
+// anti-aliased edge: glow_arc's glow blends are its roles over the background at 35 % and 18 %,
+// which is exactly what a role's edge over the background is at those coverages.
+bool kind_draws_blend(const gauge_styles::StyleTables& t, gauge_ui::WidgetKind kind, std::size_t b) {
+    const gauge_styles::KindTables* tables[] = {&t.dial, &t.number, &t.bar, &t.lamp, &t.dual,
+                                               &t.columns, &t.gforce, &t.strip, &t.xy};
+    const gauge_styles::KindTables& k = *tables[static_cast<std::size_t>(kind)];
+    const bool glow = b <= static_cast<std::size_t>(gauge_styles::Blend::GLOW_OUTER_WARNING);
+    for (uint8_t i = 0; i < k.draw_order_count; i++) {
+        const gauge_styles::ColorRule& rule = k.draw_order[i].color;
+        const gauge_styles::ColorSource sources[] = {rule.base, rule.warning, rule.no_data, rule.alternate, rule.blocked};
+        for (const gauge_styles::ColorSource& src : sources) {
+            if (src.kind == gauge_styles::SourceKind::BLEND && src.index == b) return true;
+            if (src.kind == gauge_styles::SourceKind::GLOW && glow) return true;
+        }
+    }
+    return false;
+}
+
 // Every record a plan points to, owned here for the length of one render.
 struct Records {
     gauge_ui::StripHistory strip;
@@ -655,7 +677,11 @@ int main(int argc, char** argv) {
     static gauge_render::GaugeRenderer renderer;
 
     int passed = 0, failed = 0, unexpected = 0, now_passing = 0, skipped = 0;
-    std::map<std::string, std::vector<std::pair<std::string, std::vector<uint16_t>>>> by_kind;
+    struct Drawn {
+        std::string name;
+        std::vector<uint16_t> golden, rendered;
+    };
+    std::map<std::string, std::vector<Drawn>> by_kind;
     const auto judge = [&](const std::string& name, const Image& golden, const std::vector<uint16_t>& rendered,
                            const std::vector<ColorClass>& classes) {
         const Comparison cmp = compare(golden, rendered, classes);
@@ -712,7 +738,7 @@ int main(int argc, char** argv) {
             parts.push_back(ColorClass{ROLE_NAMES[r], pal.roles[r].rgb565, pal.roles[r].rgb888});
         }
         for (std::size_t b = 0; b < gauge_styles::BLEND_COUNT; b++) {
-            if (pal.has_blend[b]) {
+            if (pal.has_blend[b] && kind_draws_blend(tables, c.kind, b)) {
                 parts.push_back(ColorClass{BLEND_NAMES[b], pal.blends[b].rgb565, pal.blends[b].rgb888});
             }
         }
@@ -723,7 +749,7 @@ int main(int argc, char** argv) {
         }
         judge(c.name, golden, rendered, classes);
         if (c.palette == 0 && c.overlay.empty()) {
-            by_kind[c.name.substr(0, c.name.find('-'))].emplace_back(c.name, rendered);
+            by_kind[c.name.substr(0, c.name.find('-'))].push_back(Drawn{c.name, golden.px, rendered});
         }
     }
 
@@ -763,13 +789,16 @@ int main(int argc, char** argv) {
         const auto& images = kind.second;
         for (std::size_t i = 0; i < images.size(); i++) {
             for (std::size_t j = i + 1; j < images.size(); j++) {
-                int differ = 0;
-                for (std::size_t p = 0; p < images[i].second.size(); p++) {
-                    differ += images[i].second[p] != images[j].second[p];
+                int differ = 0, golden_differ = 0;
+                for (std::size_t p = 0; p < images[i].rendered.size(); p++) {
+                    differ += images[i].rendered[p] != images[j].rendered[p];
+                    golden_differ += images[i].golden[p] != images[j].golden[p];
                 }
-                if (differ < DISTINCT_PIXELS) {
+                const int needed = golden_differ < DISTINCT_PIXELS ? golden_differ / 2 : DISTINCT_PIXELS;
+                if (differ < needed) {
                     alike++;
-                    std::printf("ALIKE %s and %s differ in %d pixels\n", images[i].first.c_str(), images[j].first.c_str(), differ);
+                    std::printf("ALIKE %s and %s differ in %d pixels (the golden images in %d)\n", images[i].name.c_str(),
+                                images[j].name.c_str(), differ, golden_differ);
                 }
             }
         }
