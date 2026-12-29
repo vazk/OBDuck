@@ -317,8 +317,6 @@ export class GaugeDesigner {
         by_id<HTMLSelectElement>("new_palette").addEventListener("change", (event) => {
             this.#restyle(this.#library_style().gauge_style, (event.currentTarget as HTMLSelectElement).value);
         });
-        by_id<HTMLButtonElement>("add_view_button").addEventListener("click", () => this.#add_view());
-        by_id<HTMLButtonElement>("delete_view_button").addEventListener("click", () => this.#delete_view());
         document.querySelectorAll<HTMLButtonElement>("[data-preview-mode]").forEach((button) => {
             button.addEventListener("click", () => {
                 const mode = button.dataset.previewMode as PreviewMode;
@@ -343,10 +341,12 @@ export class GaugeDesigner {
             this.#strip_open = !this.#strip_open;
             this.#host.render();
         });
-        by_id<HTMLButtonElement>("issues_toggle").addEventListener("click", () => {
+        const toggle_issues = (): void => {
             this.#issues_open = !this.#issues_open;
             this.render_issues();
-        });
+        };
+        by_id<HTMLButtonElement>("issues_toggle").addEventListener("click", toggle_issues);
+        by_id<HTMLButtonElement>("issues_count_button").addEventListener("click", toggle_issues);
     }
 
     /** A record in `gauge_style` and `palette_id`: the document's own when it has one that
@@ -490,7 +490,8 @@ export class GaugeDesigner {
         this.#host.apply(this.#host.session().restyle(plan.updates, plan.assign), message);
     }
 
-    #add_view(): void {
+    /** "+" after the last screen: an empty screen, selected. */
+    add_screen(): void {
         const document = this.#state().document;
         const blocked = limit_block(document, { views: 1 }, RULES.limits);
         if (blocked !== null) {
@@ -498,15 +499,24 @@ export class GaugeDesigner {
             return;
         }
         const id = next_free_id(document, "view");
-        this.#host.apply(this.#host.session().add_view(id, `View ${String(document.views.length + 1)}`), "View added");
+        this.#host.apply(this.#host.session().add_view(id, `Screen ${String(document.views.length + 1)}`), "Screen added");
     }
 
-    #delete_view(): void {
-        const view = this.#view();
-        if (view.widgets.length > 0 && !this.#host.confirm(`Delete "${view.name}" and its ${String(view.widgets.length)} widget(s)? Undo brings it back.`)) {
+    /** A screen's menu, or Properties: deletes it, asking first when it holds gauges. */
+    delete_screen(view_id: string): void {
+        const document = this.#state().document;
+        const view = document.views.find((candidate) => candidate.id === view_id);
+        if (view === undefined) {
             return;
         }
-        this.#host.apply(this.#host.session().delete_view(view.id), "View deleted · undo is available");
+        if (document.views.length <= 1) {
+            this.#host.notify("A layout keeps at least one screen.");
+            return;
+        }
+        if (view.widgets.length > 0 && !this.#host.confirm(`Delete the screen "${view.name}" and its gauge? Undo brings it back.`)) {
+            return;
+        }
+        this.#host.apply(this.#host.session().delete_view(view.id), `Screen "${view.name}" deleted · undo brings it back`);
     }
 
     render_library(): void {
@@ -690,15 +700,20 @@ export class GaugeDesigner {
 
     // --- counters -------------------------------------------------------------------------------
 
-    render_counters(): void {
+    /** The layout's and the screen's counters against their limits, for Properties. */
+    counters(): HTMLElement {
         const document = this.#state().document;
-        const view = this.#view();
         const bundle = bundle_counters(document, RULES.limits);
-        by_id("bundle_counters").replaceChildren(counter_text("Views", bundle.views), counter_text("Styles", bundle.styles));
-        const counters = view_counters(view, RULES.limits);
-        by_id("view_counters").replaceChildren(counter_text("Widgets", counters.widgets), counter_text("Channels", counters.channels));
-        by_id<HTMLButtonElement>("delete_view_button").disabled = document.views.length <= 1;
-        by_id<HTMLButtonElement>("add_view_button").disabled = bundle.views.at_limit;
+        const counters = view_counters(this.#view(), RULES.limits);
+        const line = element("p", "counter-line");
+        line.setAttribute("aria-label", "Counters");
+        line.append(
+            counter_text("Screens", bundle.views),
+            counter_text("Styles", bundle.styles),
+            counter_text("Components", counters.widgets),
+            counter_text("Channels", counters.channels)
+        );
+        return line;
     }
 
     // --- block and warn -------------------------------------------------------------------------
@@ -727,10 +742,17 @@ export class GaugeDesigner {
         } else if (warnings.length > 0) {
             text.textContent = `Layout valid · ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
         } else {
-            text.textContent = "Layout valid · Install on Gauge compiles it for a Gauge";
+            text.textContent = "Layout valid";
         }
         const toggle = by_id<HTMLButtonElement>("issues_toggle");
         const count = blocks.length + errors.length + warnings.length;
+        const counted = by_id<HTMLButtonElement>("issues_count_button");
+        by_id("issues_count_text").textContent = String(count);
+        counted.classList.toggle("has-blocks", blocks.length + errors.length > 0);
+        counted.classList.toggle("has-warnings", blocks.length + errors.length === 0 && warnings.length > 0);
+        counted.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");
+        counted.setAttribute("aria-label", count === 0 ? "No issues" : `${String(count)} issue${count === 1 ? "" : "s"}: ${this.#issues_open ? "hide" : "show"} them`);
+        counted.title = count === 0 ? "No issues" : `${String(blocks.length + errors.length)} blocked, ${String(warnings.length)} warning${warnings.length === 1 ? "" : "s"}`;
         toggle.hidden = count === 0;
         toggle.textContent = this.#issues_open ? "Hide" : `Show ${String(count)}`;
         toggle.setAttribute("aria-expanded", this.#issues_open ? "true" : "false");

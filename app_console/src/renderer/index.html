@@ -274,16 +274,15 @@
 
             <main id="main_content" class="studio-layout mode-panel" tabindex="-1" hidden>
                 <div class="studio-toolbar" role="toolbar" aria-label="Layout">
-                    <button id="new_layout_button" class="button quiet compact-button" type="button" title="Start an empty layout">New</button>
-                    <div class="examples-picker">
-                        <button
-                            id="examples_button"
-                            class="button quiet compact-button"
-                            type="button"
-                            aria-haspopup="dialog"
-                            aria-expanded="false"
-                            aria-controls="examples_menu"
-                        >Sample screens</button>
+                    <div class="layout-menu">
+                        <button id="layout_menu_button" class="button quiet compact-button menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="layout_menu">Layout<span class="menu-chevron" data-icon="chevron" aria-hidden="true"></span></button>
+                        <div id="layout_menu" class="popup-menu" role="menu" aria-label="Layout" hidden>
+                            <button id="new_layout_button" type="button" role="menuitem" title="Start an empty layout">New</button>
+                            <button id="examples_button" type="button" role="menuitem" aria-haspopup="dialog" aria-expanded="false" aria-controls="examples_menu">Open sample screen…</button>
+                            <button id="import_button" type="button" role="menuitem">Import…</button>
+                            <button id="export_button" type="button" role="menuitem">Export</button>
+                            <button id="save_button" type="button" role="menuitem">Save draft</button>
+                        </div>
                         <div id="examples_menu" class="examples-menu" role="dialog" aria-label="Sample screens" hidden>
                             <div class="examples-head">
                                 <div>
@@ -296,17 +295,18 @@
                                 </label>
                             </div>
                             <div id="examples_list" class="examples-list"></div>
-                            <p class="examples-note">Each sample loads as predefined gauges, one type per gauge. Loading replaces the layout on screen; undo does not bring it back, Export keeps a copy.</p>
+                            <p class="examples-note">Replaces the layout on screen. Undo does not bring it back; Export keeps a copy.</p>
                         </div>
                     </div>
-                    <button id="import_button" class="button quiet compact-button" type="button">Import</button>
-                    <button id="export_button" class="button quiet compact-button" type="button">Export</button>
-                    <button id="save_button" class="button quiet compact-button" type="button">Save draft</button>
                     <div class="layout-heading">
                         <label class="sr-only" for="project_name">Layout name</label>
                         <input id="project_name" value="Road / track" maxlength="48" title="Layout name" />
                     </div>
+                    <span class="toolbar-divider" aria-hidden="true"></span>
+                    <button id="undo_button" class="icon-button toolbar-icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo" aria-keyshortcuts="Meta+Z"></button>
+                    <button id="redo_button" class="icon-button toolbar-icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z"></button>
                     <span class="toolbar-spacer"></span>
+                    <button id="issues_count_button" class="issue-count" type="button" aria-controls="issue_list" aria-expanded="false" title="Issues"><span class="issue-count-icon" data-icon="alert" aria-hidden="true"></span><span id="issues_count_text">0</span></button>
                     <button id="install_open_button" class="button primary compact-button" type="button" aria-controls="install_pane" title="Compile this layout for a Gauge and install it">Install</button>
                 </div>
                 <aside class="library-pane" aria-label="Gauge designer library and layers">
@@ -337,21 +337,6 @@
                         <div id="gauge_toolbox" class="gauge-library gauge-toolbox" aria-label="Toolbox"></div>
                     </section>
 
-                    <section class="pane-section">
-                        <div class="section-heading compact">
-                            <div>
-                                <span class="eyebrow">Layout</span>
-                                <h2>Views</h2>
-                            </div>
-                            <div class="mini-actions">
-                                <button id="delete_view_button" class="mini-button" type="button" title="Delete this view">−</button>
-                                <button id="add_view_button" class="mini-button" type="button" title="Add a view">+</button>
-                            </div>
-                        </div>
-                        <p id="bundle_counters" class="counter-line" aria-label="Layout counters"></p>
-                        <div id="view_list" class="view-list" role="tablist" aria-label="Display views"></div>
-                    </section>
-
                     <section class="pane-section layers-section">
                         <div class="section-heading compact">
                             <div>
@@ -363,29 +348,11 @@
                                 <button id="bring_front_button" class="mini-button" type="button" title="Bring selection to front">↑</button>
                             </div>
                         </div>
-                        <p id="view_counters" class="counter-line" aria-label="View counters"></p>
                         <div id="layer_list" class="layer-list" aria-live="polite"></div>
                     </section>
                 </aside>
 
-                <section class="workspace" aria-label="Display canvas">
-                    <div class="editor-toolbar" aria-label="Editor controls">
-                        <label class="field-inline device-field">
-                            <span>Target</span>
-                            <select id="display_profile"></select>
-                        </label>
-                        <label class="toggle-field">
-                            <input id="snap_toggle" type="checkbox" checked />
-                            <span id="snap_label">Snap 2 px</span>
-                        </label>
-                        <span class="toolbar-spacer"></span>
-                        <button id="undo_button" class="icon-button" type="button" title="Undo (⌘Z)" aria-label="Undo" aria-keyshortcuts="Meta+Z"></button>
-                        <button id="redo_button" class="icon-button" type="button" title="Redo (⇧⌘Z)" aria-label="Redo" aria-keyshortcuts="Meta+Shift+Z"></button>
-                        <button id="copy_button" class="button quiet compact-button" type="button">Copy</button>
-                        <button id="paste_button" class="button quiet compact-button" type="button">Paste</button>
-                        <button id="delete_button" class="button danger-quiet compact-button" type="button">Delete</button>
-                    </div>
-
+                <section class="workspace" aria-label="Screens">
                     <div id="validation_banner" class="validation-banner" role="status">
                         <span class="status-symbol" aria-hidden="true">✓</span>
                         <span id="validation_text">Layout valid</span>
@@ -419,26 +386,37 @@
                     </div>
 
                     <div class="workbench">
-                        <div id="display_stage" class="display-stage">
-                            <div
-                                id="display_panel"
-                                class="display-panel"
-                                role="application"
-                                aria-label="Editable display preview. Use arrow keys to move selected gauges."
-                                tabindex="0"
-                            >
-                                <div class="safe-area" aria-hidden="true"></div>
-                                <div id="widget_layer" class="widget-layer"></div>
-                                <div id="empty_canvas" class="empty-canvas" hidden>
-                                    <p>This view is empty.</p>
-                                    <p>Add a gauge from the library, or start from a sample screen.</p>
-                                    <button id="empty_examples_button" class="button quiet compact-button" type="button">Load a sample screen</button>
+                        <div id="screen_strip" class="screen-strip">
+                            <div id="screens_before" class="screen-side screen-side-before"></div>
+                            <figure class="screen-main">
+                                <div id="display_stage" class="display-stage">
+                                    <div
+                                        id="display_panel"
+                                        class="display-panel"
+                                        role="application"
+                                        aria-label="Editable display preview. Use arrow keys to move selected gauges."
+                                        title="Select a gauge, then use the arrow keys to nudge it (Shift for 8 px). Shift-click selects more than one."
+                                        tabindex="0"
+                                    >
+                                        <div class="safe-area" aria-hidden="true"></div>
+                                        <div id="widget_layer" class="widget-layer"></div>
+                                        <div id="empty_canvas" class="empty-canvas" hidden>
+                                            <p>Empty screen</p>
+                                            <button id="empty_examples_button" class="button quiet compact-button" type="button">Open a sample screen</button>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
+                                <figcaption class="screen-caption">
+                                    <span id="screen_caption_name" class="screen-caption-name"></span>
+                                    <span id="screen_caption_place" class="screen-caption-place"></span>
+                                    <button id="screen_menu_button" class="mini-icon-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="screen_menu" aria-label="Screen menu" title="Rename or delete this screen"></button>
+                                </figcaption>
+                            </figure>
+                            <div id="screens_after" class="screen-side screen-side-after"></div>
                         </div>
-                        <div class="canvas-caption">
-                            <span id="panel_dimensions">466 × 466 px</span>
-                            <span>Exact coordinate space · drawn from the style tables the Gauge compiles</span>
+                        <div id="screen_menu" class="popup-menu screen-menu" role="menu" aria-label="Screen" hidden>
+                            <button id="screen_rename_item" type="button" role="menuitem">Rename…</button>
+                            <button id="screen_delete_item" type="button" role="menuitem" class="danger-item">Delete screen</button>
                         </div>
                     </div>
 
@@ -450,9 +428,6 @@
                         <div id="strip_frames" class="strip-frames"></div>
                     </section>
 
-                    <p class="keyboard-hint">
-                        Select a gauge, then use arrow keys to nudge. Hold Shift for 8 px. Shift-click selects more than one.
-                    </p>
                 </section>
 
                 <aside class="inspector-pane" aria-label="Properties and install">

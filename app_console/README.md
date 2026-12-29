@@ -74,12 +74,19 @@ port the OS reports) and the recent messages:
   is local only. Documents are `obduck/display-document/v2`, display bundle format 2's model
   (D-100): each style is a compiled Gauge style in a palette, and each widget has one to eight
   channels, each with its signal, source unit, display unit, conversion and scale. A draft or file
-  saved as v1 is migrated as it loads. The editor is the gauge designer of
+  saved as v1 is migrated as it loads. One toolbar row carries the Layout menu (New, Open sample
+  screen, Import, Export, Save draft), the layout's name, undo and redo, the issue count (which
+  opens the issue list) and Install, the one primary button. The centre shows the layout's screens
+  side by side in swipe order (`designer/screen_strip.ts`): the selected one full size and
+  editable, its neighbours smaller on either side as many as fit, a count for the rest, and "+"
+  after the last; a screen's menu renames or deletes it. With nothing selected, Properties shows
+  the screen's name, the target size (1.43 or 1.75 inch, the preview's physical-size toggle), snap
+  and the counters. The editor is the gauge designer of
   `schema/gauge_catalogue/EDITOR_NOTES.md` (GV8): the library's two modes (the catalogue's 14
   gauge types, or any of the nine kinds; Customise turns a type's widgets into ordinary ones),
   the three steps (style, type and palette; the measurement, with proposed signals under "Not in
   this dictionary"; the unit, which loads its preset and asks before replacing edited fields),
-  counters against the limits, the block and warn list from `design_rules.json` and each style's
+  the block and warn list from `design_rules.json` and each style's
   content shapes (an edit that adds a block is refused with its message), shared style records
   with "Apply to this gauge only", the state control and the before-install state strip (Install
   waits until the strip was shown for each view), and the xy reference run built from one of the

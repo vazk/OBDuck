@@ -39,6 +39,14 @@ import { ConsoleController } from "./console_controller";
 import { ConsoleView } from "./console_view";
 import type { ConsoleMode } from "./console_view";
 import { DESIGNER_CONTEXT, EXAMPLE_SCREENS } from "./designer_data";
+import {
+    adjacent_screen,
+    neighbours_that_fit,
+    screen_strip,
+    strip_room,
+    type ScreenEntry,
+    type StripItem
+} from "../display_studio/designer/screen_strip";
 import { toolbar_icon } from "./device_icons";
 import { GaugeDesigner } from "./gauge_designer";
 import { draw_widget, face_color } from "./preview_draw";
@@ -77,6 +85,10 @@ interface RendererBridge {
 
 type ThemeName = "dark" | "light";
 
+/** The panel the preview is drawn at, to scale: the 1.43 inch board, or the 1.75 inch one. Both
+ * are round and 466 × 466, so one layout serves both; this only sizes the preview. */
+type PreviewSize = "1.43" | "1.75";
+
 interface DragState {
     pointer_id: number;
     start_x: number;
@@ -93,6 +105,7 @@ const DISPLAY_SERVICE = new InMemoryDisplayService({
 });
 const LOCAL_DRAFT_PREFIX = "obduck.display-draft.";
 const THEME_KEY = "obduck.theme";
+const PREVIEW_SIZE_KEY = "obduck.preview-size";
 /** The designer's snap (design_rules.json `snap_px`). */
 const SNAP_PX = DESIGNER_CONTEXT.catalogue.rules.layout.snap_px;
 
@@ -111,6 +124,9 @@ let toast_timeout: ReturnType<typeof setTimeout> | undefined;
 let drag_state: DragState | null = null;
 let suppress_next_widget_click = false;
 let save_in_flight = false;
+/** Whether a drag snaps to the designer's grid. */
+let snap_on = true;
+let preview_size: PreviewSize = "1.43";
 /** Display Studio's keyboard shortcuts apply only while its screen is shown. */
 let studio_active = false;
 /** The Console's controller, once the window is up: Display Studio's install pane is its. */
@@ -362,8 +378,7 @@ const finish_widget_drag = (event: PointerEvent, completion: DragCompletion): vo
     drag_state = null;
     clear_drag_preview();
     if (moved) {
-        const snap = required_element<HTMLInputElement>("snap_toggle").checked;
-        apply_edit(active_session.move_selection(panel_delta_x, panel_delta_y, snap));
+        apply_edit(active_session.move_selection(panel_delta_x, panel_delta_y, snap_on));
     }
 };
 
@@ -375,8 +390,9 @@ const render_canvas = (): void => {
     panel.className = `display-panel ${profile.clip_shape === "circle" ? "circle" : "portrait"}`;
     panel.style.setProperty("--panel-width", String(profile.width_px));
     panel.style.setProperty("--panel-height", String(profile.height_px));
-    required_element<HTMLElement>("panel_dimensions").textContent =
-        `${String(profile.width_px)} × ${String(profile.height_px)} px`;
+    // Drawn to scale: 1.75 inch at the panel's 466 px, 1.43 inch smaller in proportion, each held
+    // to the room the centre leaves.
+    panel.style.setProperty("--preview-scale", preview_size === "1.75" ? "1" : String(1.43 / 1.75));
 
     const selected = new Set(state.selected_widget_ids);
     const view = active_view();
@@ -415,32 +431,113 @@ const render_canvas = (): void => {
     designer.draw_overlays(layer, preview, state.document, view);
 };
 
-const render_views = (): void => {
+/** One neighbour in the screen strip: its gauges drawn small, its name and place. A click selects
+ * it; its context menu renames or deletes it. */
+const screen_thumb = (entry: ScreenEntry): HTMLElement => {
     const state = active_state();
-    const list = required_element<HTMLElement>("view_list");
-    const tabs = state.document.views.map((view) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "view-tab";
-        button.setAttribute("role", "tab");
-        button.setAttribute("aria-selected", view.id === state.selected_view_id ? "true" : "false");
-        const name = document.createElement("span");
-        name.textContent = view.name;
-        const count = document.createElement("small");
-        count.textContent = String(view.widgets.length);
-        button.append(name, count);
-        button.addEventListener("click", () => {
-            apply_edit(active_session.select_view(view.id));
-        });
-        button.addEventListener("dblclick", () => {
-            const name_text = window.prompt("View name", view.name)?.trim();
-            if (name_text !== undefined && name_text !== "") {
-                apply_edit(active_session.rename_view(view.id, name_text));
-            }
-        });
-        return button;
+    const view = state.document.views.find((candidate) => candidate.id === entry.view_id)!;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "screen-thumb";
+    button.dataset.viewId = entry.view_id;
+    button.setAttribute("aria-label", `Screen ${String(entry.index + 1)}, ${entry.name}: select it`);
+    button.title = `${entry.name}: click to edit it, right-click to rename or delete it`;
+    const face = document.createElement("span");
+    face.className = "screen-thumb-face";
+    if (view.widgets.length > 0) {
+        face.appendChild(designer.thumbnail(view.widgets, (widget) => state.document.styles.find((style) => style.id === widget.style_id), "screen-thumb-drawing"));
+    } else {
+        face.classList.add("is-empty");
+    }
+    const name = document.createElement("span");
+    name.className = "screen-thumb-name";
+    name.textContent = entry.name;
+    button.append(face, name);
+    button.addEventListener("click", () => {
+        apply_edit(active_session.select_view(entry.view_id));
     });
-    list.replaceChildren(...tabs);
+    button.addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        open_screen_menu(entry.view_id, button);
+    });
+    return button;
+};
+
+/** A count of the screens beyond the neighbours shown; a click selects the nearest of them. */
+const screen_more = (count: number, next: string | null, before: boolean): HTMLElement | null => {
+    if (count === 0 || next === null) {
+        return null;
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "screen-more";
+    button.textContent = before ? `‹ ${String(count)}` : `${String(count)} ›`;
+    button.setAttribute("aria-label", `${String(count)} more screen${count === 1 ? "" : "s"} ${before ? "before" : "after"}: select the nearest`);
+    button.addEventListener("click", () => {
+        apply_edit(active_session.select_view(next));
+    });
+    return button;
+};
+
+/** The layout's screens side by side, in swipe order: the selected one full size in the centre,
+ * its neighbours smaller either side, and "+" after the last. */
+const render_screens = (): void => {
+    const state = active_state();
+    const width = document.querySelector<HTMLElement>(".workspace")?.clientWidth ?? 0;
+    const strip = screen_strip(state.document, state.selected_view_id, neighbours_that_fit(width), DESIGNER_CONTEXT.catalogue.rules.limits.views);
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "screen-add";
+    add.disabled = !strip.can_add;
+    add.setAttribute("aria-label", "Add a screen");
+    add.title = strip.can_add ? "Add a screen after the last" : `A layout holds at most ${String(DESIGNER_CONTEXT.catalogue.rules.limits.views)} screens`;
+    add.replaceChildren(toolbar_icon(document, "plus", 18));
+    add.addEventListener("click", () => designer.add_screen());
+    const more_before = screen_more(strip.hidden_before.count, strip.hidden_before.next, true);
+    const more_after = screen_more(strip.hidden_after.count, strip.hidden_after.next, false);
+    const before = [...(more_before === null ? [] : [more_before]), ...strip.before.map(screen_thumb)];
+    const after = [...strip.after.map(screen_thumb), ...(more_after === null ? [] : [more_after]), add];
+    required_element<HTMLElement>("screens_before").replaceChildren(...before);
+    required_element<HTMLElement>("screens_after").replaceChildren(...after);
+    const items = (count: number, more: HTMLElement | null, with_add: boolean): StripItem[] =>
+        [...(more === null ? [] : ["more" as const]), ...Array.from({ length: count }, () => "screen" as const), ...(with_add ? ["add" as const] : [])];
+    const panel_px = get_display_profile(active_profile_id)!.width_px * (preview_size === "1.75" ? 1 : 1.43 / 1.75);
+    const room = strip_room(width, items(strip.before.length, more_before, false), items(strip.after.length, more_after, true), panel_px);
+    const holder = required_element<HTMLElement>("screen_strip");
+    holder.classList.toggle("is-compact", room.compact);
+    holder.classList.toggle("is-centred", room.centred);
+    holder.style.setProperty("--side-reserve", `${String(room.reserve_px)}px`);
+    required_element<HTMLElement>("screen_caption_name").textContent = strip.selected.name;
+    required_element<HTMLElement>("screen_caption_place").textContent = strip.total === 1 ? "" : `${String(strip.selected.index + 1)} of ${String(strip.total)}`;
+};
+
+/** The screen menu, for `view_id`, below `anchor`. */
+const open_screen_menu = (view_id: string, anchor: HTMLElement): void => {
+    const menu = required_element<HTMLElement>("screen_menu");
+    menu.dataset.viewId = view_id;
+    const bounds = anchor.getBoundingClientRect();
+    const host = menu.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0 };
+    menu.style.left = `${String(Math.round(bounds.left - host.left))}px`;
+    menu.style.top = `${String(Math.round(bounds.bottom - host.top + 4))}px`;
+    required_element<HTMLButtonElement>("screen_delete_item").disabled = active_state().document.views.length <= 1;
+    menu.hidden = false;
+    required_element<HTMLButtonElement>("screen_menu_button").setAttribute("aria-expanded", "true");
+    menu.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+};
+
+const close_screen_menu = (): void => {
+    required_element<HTMLElement>("screen_menu").hidden = true;
+    required_element<HTMLButtonElement>("screen_menu_button").setAttribute("aria-expanded", "false");
+};
+
+/** Rename: the screen selected with nothing in it selected, so Properties shows its name, focused. */
+const rename_screen = (view_id: string): void => {
+    active_session.select_view(view_id);
+    active_session.select_widgets([]);
+    render_editor();
+    const input = document.getElementById("screen_name_input") as HTMLInputElement | null;
+    input?.focus();
+    input?.select();
 };
 
 const render_layers = (): void => {
@@ -537,29 +634,98 @@ const render_inspector = (): void => {
         return;
     }
 
-    title.textContent = "Nothing selected";
-    const note = document.createElement("p");
-    note.className = "inspector-empty";
-    note.textContent = "One gauge type per screen: a type from the library (or a kind, in Custom) replaces the view's gauges; " +
-        "+ Add, or Shift+click, adds it alongside in the largest free space. Select a gauge to choose its measurement and unit; " +
-        "with one of several selected, a type replaces just that gauge. With nothing selected, the library's style and palette restyle the whole view. " +
-        "The state control above the display applies to the whole view while nothing is selected.";
-    const profile = get_display_profile(state.document.display_profile_id)!;
-    const facts = document.createElement("dl");
-    facts.className = "project-facts";
-    [
-        ["Canvas", `${String(profile.width_px)} × ${String(profile.height_px)}`],
-        ["Controller", profile.panel_controller.toUpperCase()],
-        ["Views", String(state.document.views.length)],
-        ["Dictionary", SIGNAL_CATALOG_ID.slice(0, 8)]
-    ].forEach(([term, detail]) => {
-        const dt = document.createElement("dt");
-        dt.textContent = term!;
-        const dd = document.createElement("dd");
-        dd.textContent = detail!;
-        facts.append(dt, dd);
+    render_screen_properties(content, title);
+};
+
+/** A labelled group of Properties. */
+const inspector_group = (heading: string, ...children: HTMLElement[]): HTMLElement => {
+    const section = document.createElement("section");
+    section.className = "inspector-group";
+    const title = document.createElement("h3");
+    title.textContent = heading;
+    section.append(title, ...children);
+    return section;
+};
+
+/** Properties with nothing selected: the screen (its name) and the layout (the preview's size,
+ * snap, and the counters). */
+const render_screen_properties = (content: HTMLElement, title: HTMLElement): void => {
+    const state = active_state();
+    const view = active_view();
+    title.textContent = "Screen";
+
+    const name = document.createElement("input");
+    name.id = "screen_name_input";
+    name.type = "text";
+    name.maxLength = 32;
+    name.value = view.name;
+    name.addEventListener("change", () => {
+        const text = name.value.trim();
+        if (text === "") {
+            name.value = view.name;
+            show_toast("A screen needs a name");
+            return;
+        }
+        apply_edit(active_session.rename_view(view.id, text));
     });
-    content.replaceChildren(note, facts);
+    const name_field = document.createElement("label");
+    name_field.className = "form-field";
+    const name_label = document.createElement("span");
+    name_label.textContent = "Name";
+    name_field.append(name_label, name);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "button danger-quiet compact-button";
+    remove.textContent = "Delete screen";
+    remove.disabled = state.document.views.length <= 1;
+    remove.title = remove.disabled ? "A layout keeps at least one screen" : "Delete this screen; undo brings it back";
+    remove.addEventListener("click", () => designer.delete_screen(view.id));
+
+    const size = document.createElement("div");
+    size.className = "segmented size-toggle";
+    size.setAttribute("role", "group");
+    size.setAttribute("aria-label", "Target size");
+    for (const value of ["1.43", "1.75"] as const) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = `${value}″`;
+        button.setAttribute("aria-pressed", preview_size === value ? "true" : "false");
+        button.title = `Draw the preview at the ${value} inch panel's size`;
+        button.addEventListener("click", () => set_preview_size(value));
+        size.append(button);
+    }
+    const size_field = document.createElement("div");
+    size_field.className = "form-field";
+    const size_label = document.createElement("span");
+    size_label.textContent = "Target size";
+    size_field.append(size_label, size);
+
+    const snap = document.createElement("input");
+    snap.type = "checkbox";
+    snap.checked = snap_on;
+    snap.addEventListener("change", () => {
+        snap_on = snap.checked;
+    });
+    const snap_field = document.createElement("label");
+    snap_field.className = "toggle-field";
+    const snap_label = document.createElement("span");
+    snap_label.textContent = `Snap to ${String(SNAP_PX)} px`;
+    snap_field.append(snap, snap_label);
+
+    content.replaceChildren(
+        inspector_group("Screen", name_field, remove),
+        inspector_group("Layout", size_field, snap_field, designer.counters())
+    );
+};
+
+const set_preview_size = (size: PreviewSize): void => {
+    preview_size = size;
+    try {
+        window.localStorage.setItem(PREVIEW_SIZE_KEY, size);
+    } catch {
+        // A preference only: the preview works without it.
+    }
+    render_editor();
 };
 
 const render_controls = (): void => {
@@ -567,14 +733,10 @@ const render_controls = (): void => {
     const selection_exists = state.selected_widget_ids.length > 0;
     required_element<HTMLButtonElement>("undo_button").disabled = !state.can_undo;
     required_element<HTMLButtonElement>("redo_button").disabled = !state.can_redo;
-    required_element<HTMLButtonElement>("copy_button").disabled = !selection_exists;
-    required_element<HTMLButtonElement>("delete_button").disabled = !selection_exists;
     required_element<HTMLButtonElement>("bring_front_button").disabled = !selection_exists;
     required_element<HTMLButtonElement>("send_back_button").disabled = !selection_exists;
-    required_element<HTMLButtonElement>("paste_button").disabled = state.clipboard_widget_count === 0;
     required_element<HTMLButtonElement>("save_button").disabled = save_in_flight;
     required_element<HTMLInputElement>("project_name").value = state.document.name;
-    required_element<HTMLElement>("snap_label").textContent = `Snap ${String(SNAP_PX)} px`;
 };
 
 const render_editor = (): void => {
@@ -583,8 +745,7 @@ const render_editor = (): void => {
     render_controls();
     // The library shows the selected gauge's style, or the view's next, and draws in it.
     designer.render_library();
-    designer.render_counters();
-    render_views();
+    render_screens();
     render_layers();
     designer.render_state_bar();
     render_canvas();
@@ -671,7 +832,6 @@ const import_document = async (file: File): Promise<void> => {
         sessions.set(profile.id, active_session);
         designer.follow_layout(candidate);
         mark_baseline();
-        required_element<HTMLSelectElement>("display_profile").value = profile.id;
         required_element<HTMLElement>("draft_status").textContent = "Imported · autosaved locally";
         render_editor();
         show_toast("Editable project imported");
@@ -701,6 +861,19 @@ const replace_layout = (document: DisplayDocument, message: string): boolean => 
     render_editor();
     show_toast(message);
     return true;
+};
+
+/** The Layout menu, opened under its button. */
+const open_layout_menu = (): void => {
+    close_examples();
+    required_element<HTMLElement>("layout_menu").hidden = false;
+    required_element<HTMLButtonElement>("layout_menu_button").setAttribute("aria-expanded", "true");
+    required_element<HTMLElement>("layout_menu").querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+};
+
+const close_layout_menu = (): void => {
+    required_element<HTMLElement>("layout_menu").hidden = true;
+    required_element<HTMLButtonElement>("layout_menu_button").setAttribute("aria-expanded", "false");
 };
 
 const new_layout = (): void => {
@@ -860,23 +1033,6 @@ const apply_theme = (theme: ThemeName): void => {
     );
 };
 
-const initialize_profile_select = (): void => {
-    const select = required_element<HTMLSelectElement>("display_profile");
-    Object.values(DISPLAY_PROFILES).forEach((profile) => {
-        const option = document.createElement("option");
-        option.value = profile.id;
-        option.textContent = `${profile.width_px}×${profile.height_px} · ${profile.hardware_revision}`;
-        select.appendChild(option);
-    });
-    select.value = active_profile_id;
-    select.addEventListener("change", () => {
-        active_profile_id = select.value as DisplayProfileId;
-        active_session = session_for_profile(active_profile_id);
-        render_editor();
-        show_toast("Target canvas changed");
-    });
-};
-
 const clear_selection = (): void => {
     active_session.select_widgets([]);
     render_editor();
@@ -896,6 +1052,15 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
         return;
     }
     const modifier = event.metaKey || event.ctrlKey;
+    if ((event.key === "PageUp" || event.key === "PageDown") && !modifier) {
+        // The previous or next screen in swipe order.
+        const next = adjacent_screen(active_state().document, active_state().selected_view_id, event.key === "PageUp" ? -1 : 1);
+        if (next !== null) {
+            event.preventDefault();
+            apply_edit(active_session.select_view(next));
+        }
+        return;
+    }
     if (event.key === "Escape" && required_element<HTMLElement>("examples_menu").hidden && active_state().selected_widget_ids.length > 0) {
         // With nothing selected, a type from the library replaces the whole screen, not one gauge.
         event.preventDefault();
@@ -961,17 +1126,6 @@ const bind_static_controls = (): void => {
         }
         clear_selection();
     });
-    required_element<HTMLButtonElement>("copy_button").addEventListener("click", () => {
-        active_session.copy_selection();
-        render_editor();
-        show_toast("Gauge selection copied");
-    });
-    required_element<HTMLButtonElement>("paste_button").addEventListener("click", () => {
-        apply_edit(active_session.paste(), "Gauge selection pasted");
-    });
-    required_element<HTMLButtonElement>("delete_button").addEventListener("click", () => {
-        apply_edit(active_session.delete_selection(), "Gauge removed · undo is available");
-    });
     required_element<HTMLButtonElement>("bring_front_button").addEventListener("click", () => {
         apply_edit(active_session.reorder_selection("front"));
     });
@@ -982,19 +1136,60 @@ const bind_static_controls = (): void => {
         const name = (event.currentTarget as HTMLInputElement).value.trim();
         if (name.length === 0) {
             render_controls();
-            show_toast("Configuration name cannot be empty");
+            show_toast("A layout needs a name");
             return;
         }
         apply_edit(active_session.rename_document(name));
     });
-    required_element<HTMLButtonElement>("save_button").addEventListener("click", () => void save_draft());
-    required_element<HTMLButtonElement>("new_layout_button").addEventListener("click", new_layout);
-    required_element<HTMLButtonElement>("examples_button").addEventListener("click", () => {
-        if (required_element<HTMLElement>("examples_menu").hidden) {
-            open_examples();
+    required_element<HTMLElement>("layout_menu_button").replaceChildren("Layout", toolbar_icon(document, "chevron", 14));
+    required_element<HTMLButtonElement>("layout_menu_button").addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (required_element<HTMLElement>("layout_menu").hidden) {
+            open_layout_menu();
         } else {
-            close_examples();
+            close_layout_menu();
         }
+    });
+    required_element<HTMLButtonElement>("save_button").addEventListener("click", () => {
+        close_layout_menu();
+        void save_draft();
+    });
+    required_element<HTMLButtonElement>("new_layout_button").addEventListener("click", () => {
+        close_layout_menu();
+        new_layout();
+    });
+    required_element<HTMLButtonElement>("examples_button").addEventListener("click", (event) => {
+        event.stopPropagation();
+        close_layout_menu();
+        open_examples();
+    });
+    document.querySelector(".issue-count-icon")?.replaceChildren(toolbar_icon(document, "alert", 14));
+    required_element<HTMLButtonElement>("screen_menu_button").replaceChildren(toolbar_icon(document, "ellipsis", 16));
+    required_element<HTMLButtonElement>("screen_menu_button").addEventListener("click", (event) => {
+        event.stopPropagation();
+        const menu = required_element<HTMLElement>("screen_menu");
+        if (menu.hidden) {
+            open_screen_menu(active_state().selected_view_id, event.currentTarget as HTMLElement);
+        } else {
+            close_screen_menu();
+        }
+    });
+    required_element<HTMLButtonElement>("screen_rename_item").addEventListener("click", () => {
+        const view_id = required_element<HTMLElement>("screen_menu").dataset.viewId ?? active_state().selected_view_id;
+        close_screen_menu();
+        rename_screen(view_id);
+    });
+    required_element<HTMLButtonElement>("screen_delete_item").addEventListener("click", () => {
+        const view_id = required_element<HTMLElement>("screen_menu").dataset.viewId ?? active_state().selected_view_id;
+        close_screen_menu();
+        designer.delete_screen(view_id);
+    });
+    required_element<HTMLElement>("display_stage").addEventListener("contextmenu", (event) => {
+        if ((event.target as Element | null)?.closest(".gauge-widget") !== null) {
+            return;
+        }
+        event.preventDefault();
+        open_screen_menu(active_state().selected_view_id, required_element<HTMLElement>("screen_menu_button"));
     });
     required_element<HTMLButtonElement>("empty_examples_button").addEventListener("click", (event) => {
         event.stopPropagation();
@@ -1005,16 +1200,30 @@ const bind_static_controls = (): void => {
         render_examples();
     });
     document.addEventListener("click", (event) => {
-        const picker = document.querySelector(".examples-picker");
         const target = event.target as Node | null;
-        if (!required_element<HTMLElement>("examples_menu").hidden && picker !== null && target !== null && !picker.contains(target)) {
+        const inside = (id: string): boolean => target !== null && required_element<HTMLElement>(id).contains(target);
+        if (!required_element<HTMLElement>("examples_menu").hidden && !inside("examples_menu")) {
             close_examples();
+        }
+        if (!required_element<HTMLElement>("layout_menu").hidden && !inside("layout_menu")) {
+            close_layout_menu();
+        }
+        if (!required_element<HTMLElement>("screen_menu").hidden && !inside("screen_menu")) {
+            close_screen_menu();
         }
     });
     document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && !required_element<HTMLElement>("examples_menu").hidden) {
+        if (event.key !== "Escape") {
+            return;
+        }
+        if (!required_element<HTMLElement>("examples_menu").hidden) {
             close_examples();
-            required_element<HTMLButtonElement>("examples_button").focus();
+            required_element<HTMLButtonElement>("layout_menu_button").focus();
+        } else if (!required_element<HTMLElement>("layout_menu").hidden) {
+            close_layout_menu();
+            required_element<HTMLButtonElement>("layout_menu_button").focus();
+        } else if (!required_element<HTMLElement>("screen_menu").hidden) {
+            close_screen_menu();
         }
     });
     required_element<HTMLButtonElement>("properties_tab").addEventListener("click", () => show_right_tab("properties"));
@@ -1023,8 +1232,12 @@ const bind_static_controls = (): void => {
         show_right_tab("install");
         required_element<HTMLElement>("install_pane").querySelector<HTMLElement>("select, button:not(:disabled)")?.focus();
     });
-    required_element<HTMLButtonElement>("export_button").addEventListener("click", export_document);
+    required_element<HTMLButtonElement>("export_button").addEventListener("click", () => {
+        close_layout_menu();
+        export_document();
+    });
     required_element<HTMLButtonElement>("import_button").addEventListener("click", () => {
+        close_layout_menu();
         required_element<HTMLInputElement>("import_file").click();
     });
     required_element<HTMLInputElement>("import_file").addEventListener("change", (event) => {
@@ -1049,14 +1262,27 @@ const bind_static_controls = (): void => {
     panel.addEventListener("pointerup", (event) => finish_widget_drag(event, "pointer_up"));
     panel.addEventListener("pointercancel", (event) => finish_widget_drag(event, "cancel"));
     document.addEventListener("keydown", handle_keyboard_shortcuts);
+    // The neighbours that fit beside the selected screen change with the centre's width.
+    let last_width = 0;
+    new ResizeObserver(() => {
+        const width = document.querySelector<HTMLElement>(".workspace")?.clientWidth ?? 0;
+        if (studio_active && neighbours_that_fit(width) !== neighbours_that_fit(last_width)) {
+            render_screens();
+        }
+        last_width = width;
+    }).observe(required_element<HTMLElement>("main_content"));
 };
 
 const initialize = (): void => {
     const stored_theme = window.localStorage.getItem(THEME_KEY);
     const preferred_theme: ThemeName = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     apply_theme(stored_theme === "dark" || stored_theme === "light" ? stored_theme : preferred_theme);
+    try {
+        preview_size = window.localStorage.getItem(PREVIEW_SIZE_KEY) === "1.75" ? "1.75" : "1.43";
+    } catch {
+        preview_size = "1.43";
+    }
     active_session = session_for_profile(active_profile_id);
-    initialize_profile_select();
     bind_static_controls();
     designer.render_library();
     render_editor();

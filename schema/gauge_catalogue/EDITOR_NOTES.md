@@ -30,6 +30,12 @@ One gauge type per screen by default. A type, or a kind in Custom, acts on the v
 
 Each entry's tooltip, and the note under the palette, say which of these a click does now. A replacement is one undo step, and the new gauge is selected. Esc, or a click beside the gauges, clears the selection.
 
+## Screens
+
+A layout holds up to 8 screens (views), one swipe page each. The editor shows them side by side, in swipe order. The selected screen is drawn full size in the centre and is the one edited. Its nearest neighbours are drawn smaller on either side, as many as fit, and a count stands for the ones beyond them. A click on a neighbour, or on the count, selects that screen. PageUp and PageDown select the previous and next screen. "+" after the last screen adds an empty one and selects it, and is disabled at the limit.
+
+Each screen has a menu, opened by a right-click on its neighbour or on the empty part of the selected screen's face, or by the "⋯" button under the selected screen. It renames the screen (in Properties) or deletes it, asking first when the screen holds a gauge. With nothing selected, Properties shows the screen's name and a delete button too. A layout keeps at least one screen.
+
 ## Sample screens
 
 "Sample screens" loads one of the catalogue's screens, in its style or restyled into another style's dark default palette. The screens name each widget's type in `type_ref`; the editor works out which widgets form one gauge from the types' recipes. A widget of a type built as one widget is a gauge of its own. The widgets that one placement of a recipe builds, each at its slot of one area, are one gauge, with the recipe's channel mapping. A widget must be what its recipe item builds: the same kind, variant, flags and param. So a loaded sample is made of predefined gauges, not customised widgets. A widget that no recipe places stays customised.
@@ -53,7 +59,7 @@ Before install, the editor shows a strip with the view in every state side by si
 
 ## Counters
 
-The view header shows widgets (n of 8) and channels (n of 16). The bundle header shows views (n of 8) and style records (n of 16). A counter turns to the warning colour at its limit. An action that would pass a limit is blocked, and the message names the limit.
+With nothing selected, Properties shows the counters: screens (n of 8) and style records (n of 16) for the layout, and components, that is widgets (n of 8), and channels (n of 16) for the screen. A counter turns to the warning colour at its limit. An action that would pass a limit is blocked, and the message names the limit.
 
 A signal bound to two widgets counts as two channels. The rim-ring recipe uses three.
 
@@ -103,4 +109,4 @@ The degraded badge can appear on any layout. It is 32 px across at the bottom of
 
 ## The two displays
 
-Both displays are round and 466 × 466: 1.43 inch and 1.75 inch. One layout serves both. The preview has a physical-size toggle for the two, so the user can judge legibility on the smaller panel.
+Both displays are round and 466 × 466: 1.43 inch and 1.75 inch. One layout serves both. The preview has a physical-size toggle for the two, "Target size" in Properties with nothing selected: 1.75 inch draws the screen at 466 px, and 1.43 inch draws it smaller in proportion, so the user can judge legibility on the smaller panel. When the window leaves less room, both are drawn at the room there is. The toggle changes only the preview, never the layout.
