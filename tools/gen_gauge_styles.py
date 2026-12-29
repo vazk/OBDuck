@@ -22,7 +22,8 @@ What the tables hold, per style:
   its value_scale;
 - the blend rules, so a palette carried in a bundle (whose blends the bundle does not carry) is
   blended the same way;
-- the type steps and the baseline rule;
+- the type steps and the baseline rule, with needle_dial's numeral steps (its numerals are drawn in
+  the value face, D-106; a style without numerals has none);
 - per kind: the geometry ratios (every field of style.json's `geometry`, as typed structs derived
   from the union of all seven styles, so one C++ type serves every style), the draw order as
   parts with parsed colour rules, the size steps as bit masks of parts, and the content shapes;
@@ -149,7 +150,7 @@ def parse_colour_rule(text, blends, where):
     if tail:
         if tail.startswith("dashed"):
             rule["dashed"] = True
-        elif not re.match(r"^(in place of|when both|width grows|thin arc|label font|drawn first)", tail):
+        elif not re.match(r"^(in place of|when both|width grows|thin arc|label font|value font|drawn first)", tail):
             raise GenerationError("%s: colour %r: unknown qualifier %r" % (where, text, tail))
     head = head.strip()
     if head.startswith("blend of the indicator colour") or head.startswith("blend of each indicator colour"):
@@ -543,10 +544,21 @@ def build_model(src):
         match = re.search(r"baseline = centre \+ ([\d.]+) x font size", t.get("text_baseline", ""))
         if not match:
             raise GenerationError("%s: type.text_baseline has no 'centre + N x font size'" % sid)
+        numerals = t.get("numeral_font")
         entry["type"] = dict(value_steps=t["value_font"]["steps_px"], label_steps=t["label_font"]["steps_px"],
                              unit_steps=t["unit_font"]["steps_px"], value_glyphs=t["value_font"]["glyphs"],
+                             numeral_steps=numerals["steps_px"] if numerals else [],
                              baseline_of_size=float(match.group(1)), rule=t["value_font"].get("rule", ""))
-        for name in ("value_steps", "label_steps", "unit_steps"):
+        if numerals:
+            # The numerals are drawn from the value face's subset, so every glyph they use must be in it.
+            if numerals.get("source") != t["value_font"]["source"]:
+                raise GenerationError("%s: type.numeral_font's source %r is not the value font's" % (sid, numerals.get("source")))
+            missing = sorted(set(numerals.get("glyphs", "")) - set(t["value_font"]["glyphs"]))
+            if missing:
+                raise GenerationError("%s: type.numeral_font's glyphs %r are not in the value font's subset" % (sid, "".join(missing)))
+            if not 0 < len(numerals["steps_px"]) <= 4:
+                raise GenerationError("%s: type.numeral_font has %d steps, 1 to 4 fit" % (sid, len(numerals["steps_px"])))
+        for name in ("value_steps", "label_steps", "unit_steps", "numeral_steps"):
             steps = entry["type"][name]
             if sorted(steps, reverse=True) != steps:
                 raise GenerationError("%s: type %s must be in descending order" % (sid, name))
@@ -836,6 +848,9 @@ def emit_cpp(model):
     w("    uint8_t label_count;")
     w("    uint16_t unit_px[4];")
     w("    uint8_t unit_count;")
+    w("    // needle_dial's numerals, drawn in the value face (D-106); none in a style without them.")
+    w("    uint16_t numeral_px[4];")
+    w("    uint8_t numeral_count;")
     w("    // Value text baseline = centre + this x font size.")
     w("    float baseline_of_size;")
     w("    const char* value_glyphs;")
@@ -934,10 +949,11 @@ def emit_cpp(model):
         t = style["type"]
         w("    {")
         w("        %d, %s, %s_PALETTES, %d," % (style["number"], cpp_string(style["id"]), sid, len(style["palettes"])))
-        w("        {{%s}, %d, {%s}, %d, {%s}, %d, %sf, %s}," % (
+        w("        {{%s}, %d, {%s}, %d, {%s}, %d, {%s}, %d, %sf, %s}," % (
             ", ".join(str(v) for v in t["value_steps"]), len(t["value_steps"]),
             ", ".join(str(v) for v in t["label_steps"]), len(t["label_steps"]),
             ", ".join(str(v) for v in t["unit_steps"]), len(t["unit_steps"]),
+            ", ".join(str(v) for v in t["numeral_steps"]), len(t["numeral_steps"]),
             fmt_float(t["baseline_of_size"]), cpp_string(t["value_glyphs"])))
         b = style["overlays"]["badge"]
         n = style["overlays"]["notice"]
@@ -1262,7 +1278,8 @@ def emit_ts(model):
     w("    style_id: string;")
     w("    name: string;")
     w("    palettes: readonly Palette[];")
-    w("    type: { value_px: readonly number[]; label_px: readonly number[]; unit_px: readonly number[]; baseline_of_size: number; value_glyphs: string };")
+    w("    /** numeral_px: needle_dial's numerals, drawn in the value face (D-106); empty in a style without them. */")
+    w("    type: { value_px: readonly number[]; label_px: readonly number[]; unit_px: readonly number[]; numeral_px: readonly number[]; baseline_of_size: number; value_glyphs: string };")
     w("    degraded_badge: { cx: number; cy: number; r: number; fill: Role; mark: string; mark_font_px: number; mark_role: Role; zone: readonly number[] };")
     w("    built_in_notice: { text: string; cx: number; baseline_y: number; font_px: number; color: Role; zone: readonly number[] };")
     w("    warning: { blink_hz: number; blink_ms: number; hysteresis: number };")
@@ -1295,8 +1312,9 @@ def emit_ts(model):
             w("                blends: { %s }," % blends)
             w("            },")
         w("        ],")
-        w("        type: { value_px: %s, label_px: %s, unit_px: %s, baseline_of_size: %s, value_glyphs: %s }," % (
-            json.dumps(t["value_steps"]), json.dumps(t["label_steps"]), json.dumps(t["unit_steps"]), ts_num(t["baseline_of_size"]),
+        w("        type: { value_px: %s, label_px: %s, unit_px: %s, numeral_px: %s, baseline_of_size: %s, value_glyphs: %s }," % (
+            json.dumps(t["value_steps"]), json.dumps(t["label_steps"]), json.dumps(t["unit_steps"]), json.dumps(t["numeral_steps"]),
+            ts_num(t["baseline_of_size"]),
             json.dumps(t["value_glyphs"])))
         b = style["overlays"]["badge"]
         n = style["overlays"]["notice"]

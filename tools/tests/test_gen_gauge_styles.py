@@ -116,6 +116,19 @@ class GaugeStyleTablesTests(unittest.TestCase):
         self.edit_style(change)
         self.assert_check_fails(2, "size steps must be in descending order")
 
+    def test_a_numeral_glyph_the_value_subset_lacks_fails(self):
+        # needle_dial's numerals are drawn from the value face's subset (D-106).
+        def change(style):
+            style["type"]["numeral_font"]["glyphs"] = "0123456789-k"
+        self.edit_style(change, "needle_dial")
+        self.assert_check_fails(2, "needle_dial: type.numeral_font's glyphs 'k' are not in the value font's subset")
+
+    def test_numeral_steps_out_of_order_fail(self):
+        def change(style):
+            style["type"]["numeral_font"]["steps_px"] = [18, 24, 32, 40]
+        self.edit_style(change, "needle_dial")
+        self.assert_check_fails(2, "type numeral_steps must be in descending order")
+
     def test_a_changed_unit_text_makes_the_tables_stale(self):
         path = os.path.join(self.schema, "gauge_catalogue", "types.json")
         with open(path, encoding="utf-8") as handle:

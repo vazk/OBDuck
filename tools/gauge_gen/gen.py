@@ -10,6 +10,8 @@ REF = 466
 SAFE_R = 223
 VSTEPS = [140, 84, 44]
 LSTEPS = [34, 28, 24, 14]
+# needle_dial's numerals, in the palette's value face (D-106): about 40 px at full size.
+NSTEPS = [40, 32, 24, 18]
 ROLES = ['background', 'foreground', 'accent', 'muted', 'warning', 'track', 'accent2']
 
 def wr(path, text):
@@ -66,7 +68,7 @@ STYLES = [
  dict(style_id='needle_dial', name='Needle dial', mode='fill', caps='butt', dial='needle', track_w=0.055, ind_w=0.055, dual_w=0.055, plot='line', band='solid', thin_bars=True,
       intent='A printed tick scale with numerals and a tapered needle; the classic pod gauge, and the best style for reading rate of change.',
       essential=['The tapered needle and its hub.', 'The dial sweeps 240 degrees, not 270, so the end numerals clear the value. Four numerals on that sweep, three on the 180 degree sweep.', 'The value sits below the hub, so the needle never crosses it.'],
-      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'The label moved from above the hub to the bottom line.', 'Every palette now draws the thin value arc.', 'The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
+      changed=['The bezel ring on chronograph and white_face_tuner is dropped.', 'The label moved from above the hub to the bottom line.', 'Every palette now draws the thin value arc.', 'The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.', 'The numerals are in the palette\'s value face, about 40 px at full size, not 34 px Montserrat: the label font has no larger step, and the face gives each palette\'s scale its character.', 'motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.'],
       palettes=[P('motorsport_classic', 'dark', 'barlow_condensed_600', 1.0, ['#000000', '#F5F5F5', '#E5231B', '#9A9A9A', '#E5231B', '#2A2A2A', '#FFB300']),
                 P('flieger', 'dark', 'oswald_500', 1.0, ['#000000', '#F2EDE0', '#F2EDE0', '#A39E92', '#D7332A', '#333333', '#E3A008']),
                 P('chronograph', 'light', 'jost_500', 1.0, ['#EFE8D8', '#1B1B1B', '#D9480F', '#5F5A4E', '#B3261E', '#CFC7B2', '#1F4E79']),
@@ -146,7 +148,7 @@ def geometry(st):
     if st.get('dial') == 'needle':
         g['dial'].update(indicator_mode='needle', needle=dict(tip_inset_ratio=0.082, base_half_width_ratio=0.019, tip_half_width_ratio=0.0086, tail_ratio=0.08, hub_r_ratio=0.052, hub_dot_r_ratio=0.017),
                          ticks=dict(major_count_variant_0=7, major_count_variant_1=5, minor_per_major=4, major_length_ratio=0.077, major_width_px=8, minor_length_ratio=0.038, minor_width_px=4,
-                                    numerals_variant_0=4, numerals_variant_1=3, numeral_r_inset_ratio=0.12, numeral_h_ratio=0.073),
+                                    numerals_variant_0=4, numerals_variant_1=3, numeral_r_inset_ratio=0.135, numeral_h_ratio=0.086),
                          scale_arc=dict(r_inset_ratio=0.015, width_ratio=0.03), peak_marker=dict(gap_ratio=0.078, height_ratio=0.047, half_width_ratio=0.028))
         g['dial']['variants'] = {'0': dict(sweep_start_deg=150, sweep_end_deg=30, value_cy=0.745, label_cy=0.868), '1': dict(sweep_start_deg=180, sweep_end_deg=0, value_cy=0.70, label_cy=0.815)}
         g['dial']['value_h_ratio'] = 0.185; g['dial']['unit'] = 'after the value, baseline-aligned, 8 px gap, label font'
@@ -361,12 +363,13 @@ def dial_needle(c, box, ch, v, st, variant, flags, peak, p):
     if 'warn_hi' in ch: o.append(arc_path(p + 'warning_band_hi', cx, cy, Rs, ang(fr(ch['warn_hi'])), a1, c.band, sw, 'butt'))
     if 'warn_lo' in ch: o.append(arc_path(p + 'warning_band_lo', cx, cy, Rs, a0, ang(fr(ch['warn_lo'])), c.band, sw, 'butt'))
     if shows('dial', 'tick_labels', w, h):
-        nn = T['numerals_variant_0'] if variant == 0 else T['numerals_variant_1']; ns = pick(LSTEPS, T['numeral_h_ratio'] * S); big = max(abs(ch['min']), abs(ch['max'])) >= 1000
+        # The numerals are value text: the palette's face at a numeral step, centred on their place.
+        nn = T['numerals_variant_0'] if variant == 0 else T['numerals_variant_1']; ns = pick(NSTEPS, T['numeral_h_ratio'] * S * c.vs); big = max(abs(ch['min']), abs(ch['max'])) >= 1000
         nums = []
         for i in range(nn):
             f = i / float(nn - 1); val = ch['min'] + f * (ch['max'] - ch['min']); nx, ny = pt(cx, cy, Ro - T['numeral_r_inset_ratio'] * S, ang(f))
-            nums.append('<text x="%s" y="%s">%s</text>' % (n(nx), n(ny + ns * 0.36), fmt(val / 1000.0, 0) if big else fmt(val, 0)))
-        o.append('<g id="%stick_labels" text-anchor="middle" font-family="%s" font-weight="%s" font-size="%s" fill="%s">%s</g>' % (p, c.lfam, c.lw, ns, c.foreground, ''.join(nums)))
+            nums.append('<text x="%s" y="%s">%s</text>' % (n(nx), n(ny + ns * 0.355), fmt(val / 1000.0, 0) if big else fmt(val, 0)))
+        o.append('<g id="%stick_labels" text-anchor="middle" font-family="%s" font-weight="%s" font-size="%s" fill="%s">%s</g>' % (p, c.vfam, c.vw, ns, c.foreground, ''.join(nums)))
     hub = ['<circle id="%shub" cx="%s" cy="%s" r="%s" fill="%s"/>' % (p, n(cx), n(cy), n(N['hub_r_ratio'] * S), c.foreground),
            '<circle id="%shub_dot" cx="%s" cy="%s" r="%s" fill="%s"/>' % (p, n(cx), n(cy), n(N['hub_dot_r_ratio'] * S), c.background)]
     if st == 'blocked': return o + hub
@@ -821,7 +824,7 @@ def parts_of(kind):
     V = 'foreground; warning in the warning state; muted for no_data'
     glow = [('glow_outer, glow_inner', 'blend of the indicator colour over background; drawn first, under the track')] if ST.get('glow') else []
     if kind == 'dial' and ST.get('dial') == 'needle':
-        return [('ticks_minor', 'muted'), ('ticks_major', 'foreground'), ('warning_band_hi / warning_band_lo', 'warning, thin arc at the scale edge'), ('tick_labels', 'foreground, label font'),
+        return [('ticks_minor', 'muted'), ('ticks_major', 'foreground'), ('warning_band_hi / warning_band_lo', 'warning, thin arc at the scale edge'), ('tick_labels', 'foreground, value font'),
                 ('target_marker', 'accent2'), ('peak_marker', 'accent2'), ('value_arc', 'accent; warning in the warning state'), ('needle', 'accent; warning in the warning state'),
                 ('over_range_chevron', 'foreground'), ('hub', 'foreground'), ('hub_dot', 'background'), ('edge_band', 'warning'), ('value', V), ('unit', 'muted'), ('label', 'muted'), ('unavailable_mark', 'muted')]
     D = {
@@ -879,6 +882,9 @@ def style_json():
     return dict(
         style_id=ST['style_id'], name=ST['name'], spec_version=3, intent=ST['intent'], angle_convention="0 = 3 o'clock, clockwise", palettes=pals,
         type=dict(value_font=dict(source='palette.font_id', steps_px=VSTEPS, glyphs='0123456789.-+:', tier='T1', rule='largest step not above the target height; the smallest step if none fits'),
+                  **({'numeral_font': dict(source='palette.font_id', steps_px=NSTEPS, glyphs='0123456789-', tier='T1',
+                                           rule='the printed scale\'s numerals, in the value font: the largest step not above numeral_h_ratio x S x value_scale; the smallest step if none fits. The bitmap value fonts carry no numeral sizes, so that build draws them in the label font at the label step')}
+                     if ST.get('dial') == 'needle' else {}),
                   label_font=dict(family='Montserrat', weight=500, steps_px=LSTEPS, glyphs='printable ASCII', tier='T1'),
                   unit_font=dict(family='Montserrat', weight=500, steps_px=LSTEPS, glyphs='printable ASCII plus U+00B0', tier='T1'),
                   text_baseline='text is centred on its position; value baseline = centre + 0.355 x font size'),

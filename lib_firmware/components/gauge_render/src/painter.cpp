@@ -167,6 +167,26 @@ public:
         return font == nullptr ? compiled_label_font(px) : font;
     }
 
+    // needle_dial's numerals (D-106): the palette's value face at the largest numeral step not
+    // above `target`, centred on (x, y) as a value is. A face this image does not draw at that
+    // size falls back as the value does, to the first style's face; under the bitmap option, which
+    // compiles no numeral sizes, to the label font at the label step for `label_target`.
+    void numeral(Part part, uint8_t instance, float x, float y, const char* text, float target, float label_target,
+                 uint32_t c) {
+        const uint16_t px = pick_step(t.type.numeral_px, t.type.numeral_count, target);
+        const lv_font_t* font = t.type.numeral_count > 0 ? compiled_value_font(s.palette.value_font, px) : nullptr;
+        if (font == nullptr && t.type.numeral_count > 0) {
+            font = compiled_value_font(FALLBACK_VALUE_FONT, px);
+        }
+        float size = static_cast<float>(px);
+        if (font == nullptr) {
+            const uint16_t lpx = label_px(label_target);
+            font = compiled_label_font(lpx);
+            size = static_cast<float>(lpx);
+        }
+        out.text(part, instance, x, y + size * t.type.baseline_of_size, Anchor::MIDDLE, font, c, text);
+    }
+
     // gen.py's c.tl: a label-font text whose baseline is `baseline`.
     void label(Part part, uint8_t instance, float x, float baseline, const char* text, uint16_t px,
                uint32_t c, Anchor anchor = Anchor::MIDDLE) {
@@ -392,9 +412,9 @@ public:
 
 // ---------------------------------------------------------------------------- dial
 
-// needle_dial's dial: a printed scale of major and minor ticks with numerals, a thin value arc
-// inside it, and a tapered needle on a hub (gen.py's dial_needle). The numerals stay in `blocked`,
-// as the golden images draw them.
+// needle_dial's dial: a printed scale of major and minor ticks with numerals in the value face, a
+// thin value arc inside it, and a tapered needle on a hub (gen.py's dial_needle). The numerals stay
+// in `blocked`, as the golden images draw them.
 void paint_needle_dial(Ctx& c) {
     const WidgetScene& s = c.s;
     const auto& g = c.t.dial_geometry;
@@ -448,7 +468,6 @@ void paint_needle_dial(Ctx& c) {
     }
     if (c.shows(gauge_styles::SHOW_TICK_LABELS)) {
         const int count = static_cast<int>(s.variant == 1 ? tk.numerals_variant_1 : tk.numerals_variant_0);
-        const uint16_t ns = c.label_px(tk.numeral_h_ratio * S);
         const bool thousands = std::fabs(ch.minimum) >= 1000.0f || std::fabs(ch.maximum) >= 1000.0f;
         for (int i = 0; i < count && count > 1; i++) {
             const float f = static_cast<float>(i) / static_cast<float>(count - 1);
@@ -457,8 +476,8 @@ void paint_needle_dial(Ctx& c) {
             pt(cx, cy, ro - tk.numeral_r_inset_ratio * S, ang(f), nx, ny);
             char numeral[16];
             fmt(numeral, sizeof(numeral), thousands ? v / 1000.0f : v, 0);
-            c.label(Part::TICK_LABELS, static_cast<uint8_t>(i), nx, ny + ns * 0.36f, numeral, ns,
-                    c.color(Part::TICK_LABELS));
+            c.numeral(Part::TICK_LABELS, static_cast<uint8_t>(i), nx, ny, numeral,
+                      tk.numeral_h_ratio * S * s.palette.value_scale, tk.numeral_h_ratio * S, c.color(Part::TICK_LABELS));
         }
     }
     const auto hub = [&]() {

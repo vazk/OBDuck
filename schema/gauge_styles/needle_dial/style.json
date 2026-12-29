@@ -170,6 +170,18 @@
    "tier": "T1",
    "rule": "largest step not above the target height; the smallest step if none fits"
   },
+  "numeral_font": {
+   "source": "palette.font_id",
+   "steps_px": [
+    40,
+    32,
+    24,
+    18
+   ],
+   "glyphs": "0123456789-",
+   "tier": "T1",
+   "rule": "the printed scale's numerals, in the value font: the largest step not above numeral_h_ratio x S x value_scale; the smallest step if none fits. The bitmap value fonts carry no numeral sizes, so that build draws them in the label font at the label step"
+  },
   "label_font": {
    "family": "Montserrat",
    "weight": 500,
@@ -309,8 +321,8 @@
      "minor_width_px": 4,
      "numerals_variant_0": 4,
      "numerals_variant_1": 3,
-     "numeral_r_inset_ratio": 0.12,
-     "numeral_h_ratio": 0.073
+     "numeral_r_inset_ratio": 0.135,
+     "numeral_h_ratio": 0.086
     },
     "scale_arc": {
      "r_inset_ratio": 0.015,
@@ -333,7 +345,7 @@
     },
     {
      "part": "tick_labels",
-     "color": "foreground, label font"
+     "color": "foreground, value font"
     },
     {
      "part": "target_marker",

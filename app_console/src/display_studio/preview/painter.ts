@@ -149,6 +149,13 @@ class Ctx {
         });
     }
 
+    /** needle_dial's numerals (D-106): the palette's value face at the largest numeral step not
+     * above `target`, centred on (x, y) as a value is. */
+    numeral(part: Part, instance: number, x: number, y: number, text: string, target: number, color: string): void {
+        const px = pick_step(this.t.type.numeral_px, target);
+        this.out.push({ type: "text", part, instance, color, x, y: y + px * this.t.type.baseline_of_size, anchor: "middle", face: "value", size: px, text });
+    }
+
     /** gen.py's c.tl: label-font text whose baseline is `baseline`. */
     label(part: Part, instance: number, x: number, baseline: number, text: string, px: number, color: string, anchor: Anchor = "middle"): void {
         this.out.push({ type: "text", part, instance, color, x, y: baseline, anchor, face: "label", size: px, text });
@@ -303,13 +310,12 @@ const paint_needle_dial = (c: Ctx): void => {
     }
     if (c.shows("tick_labels")) {
         const count = s.variant === 1 ? ticks.numerals_variant_1 ?? 3 : ticks.numerals_variant_0 ?? 4;
-        const ns = c.label_px((ticks.numeral_h_ratio ?? 0) * S);
         const thousands = Math.max(Math.abs(ch.minimum), Math.abs(ch.maximum)) >= 1000;
         for (let i = 0; i < count; i++) {
             const f = i / (count - 1);
             const value = ch.minimum + f * (ch.maximum - ch.minimum);
             const [nx, ny] = polar(cx, cy, ro - (ticks.numeral_r_inset_ratio ?? 0) * S, ang(f));
-            c.label("tick_labels", i, nx, ny + ns * 0.36, format_value(thousands ? value / 1000 : value, 0), ns, c.color("tick_labels"));
+            c.numeral("tick_labels", i, nx, ny, format_value(thousands ? value / 1000 : value, 0), (ticks.numeral_h_ratio ?? 0) * S * c.palette.value_scale, c.color("tick_labels"));
         }
     }
     const hub = (): void => {

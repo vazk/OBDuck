@@ -382,7 +382,8 @@ export interface StyleTables {
     style_id: string;
     name: string;
     palettes: readonly Palette[];
-    type: { value_px: readonly number[]; label_px: readonly number[]; unit_px: readonly number[]; baseline_of_size: number; value_glyphs: string };
+    /** numeral_px: needle_dial's numerals, drawn in the value face (D-106); empty in a style without them. */
+    type: { value_px: readonly number[]; label_px: readonly number[]; unit_px: readonly number[]; numeral_px: readonly number[]; baseline_of_size: number; value_glyphs: string };
     degraded_badge: { cx: number; cy: number; r: number; fill: Role; mark: string; mark_font_px: number; mark_role: Role; zone: readonly number[] };
     built_in_notice: { text: string; cx: number; baseline_y: number; font_px: number; color: Role; zone: readonly number[] };
     warning: { blink_hz: number; blink_ms: number; hysteresis: number };
@@ -447,7 +448,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: { plot_fill: { hex: "#C2E0FF", rgb565: 0xC71F, rgb888: 0xC2E0FF }, warning_band: { hex: "#DA6E95", rgb565: 0xDB72, rgb888: 0xDA6E95 } },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -717,7 +718,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: {  },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [40, 32, 24, 18], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -726,7 +727,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
             dial: {
                 ratio_of_s: true,
                 ref_size_px: 466,
-                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.055, indicator_width_ratio: 0.055, end_caps: "butt", indicator_mode: "needle", variants: [{ sweep_start_deg: 150, sweep_end_deg: 30, label_cy: 0.868, value_cy: 0.745, unit_cy: null, secondary_cy: null }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.815, value_cy: 0.7, unit_cy: null, secondary_cy: null }], value_h_ratio: 0.185, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.078, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: { tip_inset_ratio: 0.082, base_half_width_ratio: 0.019, tip_half_width_ratio: 0.0086, tail_ratio: 0.08, hub_r_ratio: 0.052, hub_dot_r_ratio: 0.017 }, ticks: { major_count_variant_0: 7, major_count_variant_1: 5, minor_per_major: 4, major_length_ratio: 0.077, major_width_px: 8, minor_length_ratio: 0.038, minor_width_px: 4, numerals_variant_0: 4, numerals_variant_1: 3, numeral_r_inset_ratio: 0.12, numeral_h_ratio: 0.073 }, scale_arc: { r_inset_ratio: 0.015, width_ratio: 0.03 }, unit: "after the value, baseline-aligned, 8 px gap, label font", glow_layers: [], segments: null, tick_fill: null },
+                geometry: { inset_ratio: 0.0215, track_width_ratio: 0.055, indicator_width_ratio: 0.055, end_caps: "butt", indicator_mode: "needle", variants: [{ sweep_start_deg: 150, sweep_end_deg: 30, label_cy: 0.868, value_cy: 0.745, unit_cy: null, secondary_cy: null }, { sweep_start_deg: 180, sweep_end_deg: 0, label_cy: 0.815, value_cy: 0.7, unit_cy: null, secondary_cy: null }], value_h_ratio: 0.185, label_h_ratio: 0.062, secondary_h_ratio: 0.075, zero_mark: { outer_ratio: 0.006, inner_ratio: 0.03, width_px: 5 }, peak_marker: { gap_ratio: 0.078, height_ratio: 0.047, half_width_ratio: 0.028 }, target_marker: { width_px: 6, overshoot_ratio: 0.008 }, over_range_chevron: { offset_deg: 7, half_width_ratio: 0.03 }, edge_band: { outer_inset_ratio: 0.004, width_ratio: 0.015 }, unavailable_mark: { half_span_ratio: 0.25, width_ratio: 0.013 }, needle: { tip_inset_ratio: 0.082, base_half_width_ratio: 0.019, tip_half_width_ratio: 0.0086, tail_ratio: 0.08, hub_r_ratio: 0.052, hub_dot_r_ratio: 0.017 }, ticks: { major_count_variant_0: 7, major_count_variant_1: 5, minor_per_major: 4, major_length_ratio: 0.077, major_width_px: 8, minor_length_ratio: 0.038, minor_width_px: 4, numerals_variant_0: 4, numerals_variant_1: 3, numeral_r_inset_ratio: 0.135, numeral_h_ratio: 0.086 }, scale_arc: { r_inset_ratio: 0.015, width_ratio: 0.03 }, unit: "after the value, baseline-aligned, 8 px gap, label font", glow_layers: [], segments: null, tick_fill: null },
                 draw_order: [
                     { part: "ticks_minor", color: { base: { kind: "role", name: "muted" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
                     { part: "ticks_major", color: { base: { kind: "role", name: "foreground" }, warning: null, no_data: null, alternate: null, blocked: null, dashed: false } },
@@ -970,7 +971,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: { glow_inner_accent: { hex: "#6A226D", rgb565: 0x690D, rgb888: 0x6A226D }, glow_inner_accent2: { hex: "#3D5E7A", rgb565: 0x3AEF, rgb888: 0x3D5E7A }, glow_inner_warning: { hex: "#6A4C40", rgb565: 0x6A68, rgb888: 0x6A4C40 }, glow_outer_accent: { hex: "#431651", rgb565: 0x40AA, rgb888: 0x431651 }, glow_outer_accent2: { hex: "#2C3558", rgb565: 0x29AB, rgb888: 0x2C3558 }, glow_outer_warning: { hex: "#432C39", rgb565: 0x4167, rgb888: 0x432C39 }, plot_fill: { hex: "#531B5C", rgb565: 0x50CB, rgb888: 0x531B5C }, warning_band: { hex: "#B1845D", rgb565: 0xB42B, rgb888: 0xB1845D } },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -1236,7 +1237,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: { warning_band: { hex: "#A44B6C", rgb565: 0xA24D, rgb888: 0xA44B6C } },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -1495,7 +1496,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: { warning_band: { hex: "#4E5A48", rgb565: 0x4AC9, rgb888: 0x4E5A48 } },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -1744,7 +1745,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: { warning_band: { hex: "#9F7E09", rgb565: 0x9BE1, rgb888: 0x9F7E09 } },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },
@@ -1993,7 +1994,7 @@ export const GAUGE_STYLES: readonly StyleTables[] = [
                 blends: {  },
             },
         ],
-        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
+        type: { value_px: [140, 84, 44], label_px: [34, 28, 24, 14], unit_px: [34, 28, 24, 14], numeral_px: [], baseline_of_size: 0.355, value_glyphs: "0123456789.-+:" },
         degraded_badge: { cx: 233, cy: 439, r: 16, fill: "warning", mark: "!", mark_font_px: 24, mark_role: "background", zone: [215, 421, 36, 36] },
         built_in_notice: { text: "BUILT-IN", cx: 233, baseline_y: 416, font_px: 24, color: "muted", zone: [165, 396, 136, 24] },
         warning: { blink_hz: 2, blink_ms: 3000, hysteresis: 0.02 },

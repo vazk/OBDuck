@@ -35,6 +35,7 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 - The label moved from above the hub to the bottom line.
 - Every palette now draws the thin value arc.
 - The ticks are 4 px (minor) and 8 px (major) wide, not 3 and 7, and about 2 px longer, to be seen on the 1.43 inch panel.
+- The numerals are in the palette's value face, about 40 px at full size, not 34 px Montserrat: the label font has no larger step, and the face gives each palette's scale its character.
 - motorsport_classic and white_face_tuner use the same red for accent and warning: the warning state shows in the value text and the edge band, not in the needle.
 
 ## Content shapes and overlays

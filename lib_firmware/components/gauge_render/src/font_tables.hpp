@@ -18,10 +18,11 @@ namespace obduck {
 namespace gauge_render {
 namespace font_tables {
 
-// The most value faces and value steps fonts.cpp's fixed table holds. The generated tables
-// static_assert they fit.
+// The most value faces, value steps and TrueType sizes fonts.cpp's fixed tables hold. The
+// generated tables static_assert they fit.
 constexpr std::size_t MAX_VALUE_FACES = 24;
 constexpr std::size_t MAX_VALUE_STEPS = 3;
+constexpr std::size_t MAX_TRUETYPE_SIZES = 8;
 
 // A compiled bitmap font: display.proto's ValueFont (0 for the label font) at `size_px`.
 struct BitmapFont {
@@ -56,6 +57,12 @@ struct ValueForms {
 extern const char VALUE_GLYPHS[];
 extern const uint16_t VALUE_STEPS_PX[];
 extern const std::size_t VALUE_STEP_COUNT;
+
+// The sizes a TrueType value face is drawn at, largest first: the value steps and needle_dial's
+// numeral steps (its numerals are drawn in the value face, D-106). The bitmap option compiles the
+// value steps only.
+extern const uint16_t TRUETYPE_SIZES_PX[];
+extern const std::size_t TRUETYPE_SIZE_COUNT;
 
 #if OBDUCK_GAUGE_VALUE_FONTS_BITMAP
 extern const BitmapFont VALUE_BITMAPS[];

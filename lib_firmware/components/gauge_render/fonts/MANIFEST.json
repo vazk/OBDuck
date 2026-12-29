@@ -31,7 +31,7 @@
  },
  "registry": {
   "file": "gauge_fonts_generated.cpp",
-  "sha256": "a78f8c7efb69c7bdb7a5558b314e76d5e15f75c2aaa529c10190932ec53603cb"
+  "sha256": "3ecb57557c441c5f960069efdbd50de6d501dd42e76639a493ceb036172089de"
  },
  "fonts": [
   {
@@ -316,6 +316,15 @@
    140,
    84,
    44
+  ],
+  "sizes_px": [
+   140,
+   84,
+   44,
+   40,
+   32,
+   24,
+   18
   ],
   "tables": [
    "cmap",

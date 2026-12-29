@@ -571,6 +571,9 @@ struct TypeSteps {
     uint8_t label_count;
     uint16_t unit_px[4];
     uint8_t unit_count;
+    // needle_dial's numerals, drawn in the value face (D-106); none in a style without them.
+    uint16_t numeral_px[4];
+    uint8_t numeral_count;
     // Value text baseline = centre + this x font size.
     float baseline_of_size;
     const char* value_glyphs;
@@ -2207,7 +2210,7 @@ constexpr ContentShape FINE_LINE_XY_SHAPES_0[] = {
 constexpr StyleTables STYLES[] = {
     {
         1, "rounded_ring", ROUNDED_RING_PALETTES, 4,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2233,7 +2236,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         2, "needle_dial", NEEDLE_DIAL_PALETTES, 4,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {40, 32, 24, 18}, 4, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2247,7 +2250,7 @@ constexpr StyleTables STYLES[] = {
         {true, 466, NEEDLE_DIAL_GFORCE_DRAW_ORDER, 12, NEEDLE_DIAL_GFORCE_SIZE_STEPS, 2, {NEEDLE_DIAL_GFORCE_SHAPES_0, nullptr}, {2, 0}, nullptr, 0},  // gforce
         {false, 466, NEEDLE_DIAL_STRIP_DRAW_ORDER, 11, NEEDLE_DIAL_STRIP_SIZE_STEPS, 2, {NEEDLE_DIAL_STRIP_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // strip
         {false, 466, NEEDLE_DIAL_XY_DRAW_ORDER, 10, NEEDLE_DIAL_XY_SIZE_STEPS, 2, {NEEDLE_DIAL_XY_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // xy
-        {0.0215f, 0.055f, 0.055f, EndCaps::BUTT, IndicatorMode::NEEDLE, {{150.0f, 30.0f, 0.868f, 0.745f, UNSET, UNSET}, {180.0f, 0.0f, 0.815f, 0.7f, UNSET, UNSET}}, 0.185f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.078f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {0.082f, 0.019f, 0.0086f, 0.08f, 0.052f, 0.017f, true}, {7.0f, 5.0f, 4.0f, 0.077f, 8.0f, 0.038f, 4.0f, 4.0f, 3.0f, 0.12f, 0.073f, true}, {0.015f, 0.03f, true}, "after the value, baseline-aligned, 8 px gap, label font", {}, 0, {}, {}},  // dial geometry
+        {0.0215f, 0.055f, 0.055f, EndCaps::BUTT, IndicatorMode::NEEDLE, {{150.0f, 30.0f, 0.868f, 0.745f, UNSET, UNSET}, {180.0f, 0.0f, 0.815f, 0.7f, UNSET, UNSET}}, 0.185f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.078f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {0.082f, 0.019f, 0.0086f, 0.08f, 0.052f, 0.017f, true}, {7.0f, 5.0f, 4.0f, 0.077f, 8.0f, 0.038f, 4.0f, 4.0f, 3.0f, 0.135f, 0.086f, true}, {0.015f, 0.03f, true}, "after the value, baseline-aligned, 8 px gap, label font", {}, 0, {}, {}},  // dial geometry
         {0.17f, 0.5f, 0.92f, 0.6f, 0.25f, 0.52f, 0.74f, 0.86f, 300.0f, 380.0f, {0.84f, 0.66f, 0.065f, 8.0f}},  // number geometry
         {0.42f, 0.74f, 0.16f, 5.0f, 34.0f, 0.28f, 0.46f, EndCaps::BUTT, {8.0f, 5.0f}, {0.6f}, {0.2f, 0.84f, 0.18f, 0.12f, 0.97f}},  // bar geometry
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
@@ -2259,7 +2262,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         3, "glow_arc", GLOW_ARC_PALETTES, 2,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2285,7 +2288,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         4, "flat_block", FLAT_BLOCK_PALETTES, 3,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2311,7 +2314,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         5, "led_segments", LED_SEGMENTS_PALETTES, 3,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2337,7 +2340,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         6, "tick_scale", TICK_SCALE_PALETTES, 2,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},
@@ -2363,7 +2366,7 @@ constexpr StyleTables STYLES[] = {
     },
     {
         7, "fine_line", FINE_LINE_PALETTES, 2,
-        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, 0.355f, "0123456789.-+:"},
+        {{140, 84, 44}, 3, {34, 28, 24, 14}, 4, {34, 28, 24, 14}, 4, {}, 0, 0.355f, "0123456789.-+:"},
         {233.0f, 439.0f, 16.0f, Role::WARNING, "!", 24, Role::BACKGROUND, {215, 421, 36, 36}},
         {"BUILT-IN", 233.0f, 416.0f, 24, Role::MUTED, {165, 396, 136, 24}},
         {2.0f, 3000, 0.02f},

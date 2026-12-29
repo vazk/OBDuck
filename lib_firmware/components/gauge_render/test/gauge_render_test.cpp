@@ -1201,8 +1201,9 @@ struct TrackPattern {
     float periods = 0.0f;
 };
 
-TrackPattern painted_pattern(gauge_ui::StyleId id, WidgetKind kind, Part part, int x, int y, int w, int h,
-                             uint8_t variant = 0) {
+// What one widget of `kind` at x, y, w, h paints in a style and palette, at 0.85.
+const gauge_render::PrimList& painted(gauge_ui::StyleId id, uint8_t palette, WidgetKind kind, int x, int y, int w,
+                                      int h, uint8_t variant = 0) {
     static gauge_ui::View view;
     static gauge_ui::RenderPlan plan;
     static gauge_render::WidgetScene scene;
@@ -1211,9 +1212,15 @@ TrackPattern painted_pattern(gauge_ui::StyleId id, WidgetKind kind, Part part, i
     view.widgets[0].variant = variant;
     make_plan(plan, kind, WidgetState::VALUE, 0.85f, 1000);
     const gauge_styles::StyleTables& tables = *gauge_styles::style_tables(static_cast<uint8_t>(id));
-    gauge_render::scene_from_layout(view, 0, tables, style_for(0, id), scene);
+    gauge_render::scene_from_layout(view, 0, tables, style_for(palette, id), scene);
     gauge_render::scene_from_plan(plan, 0, scene);
     gauge_render::paint(scene, list);
+    return list;
+}
+
+TrackPattern painted_pattern(gauge_ui::StyleId id, WidgetKind kind, Part part, int x, int y, int w, int h,
+                             uint8_t variant = 0) {
+    const gauge_render::PrimList& list = painted(id, 0, kind, x, y, w, h, variant);
     TrackPattern out;
     for (std::size_t i = 0; i < list.count(); i++) {
         const gauge_render::Prim& p = list.at(i);
@@ -1267,6 +1274,47 @@ OBDUCK_TEST(segments_and_ticks_are_counted_from_the_length_at_d106s_sizes) {
     const TrackPattern inner = painted_pattern(gauge_ui::StyleId::LED_SEGMENTS, WidgetKind::DUAL, Part::INNER_TRACK, 0, 0, 466, 466);
     OBDUCK_CHECK(std::fabs(outer.periods - 54.0f) < 0.01f);
     OBDUCK_CHECK(std::fabs(inner.periods - 45.0f) < 0.01f);
+}
+
+OBDUCK_TEST(needle_dials_numerals_are_its_value_face_at_a_numeral_step) {
+    start();
+    // D-106: the printed scale's numerals are drawn in the palette's value face, by the value's
+    // TrueType path, at the largest numeral step not above numeral_h_ratio x S x value_scale:
+    // about 40 px at full size. The bitmap option compiles no numeral sizes, so it draws them in
+    // the label font at the label step, as the value falls back to another face.
+    const gauge_styles::StyleTables& t = *gauge_styles::style_tables(static_cast<uint8_t>(gauge_ui::StyleId::NEEDLE_DIAL));
+    OBDUCK_CHECK(t.type.numeral_count > 0u);
+    OBDUCK_CHECK_EQ(t.type.numeral_px[0], 40u);
+    for (uint8_t p = 0; p < t.palette_count; p++) {
+        for (int size : {466, 220}) {
+            const float S = static_cast<float>(size);
+            const uint16_t px = gauge_render::pick_step(t.type.numeral_px, t.type.numeral_count,
+                                                        t.dial_geometry.ticks.numeral_h_ratio * S * t.palettes[p].value_scale);
+            const lv_font_t* expected = gauge_render::value_fonts_truetype()
+                                            ? gauge_render::compiled_value_font(t.palettes[p].value_font, px)
+                                            : gauge_render::compiled_label_font(
+                                                  gauge_render::pick_step(t.type.label_px, t.type.label_count,
+                                                                          t.dial_geometry.ticks.numeral_h_ratio * S));
+            OBDUCK_CHECK(expected != nullptr);
+            const gauge_render::PrimList& list = painted(gauge_ui::StyleId::NEEDLE_DIAL, p, WidgetKind::DIAL, 0, 0, size, size);
+            int numerals = 0;
+            for (std::size_t i = 0; i < list.count(); i++) {
+                const gauge_render::Prim& prim = list.at(i);
+                if (prim.part != Part::TICK_LABELS) {
+                    continue;
+                }
+                numerals++;
+                OBDUCK_CHECK(prim.font == expected);
+                // Every glyph of the numeral is in the face's subset: digits and the minus.
+                for (const char* ch = prim.text; *ch != '\0'; ch++) {
+                    lv_font_glyph_dsc_t g;
+                    std::memset(&g, 0, sizeof(g));
+                    OBDUCK_CHECK(lv_font_get_glyph_dsc(prim.font, &g, static_cast<uint8_t>(*ch), 0));
+                }
+            }
+            OBDUCK_CHECK_EQ(numerals, 4);
+        }
+    }
 }
 
 OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_would) {

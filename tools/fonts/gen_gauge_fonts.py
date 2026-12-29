@@ -6,8 +6,9 @@
     python3 tools/fonts/gen_gauge_fonts.py            write the fonts and their manifest
     python3 tools/fonts/gen_gauge_fonts.py --check    fail if they are stale
 
-D-102: a palette's value font is a TrueType subset, drawn on the Gauge by LVGL's Tiny TTF. Every
-value face the styles name (schema/gauge_styles/index.json's styles, every palette) is cut down to
+D-102: a palette's value font is a TrueType subset, drawn on the Gauge by LVGL's Tiny TTF, at the
+value steps and at needle_dial's numeral steps (its numerals are drawn in the value face, D-106).
+Every value face the styles name (schema/gauge_styles/index.json's styles, every palette) is cut down to
 the value glyphs `0123456789.-+:`, with no hinting, its GPOS pair kerning rewritten as a legacy
 'kern' table (the only kerning stb_truetype reads here: it skips GPOS extension lookups), and only
 the tables stb_truetype reads. Each subset is a Modified Version under the OFL, so its name table
@@ -143,13 +144,14 @@ def wanted_fonts(repo):
 
 
 def wanted_truetype(repo):
-    """Every value face a palette names, in ValueFont order, and the value glyphs and steps every
-    style shares."""
+    """Every value face a palette names, in ValueFont order; the value glyphs and steps every style
+    shares; and the sizes a face is drawn at, the value steps and every style's numeral steps."""
     numbers = value_font_numbers(repo)
     faces, _defaults = measure_fonts.read_faces(repo)
     index = read_json(os.path.join(repo, "schema", "gauge_styles", "index.json"))
     glyphs = None
     steps = []
+    sizes = []
     for entry in index["styles"]:
         style = read_json(os.path.join(repo, "schema", "gauge_styles", entry["style_id"], "style.json"))
         value_font = style["type"]["value_font"]
@@ -161,13 +163,20 @@ def wanted_truetype(repo):
         for size in value_font["steps_px"]:
             if size not in steps:
                 steps.append(size)
+        numeral_font = style["type"].get("numeral_font")
+        if numeral_font is not None and set(numeral_font["glyphs"]) - set(glyphs):
+            raise SystemExit("%s's numeral glyphs %r are not all in the value subset %r"
+                             % (entry["style_id"], numeral_font["glyphs"], glyphs))
+        for size in value_font["steps_px"] + (numeral_font["steps_px"] if numeral_font else []):
+            if size not in sizes:
+                sizes.append(size)
     jobs = []
     for font_id in faces:
         number = numbers["VALUE_FONT_" + font_id.upper()]
         jobs.append(dict(name="obduck_value_ttf_%s" % font_id, font_id=font_id, value_font=number,
                          family=TTF_FAMILY % number))
     jobs.sort(key=lambda job: job["value_font"])
-    return jobs, glyphs, sorted(steps, reverse=True)
+    return jobs, glyphs, sorted(steps, reverse=True), sorted(sizes, reverse=True)
 
 
 def gpos_kern_pairs(font, characters, every_lookup):
@@ -516,7 +525,7 @@ def c_string(text):
     return " ".join('"%s"' % part for part in parts) if parts else '""'
 
 
-def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms):
+def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms, sizes):
     values = [j for j in jobs if j["value_font"]]
     labels = [j for j in jobs if not j["value_font"]]
     o = []
@@ -547,6 +556,9 @@ def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms):
     w("const uint16_t VALUE_STEPS_PX[] = {%s};" % ", ".join(str(s) for s in steps))
     w("const std::size_t VALUE_STEP_COUNT = %d;" % len(steps))
     w("static_assert(%d <= MAX_VALUE_STEPS, \"more value steps than the font table holds\");" % len(steps))
+    w("const uint16_t TRUETYPE_SIZES_PX[] = {%s};" % ", ".join(str(s) for s in sizes))
+    w("const std::size_t TRUETYPE_SIZE_COUNT = %d;" % len(sizes))
+    w("static_assert(%d <= MAX_TRUETYPE_SIZES, \"more TrueType sizes than the font table holds\");" % len(sizes))
     w("")
     w("#if %s" % BITMAP_CONDITION)
     w("const BitmapFont VALUE_BITMAPS[] = {")
@@ -595,7 +607,7 @@ def convert(repo, jobs, out_dir, fontsource, converter):
     """Writes every font and the registry into out_dir; returns the manifest."""
     converter_package = os.path.join(os.path.dirname(os.path.realpath(converter)), "package.json")
     converter_version = read_json(converter_package)["version"]
-    ttf_jobs, glyphs, steps = wanted_truetype(repo)
+    ttf_jobs, glyphs, steps, sizes = wanted_truetype(repo)
     work = tempfile.mkdtemp()
     try:
         sources = {}
@@ -657,7 +669,7 @@ def convert(repo, jobs, out_dir, fontsource, converter):
                               family=job["family"], ttf_bytes=len(data), kerning_pairs=pairs, forms=face_forms,
                               ttf_sha256=hashlib.sha256(data).hexdigest(), sha256=sha256(c_path)))
         registry = os.path.join(out_dir, "gauge_fonts_generated.cpp")
-        write_text(registry, registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms))
+        write_text(registry, registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms, sizes))
         import fontTools
         import uharfbuzz
         manifest = dict(
@@ -665,7 +677,7 @@ def convert(repo, jobs, out_dir, fontsource, converter):
             lv_font_conv=converter_version, fonttools=fontTools.version, uharfbuzz=uharfbuzz.__version__,
             harfbuzz=uharfbuzz.version_string(), packages=dict(sorted(packages.items())),
             registry=dict(file="gauge_fonts_generated.cpp", sha256=sha256(registry)), fonts=files,
-            truetype=dict(glyphs=glyphs, steps_px=steps, tables=list(TTF_TABLES),
+            truetype=dict(glyphs=glyphs, steps_px=steps, sizes_px=sizes, tables=list(TTF_TABLES),
                           ttf_bytes=sum(face["ttf_bytes"] for face in faces), faces=faces),
             licence="Every face is under the SIL Open Font License 1.1; each converted font and each subset is a "
                     "Modified Version, and no subset carries its face's name (D-102). The licence texts are in the "
@@ -738,7 +750,7 @@ def check(repo, out_dir, fontsource, converter):
             problems.append("the manifest lists %s, which no drawn style asks for" % item[0])
     if manifest.get("bpp") != BPP or manifest.get("compressed") != COMPRESSED:
         problems.append("the manifest's bpp or compression is not %d bpp %s" % (BPP, "RLE" if COMPRESSED else "raw"))
-    ttf_jobs, glyphs, steps = wanted_truetype(repo)
+    ttf_jobs, glyphs, steps, sizes = wanted_truetype(repo)
     truetype = manifest.get("truetype", {})
     ttf_listed = [(f["file"], f["font_id"], f["value_font"], f["family"]) for f in truetype.get("faces", [])]
     ttf_wanted = [(j["name"] + ".c", j["font_id"], j["value_font"], j["family"]) for j in ttf_jobs]
@@ -747,6 +759,9 @@ def check(repo, out_dir, fontsource, converter):
                         "%s, not %s" % ([f[1] for f in ttf_listed], [j[1] for j in ttf_wanted]))
     if truetype.get("glyphs") != glyphs or truetype.get("steps_px") != steps:
         problems.append("the manifest's value glyphs or steps are not style.json's %r at %s" % (glyphs, steps))
+    if truetype.get("sizes_px") != sizes:
+        problems.append("the manifest's TrueType sizes %s are not style.json's value and numeral steps %s"
+                        % (truetype.get("sizes_px"), sizes))
     for entry in manifest["fonts"] + truetype.get("faces", []) + [manifest["registry"]]:
         path = os.path.join(out_dir, entry["file"])
         if not os.path.isfile(path):

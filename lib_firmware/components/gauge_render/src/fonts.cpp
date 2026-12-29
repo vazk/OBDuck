@@ -154,8 +154,8 @@ struct Instance {
     TextInk ink;
 };
 
-// One font per face and step, kept for the life of the image (D-092: nothing after warm-up).
-Instance g_instances[font_tables::MAX_VALUE_FACES][font_tables::MAX_VALUE_STEPS];
+// One font per face and size, kept for the life of the image (D-092: nothing after warm-up).
+Instance g_instances[font_tables::MAX_VALUE_FACES][font_tables::MAX_TRUETYPE_SIZES];
 
 int face_index(uint8_t value_font) {
     for (std::size_t i = 0; i < font_tables::VALUE_FACE_COUNT; i++) {
@@ -166,9 +166,10 @@ int face_index(uint8_t value_font) {
     return -1;
 }
 
-int step_index(uint16_t size_px) {
-    for (std::size_t i = 0; i < font_tables::VALUE_STEP_COUNT; i++) {
-        if (font_tables::VALUE_STEPS_PX[i] == size_px) {
+// A TrueType size's place in the table: a value step or a numeral step.
+int size_index(uint16_t size_px) {
+    for (std::size_t i = 0; i < font_tables::TRUETYPE_SIZE_COUNT; i++) {
+        if (font_tables::TRUETYPE_SIZES_PX[i] == size_px) {
             return static_cast<int>(i);
         }
     }
@@ -204,11 +205,11 @@ void warm(lv_font_t* font, uint8_t value_font) {
 
 const lv_font_t* truetype_font(uint8_t value_font, uint16_t size_px) {
     const int face = face_index(value_font);
-    const int step = step_index(size_px);
-    if (face < 0 || step < 0) {
+    const int size = size_index(size_px);
+    if (face < 0 || size < 0) {
         return nullptr;
     }
-    Instance& instance = g_instances[face][step];
+    Instance& instance = g_instances[face][size];
     if (instance.made == Made::NOT_YET) {
         const font_tables::TrueTypeFace& source = font_tables::VALUE_FACES[face];
         instance.font = lv_tiny_ttf_create_data_ex(source.data, source.size, size_px, LV_FONT_KERNING_NORMAL,
@@ -240,7 +241,7 @@ uint8_t value_font_of(const lv_font_t* font) {
 
 bool value_ink(const lv_font_t* font, TextInk& out) {
     for (std::size_t f = 0; f < font_tables::VALUE_FACE_COUNT; f++) {
-        for (std::size_t s = 0; s < font_tables::VALUE_STEP_COUNT; s++) {
+        for (std::size_t s = 0; s < font_tables::TRUETYPE_SIZE_COUNT; s++) {
             if (g_instances[f][s].made == Made::MADE && g_instances[f][s].font == font) {
                 out = g_instances[f][s].ink;
                 return true;
@@ -300,7 +301,7 @@ uint32_t value_fonts_made() {
     uint32_t made = 0;
 #if !OBDUCK_GAUGE_VALUE_FONTS_BITMAP
     for (std::size_t f = 0; f < font_tables::VALUE_FACE_COUNT; f++) {
-        for (std::size_t s = 0; s < font_tables::VALUE_STEP_COUNT; s++) {
+        for (std::size_t s = 0; s < font_tables::TRUETYPE_SIZE_COUNT; s++) {
             made += g_instances[f][s].made == Made::MADE ? 1u : 0u;
         }
     }
@@ -315,8 +316,8 @@ bool value_font_made(uint8_t value_font, uint16_t size_px) {
     return false;
 #else
     const int face = face_index(value_font);
-    const int step = step_index(size_px);
-    return face >= 0 && step >= 0 && g_instances[face][step].made == Made::MADE;
+    const int size = size_index(size_px);
+    return face >= 0 && size >= 0 && g_instances[face][size].made == Made::MADE;
 #endif
 }
 

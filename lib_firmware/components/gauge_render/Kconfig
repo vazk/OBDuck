@@ -18,15 +18,17 @@ menu "OBDuck gauge_render"
             select LV_USE_TINY_TTF
             help
                 Every one of the 19 value faces, as a subset of the value glyphs (about 43 KB of
-                flash for all of them). Each face is rasterised at a value step the first time it
-                is drawn there, into Tiny TTF's caches in LVGL's pool, which fw_gauge extends into
-                PSRAM (OBDUCK_GAUGE_LVGL_PSRAM_KB).
+                flash for all of them). Each face is rasterised at a value step, or at one of
+                needle_dial's numeral steps, the first time it is drawn there, into Tiny TTF's
+                caches in LVGL's pool, which fw_gauge extends into PSRAM
+                (OBDUCK_GAUGE_LVGL_PSRAM_KB).
 
         config OBDUCK_GAUGE_VALUE_FONTS_BITMAP
             bool "Compiled 4 bpp raw bitmaps (rounded_ring's four faces)"
             help
                 The fallback: the faces tools/fonts/gen_gauge_fonts.py converts with lv_font_conv,
                 at the three value steps. No rasterising on the Gauge, and no PSRAM pool.
+                needle_dial's numerals are drawn in the label font, at the label step.
     endchoice
 
 endmenu

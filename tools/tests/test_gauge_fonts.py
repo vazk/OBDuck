@@ -91,6 +91,18 @@ class GaugeFontsCheckTests(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertIn("at 96 px", output)
 
+    def test_a_changed_numeral_step_fails(self):
+        # needle_dial's numerals are drawn from the value subsets at their own sizes (D-106).
+        path = os.path.join(self.temp, "schema", "gauge_styles", "needle_dial", "style.json")
+        with open(path, encoding="utf-8") as handle:
+            style = json.load(handle)
+        style["type"]["numeral_font"]["steps_px"] = [40, 30, 24, 18]
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(style, handle)
+        status, output = self.check()
+        self.assertEqual(status, 1, output)
+        self.assertIn("TrueType sizes", output)
+
     def test_a_subset_edited_by_hand_fails(self):
         path = os.path.join(self.fonts, "obduck_value_ttf_russo_one_400.c")
         with open(path, "a", encoding="utf-8") as handle:

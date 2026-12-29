@@ -236,6 +236,25 @@ describe("indicator modes", () => {
         expect(ticks.r * (ticks.a1 - ticks.a0) * Math.PI / 180 / (ticks.dash!.on + ticks.dash!.off)).toBeCloseTo(97, 6);
     });
 
+    it("draws needle_dial's numerals in the palette's value face at a numeral step (D-106)", () => {
+        const tables = tables_of("needle_dial")!;
+        expect(tables.type.numeral_px).toStrictEqual([40, 32, 24, 18]);
+        // About 40 px at full size, times the face's value_scale (white_face_tuner's Russo One is 0.8).
+        const sizes = tables.palettes.map((_, palette) =>
+            texts(of_part(paint(scene_of("needle_dial", "dial", { palette })), "tick_labels")).map((prim) => [prim.face, prim.size]));
+        expect(sizes.map((numerals) => numerals[0])).toStrictEqual([["value", 40], ["value", 40], ["value", 40], ["value", 32]]);
+        expect(sizes.every((numerals) => numerals.length === 4)).toBe(true);
+        // A 220 px dial takes the smallest step.
+        const small = texts(of_part(paint(scene_of("needle_dial", "dial", { bounds: [0, 0, 220, 220] })), "tick_labels"));
+        expect(small.map((prim) => prim.size)).toStrictEqual([18, 18, 18, 18]);
+        // Every glyph a numeral uses is in the value subsets.
+        for (const prim of texts(of_part(paint(scene_of("needle_dial", "dial")), "tick_labels"))) {
+            expect([...prim.text].every((ch) => tables.type.value_glyphs.includes(ch)), prim.text).toBe(true);
+        }
+        // The other styles have no numerals and no numeral steps.
+        expect(GAUGE_STYLES.filter((style) => style.type.numeral_px.length > 0).map((style) => style.style_id)).toStrictEqual(["needle_dial"]);
+    });
+
     it("draws needle_dial's ticks 4 and 8 px wide", () => {
         const prims = paint(scene_of("needle_dial", "dial"));
         expect((of_part(prims, "ticks_minor")[0] as LinePrim).w).toBe(4);

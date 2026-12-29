@@ -53,6 +53,9 @@ const char VALUE_GLYPHS[] = "0123456789.-+:";
 const uint16_t VALUE_STEPS_PX[] = {140, 84, 44};
 const std::size_t VALUE_STEP_COUNT = 3;
 static_assert(3 <= MAX_VALUE_STEPS, "more value steps than the font table holds");
+const uint16_t TRUETYPE_SIZES_PX[] = {140, 84, 44, 40, 32, 24, 18};
+const std::size_t TRUETYPE_SIZE_COUNT = 7;
+static_assert(7 <= MAX_TRUETYPE_SIZES, "more TrueType sizes than the font table holds");
 
 #if OBDUCK_GAUGE_VALUE_FONTS_BITMAP
 const BitmapFont VALUE_BITMAPS[] = {
