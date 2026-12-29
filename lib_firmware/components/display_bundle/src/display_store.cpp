@@ -72,11 +72,18 @@ static_assert(_obduck_display_DisplayProfile_MAX ==
 static_assert(_obduck_display_WidgetKind_MAX == obduck_display_WidgetKind_WIDGET_KIND_XY,
               "a new WidgetKind needs its row in model_kind() and in gauge_ui");
 static_assert(sizeof(SUPPORTED_GAUGE_STYLES) / sizeof(uint32_t) == _obduck_display_GaugeStyle_MAX &&
-                  sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) == _obduck_display_ValueFont_MAX &&
                   sizeof(SUPPORTED_DISPLAY_UNITS) / sizeof(uint32_t) ==
                       _obduck_display_DisplayUnit_MAX + 1u,
               "this image supports every display.proto value: a new one needs its row in "
               "bundle.hpp's lists and in the renderer");
+#if defined(OBDUCK_GAUGE_VALUE_FONTS_BITMAP) && OBDUCK_GAUGE_VALUE_FONTS_BITMAP
+static_assert(sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) <= _obduck_display_ValueFont_MAX,
+              "the bitmap value-font option reports the faces it compiles (bundle.hpp)");
+#else
+static_assert(sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) == _obduck_display_ValueFont_MAX,
+              "this image draws every display.proto value font: a new one needs its row in "
+              "bundle.hpp's list and a face in gauge_render's fonts");
+#endif
 static_assert(sizeof(SUPPORTED_GAUGE_STYLES) / sizeof(uint32_t) <=
                       usb_protocol::MAX_SUPPORTED_GAUGE_STYLES &&
                   sizeof(SUPPORTED_VALUE_FONTS) / sizeof(uint32_t) <=

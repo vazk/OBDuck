@@ -17,6 +17,11 @@ if(ESP_PLATFORM)
         INCLUDE_DIRS "include"
         REQUIRES nanopb crypto gauge_ui usb_protocol provisioning
     )
+    # gauge_render's bitmap value-font option draws four faces, so the image reports four
+    # (bundle.hpp's SUPPORTED_VALUE_FONTS, D-102).
+    if(CONFIG_OBDUCK_GAUGE_VALUE_FONTS_BITMAP)
+        target_compile_definitions(${COMPONENT_LIB} PUBLIC OBDUCK_GAUGE_VALUE_FONTS_BITMAP=1)
+    endif()
     return()
 endif()
 

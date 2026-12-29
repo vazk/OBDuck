@@ -52,10 +52,17 @@ constexpr std::size_t DICTIONARY_SHA256_BYTES = 32;
 // supports, in display.proto's order. A bundle naming any other value is refused at step 6, and
 // GetObjectStatus reports these lists so a Console finds out before a transfer (D-100). This
 // image supports every value display.proto lists; display_store.cpp fails the build when an
-// enum gains a value these lists do not have.
+// enum gains a value these lists do not have. The one exception is gauge_render's bitmap
+// value-font option (D-102, OBDUCK_GAUGE_VALUE_FONTS_BITMAP), which compiles rounded_ring's four
+// faces only and so reports only those. gauge_render's tests check, in each option, that the image
+// draws every value font listed here and no other.
 constexpr uint32_t SUPPORTED_GAUGE_STYLES[] = {1, 2, 3, 4, 5, 6, 7};
+#if defined(OBDUCK_GAUGE_VALUE_FONTS_BITMAP) && OBDUCK_GAUGE_VALUE_FONTS_BITMAP
+constexpr uint32_t SUPPORTED_VALUE_FONTS[] = {1, 2, 3, 4};
+#else
 constexpr uint32_t SUPPORTED_VALUE_FONTS[] = {1,  2,  3,  4,  5,  6,  7,  8,  9, 10,
                                               11, 12, 13, 14, 15, 16, 17, 18, 19};
+#endif
 // 0 is a lamp channel's unit, so it is in the table.
 constexpr uint32_t SUPPORTED_DISPLAY_UNITS[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
 
