@@ -13,7 +13,18 @@
 const { mkdir, readFile, rm, writeFile } = require("node:fs/promises");
 const { join, resolve } = require("node:path");
 const { pathToFileURL } = require("node:url");
+const { spawnSync } = require("node:child_process");
 const { app, BrowserWindow, nativeImage } = require("electron");
+
+// One device pixel per CSS pixel and sRGB, as the headless Chromium that drew the golden images.
+// Electron reads these two switches before this script runs, so app.commandLine.appendSwitch() is
+// too late for them (on a Retina Mac the capture came back at 932 px): without them on the command
+// line, the script runs itself again with them and exits as that run does.
+const SWITCHES = ["--force-device-scale-factor=1", "--force-color-profile=srgb"];
+if (!SWITCHES.every((item) => process.argv.includes(item))) {
+    const run = spawnSync(process.execPath, [...process.argv.slice(1), ...SWITCHES], { stdio: "inherit" });
+    process.exit(run.status === null ? 2 : run.status);
+}
 
 const DIST = resolve(__dirname, "..", "dist");
 const { GAUGE_STYLES } = require(join(DIST, "display_studio", "preview", "gauge_styles_generated.js"));
@@ -36,8 +47,6 @@ const REPO = resolve(__dirname, "..", "..");
 const RENDERS = join(REPO, "schema", "gauge_styles", style_id, "renders");
 const PANEL = 466;
 
-app.commandLine.appendSwitch("force-device-scale-factor", "1");
-app.commandLine.appendSwitch("force-color-profile", "srgb");
 // Software raster, as the headless Chromium that drew the golden images.
 app.disableHardwareAcceleration();
 
