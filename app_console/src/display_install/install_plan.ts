@@ -6,9 +6,9 @@
 // bundle's, and the decoded size limit equals the encoded size because a display bundle is not
 // compressed. Nothing here is typed by a caller, so a manifest cannot disagree with its bundle.
 //
-// The plan needs only the bundle's envelope, which every format carries in fields 1 to 5. The
-// bundle's content was judged when it was encoded (`compile_display_bundle()`), against the
-// rules of its own format.
+// The plan needs only the bundle's envelope, fields 1 to 5. The bundle's content was judged when
+// it was encoded (`compile_display_bundle()`). The only format is format 2 (D-105): a plan for
+// any other is refused, since this Console encodes no other.
 
 import { createHash, randomBytes } from "node:crypto";
 
@@ -17,8 +17,7 @@ import { DISPLAY_BUNDLE_FORMAT_VERSION } from "../display_studio/compiler/bundle
 import type { GetObjectStatusResponse, ObjectManifest } from "../protocol/object_messages";
 import { BOUNDS, OBJECT_TYPE } from "../protocol/usb_constants";
 
-/** The envelope of a bundle model, whatever its format: whom it is for and what it was compiled
- * against. */
+/** The envelope of a bundle model: whom it is for and what it was compiled against. */
 export type InstallPlanSource = Pick<
     DisplayBundleModel,
     "format_version" | "target_device_id" | "target_hardware" | "display_profile" | "dictionary_sha256"
@@ -41,7 +40,7 @@ export interface InstallPlan {
     display_profile: number;
     /** The dictionary the bundle was compiled against: the Gauge must hold the same. */
     dictionary_sha256: Uint8Array;
-    /** What the bundle needs of the Gauge's image, when the plan was made from a format 2 model;
+    /** What the bundle needs of the Gauge's image, when the plan was made from a bundle model;
      * null when it was made from an envelope alone. */
     needs: BundleNeeds | null;
 }
@@ -55,8 +54,8 @@ export const bundle_needs_of = (model: DisplayBundleModel): BundleNeeds => ({
     display_units: sorted_unique(model.views.flatMap((view) => view.channels.map((channel) => channel.unit)))
 });
 
-const is_format_2_model = (source: InstallPlanSource | DisplayBundleModel): source is DisplayBundleModel =>
-    source.format_version === DISPLAY_BUNDLE_FORMAT_VERSION && "styles" in source && "views" in source;
+const is_bundle_model = (source: InstallPlanSource | DisplayBundleModel): source is DisplayBundleModel =>
+    "styles" in source && "views" in source;
 
 /**
  * The `GaugeStyle`, `ValueFont` and `DisplayUnit` values a Gauge's image draws, as its
@@ -121,7 +120,7 @@ export const gauge_refusal_for_plan = (
     return null;
 };
 
-/** The bundle envelope's bounds, the same in every format's `display.options` lines. */
+/** The bundle envelope's bounds, as `display.options` states them. */
 const DEVICE_ID_BYTES = 16;
 const SHA256_BYTES = 32;
 const HARDWARE_BYTES = 32;
@@ -132,17 +131,19 @@ export const sha256_of = (bytes: Uint8Array): Uint8Array => Uint8Array.from(crea
 export const new_transaction_id = (): Uint8Array => Uint8Array.from(randomBytes(BOUNDS.TRANSACTION_ID));
 
 /**
- * The plan for installing `bundle`, whose envelope `source` holds. A format 2 model also says what
- * the bundle needs of the Gauge's image. Throws when the envelope is one no Gauge could take,
- * before any device is involved.
+ * The plan for installing `bundle`, whose envelope `source` holds. A bundle model also says what
+ * the bundle needs of the Gauge's image. Throws when the envelope is one no Gauge could take, or
+ * is not format 2, before any device is involved.
  */
 export const build_install_plan = (
     bundle: Uint8Array,
     source: InstallPlanSource | DisplayBundleModel,
     transaction_id: Uint8Array = new_transaction_id()
 ): InstallPlan => {
-    if (!Number.isInteger(source.format_version) || source.format_version < 1) {
-        throw new RangeError(`format ${String(source.format_version)} is not a bundle format`);
+    if (source.format_version !== DISPLAY_BUNDLE_FORMAT_VERSION) {
+        throw new RangeError(
+            `format ${String(source.format_version)} is not format ${String(DISPLAY_BUNDLE_FORMAT_VERSION)}, the bundle format this Console sends`
+        );
     }
     if (source.target_device_id.length !== DEVICE_ID_BYTES || source.target_device_id.every((byte) => byte === 0)) {
         throw new RangeError(`the bundle's target_device_id must be ${String(DEVICE_ID_BYTES)} bytes, not all zero`);
@@ -175,6 +176,6 @@ export const build_install_plan = (
         transaction_id: Uint8Array.from(transaction_id),
         display_profile: source.display_profile,
         dictionary_sha256: Uint8Array.from(source.dictionary_sha256),
-        needs: is_format_2_model(source) ? bundle_needs_of(source) : null
+        needs: is_bundle_model(source) ? bundle_needs_of(source) : null
     };
 };

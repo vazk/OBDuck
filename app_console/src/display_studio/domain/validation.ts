@@ -1,7 +1,7 @@
 // The document validator: what the editor shows, and what a document must pass to compile.
 //
 // It holds a document to display bundle format 2's rules (docs/14 § "Display bundle format 2 —
-// candidate", D-100) in the list's order, as far as a document can break them, with the same rule
+// frozen", D-100) in the list's order, as far as a document can break them, with the same rule
 // names, and adds the authoring rules a bundle has no field for (IDs, names, references by ID).
 // It reports every issue, where a Gauge reports the first. A channel's, widget's and text rules
 // are `compiler/bundle_rules.ts`'s own, applied to what the compiler would write, so the two

@@ -66,21 +66,22 @@ describe("build_install_plan", () => {
         expect(() => build_install_plan(bytes, { ...model, target_device_id: new Uint8Array(15).fill(1) })).toThrow(RangeError);
         expect(() => build_install_plan(bytes, { ...model, dictionary_sha256: new Uint8Array(31) })).toThrow(/32 bytes/u);
         expect(() => build_install_plan(bytes, { ...model, target_hardware: "" })).toThrow(/printable ASCII/u);
-        expect(() => build_install_plan(bytes, { ...model, format_version: 0 })).toThrow(/not a bundle format/u);
+        expect(() => build_install_plan(bytes, { ...model, format_version: 0 })).toThrow(/not format 2/u);
+        expect(() => build_install_plan(bytes, { ...model, format_version: 1 })).toThrow(/not format 2/u);
         expect(() => build_install_plan(new Uint8Array(0), model)).toThrow(/empty/u);
     });
 
-    it("plans any format's envelope: a format 1 bundle's fields 1 to 5 are the same", () => {
+    it("plans from an envelope alone, with no needs of the Gauge's image", () => {
         const { bytes, model } = compiled();
         const envelope = {
-            format_version: 1,
+            format_version: model.format_version,
             target_device_id: model.target_device_id,
             target_hardware: model.target_hardware,
             display_profile: model.display_profile,
             dictionary_sha256: model.dictionary_sha256
         };
         const plan = build_install_plan(bytes, envelope);
-        expect(plan.manifest.format_version).toBe(1);
+        expect(plan.manifest).toStrictEqual(build_install_plan(bytes, model).manifest);
         expect(plan.needs).toBeNull();
     });
 

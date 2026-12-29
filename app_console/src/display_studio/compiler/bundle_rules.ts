@@ -8,7 +8,7 @@
 // metadata.
 //
 // `validate_bundle_model()` is the producer's half of docs/14 § "Display bundle format 2 —
-// candidate", "What makes a format 2 bundle invalid". The Console refuses, before a transfer
+// frozen", "What makes a format 2 bundle invalid". The Console refuses, before a transfer
 // starts, anything a Gauge would refuse, so it checks the same rules in the same order and names
 // them as the firmware does. It reports every issue, in that order, so the first is the rule the
 // Gauge would name: each step runs over the styles, then the bundle's own fields, then the views

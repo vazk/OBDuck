@@ -121,7 +121,7 @@ const plan = (change: Partial<DisplayInstallPlan> = {}): DisplayInstallPlan => (
     issues: [],
     sha256_hex: SHA,
     encoded_size: 2567,
-    max_encoded_bytes: 9414,
+    max_encoded_bytes: 31308,
     dictionary_sha256_hex: "dd".repeat(32),
     already_active: false,
     brightness_percent: null,
@@ -136,10 +136,10 @@ const layout_status = (change: Partial<DisplayLayoutStatus> = {}): DisplayLayout
     hardware: "waveshare-amoled-143",
     firmware: "0.1.0",
     panel: { wire_profile: 2, profile_id: DISPLAY_PROFILE_IDS.WAVESHARE_143_CO5300, product_name: "Waveshare ESP32-S3 Touch AMOLED 1.43 (CO5300)", controller: "co5300" },
-    supported_formats: [1],
-    max_encoded_bytes: 9414,
-    active: { sha256_hex: SHA, encoded_size: 2567, format_version: 1, kept_in_project: true, document: { id: "road", name: "Road", revision: 1 } },
-    previous: { sha256_hex: OLD_SHA, encoded_size: 2000, format_version: 1, kept_in_project: true, document: { id: "track", name: "Track", revision: 3 } },
+    supported_formats: [2],
+    max_encoded_bytes: 31308,
+    active: { sha256_hex: SHA, encoded_size: 2567, format_version: 2, kept_in_project: true, document: { id: "road", name: "Road", revision: 1 } },
+    previous: { sha256_hex: OLD_SHA, encoded_size: 2000, format_version: 2, kept_in_project: true, document: { id: "track", name: "Track", revision: 3 } },
     boot_outcome: "active",
     boot_outcome_value: 2,
     boot_detail: "",
@@ -147,7 +147,7 @@ const layout_status = (change: Partial<DisplayLayoutStatus> = {}): DisplayLayout
     dictionary_current: true,
     pending_transaction_id_hex: "",
     recorded_sha256_hex: SHA,
-    reinstall_previous: { sha256_hex: OLD_SHA, encoded_size: 2000, format_version: 1, kept_in_project: true, document: { id: "track", name: "Track", revision: 3 } },
+    reinstall_previous: { sha256_hex: OLD_SHA, encoded_size: 2000, format_version: 2, kept_in_project: true, document: { id: "track", name: "Track", revision: 3 } },
     ...change
 });
 

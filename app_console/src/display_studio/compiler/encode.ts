@@ -1,7 +1,7 @@
 // From a bundle model to display bundle bytes: `obduck.display.DisplayBundleV2` (D-100).
 //
-// docs/14 § "Display bundle format 2 — candidate" gives the producer rules, format 1's and three
-// more, and every one is here or in the compiler:
+// docs/14 § "Display bundle format 2 — frozen" gives the producer rules, and every one is here or
+// in the compiler:
 //
 //   - Compile deterministically: styles deduplicated and sorted, views and widgets in authored
 //     order (`compile.ts`). This adds nothing of its own to the order.

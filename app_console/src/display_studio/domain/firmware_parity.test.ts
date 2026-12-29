@@ -243,8 +243,8 @@ describe("Console/firmware layout parity", () => {
         const console_extents = new Set(
             Object.values(DISPLAY_PROFILES).map((profile) => `${String(profile.width_px)}x${String(profile.height_px)}`)
         );
-        // The firmware may know more panels than the Console offers: the portrait 1.64 inch
-        // profiles stay in format 1's firmware, and format 2 refuses them (D-100).
+        // The firmware may know more panels than the Console offers; never fewer. The portrait
+        // 1.64 inch profiles are refused by format 2 (D-100), so neither side has them.
         expect([...console_extents].filter((extent) => !firmware_extents.has(extent))).toStrictEqual([]);
     });
 });
