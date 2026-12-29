@@ -239,9 +239,8 @@ carry over unchanged.
    - vector class 14 and `display_bundle_v1.json`;
    - `display_layout_ir_v1.json`, which `gauge_layout_validation_test.cpp` and
      `gen_display_vectors.py` still read.
-3. GV1's leftover: build the catalogue's `rounded_ring` screens into class 17 encode cases.
-   It need not wait for the freeze, but the fixture dictionary lacks four of the screens'
-   eight signals (`04-gauge-v2.md` GV1).
+3. GV1's leftover: done (`45ee14b`). The catalogue's six `rounded_ring` screens are class 17
+   encode cases.
 4. GV0's leftover: rebuild the PNGs once with Playwright 1.63.0's Chromium, and record how far
    they differ.
 5. Rewrite `docs/10-display-ui.md` and `docs/17-mvp-usb-protocol.md` to the built state.
