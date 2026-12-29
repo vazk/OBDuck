@@ -830,6 +830,7 @@ export class GaugeDesigner {
     /** Draws the inspector for the selection; false when it is not the designer's (several
      * widgets that are not one gauge, or none), so the window draws its own. */
     render_inspector(content: HTMLElement, title: HTMLElement, chip: HTMLElement): boolean {
+        title.title = "";
         const selected = this.#selected();
         const view = this.#view();
         const first = selected[0];
@@ -847,48 +848,6 @@ export class GaugeDesigner {
             return true;
         }
         return false;
-    }
-
-    #style_group(members: readonly GaugeInstance[]): HTMLElement {
-        const document = this.#state().document;
-        const section = group("Style and palette");
-        const record = this.#style_of(document, members[0]!);
-        if (record === undefined) {
-            section.append(element("p", "designer-note", "This gauge names a style record the layout does not have."));
-            return section;
-        }
-        const style_select = element("select", null);
-        style_select.append(...CONTEXT.styles.styles.map((sheet) => option(sheet.style_id, sheet.name, sheet.style_id === record.gauge_style)));
-        const palette_select = element("select", null);
-        palette_select.append(...this.#palette_options(record.gauge_style, record.palette_id));
-        // The same change as the library's: the selection's record, shared by every widget naming
-        // it, so every one is redrawn. No widget field changes.
-        style_select.addEventListener("change", () => {
-            const gauge_style = style_select.value as GaugeStyleId;
-            const keeps = style_sheet_of(CONTEXT.styles, gauge_style).palettes.some((palette) => palette.palette_id === record.palette_id);
-            this.#restyle(gauge_style, keeps ? record.palette_id : default_palette_of(CONTEXT.styles, gauge_style));
-        });
-        palette_select.addEventListener("change", () => this.#restyle(record.gauge_style, palette_select.value));
-        const users = document.views.flatMap((view) => view.widgets).filter((widget) => widget.style_id === record.id);
-        const own = users.every((widget) => members.some((member) => member.id === widget.id));
-        const share = element("p", "designer-note", own
-            ? `Record "${record.name}" is this gauge's own.`
-            : `Record "${record.name}" is shared by ${String(users.length)} widgets: a change redraws all of them.`);
-        const only = element("button", "button quiet compact-button", "Apply to this gauge only");
-        only.type = "button";
-        only.disabled = own;
-        only.title = "Gives this gauge a style record of its own. It counts against the 16.";
-        only.addEventListener("click", () => {
-            const copy: GaugeStyle = { ...record, colors: { ...record.colors }, id: next_free_id(document, `${record.gauge_style}-${record.palette_id}`) };
-            const blocked = limit_block(document, { styles: [copy] }, RULES.limits);
-            if (blocked !== null) {
-                this.#host.notify(blocked);
-                return;
-            }
-            this.#host.apply(this.#host.session().assign_style(copy, members.map((member) => member.id)), "This gauge has its own style record now");
-        });
-        section.append(field("Style", style_select), field("Palette", palette_select), share, only);
-        return section;
     }
 
     #inactive_reason(widget: GaugeInstance): (name: string) => string | undefined {
@@ -956,7 +915,7 @@ export class GaugeDesigner {
             section.append(field("Measurement", signal_select, { mono: true }));
             if (choices.proposed.includes(channel.signal_name)) {
                 section.append(element("p", "designer-note tone-text-warn",
-                    "Not in this dictionary: the gauge shows unavailable until the dictionary carries it."));
+                    "Not in this dictionary: shows unavailable."));
             }
         }
 
@@ -1038,7 +997,7 @@ export class GaugeDesigner {
         }
         section.append(grid);
         if (shared_columns) {
-            section.append(element("p", "designer-note", "Columns share one unit and scale: set them on the first column."));
+            section.append(element("p", "designer-note", "Columns share one unit and scale: set on the first column."));
         }
         return section;
     }
@@ -1046,18 +1005,11 @@ export class GaugeDesigner {
     #render_predefined(content: HTMLElement, title: HTMLElement, chip: HTMLElement, members: readonly GaugeInstance[]): void {
         const first = members[0]!;
         const type = gauge_type_for(CATALOGUE, first);
-        title.textContent = type?.name ?? "Predefined gauge";
-        chip.textContent = "Predefined";
+        title.textContent = type?.name ?? "Gauge";
+        title.title = type?.purpose ?? "";
+        chip.textContent = "Gauge";
         chip.hidden = false;
-        const intro = element("div", "designer-intro");
-        intro.append(element("p", "designer-note", `${type?.purpose ?? ""} You choose its measurements, units, labels, scales and thresholds; its layout is the type's.`));
-        const customise_button = element("button", "button quiet compact-button", "Customise");
-        customise_button.type = "button";
-        customise_button.addEventListener("click", () => {
-            this.#replace(customise(members), "Customised · undo is the only way back");
-        });
-        intro.append(customise_button);
-        const sections: HTMLElement[] = [intro, this.#style_group(members)];
+        const sections: HTMLElement[] = [];
         // One group per type channel, edited through the first widget that shows it.
         const shown = new Set<number>();
         const channels = members.reduce((sum, widget) => sum + new Set(widget.type_group!.type_channels).size, 0);
@@ -1072,15 +1024,27 @@ export class GaugeDesigner {
             });
         }
         sections.push(this.#fixed_group(members));
+        // Customise, last: the screen becomes Custom, with the gauge's pieces as components.
+        const customise_button = element("button", "button quiet compact-button customise-button", "Customise");
+        customise_button.type = "button";
+        customise_button.title = "Turn this gauge into components you can move and resize; the screen becomes Custom. Undo is the only way back.";
+        customise_button.addEventListener("click", () => {
+            if (this.#replace(customise(members), "Customised: the screen is Custom now · undo is the only way back")) {
+                this.#chosen_mode.set(this.#view().id, "custom");
+            }
+        });
+        const footer = element("section", "inspector-group customise-group");
+        footer.append(customise_button);
+        sections.push(footer);
         content.replaceChildren(...sections);
     }
 
     /** A predefined gauge's geometry, flags and parts: shown, greyed, and changed only after
      * Customise (EDITOR_NOTES, "Two modes"). */
     #fixed_group(members: readonly GaugeInstance[]): HTMLElement {
-        const section = group("Geometry and parts");
+        const section = group("Fixed by the type");
         section.classList.add("is-fixed-group");
-        section.append(element("p", "designer-note fixed-note", FIXED_NOTE));
+        section.title = FIXED_NOTE;
         const left = Math.min(...members.map((widget) => widget.bounds.x));
         const top = Math.min(...members.map((widget) => widget.bounds.y));
         const right = Math.max(...members.map((widget) => widget.bounds.x + widget.bounds.width));
@@ -1092,7 +1056,7 @@ export class GaugeDesigner {
             fixed_field("Width", String(right - left), { mono: true }),
             fixed_field("Height", String(bottom - top), { mono: true })
         );
-        section.append(bounds, element("p", "designer-note", "Drag the gauge to move it whole."));
+        section.append(bounds);
         for (const widget of members) {
             const part = element("div", "fixed-part");
             const adjustable = RULES.adjustable_by_kind[widget.kind];
@@ -1129,14 +1093,11 @@ export class GaugeDesigner {
 
     #render_custom(content: HTMLElement, title: HTMLElement, chip: HTMLElement, widget: GaugeInstance): void {
         title.textContent = widget_label(widget) || KIND_NAMES[widget.kind][0];
-        chip.textContent = widget.kind;
+        const type = gauge_type_for(CATALOGUE, widget);
+        title.title = type === undefined ? KIND_NAMES[widget.kind][1] : `Customised from ${type.name}`;
+        chip.textContent = `Component · ${KIND_NAMES[widget.kind][0]}`;
         chip.hidden = false;
         const sections: HTMLElement[] = [];
-        const type = gauge_type_for(CATALOGUE, widget);
-        if (type !== undefined) {
-            sections.push(element("p", "designer-note", `Customised from ${type.name}.`));
-        }
-        sections.push(this.#style_group([widget]));
         widget.channels.forEach((_, index) => {
             sections.push(this.#channel_group(widget, index, widget.channels.length === 1 ? "Measurement" : `Measurement · channel ${String(index + 1)}`, false));
         });
@@ -1147,9 +1108,9 @@ export class GaugeDesigner {
         content.replaceChildren(...sections);
     }
 
-    /** What `adjustable_by_kind` lets a custom widget change, and its position and size. */
+    /** What `adjustable_by_kind` lets a component change, and its geometry. */
     #widget_group(widget: GaugeInstance): HTMLElement {
-        const section = group("Widget");
+        const section = group("Component");
         const adjustable = RULES.adjustable_by_kind[widget.kind];
         const inactive = this.#inactive_reason(widget);
         const update = (change: Parameters<EditorSession["update_widget"]>[1]): void => {
@@ -1192,7 +1153,7 @@ export class GaugeDesigner {
             input.addEventListener("change", () => update({ bounds: { [name]: Number(input.value) } }));
             bounds.append(field(name === "x" ? "X" : name === "y" ? "Y" : name.charAt(0).toUpperCase() + name.slice(1), input, { mono: true }));
         }
-        section.append(bounds);
+        section.append(element("h4", "inspector-subheading", "Geometry"), bounds);
         return section;
     }
 

@@ -81,14 +81,18 @@ port the OS reports) and the recent messages:
   editable, its neighbours smaller on either side as many as fit, a count for the rest, and "+"
   after the last; a screen's menu renames or deletes it. With nothing selected, Properties shows
   the screen's name, the target size (1.43 or 1.75 inch, the preview's physical-size toggle), snap
-  and the counters. The editor is the gauge designer of
-  `schema/gauge_catalogue/EDITOR_NOTES.md` (GV8): the library's two modes (the catalogue's 14
-  gauge types, or any of the nine kinds; Customise turns a type's widgets into ordinary ones),
-  the three steps (style, type and palette; the measurement, with proposed signals under "Not in
-  this dictionary"; the unit, which loads its preset and asks before replacing edited fields),
+  (on a Custom screen) and the counters. The editor is the gauge designer of
+  `schema/gauge_catalogue/EDITOR_NOTES.md` (GV8). The left column, Design, has two collapsible
+  groups: Look, the screen's style and palette, which restyles the whole screen in one undo step
+  and is the only place the look is set; and Gauge, the screen's mode (`designer/screen_mode.ts`):
+  Gauge types, where a click makes one of the catalogue's 14 types the screen's gauge, or Custom,
+  where the nine components are added by click or drag and then moved and resized. Customise
+  turns a type's widgets into components and the screen into Custom. Properties holds the
+  measurement (proposed signals under "Not in this dictionary"), the unit (which loads its preset
+  and asks before replacing edited fields), labels, scales and thresholds, with a gauge's fixed
+  fields read-only and a component's geometry; it never shows the look. Then
   the block and warn list from `design_rules.json` and each style's
-  content shapes (an edit that adds a block is refused with its message), shared style records
-  with "Apply to this gauge only", the state control and the state strip, and the xy reference
+  content shapes (an edit that adds a block is refused with its message), the state control and the state strip, and the xy reference
   run built from one of the
   project's recordings (`recording_series`). The logic is `src/display_studio/designer/`; the
   preview still draws placeholders, through one drawer per kind in
