@@ -1,0 +1,5 @@
+# glow_arc golden cases the Console preview may fail, one per line: the PNG name, then why.
+# scripts/check_preview_golden.cjs --expect FILE fails on any other failure, and says when one of
+# these starts to pass. Both are the firmware harness's own (gauge_render/test/golden_expected_failures_glow_arc.txt).
+gforce-value-high.png The golden envelope is gen.py's fixed ENV; the preview's envelope is a record, as the firmware's, and grows to the 1.34 g reading at 120 degrees, past ENV's 1.3.
+gforce-over-range.png The golden envelope is gen.py's fixed ENV; the preview's envelope records the 1.75 g reading at 90 degrees (drawn at the 1.5 g ring), past ENV's 1.25.
