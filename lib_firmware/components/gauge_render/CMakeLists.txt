@@ -19,6 +19,7 @@ set(OBDUCK_GAUGE_RENDER_SOURCES
     "src/painter.cpp"
     "src/canvas.cpp"
     "src/renderer.cpp"
+    "src/settings.cpp"
     "src/fonts.cpp"
     "fonts/gauge_fonts_generated.cpp"
 )
@@ -107,6 +108,19 @@ foreach(variant "" "_bitmap")
     target_include_directories(gauge_render_budget${variant} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_include_directories(gauge_render_budget${variant} SYSTEM PRIVATE "${OBDUCK_GAUGE_STYLES_DIR}")
 endforeach()
+
+# The settings mode's pages (D-104): drawn in the label font alone, so once. Each page is also
+# written to settings_pages/ here, for a person to look at.
+set(OBDUCK_SETTINGS_PAGES_DIR "${CMAKE_CURRENT_BINARY_DIR}/settings_pages")
+file(MAKE_DIRECTORY "${OBDUCK_SETTINGS_PAGES_DIR}")
+obduck_add_host_test(gauge_render_settings_test
+    SOURCES test/gauge_render_settings_test.cpp
+    LIBRARIES obduck_gauge_render obduck_gauge_render_host_display
+)
+target_include_directories(gauge_render_settings_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_include_directories(gauge_render_settings_test SYSTEM PRIVATE "${OBDUCK_GAUGE_STYLES_DIR}")
+target_compile_definitions(gauge_render_settings_test PRIVATE
+    "OBDUCK_SETTINGS_PAGES_DIR=\"${OBDUCK_SETTINGS_PAGES_DIR}\"")
 
 # The golden render harness: every case of a style's renders/index.json, drawn here and compared
 # with its golden PNG by docs/18's acceptance rules (test/golden_harness.cpp says how). The cases

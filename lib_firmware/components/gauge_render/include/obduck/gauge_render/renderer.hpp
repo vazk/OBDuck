@@ -32,7 +32,12 @@
 // meet in one refresh and overflow LVGL's buffer. The cap is the renderer's and not LVGL's refresh
 // period, so the 20 ms tick and LVGL's timer stay as they are (fw_gauge/main/display).
 //
-// EASING. An arc end or a bar end moves to a new value over the style's indicator_easing_ms
+// SETTINGS MODE (D-104). While ApplyOptions::settings names a page, the system screens' object
+// draws that page over the whole panel (settings.hpp) and nothing else is drawn. Entering and
+// leaving repaint the whole panel; a page change or "Peaks reset" is a diff of the two pages' lists.
+// Plans keep coming underneath, so leaving draws the view as the newest plan has it.
+//
+// EASING.An arc end or a bar end moves to a new value over the style's indicator_easing_ms
 // (120 ms in rounded_ring), by the plans' clock; the text, colours, warnings and states change at
 // once. A widget still easing is drawn again by the next apply that may draw, dirty or not, so a
 // value that stops changing still arrives. A channel that was not showing a value snaps, as does
@@ -44,6 +49,7 @@
 // its draw tasks on every refresh, are from LVGL's pool. The object is about 74 KB, so the Gauge
 // places it in PSRAM; nothing in it is touched by the panel's DMA.
 
+#include "obduck/gauge_render/settings.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
 #include "obduck/gauge_ui/layout.hpp"
 
@@ -88,6 +94,10 @@ struct ApplyOptions {
     const char* device_1 = nullptr;
     const char* device_2 = nullptr;
     const char* action = nullptr;
+    // Settings mode's page (D-104), when not null: drawn over the whole panel, above a system
+    // screen and the widgets, in the layout's palette. The plan is still applied underneath, so
+    // the first apply without it repaints the whole view as the plan has it by then.
+    const SettingsScreen* settings = nullptr;
 };
 
 struct RenderStats {

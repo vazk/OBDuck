@@ -4,6 +4,7 @@
 #include "painter.hpp"
 #include "prims.hpp"
 #include "scene.hpp"
+#include "settings.hpp"
 
 #include <cstring>
 #include <new>
@@ -99,6 +100,10 @@ struct GaugeRenderer::State {
     char action[24] = {};
     bool badge = false;
     bool built_in = false;
+    // Settings mode's page as last drawn, and the one an apply draws next (D-104).
+    bool settings_shown = false;
+    SettingsScene settings;
+    SettingsScene settings_next;
     // The overlays' and the root's colours: the first widget's palette, or the first style's
     // default palette in a view with no widgets.
     const gauge_styles::StyleTables* overlay_tables = nullptr;
@@ -144,7 +149,7 @@ void GaugeRenderer::on_widget_draw(lv_event_t* event) {
         return;
     }
     State& s = slot->owner->state();
-    if (s.system_shown) {
+    if (s.system_shown || s.settings_shown) {
         return;
     }
     // `before` is free between applies: LVGL draws inside lv_timer_handler(), never during one. A
@@ -159,6 +164,12 @@ void GaugeRenderer::on_widget_draw(lv_event_t* event) {
 void GaugeRenderer::on_system_draw(lv_event_t* event) {
     GaugeRenderer* owner = static_cast<GaugeRenderer*>(lv_event_get_user_data(event));
     State& s = owner->state();
+    if (s.settings_shown) {
+        // Settings mode's page, on the system screens' object: above everything, the whole panel.
+        paint_settings(s.settings, s.overlay_palette, owner->shift_x_, owner->shift_y_, s.after);
+        draw_prims(s.after, lv_event_get_layer(event));
+        return;
+    }
     if (!s.system_shown) {
         return;
     }
@@ -172,7 +183,7 @@ void GaugeRenderer::on_overlay_draw(lv_event_t* event) {
     State& s = owner->state();
     // LVGL is refreshing: whatever was invalidated is being drawn now.
     owner->outstanding_ = false;
-    if (s.system_shown) {
+    if (s.system_shown || s.settings_shown) {
         return;
     }
     // The overlay covers the panel, so it is drawn in every area: in `after`, so `before` keeps the
@@ -288,6 +299,7 @@ bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view,
     lv_obj_add_event_cb(overlay_, on_overlay_draw, LV_EVENT_DRAW_MAIN, this);
 
     s.system_shown = false;
+    s.settings_shown = false;
     s.badge = false;
     s.built_in = false;
     force_ = true;
@@ -540,6 +552,34 @@ bool GaugeRenderer::draw(const RenderPlan& plan, const ApplyOptions& options) {
     s.painted = NOT_PAINTED;
     if (plan.shift_x != shift_x_ || plan.shift_y != shift_y_) {
         set_shift(plan.shift_x, plan.shift_y);
+        force_ = true;
+    }
+
+    // ---- Settings mode's page (D-104): drawn whole on entering, then only what a page change or
+    // "Peaks reset" changes. Leaving repaints the whole view, as the plan now has it.
+    if (options.settings != nullptr) {
+        settings_scene_from(*options.settings, s.settings_next);
+        if (!s.settings_shown || force_) {
+            s.settings_shown = true;
+            s.system_shown = false;
+            s.settings = s.settings_next;
+            lv_obj_invalidate(root_);
+            lv_obj_move_foreground(system_);
+            force_ = false;
+            count_whole_screen();
+            return true;
+        }
+        if (same_settings(s.settings, s.settings_next)) {
+            return false;
+        }
+        paint_settings(s.settings, s.overlay_palette, shift_x_, shift_y_, s.before);
+        paint_settings(s.settings_next, s.overlay_palette, shift_x_, shift_y_, s.after);
+        s.settings = s.settings_next;
+        queue_diff(s.before, s.after);
+        return flush_areas();
+    }
+    if (s.settings_shown) {
+        s.settings_shown = false;
         force_ = true;
     }
 
