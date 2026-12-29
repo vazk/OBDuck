@@ -296,6 +296,9 @@ bool GaugeRenderer::build_view(lv_obj_t* parent, const View& view,
     for (bool& pending : pending_) {
         pending = false;
     }
+    for (bool& moving : moving_) {
+        moving = false;
+    }
     return true;
 }
 
@@ -587,13 +590,16 @@ bool GaugeRenderer::draw(const RenderPlan& plan, const ApplyOptions& options) {
     for (uint8_t i = 0; i < count; i++) {
         WidgetScene& current = s.scenes[i];
         const bool band = band_lit(current, plan, i);
-        if (!full && !plan.widgets[i].dirty && !pending_[i] && band == current.band_on) {
+        if (!full && !plan.widgets[i].dirty && !pending_[i] && !moving_[i] && band == current.band_on) {
             continue;
         }
         pending_[i] = false;
         s.next = current;
         scene_from_plan(plan, i, s.next);
         s.next.band_on = band;
+        // A whole repaint draws every indicator at rest.
+        const uint32_t easing_ms = easing_ && !full && current.tables != nullptr ? current.tables->indicator_easing_ms : 0u;
+        moving_[i] = ease_indicators(current, s.next, plan.now_ms, easing_ms);
         stats_.widgets_repainted++;
         if (!full) {
             paint(current, s.before);

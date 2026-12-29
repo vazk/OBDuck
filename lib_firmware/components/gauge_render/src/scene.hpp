@@ -47,6 +47,13 @@ struct ChannelLive {
     gauge_ui::ScaleEnd beyond = gauge_ui::ScaleEnd::INSIDE;
     // The compiled unit text, static.
     const char* unit = "";
+    // Where the indicator (an arc end, a bar end) is drawn: `value` held to the scale, or on its
+    // way there over the style's easing (docs/18 "motion"). The text always shows `value`.
+    // Set by the renderer, after scene_from_plan(); `value` where nothing eases.
+    float indicator = gauge_ui::NOT_A_VALUE;
+    // The easing under way: where the indicator started, and when, by the plans' clock.
+    float ease_from = gauge_ui::NOT_A_VALUE;
+    uint32_t ease_start_ms = 0;
 };
 
 // A palette as a bundle carries it, with the blends the style lists computed by their rules.
@@ -110,7 +117,15 @@ void scene_from_layout(const gauge_ui::View& view, uint8_t index,
                        WidgetScene& out);
 
 // The plan half: states, values, warnings and copies of the records. `band_on` is the renderer's.
+// Each channel's indicator is its value; ease_indicators() then moves it.
 void scene_from_plan(const gauge_ui::RenderPlan& plan, uint8_t index, WidgetScene& out);
+
+// Eases `next`'s indicators from where `before` drew them toward `next`'s values, over
+// `easing_ms`, at `now_ms`. Only the kinds whose indicator is an arc end or a bar end ease; text,
+// colours, warnings and states never do. A channel that was not showing a value, or with
+// `easing_ms` 0, snaps to its value, so a stale or blocked channel blanks on the first frame
+// (invariants 1 and 2). Returns whether any indicator is still on its way.
+bool ease_indicators(const WidgetScene& before, WidgetScene& next, uint32_t now_ms, uint32_t easing_ms);
 
 }  // namespace gauge_render
 }  // namespace obduck

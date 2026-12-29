@@ -32,6 +32,12 @@
 // meet in one refresh and overflow LVGL's buffer. The cap is the renderer's and not LVGL's refresh
 // period, so the 20 ms tick and LVGL's timer stay as they are (fw_gauge/main/display).
 //
+// EASING. An arc end or a bar end moves to a new value over the style's indicator_easing_ms
+// (120 ms in rounded_ring), by the plans' clock; the text, colours, warnings and states change at
+// once. A widget still easing is drawn again by the next apply that may draw, dirty or not, so a
+// value that stops changing still arrives. A channel that was not showing a value snaps, as does
+// everything on the first apply after a build, so the golden images are drawn eased to rest.
+//
 // MEMORY. Everything the renderer keeps is inside this object, reserved when it is constructed:
 // one scene per widget, one more to build the next, two primitive lists and the areas of one apply
 // (D-092). It allocates nothing after that. LVGL's own allocations, its objects at a view build and
@@ -127,6 +133,15 @@ public:
         return refresh_hz_;
     }
 
+    // The indicator easing, on until changed. Off, every indicator snaps to its value, as a test
+    // of one step's pixels wants.
+    void set_indicator_easing(bool on) {
+        easing_ = on;
+    }
+    bool indicator_easing() const {
+        return easing_;
+    }
+
     // The root object, for input handlers. Null before the first build.
     lv_obj_t* root() const {
         return root_;
@@ -191,6 +206,9 @@ private:
     uint32_t outstanding_since_ms_ = 0;
     // Widgets whose changes a deferred apply kept.
     bool pending_[gauge_ui::MAX_WIDGETS_PER_VIEW] = {};
+    // The indicator easing, and the widgets whose indicator is still on its way.
+    bool easing_ = true;
+    bool moving_[gauge_ui::MAX_WIDGETS_PER_VIEW] = {};
     RenderStats stats_;
 };
 

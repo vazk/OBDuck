@@ -2845,6 +2845,26 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## GV7: the indicator easing, on the host — 2026-12-28
+
+An arc end or a bar end now moves to a new value over the style's 120 ms; the text, colours,
+warnings and states change at once. Each channel's scene has an eased `indicator` beside its
+`value`, and the renderer draws a still-moving widget again on the next frame the cap allows.
+
+- **What surprised.** The obvious version froze the indicator under live data. Starting each new
+  easing from where the indicator was last drawn, at zero elapsed time, means a value that
+  changes every frame restarts the easing at its first instant every time. A new easing now
+  starts from where the last one has the indicator at that moment. Injecting the old line back
+  fails `an_eased_indicator_follows_a_value_that_changes_every_tick_and_rests_where_it_stops`.
+- **What it chose.** An ease-out quadratic; docs/18 gives only the time. From rest, the frame
+  that first draws a new value changes its text, and the indicator moves from the next frame.
+  Values are held to the scale before easing, so an indicator past the end does not spend its
+  easing out of sight. A burn-in shift or a view build snaps every indicator.
+- **What it costs.** The eight-widget scripted run sends 361k px/s with the easing, against 360k
+  without, at the 30 Hz cap. The golden harness is unchanged at 103 of 107, because a fresh
+  build draws every indicator at rest.
+- **Not proven:** how it looks at 30 Hz on the panel.
+
 ## A review of the Gauge v2 handoff, against the code — 2026-12-28
 
 A review compared `execution/04-gauge-v2-handoff.md` and `04-gauge-v2.md` with the code at

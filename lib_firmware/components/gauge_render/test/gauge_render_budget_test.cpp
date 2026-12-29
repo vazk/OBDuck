@@ -243,8 +243,15 @@ void report(const char* name, const Step& s) {
                 100.0 * static_cast<double>(s.sent) / static_cast<double>(PANEL_PIXELS));
 }
 
+// With the indicator easing off: a case here is one change and the one frame that draws it, so a
+// step's figures stay comparable. The scripted run measures the easing too.
 gauge_render::GaugeRenderer& the_renderer() {
     static gauge_render::GaugeRenderer renderer;
+    static bool made = false;
+    if (!made) {
+        renderer.set_indicator_easing(false);
+        made = true;
+    }
     return renderer;
 }
 
@@ -459,12 +466,15 @@ void scripted_run(gauge_render::GaugeRenderer& renderer, Rig& rig, Run& run) {
         run.invalidated += s.invalidated;
         run.sent += s.sent;
     }
-    // Nothing that arrived is left undrawn.
+    // Nothing that arrived is left undrawn, and every indicator comes to rest: the second step is
+    // past the easing, and draws nothing when it is off.
     rig.settle();
-    const Step s = step(renderer, rig, 2040);
-    run.frames += s.flushes > 0 ? 1u : 0u;
-    run.invalidated += s.invalidated;
-    run.sent += s.sent;
+    for (uint32_t t : {2040u, 2240u}) {
+        const Step s = step(renderer, rig, t);
+        run.frames += s.flushes > 0 ? 1u : 0u;
+        run.invalidated += s.invalidated;
+        run.sent += s.sent;
+    }
     const std::vector<uint16_t> incremental = frame();
     OBDUCK_CHECK_EQ(differing(incremental, whole(renderer, rig, 0)), 0u);
 }
@@ -498,4 +508,15 @@ OBDUCK_TEST(eight_widgets_changing_every_20_ms_for_2_s) {
     // Coalesced: fewer frames, and fewer pixels than the frames saved, since a frame repaints
     // the union of what changed in between.
     OBDUCK_CHECK(run.sent * 10u < uncapped.sent * 8u);
+    const Run capped = run;
+
+    // As the Gauge draws it: capped, with the indicators easing. Values that move every 20 ms
+    // keep every indicator moving, so the frames are the cap's; the easing spreads an indicator's
+    // travel over a few frames and adds no frame of its own.
+    renderer.set_indicator_easing(true);
+    scripted_run(renderer, rig, run);
+    renderer.set_indicator_easing(false);
+    report_run("capped at 30 Hz, indicators easing", run);
+    OBDUCK_CHECK(run.frames >= 59u && run.frames <= 63u);
+    OBDUCK_CHECK(run.sent < capped.sent * 2u);
 }

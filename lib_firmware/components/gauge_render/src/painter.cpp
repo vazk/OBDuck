@@ -268,7 +268,7 @@ void paint_dial(Ctx& c) {
     bool warn = false;
     if (st == WidgetState::VALUE) {
         warn = live.warning;
-        const float fv = fraction(ch, live.value);
+        const float fv = fraction(ch, live.indicator);
         float fa = ang(fraction(ch, origin_of(ch, true)));
         float fb = ang(fv);
         if (fa > fb) {
@@ -389,7 +389,7 @@ void paint_number(Ctx& c) {
         warn = live.warning;
         fmt(text, sizeof(text), live.value, ch.decimals);
         if (bar_on) {
-            const float f = fraction(ch, live.value);
+            const float f = fraction(ch, live.indicator);
             const float len = bw * f > th ? bw * f : th;
             c.hbar(Part::LEVEL_INDICATOR, 0, cx - bw / 2.0f, cx - bw / 2.0f + len, by, th,
                    c.color(Part::LEVEL_INDICATOR, warn));
@@ -476,7 +476,7 @@ void paint_bar(Ctx& c) {
         }
         if (st == WidgetState::VALUE) {
             float a = ys(origin_of(ch, true));
-            float b = ys(live.value);
+            float b = ys(live.indicator);
             if (a < b) {
                 const float tmp = a;
                 a = b;
@@ -517,7 +517,7 @@ void paint_bar(Ctx& c) {
     }
     if (st == WidgetState::VALUE) {
         float a = xs(origin_of(ch, true));
-        float b = xs(live.value);
+        float b = xs(live.indicator);
         if (a > b) {
             const float tmp = a;
             a = b;
@@ -644,7 +644,7 @@ void paint_dual(Ctx& c) {
             any_warn = any_warn || warn;
             fmt(text, sizeof(text), live.value, ch.decimals);
             float fa = ang(fraction(ch, origin_of(ch, true)));
-            float fb = ang(fraction(ch, live.value));
+            float fb = ang(fraction(ch, live.indicator));
             if (fa > fb) {
                 const float tmp = fa;
                 fa = fb;
@@ -752,7 +752,7 @@ void paint_columns(Ctx& c) {
         if (live.state == WidgetState::VALUE) {
             const bool warn = live.warning;
             any_warn = any_warn || warn;
-            const float yt = ay1 - ins - fraction(ch0, live.value) * tl;
+            const float yt = ay1 - ins - fraction(ch0, live.indicator) * tl;
             c.seg(Part::COL_INDICATOR, i, cxm, ay1 - ins, cxm, yt, c.color(Part::COL_INDICATOR, warn), cw);
             if (i == hi) {
                 const float t0 = ay0 - 6.0f;
