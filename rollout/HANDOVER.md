@@ -171,6 +171,19 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Console tests | 1820 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
+**On `feat/gaugev2`** (2026-12-28, at `dcac104`): `make ci` passes.
+
+| Gate | Result |
+|---|---|
+| Host C++ tests | 71 programs, and the same 71 under ASan and UBSan. `gauge_render_golden` is 103 of 107, with 4 listed failures |
+| Schema and tool tests | 442 |
+| Console tests | 2,259 in 77 files |
+| Firmware | Every target, then `No key material found` |
+
+One step skips, loudly: `gen_gauge_fonts.py --check` does not reconvert the fonts under ESP-IDF's
+Python, which has no fontTools. It still compares them with their manifest and `style.json`. The
+system Python reconverts them, and they are identical.
+
 A claim of "no warnings" needs a build from an empty `build/`: an incremental build once hid one.
 The clean-clone procedure that closed G1, including fetching the nanopb generator so nothing is
 skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
