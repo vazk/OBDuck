@@ -2273,11 +2273,11 @@ constexpr StyleTables STYLES[] = {
         {true, 466, GLOW_ARC_GFORCE_DRAW_ORDER, 12, GLOW_ARC_GFORCE_SIZE_STEPS, 2, {GLOW_ARC_GFORCE_SHAPES_0, nullptr}, {2, 0}, nullptr, 0},  // gforce
         {false, 466, GLOW_ARC_STRIP_DRAW_ORDER, 12, GLOW_ARC_STRIP_SIZE_STEPS, 2, {GLOW_ARC_STRIP_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // strip
         {false, 466, GLOW_ARC_XY_DRAW_ORDER, 10, GLOW_ARC_XY_SIZE_STEPS, 2, {GLOW_ARC_XY_SHAPES_0, nullptr}, {3, 0}, nullptr, 0},  // xy
-        {0.0215f, 0.06f, 0.06f, EndCaps::ROUND, IndicatorMode::FILL, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {{"glow_outer", 0.04f, 0.18f}, {"glow_inner", 0.02f, 0.35f}}, 2, {}, {}},  // dial geometry
+        {0.0615f, 0.06f, 0.06f, EndCaps::ROUND, IndicatorMode::FILL, {{135.0f, 45.0f, 0.27f, 0.515f, 0.7f, 0.8f}, {180.0f, 0.0f, 0.36f, 0.575f, 0.745f, 0.84f}}, 0.31f, 0.062f, 0.075f, {0.006f, 0.03f, 5.0f}, {0.011f, 0.047f, 0.028f}, {6.0f, 0.008f}, {7.0f, 0.03f}, {0.004f, 0.015f}, {0.25f, 0.013f}, {}, {}, {}, nullptr, {{"glow_outer", 0.04f, 0.18f}, {"glow_inner", 0.02f, 0.35f}}, 2, {}, {}},  // dial geometry
         {0.17f, 0.5f, 0.92f, 0.6f, 0.25f, 0.52f, 0.74f, 0.86f, 300.0f, 380.0f, {0.84f, 0.66f, 0.065f, 8.0f}},  // number geometry
         {0.42f, 0.74f, 0.3f, UNSET, 34.0f, 0.28f, 0.46f, EndCaps::ROUND, {8.0f, 5.0f}, {0.6f}, {0.2f, 0.84f, 0.34f, 0.12f, 0.97f}},  // bar geometry
         {0.32f, 0.5f, 0.98f, 0.3f},  // lamp geometry
-        {0.0215f, 0.055f, 0.055f, 0.013f, EndCaps::ROUND, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
+        {0.0615f, 0.055f, 0.055f, 0.013f, EndCaps::ROUND, 0.305f, 0.42f, 0.53f, 0.64f, 0.765f, 0.19f, 0.062f, 0.019f},  // dual geometry
         {{0.17f, 0.83f, 0.34f, 0.68f}, 0.68f, UNSET, 0.265f, 0.17f, 0.83f, 0.18f, 0.762f, 0.832f, {0.043f, 0.026f}},  // columns geometry
         {0.44f, 0.223f, {0.5f, 1.0f, 1.5f}, 3, 3.5f, 0.045f, 0.066f, {8.0f, 4.0f, 11.0f}, {12.0f, 3.5f, {8.0f, 7.0f}, 2}, 0.83f, 0.125f},  // gforce geometry
         {0.14f, 0.275f, 0.2f, {0.12f, 0.9f, 0.42f, 0.74f}, PlotMode::FILL, 0.013f, 0.026f, 0.82f, 60.0f, 0.25f},  // strip geometry

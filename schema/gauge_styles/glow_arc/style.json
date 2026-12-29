@@ -249,7 +249,7 @@
     ]
    },
    "geometry": {
-    "inset_ratio": 0.0215,
+    "inset_ratio": 0.0615,
     "track_width_ratio": 0.06,
     "indicator_width_ratio": 0.06,
     "end_caps": "round",
@@ -702,7 +702,7 @@
     }
    ],
    "geometry": {
-    "inset_ratio": 0.0215,
+    "inset_ratio": 0.0615,
     "track_width_ratio": 0.055,
     "indicator_width_ratio": 0.055,
     "gap_ratio": 0.013,

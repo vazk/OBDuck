@@ -32,8 +32,9 @@ Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 1
 
 ## Where the panel rules changed the drawing
 
-- Rings and scales sit 10 px from the edge.
+- The outer glow sits 10 px from the edge, and the ring 29 px.
 - The glow is two wider arcs in fixed blended colours, not a blur.
+- The ring sits 0.04 of the size further in than the other styles' rings, so its outer glow ends where theirs do, inside the safe circle.
 - neon_grid and synthwave lost their background gradients; neon_grid is true black.
 - synthwave: warning is now gold and accent2 is cyan, so warning differs from the pink accent.
 

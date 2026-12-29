@@ -245,7 +245,7 @@ Six rules from the original prompt are kept, three are changed, and the design g
 
 | Rule in the original prompt | Status | What applies now | Why |
 | --- | --- | --- | --- |
-| Keep content 8 px inside the circle | Kept | Rings move from 6 px to 10 px inset. | The design gives way. The change is not visible at arm’s length. |
+| Keep content 8 px inside the circle | Kept | Rings move from 6 px to 10 px inset. `glow_arc`’s ring sits a further 0.04 of the widget size in, so its outer glow is what ends 10 px from the edge. | The design gives way. The change is not visible at arm’s length. |
 | RGB565, avoid gradients | Kept | All face gradients are flattened to one colour. This affects 7 palettes. | The design gives way. The gradients were subtle and would band. |
 | Near-black backgrounds | Kept | Eight palettes with backgrounds between `#020803` and `#121212` snap to `#000000`. | The design gives way. On OLED the difference is invisible and true black is free. |
 | Value changes repaint a small area | Kept | See the last column of the kinds table. | No change needed. |

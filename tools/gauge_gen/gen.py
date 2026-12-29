@@ -73,7 +73,7 @@ STYLES = [
       glow=[dict(part='glow_outer', width_add_ratio=0.040, opacity=0.18), dict(part='glow_inner', width_add_ratio=0.020, opacity=0.35)],
       intent='A round-capped arc with a soft glow, for a neon look after dark.',
       essential=['The two glow layers behind the indicator of dial, dual and bar.', 'Round caps.', 'A wide display typeface for the value.'],
-      changed=['The glow is two wider arcs in fixed blended colours, not a blur.', 'neon_grid and synthwave lost their background gradients; neon_grid is true black.', 'synthwave: warning is now gold and accent2 is cyan, so warning differs from the pink accent.'],
+      changed=['The glow is two wider arcs in fixed blended colours, not a blur.', 'The ring sits 0.04 of the size further in than the other styles\' rings, so its outer glow ends where theirs do, inside the safe circle.', 'neon_grid and synthwave lost their background gradients; neon_grid is true black.', 'synthwave: warning is now gold and accent2 is cyan, so warning differs from the pink accent.'],
       palettes=[P('neon_grid', 'dark', 'orbitron_600', 0.72, ['#000000', '#E8FBFF', '#00E5FF', '#6FA0B5', '#FF3D6E', '#10293A', '#FF3DCB']),
                 P('synthwave', 'dark', 'audiowide_400', 0.74, ['#1A0A33', '#FFE9FB', '#FF4FD8', '#BE97DE', '#FFC857', '#3D1D66', '#7DF9FF'])]),
  dict(style_id='flat_block', name='Flat block', mode='fill', caps='butt', track_w=0.073, ind_w=0.073, dual_w=0.064, plot='steps', band='blend',
@@ -107,8 +107,12 @@ STYLES = [
 ]
 ST = STYLES[0]
 
+def glow_reach(st):
+    """How far, as a ratio of S, the widest glow layer reaches past the ring's edge; 0 without glow."""
+    return max([L['width_add_ratio'] for L in st.get('glow', [])] or [0])
 def geometry(st):
-    inset = 0.0215
+    # Rings sit 10 px from the panel's edge at full size; a glowing ring sits further in by its glow, so the glow ends there.
+    inset = round(0.0215 + glow_reach(st), 4)
     g = {
      'dial': dict(inset_ratio=inset, track_width_ratio=st['track_w'], indicator_width_ratio=st['ind_w'], end_caps=st['caps'], indicator_mode=st['mode'],
                   variants={'0': dict(sweep_start_deg=135, sweep_end_deg=45, label_cy=0.27, value_cy=0.515, unit_cy=0.70, secondary_cy=0.80),
@@ -159,7 +163,7 @@ def keep_clear_top(kind, variant=0):
 def content_shapes(kind, variant=0, flags=()):
     """The outer edge of what a kind draws, as ratios of its bounds. Radial kinds: of S = min(w, h), centred.
     A dial's or dual's circle names its open bottom as keep_clear: the circle minus that rectangle is what it draws."""
-    r = 0.5 - G['dial']['inset_ratio']
+    r = 0.5 - G['dial']['inset_ratio'] + glow_reach(ST)
     if kind in ('dial', 'dual'):
         top = keep_clear_top(kind, variant)
         return [dict(shape='circle', cx=0.5, cy=0.5, r=round(r, 4), of='S', keep_clear=dict(x=0.3, y=top, w=0.4, h=round(1 - top, 4)))]
@@ -887,7 +891,7 @@ def notes_md(nimg):
     if ST.get('dial') == 'needle': L.append('- **Needle.** It is removed in `no_data` and `unavailable`; the hub stays in `no_data` and `blocked`. Numerals above 1,000 are shown in thousands.')
     if any(C(p_).mono for p_ in ST['palettes']): L.append('- **Single-hue palettes** draw the warning value inverted: `background` text on a `foreground` box named `value_box`.')
     L += ['', '## Sizes', '', 'Fonts are bitmaps at fixed steps: 140, 84 and 44 px for values, 34, 28, 24 and 14 px for labels. A widget takes the largest step not above its target height, and the smallest if none fits. Values that the canvas drew near 200 px are 140 px here until the run-time font test.',
-          '', '## Where the panel rules changed the drawing', '', '- Rings and scales sit 10 px from the edge.'] + ['- ' + s for s in ST['changed']]
+          '', '## Where the panel rules changed the drawing', '', '- Rings and scales sit 10 px from the edge.' if not ST.get('glow') else '- The outer glow sits 10 px from the edge, and the ring 29 px.'] + ['- ' + s for s in ST['changed']]
     L += ['', '## Content shapes and overlays', '', 'Each kind lists its drawn extent in `style.json` as `content_shape`. The Console checks those shapes against the safe circle, so a full-face dial passes. A dial and a dual name `keep_clear`, the open bottom of their sweep, where they draw nothing: the degraded badge sits there on a full-face dial without touching it.',
           'The degraded badge is 32 px across at `(233, 439)` and is drawn last. The built-in-layout notice is 24 px text above it and appears only on the built-in layout.',
           '', '## Golden images', '', '%d images, listed in `renders/index.json` with kind, state, bounds, values and palette. Pixels outside the circle are `#202020` and are not compared. The first palette has every state. Each other palette has one image per kind.' % nimg, '']
