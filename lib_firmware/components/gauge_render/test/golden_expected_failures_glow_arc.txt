@@ -1,6 +1,4 @@
 # Golden cases the renderer is allowed to fail in glow_arc, one per line: the PNG name, then why.
 # gauge_render_golden fails on any other failure, and says when one of these starts to pass.
-dial-over-range.png The golden image is off: gen.py draws the indicator and its two glow layers from the origin (225 degrees) to the end (405) as SVG arcs of exactly 180 degrees, which SVG cannot place, and Chromium drew them 4 px inside the track (as rounded_ring's dual-over-range.png). The renderer draws them on the track.
-dual-over-range.png The golden image is off: gen.py draws the indicator from the origin (225 degrees) to the end (405) as one SVG arc of exactly 180 degrees, which SVG cannot place, and Chromium drew it 4 px inside the track (as rounded_ring's dual-over-range.png). The renderer draws it on the track.
 gforce-value-high.png The golden envelope is gen.py's fixed ENV; the firmware's envelope is a record and grows to the 1.34 g reading at 120 degrees, past ENV's 1.3 (as rounded_ring's).
 gforce-over-range.png The golden envelope is gen.py's fixed ENV; the firmware's envelope records the 1.75 g reading at 90 degrees (drawn at the 1.5 g ring), past ENV's 1.25 (as rounded_ring's).

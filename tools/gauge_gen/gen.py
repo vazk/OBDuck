@@ -210,9 +210,10 @@ def rgb565(h):
     r, g, b = rgb(h); return '0x%04X' % (((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3))
 def n(x): return ('%.1f' % x).rstrip('0').rstrip('.')
 def nd(x):
-    """A dashed piece's numbers (its dash lengths, offset and geometry), to 1/10,000 px. To one decimal, a pattern's period
-    would be off the segment or tick pitch and each piece would start off its place, so the track's, a band's and the
-    indicator's patterns would drift apart along a sweep."""
+    """An arc's ends and radius, and a dashed piece's numbers (its dash lengths, offset and geometry), to 1/10,000 px. To
+    one decimal, an arc of exactly 180 degrees has ends that no circle of its radius joins, and SVG draws it off its circle;
+    and a pattern's period would be off the segment or tick pitch and each piece would start off its place, so the track's,
+    a band's and the indicator's patterns would drift apart along a sweep."""
     return ('%.4f' % x).rstrip('0').rstrip('.')
 def pick(steps, target):
     ok = [s for s in steps if s <= target]; return max(ok) if ok else min(steps)
@@ -252,9 +253,9 @@ class C:
 def pt(cx, cy, r, a):
     t = math.radians(a); return cx + r * math.cos(t), cy + r * math.sin(t)
 def arc_path(id, cx, cy, r, a0, a1, color, w, cap, dash=None, off=0):
-    x0, y0 = pt(cx, cy, r, a0); x1, y1 = pt(cx, cy, r, a1); q = nd if dash else n
+    x0, y0 = pt(cx, cy, r, a0); x1, y1 = pt(cx, cy, r, a1)
     d = ' stroke-dasharray="%s" stroke-dashoffset="%s"' % (dash, nd(off)) if dash else ''
-    return '<path id="%s" d="M%s %sA%s %s 0 %d 1 %s %s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="%s"%s/>' % (id, q(x0), q(y0), q(r), q(r), 1 if a1 - a0 > 180 else 0, q(x1), q(y1), color, n(w), cap, d)
+    return '<path id="%s" d="M%s %sA%s %s 0 %d 1 %s %s" fill="none" stroke="%s" stroke-width="%s" stroke-linecap="%s"%s/>' % (id, nd(x0), nd(y0), nd(r), nd(r), 1 if a1 - a0 > 180 else 0, nd(x1), nd(y1), color, n(w), cap, d)
 def arc(id, cx, cy, r, a0, a1, color, w, cap='round'):
     if a1 - a0 >= 359.99: return '<circle id="%s" cx="%s" cy="%s" r="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (id, n(cx), n(cy), n(r), color, n(w))
     return arc_path(id, cx, cy, r, a0, a1, color, w, cap)

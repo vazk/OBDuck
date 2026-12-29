@@ -4,10 +4,12 @@ import { family_of, prim_markup, prims_markup } from "./svg";
 import { LABEL_FACE, VALUE_FACES } from "./fonts";
 
 describe("primitives as SVG", () => {
-    it("writes an arc as one A command, its large-arc flag past 180 degrees, and a full turn as a circle", () => {
+    it("writes an arc as one A command, its ends to 1/10,000 px and its large-arc flag past 180 degrees, and a full turn as a circle", () => {
         const base = { type: "arc", part: "track", instance: 0, color: "#370411", cx: 233, cy: 233, r: 200, w: 40, cap: "round", dash: null } as const;
         expect(prim_markup({ ...base, a0: 135, a1: 405 }, "nunito_800"))
-            .toBe('<path data-part="track" d="M91.6 374.4A200 200 0 1 1 374.4 374.4" fill="none" stroke="#370411" stroke-width="40" stroke-linecap="round"/>');
+            .toBe('<path data-part="track" d="M91.5786 374.4214A200 200 0 1 1 374.4214 374.4214" fill="none" stroke="#370411" stroke-width="40" stroke-linecap="round"/>');
+        // Exactly 180 degrees: ends that only a circle of this radius joins, as gen.py writes them.
+        expect(prim_markup({ ...base, r: 189.27, a0: 225, a1: 405 }, "nunito_800")).toContain('d="M99.1659 99.1659A189.27 189.27 0 0 1 366.8341 366.8341"');
         expect(prim_markup({ ...base, a0: 135, a1: 225 }, "nunito_800")).toContain(" 0 0 1 ");
         expect(prim_markup({ ...base, a0: 0, a1: 360 }, "nunito_800")).toMatch(/^<circle data-part="track" cx="233" cy="233" r="200" fill="none"/u);
     });

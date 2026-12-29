@@ -14,8 +14,9 @@ const n = (value: number): string => {
     return text === "-0" ? "0" : text;
 };
 
-/** gen.py's nd(): a segment or tick pattern's numbers (its dash lengths, offset and geometry) to
- * 1/10,000 px, trailing zeros dropped, so the pattern lies on the pitch along the whole sweep. */
+/** gen.py's nd(): an arc's ends and radius, and a segment or tick pattern's numbers (its dash
+ * lengths, offset and geometry), to 1/10,000 px, trailing zeros dropped: so an arc of exactly 180
+ * degrees lies on its circle, and a pattern on its pitch along the whole sweep. */
 const nd = (value: number): string => {
     const text = value.toFixed(4).replace(/\.?0+$/u, "");
     return text === "-0" ? "0" : text;
@@ -32,7 +33,7 @@ const point = (cx: number, cy: number, r: number, a: number): [number, number] =
 const dash_attributes = (dash: Dash | null): string =>
     dash === null ? "" : ` stroke-dasharray="${nd(dash.on)} ${nd(dash.off)}"${dash.offset === 0 ? "" : ` stroke-dashoffset="${nd(dash.offset)}"`}`;
 
-/** The number format of a piece's geometry: nd() for a segment or tick pattern, n() otherwise. */
+/** The number format of a line's geometry: nd() for a segment or tick pattern, n() otherwise. */
 const geometry_format = (dash: Dash | null): ((value: number) => string) => (dash?.pitch === true ? nd : n);
 
 /** The CSS font-family of a face, with a fallback while it loads. */
@@ -59,8 +60,7 @@ export const prim_markup = (prim: Prim, font_id: string): string => {
             const [x0, y0] = point(prim.cx, prim.cy, prim.r, prim.a0);
             const [x1, y1] = point(prim.cx, prim.cy, prim.r, prim.a1);
             const large = prim.a1 - prim.a0 > 180 ? 1 : 0;
-            const q = geometry_format(prim.dash);
-            return `<path ${id} d="M${q(x0)} ${q(y0)}A${q(prim.r)} ${q(prim.r)} 0 ${String(large)} 1 ${q(x1)} ${q(y1)}" fill="none" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
+            return `<path ${id} d="M${nd(x0)} ${nd(y0)}A${nd(prim.r)} ${nd(prim.r)} 0 ${String(large)} 1 ${nd(x1)} ${nd(y1)}" fill="none" stroke="${prim.color}" stroke-width="${n(prim.w)}" stroke-linecap="${prim.cap}"${dash_attributes(prim.dash)}/>`;
         }
         case "line": {
             const q = geometry_format(prim.dash);
