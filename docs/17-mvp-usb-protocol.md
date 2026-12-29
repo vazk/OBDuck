@@ -552,11 +552,10 @@ transaction's shape (D-094). Their manifest is `obduck.ctl.ObjectManifest`, the 
 an object transfer over the radio ([`14-wire-format.md`](14-wire-format.md) § *One typed
 object-transfer protocol*), and their payloads are in [`../schema/usb.proto`](../schema/usb.proto).
 In MVP only a Gauge accepts an object, and the only object it accepts is a display bundle in
-the one format its image decodes (D-100): format 2 of [`14-wire-format.md`](14-wire-format.md)
-§ *Display bundle format 2 — candidate*. Until format 2 is frozen and built, Gauges run format 1
-(§ *Display bundle format 1 — frozen*). A Gauge refuses every other format as `UNSUPPORTED`
-(`UNSUPPORTED_BUNDLE_FORMAT`): at Begin from the manifest, and at commit and at boot from the
-bundle's own `format_version`. A dispatcher built without an object service, the Hub's and the Bridge's in MVP, answers all six
+the one format its image decodes: format 2 of [`14-wire-format.md`](14-wire-format.md)
+§ *Display bundle format 2 — frozen* (D-100, D-105). A Gauge refuses every other format,
+format 1 included, as `UNSUPPORTED` (`UNSUPPORTED_BUNDLE_FORMAT`): at Begin from the manifest,
+and at commit and at boot from the bundle's own `format_version`. A dispatcher built without an object service, the Hub's and the Bridge's in MVP, answers all six
 types and `IdentifyGauge` `UNSUPPORTED` (`NOT_IMPLEMENTED_IN_THIS_BUILD`). The protocol minor
 stays 0: a Console finds the family by asking `GetObjectStatus`, and reports an older image's
 `UNSUPPORTED` as a Gauge that needs its firmware updated.
@@ -585,8 +584,8 @@ does not know, without asking (D-088).
    the panel's display profile (the compile target), the styles, value fonts and display units
    the image draws, the active object's hash, and any pending transaction. The Console refuses a
    bundle in a format the Gauge does not list, or naming a value it does not draw, before a
-   transfer. If the active hash is the new bundle's, the layout is installed and the Console
-   stops.
+   transfer. A Gauge that lists only an older format is told to update its firmware. If the
+   active hash is the new bundle's, the layout is installed and the Console stops.
 4. `BeginObjectTransfer` carries a random 16-byte transaction ID and the manifest. The same
    transaction ID with the same manifest resumes from `next_offset`, `resumed` true. The
    response's `max_chunk_bytes`, at most 1024, binds the Console.
@@ -646,8 +645,9 @@ the `active` and `previous` objects, `boot_outcome` and `boot_detail` (§ *At bo
 
 A format 2 bundle that names a style, font or unit missing from `supported` is refused at
 step 6 of [`14-wire-format.md`](14-wire-format.md)'s format 2 list, as `STYLE_UNSUPPORTED`,
-`VALUE_FONT_UNSUPPORTED` or `DISPLAY_UNIT_INVALID`. An image that predates format 2 sends no
-`supported`.
+`VALUE_FONT_UNSUPPORTED` or `DISPLAY_UNIT_INVALID`. Firmware that predates format 2 lists only
+format 1 and sends no `supported`; the Console sends it nothing and has the operator update
+its firmware.
 
 ### `WriteObjectChunk` refusals
 
@@ -733,6 +733,11 @@ valid newest first, by sequence, under the format's boot rules, and uses the fir
 | The newest slot was torn during its commit | uses the other, which the commit never replaced | `ACTIVE` |
 | The newest slot is intact but refused, and the other is acceptable | renders the other; `boot_detail` names the newest's rule | `FELL_BACK` |
 | Neither slot is acceptable | shows its built-in layout with a notice, `built_in_layout` | `REFUSED` |
+
+A slot that older firmware left holding a format 1 bundle is refused at the format check,
+`FORMAT_UNSUPPORTED`, like any other refused slot. A Gauge reflashed over a format 1 layout
+therefore shows its built-in layout with the notice, `REFUSED`, until a layout is installed
+again from its document.
 
 `previous` is the other slot when it is acceptable for this device. A staged transaction is
 never rendered, and `pending_transaction_id` names it. A commit writes the slot not in use with
@@ -914,8 +919,8 @@ mutation.
 
 1. Wire-format vector class 17, display bundle format 2, in the Gauge firmware's decoder and
    validator and the Console's encoder and validator,
-   [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json).
-   Class 14, format 1's, stays until format 2 is frozen (D-100).
+   [`../schema/testvectors/display_bundle_v2.json`](../schema/testvectors/display_bundle_v2.json),
+   a format 1 bundle refused at the format check included.
 2. The object transfer's scenarios against a Gauge built as `product_stack` builds one and
    against the Console's object session: install, resume after a disconnect and a reboot, the
    chunk rules on a Gauge advertising 512-byte chunks, every Begin refusal, D-085's commit

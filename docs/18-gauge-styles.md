@@ -1,16 +1,17 @@
 # Gauge styles: the spec for firmware and Console
 
 The design agent's spec for the Gauge styles, agreed with the developer and the owner on
-2026-12-27. D-100 is the decision. [`14-wire-format.md`](14-wire-format.md) § *Display bundle
-format 2 — candidate* is normative for the wire, and it wins where the two disagree. The style
-sources are in [`../schema/gauge_styles/`](../schema/gauge_styles/), the catalogue in
+2026-12-27. D-100 is the decision, and D-105 froze the format.
+[`14-wire-format.md`](14-wire-format.md) § *Display bundle format 2 — frozen* is normative for
+the wire, and it wins where the two disagree. The style sources are in
+[`../schema/gauge_styles/`](../schema/gauge_styles/), the catalogue in
 [`../schema/gauge_catalogue/`](../schema/gauge_catalogue/), and the generator in
 [`../tools/gauge_gen/`](../tools/gauge_gen/). The work is planned in
 [`../rollout/execution/04-gauge-v2.md`](../rollout/execution/04-gauge-v2.md).
 
 ## Summary
 
-This is the agreed gauge style spec, revised after two rounds with the developer. The design is 7 styles, 20 palettes and 13 gauge types. Bundle format 2 carries it: 5 new widget kinds, a channel list per widget, four optional widget fields, and a style record that names a compiled style instead of a widget kind. Format 2 replaces format 1.
+This is the agreed gauge style spec, revised after two rounds with the developer. The design is 7 styles, 20 palettes and 13 gauge types. Bundle format 2 carries it: 5 new widget kinds, a channel list per widget, four optional widget fields, and a style record that names a compiled style instead of a widget kind. Format 2 is the only format a Gauge decodes.
 
 The direction of fit is reversed from the original prompt. The gauges were designed for glance reading on a 1.43 inch and a 1.75 inch round panel, both 466 × 466, and were approved as drawn. The firmware and the Console preview are asked to implement that design. The design gives way only where the panel physically requires it. Those places are listed under Panel rules.
 
@@ -45,7 +46,7 @@ A style is a way of drawing. A palette is a colour set plus a value typeface. A 
 
 They are built from 8 widget kinds. Ten map straight to one kind. Three are recipes: layouts of several widgets, with no firmware code of their own.
 
-| Gauge type on the canvas | Built as | New in format 2 |
+| Gauge type on the canvas | Built as | Format 2 feature it uses |
 | --- | --- | --- |
 | Boost, centre-zero arc | kind `dial`, variant 0 (270° sweep), fill starts at zero | Fill-origin rule |
 | Oil pressure, sweep arc | kind `dial`, variant 0 | None |
@@ -65,17 +66,17 @@ They are built from 8 widget kinds. Ten map straight to one kind. Three are reci
 
 ## Bundle format 2
 
-Format 2 makes five changes to format 1. Everything not listed is unchanged.
+Format 2 carries the design in five places.
 
-| # | Level | Format 1 | Format 2 | Why |
-| --- | --- | --- | --- | --- |
-| 1 | Kind list | `dial`, `number`, `bar`, `lamp` | Adds `dual`, `columns`, `gforce`, `strip`, `xy` | Five gauge types need two or more signals or a history buffer. They cannot be composed from the four kinds. |
-| 2 | Widget | One label, one signal, one scale | `channels`: 1 to 8 entries. Each holds the label, signal, unit conversion, scale and thresholds. At most 16 channels per view. | `dual`, `gforce` and `xy` read 2 signals. `columns` reads one per cylinder. Thresholds and origin differ per signal, so they live with the channel. |
-| 3 | Widget | No geometry fields | Adds `variant`, `flags`, `param` and, for `xy`, `reference_run`. All optional. | These are the only choices a user makes per gauge. Everything else about drawing stays compiled into the style. |
-| 4 | Style | A widget kind plus 5 colour roles | `style_id`, `font_id` and 7 colour roles | A style record now says how to draw and in which colours. The kind already lives on the widget. Two more roles are needed: `track` and `accent2`. |
-| 5 | Bundle | `format: 1` | `format: 2`. A Gauge refuses a format 1 bundle and shows its built-in layout. | Nothing is deployed yet. The Console recompiles every layout from its saved document. |
+| # | Level | Format 2 | Why |
+| --- | --- | --- | --- |
+| 1 | Kind list | `dial`, `number`, `bar`, `lamp`, `dual`, `columns`, `gforce`, `strip`, `xy` | Five gauge types need two or more signals or a history buffer. They cannot be composed from the first four kinds. |
+| 2 | Widget | `channels`: 1 to 8 entries. Each holds the label, signal, unit conversion, scale and thresholds. At most 16 channels per view. | `dual`, `gforce` and `xy` read 2 signals. `columns` reads one per cylinder. Thresholds and origin differ per signal, so they live with the channel. |
+| 3 | Widget | `variant`, `flags`, `param` and, for `xy`, `reference_run`. All optional. | These are the only choices a user makes per gauge. Everything else about drawing stays compiled into the style. |
+| 4 | Style | `style_id`, `font_id` and 7 colour roles | A style record says how to draw and in which colours. The kind lives on the widget. |
+| 5 | Bundle | `format: 2`. A Gauge refuses any other format, format 1 included, and shows its built-in layout. | The Console recompiles every layout from its saved document. |
 
-Widgets may overlap, and the widget list is the paint order. Format 1 already allowed this.
+Widgets may overlap, and the widget list is the paint order.
 
 ### Channel and widget fields
 
@@ -231,7 +232,7 @@ The shape from the original prompt is kept. Six things change.
 }
 ```
 
-Nothing is T0. A format 1 firmware cannot select a style, so every style needs at least T1. The tiers now separate two things: what is compiled per style (T1) and what the bundle carries (T2).
+Nothing is T0. A style is compiled into the firmware, so every style needs at least T1. The tiers now separate two things: what is compiled per style (T1) and what the bundle carries (T2).
 
 The mode blocks hold these fields:
 
