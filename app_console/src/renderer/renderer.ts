@@ -842,14 +842,12 @@ const refresh_host_status = async (): Promise<void> => {
     const list = required_element<HTMLElement>("device_list");
     try {
         const devices = await bridge.list_usb_devices();
-        set_text("device_summary", `${String(devices.length)} device(s) reported by the OS.`);
-        required_element<HTMLElement>("connection_label").textContent =
-            devices.length === 0 ? "No display connected" : `${String(devices.length)} serial device${devices.length === 1 ? "" : "s"}`;
-        required_element<HTMLElement>("system_toggle").querySelector(".connection-dot")?.classList.toggle("connected", devices.length > 0);
+        // Every serial port the OS lists, Bluetooth ones included: for troubleshooting only. The
+        // status bar shows OBDuck units, never this count.
+        set_text("device_summary", `${String(devices.length)} serial port${devices.length === 1 ? "" : "s"} reported by the OS.`);
         list.replaceChildren(...devices.map(render_device));
     } catch (error: unknown) {
         set_text("device_summary", String(error), "failure");
-        required_element<HTMLElement>("connection_label").textContent = "Device check failed";
     }
 };
 
@@ -946,6 +944,7 @@ const handle_keyboard_shortcuts = (event: KeyboardEvent): void => {
 
 const bind_static_controls = (): void => {
     designer.bind();
+    required_element<HTMLButtonElement>("system_toggle").replaceChildren(toolbar_icon(document, "info", 15));
     required_element<HTMLButtonElement>("undo_button").replaceChildren(toolbar_icon(document, "undo"));
     required_element<HTMLButtonElement>("redo_button").replaceChildren(toolbar_icon(document, "redo"));
     required_element<HTMLButtonElement>("undo_button").addEventListener("click", () => apply_edit(active_session.undo()));

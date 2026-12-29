@@ -149,7 +149,7 @@ describe("the device strip with a project open", () => {
         expect(device_strip(context(IN_STEP, [], 0)).items.every((entry) => entry.tone === "neutral" && entry.state === "Not scanned yet")).toBe(true);
         // A factory unit carries no ID, so it is no record's unit yet.
         const strip = device_strip(context(IN_STEP, [unit("usb-9", "gauge", "")]));
-        expect(item(strip, "gauge:left-pillar")).toMatchObject({ tone: "neutral", state: "Not attached" });
+        expect(item(strip, "gauge:left-pillar")).toMatchObject({ tone: "neutral", state: "Not attached", link: null, device_handle: null });
         expect(item(strip, "gauge:left-pillar").detail).toContain("The last scan found no unit answering with its ID");
     });
 
@@ -158,7 +158,10 @@ describe("the device strip with a project open", () => {
         expect(strip.items.map((entry) => entry.tone)).toEqual(["good", "good", "good"]);
         expect(item(strip, "gauge:left-pillar")).toMatchObject({
             state: "Attached and in step",
-            detail: "Provisioned at revision 4, the project's. On /dev/usb-2."
+            detail: "Provisioned at revision 4, the project's. On /dev/usb-2.",
+            // Attached over USB: a click opens that unit's row.
+            link: "usb",
+            device_handle: "usb-2"
         });
     });
 
@@ -249,6 +252,7 @@ describe("the device strip with no project open", () => {
             ["Bridge", "good", "Identified"]
         ]);
         expect(strip.items[0]?.target).toEqual({ kind: "unit", device_handle: "usb-1" });
+        expect(strip.items[0]).toMatchObject({ link: "usb", device_handle: "usb-1" });
         expect(strip.items[0]?.detail).toContain("Answered Hello on /dev/usb-1.");
         expect(strip.empty_text).toBeNull();
     });

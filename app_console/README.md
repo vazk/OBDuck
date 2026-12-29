@@ -27,9 +27,12 @@ windows, or the RT broadcast codec in MVP.
 
 ## What exists now
 
-The package builds and starts as an Electron desktop application. The window has three tabs,
-and a status drawer at the foot that holds the W0 adapter checks (host versions, the secret
-store's health, attached serial devices):
+The package builds and starts as an Electron desktop application. The app bar holds only the
+three area tabs (each with its icon; below 760 px wide a tab shows its icon alone, its name as
+its tooltip) and the theme switch, so nothing in it overlaps or hides as the window narrows. A
+status bar runs along the foot on every tab (see below), and its info button opens a status
+drawer that holds the W0 adapter checks (host versions, the secret store's health, every serial
+port the OS reports) and the recent messages:
 
 - **Project & provisioning.** Create, open and close a project; a `headless-file` project asks
   before `project_migrate` moves its keys. The project's name, revision, IDs, key store,
@@ -37,12 +40,16 @@ store's health, attached serial devices):
   remove, each saying how the revision moved and which devices then need provisioning. Replace
   and remove both rotate the broadcast key, and recording a Gauge's factory MAC bumps the
   revision, so the Hub is provisioned again for it (D-086). A Scan
-  discovers attached units by `Hello` and shows each one's identity, protocol compatibility
-  (and why an incompatible one is refused), relation to the project, busy state, and a warning
-  when it has no stable USB serial number. A serial port with no USB vendor ID (a Mac's
-  Bluetooth ports, say) is not a USB device: it is never probed, even with "Probe other vendors"
-  ticked, and every such port is folded into one collapsed "Other serial ports (n)" line that
-  expands to their paths; another vendor's USB device keeps its own card. A typed project folder
+  discovers attached units by `Hello` and lists each as one collapsed row: the kind's icon, its
+  record's name (or its kind), its role, its state in a word or two and its port
+  (`device_row_summary`). A row expands to the full card: identity, protocol compatibility (and
+  why an incompatible one is refused), relation to the project, busy state, and a warning when
+  it has no stable USB serial number. The rows are the OBDuck units, Espressif devices that did
+  not answer, and busy devices; everything else waits behind "Show all serial ports" with a count
+  (`split_attached`): another vendor's USB device, as a row of its own, and the serial ports with
+  no USB vendor ID (a Mac's Bluetooth ports, say), which are not USB devices, are never probed
+  even with "Probe other vendors" ticked (that box sits behind the toggle too), and are listed
+  as one block of paths. A typed project folder
   may start with `~` or `~/` for the home directory; any other relative folder is refused
   (`RELATIVE_PATH`, "give a full path") rather than read from the Console's own working
   directory. The wizard provisions Gauges first, then Bridges,
@@ -85,23 +92,27 @@ store's health, attached serial devices):
   bundle's size, hash and the desk's validation, installs it with progress, cancels, resumes
   after a disconnect or a cancel, and reinstalls the previous layout.
 
-The header carries a **device strip** on every tab, at the end of its middle column, beside
-Display Studio's configuration name when that shows (below 840 px it takes its own row). It has
-one item per device record of the open project, the Hub first, then each Gauge, then each
-Bridge: the kind's icon, the record's name, and a dot whose tooltip and `aria-label` say the state
-in words. Green is attached (the last scan found a unit whose `Hello` carries the record's device
+The **status bar** at the foot of every tab carries one badge per OBDuck device, then the open
+project and its revision, then the layout draft's save state, then the info button of the status
+drawer. Other serial ports never appear in it, and it counts nothing the OS lists. There is one
+badge per device record of the open project, the Hub first, then each Gauge, then each Bridge:
+the kind's icon, the record's name, a USB marker when the unit is attached (said in words to a
+screen reader; a radio marker is reserved for a unit heard through another, which MVP does not
+find), and a dot whose tooltip and `aria-label` say the state in words. Green is attached (the last scan found a unit whose `Hello` carries the record's device
 ID) and in step with the project; amber is attached but needing provisioning (behind the record's
 revision, a pending transaction, factory) or another note the cards show, such as "Waiting for
 vehicle unit" or a Hub whose status reports another revision; red is attached but faulted (a
 configuration or storage fault, or `Hello`'s FAULTED state), or a unit answering with the record's
 ID that is of another kind or hardware; grey is not attached. With no project open it shows the
 units the last scan identified, by kind. It is redrawn on each scan, project open or close,
-provisioning result and Hub status read; clicking an item shows that record's row (or, with no
-project, the unit's card) on the Project & provisioning tab. `device_strip_model.ts` derives it
+provisioning result and Hub status read; clicking a badge opens the attached unit's row on the
+Project & provisioning tab, expanded, or with no unit attached shows the record's row.
+`device_strip_model.ts` derives it
 from the wizard's record status, the device card's words and the Hub's status report, and decides
-nothing of its own. The icons are Lucide's `router`, `radio-receiver` and `gauge`
-(lucide-static 0.469.0, ISC licence, kept beside the icon data in `device_icons.ts`), drawn
-inline in the theme's ink; nothing is fetched at run time.
+nothing of its own. The icons are Lucide's (`router`, `radio-receiver` and `gauge` for the kinds,
+`usb` and `radio` for the link, one per area tab, and the toolbar's; lucide-static 0.469.0, ISC
+licence, kept beside the icon data in `device_icons.ts`), drawn inline in the theme's ink; nothing
+is fetched at run time.
 
 Every IPC error code has words in the window, with the main process's own message and detail
 beside them. Those words arrive as floating notices, four shown at once, that dismiss themselves
@@ -146,7 +157,7 @@ safe only when no other Console or `provision_cli` is running.
 |---|---|
 | `src/main/` | The Electron main process. `console_window.ts` wires the real adapters (`safeStorage`, `node-serialport`, the directory dialog, `webContents.send`) into `ConsoleService`, which holds the logic with every effect injected; `ipc_router.ts` validates each request and maps every failure to a contract error code; `live_view.ts` is one telemetry subscription; `recorder.ts` is one recording of it; `display_layouts.ts` is the desk's judgement of a layout for one Gauge and a Gauge's layout status in words, `install_link.ts` the watched, cancellable link a layout install runs over, and `layout_store.ts` the project's kept bundles and assignments; `preload.ts` exposes the bridge. `simulated_hub.ts` and `simulated_gauge.ts` are test doubles nothing in the application imports |
 | `src/ipc/` | `console_ipc.ts`, the typed contract both sides import: one `obduck:<method>` channel per method, every answer an `IpcResult` (a value or a declared error code), and main-to-renderer events on `obduck:event` |
-| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `display_install_model.ts` what Display Studio's install pane shows and when its controls are offered, `device_strip_model.ts` the header's device strip, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
+| `src/renderer/` | The window: the project and provisioning tab, the live view and Display Studio. `console_controller.ts` holds the Console state over the IPC bridge, `provision_wizard.ts` the wizard's order and matching rules, `live_model.ts` what a live view shows, `recording_model.ts` what a recording shows and when its controls are offered, `display_install_model.ts` what Display Studio's install pane shows and when its controls are offered, `device_strip_model.ts` the status bar's device badges, `device_view.ts` and `error_wording.ts` the operator's words; `console_view.ts` draws them, with no rule of its own. It has no serial access and receives no key |
 | `src/recording/` | The recording file (D-095): its format and reader (`recording_format.ts`), the writer that flushes at least once a second (`recording_writer.ts`), the files on disk, listing and export (`recording_files.ts`), and the CSV (`recording_csv.ts`) |
 | `src/display_studio/` | Display Studio's domain model, validation, editor session and compiler, the display bundle encoder (`compiler/encode.ts`), and the gauge catalogue (`catalogue/`: `schema/gauge_catalogue/`'s unit table, presets, gauge types and design rules, typed, and its example screens as documents), independent of the window |
 | `src/display_install/` | The Console side of a layout install over USB (D-094): the install plan and manifest, and `DisplayInstallSession`, the object transfer from Hello to the reconnecting Gauge's confirmation |

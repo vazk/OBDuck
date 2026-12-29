@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DiscoveredDevice, IpcErrorCode } from "../ipc/console_ipc";
-import { describe_device, is_other_serial_port, NO_STABLE_KEY_WARNING, split_discovered } from "./device_view";
+import { describe_device, device_row_summary, is_other_serial_port, NO_STABLE_KEY_WARNING, split_attached, split_discovered } from "./device_view";
 import { describe_ipc_error, IPC_ERROR_WORDING, rejected_call_error } from "./error_wording";
 
 /** Every code `console_ipc.ts` declares, written out so a code dropped from the wording is caught. */
@@ -208,5 +208,42 @@ describe("serial ports that are not USB devices", () => {
         expect(is_other_serial_port(bluetooth("/dev/tty.BoseQC45", "usb-4"))).toBe(true);
         // One that answered Hello is a card whatever its vendor ID.
         expect(is_other_serial_port(device({ usb: { ...device({}).usb, vendor_id: null } }))).toBe(false);
+    });
+});
+
+describe("attached-device rows", () => {
+    const bluetooth = (path: string, handle: string): DiscoveredDevice => device({
+        device_handle: handle,
+        usb: { device_key: path, vendor_id: null, product_id: null, serial_number: null, has_stable_key: false, port_path: null, port_paths: [path] },
+        identification: "not_probed",
+        hello: null,
+        compatibility: null,
+        relation: "no_project"
+    });
+
+    it("shows OBDuck units and silent Espressif devices, and keeps other vendors and non-USB ports behind the toggle", () => {
+        const hub = device({});
+        const silent = device({ device_handle: "usb-5", identification: "silent", hello: null, compatibility: null, relation: "no_project" });
+        const ftdi = device({ device_handle: "usb-2", usb: { ...device({}).usb, vendor_id: "0403" }, identification: "not_probed", hello: null, compatibility: null });
+        const split = split_attached([bluetooth("/dev/tty.BoseQC45", "usb-4"), ftdi, hub, silent]);
+        expect(split.rows).toEqual([hub, silent]);
+        expect(split.hidden_rows).toEqual([ftdi]);
+        expect(split.hidden_ports).toEqual(["/dev/tty.BoseQC45"]);
+        // A busy device is shown, whatever answered.
+        const busy = device({ device_handle: "usb-6", usb: { ...device({}).usb, vendor_id: "0403" }, identification: "not_probed", hello: null, compatibility: null, busy: true });
+        expect(split_attached([busy]).rows).toEqual([busy]);
+    });
+
+    it("collapses a device to its icon, name, role, state and port", () => {
+        expect(device_row_summary(device({}))).toEqual({
+            role: "hub", name: "Hub", role_label: "Hub", state: { label: "Factory-fresh", tone: "neutral" }, port: "/dev/tty.usbmodem1"
+        });
+        const gauge = device({ relation: "this_project", record_name: "left-pillar", hello: { ...device({}).hello!, role: "gauge" } });
+        expect(device_row_summary(gauge)).toMatchObject({ role: "gauge", name: "left-pillar", role_label: "Gauge", state: { label: "This project", tone: "good" } });
+        expect(device_row_summary(device({ relation: "other_project" })).state).toEqual({ label: "Another project", tone: "bad" });
+        expect(device_row_summary(device({ busy: true })).state).toEqual({ label: "In use", tone: "neutral" });
+        const silent = device({ identification: "silent", hello: null, compatibility: null, relation: "no_project" });
+        expect(device_row_summary(silent)).toMatchObject({ role: null, role_label: "Unknown", state: { label: "Silent", tone: "warn" } });
+        expect(device_row_summary(bluetooth("/dev/tty.BoseQC45", "usb-4")).port).toBe("/dev/tty.BoseQC45");
     });
 });

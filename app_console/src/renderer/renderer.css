@@ -141,8 +141,8 @@ button:disabled {
 
 .topbar {
     display: grid;
-    grid-template-columns: auto auto minmax(160px, 1fr) auto;
-    grid-template-areas: "brand nav center actions";
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "brand nav theme";
     align-items: center;
     gap: var(--space-6);
     padding: 0 var(--space-4) 0 var(--space-6);
@@ -204,33 +204,18 @@ button:disabled {
     text-transform: uppercase;
 }
 
-.topbar-center {
-    grid-area: center;
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-}
-
-.project-heading {
-    flex: 0 1 300px;
-    min-width: 120px;
-    margin-inline: auto;
-    text-align: center;
-}
-
-/* --- device strip: the open project's devices, on every tab ---------------------------------- */
+/* --- device badges: the open project's devices, in the status bar on every tab --------------- */
 
 .device-strip {
     display: flex;
     flex: 0 1 auto;
     gap: var(--space-1);
     min-width: 0;
-    margin: 0 0 0 auto;
-    padding: 2px;
+    margin: 0;
+    padding: 2px 0;
     overflow-x: auto;
     list-style: none;
-    scrollbar-width: thin;
+    scrollbar-width: none;
 }
 
 .strip-item {
@@ -241,8 +226,8 @@ button:disabled {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-height: 30px;
-    padding: 3px 9px 3px 7px;
+    min-height: 24px;
+    padding: 2px 9px 2px 7px;
     color: var(--ink-strong);
     background: var(--surface-base);
     border: 1px solid var(--line);
@@ -265,6 +250,11 @@ button:disabled {
     flex: none;
     width: 16px;
     height: 16px;
+}
+
+.strip-link {
+    display: inline-flex;
+    color: var(--ink-muted);
 }
 
 .strip-name {
@@ -331,10 +321,9 @@ button:disabled {
     font-size: 0.74rem;
 }
 
-.other-ports summary {
+.other-ports strong {
     color: var(--ink);
     font-weight: 650;
-    cursor: pointer;
 }
 
 .other-ports-list {
@@ -345,44 +334,57 @@ button:disabled {
     overflow-wrap: anywhere;
 }
 
-.project-heading input {
-    width: 100%;
-    padding: 2px 8px;
-    color: var(--ink-strong);
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: var(--radius-sm);
-    font-family: var(--font-display);
-    font-size: 0.98rem;
-    font-weight: 600;
-    text-align: center;
-}
-
-.project-heading input:hover,
-.project-heading input:focus-visible {
-    background: var(--surface-soft);
-    border-color: var(--line);
-}
-
-.top-actions,
 .mini-actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
 }
 
-.top-actions {
-    grid-area: actions;
+.theme-toggle {
+    grid-area: theme;
     justify-self: end;
 }
 
-.top-actions .button {
-    padding-inline: 11px;
+/* --- Display Studio's toolbar: one row above its three columns ------------------------------- */
+
+.studio-toolbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px var(--space-4);
+    background: var(--surface-raised);
+    border-bottom: 1px solid var(--line);
+}
+
+.studio-toolbar .button {
     white-space: nowrap;
 }
 
-.top-actions {
-    gap: 6px;
+.layout-heading {
+    flex: 0 1 260px;
+    min-width: 96px;
+}
+
+.layout-heading input {
+    width: 100%;
+    padding: 4px 8px;
+    color: var(--ink-strong);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-display);
+    font-size: 0.92rem;
+    font-weight: 600;
+    text-overflow: ellipsis;
+}
+
+.layout-heading input:hover,
+.layout-heading input:focus-visible {
+    background: var(--surface-soft);
+    border-color: var(--line);
 }
 
 .button,
@@ -460,6 +462,7 @@ button:disabled {
 .studio-layout {
     display: grid;
     grid-template-columns: 252px minmax(390px, 1fr) 304px;
+    grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
     overflow: hidden;
 }
@@ -713,6 +716,7 @@ button:disabled {
 
 .editor-toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     min-height: 60px;
@@ -1150,44 +1154,46 @@ button:disabled {
 .statusbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    min-height: 32px;
-    padding: 0 var(--space-4);
+    gap: var(--space-4);
+    min-width: 0;
+    min-height: 34px;
+    padding: 0 var(--space-2) 0 var(--space-4);
     background: var(--surface-raised);
     border-top: 1px solid var(--line);
 }
 
-.status-button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-height: 28px;
-    padding: 3px 7px;
-    color: var(--ink-muted);
-    background: transparent;
-    font-size: 0.68rem;
-}
-
-.status-button:hover {
-    color: var(--ink);
-    background: var(--surface-soft);
-}
-
-.connection-dot {
-    width: 7px;
-    height: 7px;
-    background: var(--line-strong);
-    border-radius: 50%;
-}
-
-.connection-dot.connected {
-    background: var(--accent);
-}
-
-.draft-status {
+.status-text {
+    flex: none;
+    max-width: 32ch;
+    overflow: hidden;
     color: var(--ink-muted);
     font-family: var(--font-mono);
     font-size: 0.62rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.project-status {
+    margin-left: auto;
+}
+
+.status-icon-button {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 0;
+    border-radius: var(--radius-sm);
+}
+
+.status-icon-button:hover,
+.status-icon-button[aria-expanded="true"] {
+    color: var(--ink);
+    background: var(--surface-soft);
 }
 
 .toast {
@@ -1212,7 +1218,9 @@ button:disabled {
 
 .mode-nav {
     grid-area: nav;
+    justify-self: start;
     display: flex;
+    min-width: 0;
     gap: var(--space-1);
     padding: 3px;
     background: var(--surface-soft);
@@ -1220,8 +1228,11 @@ button:disabled {
 }
 
 .mode-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     min-height: 32px;
-    padding: 5px 12px;
+    padding: 5px 12px 5px 10px;
     color: var(--ink-muted);
     background: transparent;
     border: 0;
@@ -1233,6 +1244,10 @@ button:disabled {
 
 .mode-tab:hover {
     color: var(--ink);
+}
+
+.mode-icon {
+    display: inline-flex;
 }
 
 .mode-tab[aria-pressed="true"] {
@@ -1430,16 +1445,101 @@ button:disabled {
 
 .discovered-list {
     display: grid;
-    gap: var(--space-3);
+    gap: var(--space-2);
+}
+
+/* An attached device: one row (icon, name, role, state, port) that expands to its card. */
+.device-row {
+    background: var(--surface-raised);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+}
+
+.device-row-summary {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding: 6px 12px;
+    color: var(--ink-strong);
+    cursor: pointer;
+    list-style: none;
+}
+
+.device-row-summary::-webkit-details-marker {
+    display: none;
+}
+
+.device-row-summary:hover {
+    background: var(--surface-soft);
+    border-radius: var(--radius-md);
+}
+
+.device-row-name {
+    flex: 0 1 auto;
+    min-width: 6ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.device-row-role {
+    color: var(--ink-muted);
+    font-size: 0.72rem;
+}
+
+.device-row-role,
+.device-row-summary .tone-badge {
+    flex: none;
+}
+
+.device-row-port {
+    flex: 0 1 auto;
+    min-width: 8ch;
+    margin-left: auto;
+    overflow: hidden;
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.device-icon-blank {
+    display: block;
+    border: 1.5px dashed var(--line-strong);
+    border-radius: 4px;
+}
+
+.device-row[open] .device-row-summary {
+    border-bottom: 1px solid var(--line);
+    border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.device-row.is-located {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+    transition: box-shadow 200ms ease-out, border-color 200ms ease-out;
+}
+
+.show-all-ports {
+    padding-top: var(--space-2);
+}
+
+.other-ports-section {
+    display: grid;
+    gap: var(--space-2);
+}
+
+.other-ports-section[hidden] {
+    display: none;
 }
 
 .device-card {
     display: grid;
     gap: 5px;
     padding: 12px;
-    background: var(--surface-raised);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
 }
 
 .device-card .handle {
@@ -2472,10 +2572,6 @@ button:disabled {
         grid-template-columns: 224px minmax(360px, 1fr) 268px;
     }
 
-    .top-actions .button.quiet {
-        display: none;
-    }
-
     .gauge-library {
         grid-template-columns: 1fr;
     }
@@ -2485,6 +2581,30 @@ button:disabled {
         grid-template-rows: auto;
         align-items: center;
         min-height: 54px;
+    }
+}
+
+@media (max-width: 760px) {
+    /* The area tabs become their icons; each keeps its name as its tooltip and accessible name. */
+    .mode-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+
+    .mode-tab {
+        padding-inline: 10px;
+    }
+
+    .brand-words {
+        display: none;
+    }
+
+    .status-text {
+        max-width: 18ch;
     }
 }
 
@@ -2499,28 +2619,6 @@ button:disabled {
         min-height: 100vh;
     }
 
-    /* The strip takes its own row under the brand, the tabs and the actions, and scrolls inside it. */
-    .topbar {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-areas:
-            "brand nav actions"
-            "center center center";
-        row-gap: var(--space-2);
-        min-height: var(--topbar-height);
-        padding-block: var(--space-2);
-    }
-
-    .device-strip {
-        margin-left: 0;
-    }
-
-    .project-heading {
-        display: none;
-    }
-
-    .mode-nav {
-        overflow-x: auto;
-    }
 
     .fleet-layout,
     .live-layout {
@@ -2536,9 +2634,15 @@ button:disabled {
     .studio-layout {
         grid-template-columns: 190px minmax(0, 1fr);
         grid-template-areas:
+            "toolbar toolbar"
             "library workspace"
             "inspector inspector";
         overflow: visible;
+    }
+
+    .studio-toolbar {
+        grid-area: toolbar;
+        flex-wrap: wrap;
     }
 
     .library-pane {
@@ -2569,10 +2673,6 @@ button:disabled {
 @media (max-width: 620px) {
     .topbar {
         padding-left: var(--space-4);
-    }
-
-    .top-actions .button {
-        display: none;
     }
 
     .studio-layout {

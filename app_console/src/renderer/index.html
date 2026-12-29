@@ -18,61 +18,21 @@
             <header class="topbar">
                 <div class="brand-lockup" aria-label="OBDuck Console">
                     <span class="brand-mark" aria-hidden="true">O</span>
-                    <span>
+                    <span class="brand-words">
                         <strong>OBDuck</strong>
                         <small>Console</small>
                     </span>
                 </div>
 
-                <nav class="mode-nav" aria-label="Console screens">
-                    <button class="mode-tab" type="button" data-mode="fleet" aria-pressed="true">Project &amp; provisioning</button>
-                    <button class="mode-tab" type="button" data-mode="live" aria-pressed="false">Live telemetry &amp; Hub</button>
-                    <button class="mode-tab" type="button" data-mode="studio" aria-pressed="false">Display Studio</button>
+                <nav class="mode-nav" aria-label="Console areas">
+                    <button class="mode-tab" type="button" data-mode="fleet" aria-pressed="true" title="Project &amp; provisioning"><span class="mode-icon" data-icon="project" aria-hidden="true"></span><span class="mode-label">Project &amp; provisioning</span></button>
+                    <button class="mode-tab" type="button" data-mode="live" aria-pressed="false" title="Live telemetry"><span class="mode-icon" data-icon="live" aria-hidden="true"></span><span class="mode-label">Live telemetry</span></button>
+                    <button class="mode-tab" type="button" data-mode="studio" aria-pressed="false" title="Display Studio"><span class="mode-icon" data-icon="studio" aria-hidden="true"></span><span class="mode-label">Display Studio</span></button>
                 </nav>
 
-                <div class="topbar-center">
-                    <div class="project-heading studio-only">
-                        <span class="eyebrow">Configuration</span>
-                        <label class="sr-only" for="project_name">Configuration name</label>
-                        <input id="project_name" value="Road / track" maxlength="48" />
-                    </div>
-                    <ul id="device_strip" class="device-strip" aria-label="Attached units"></ul>
-                </div>
-
-                <div class="top-actions">
-                    <button id="new_layout_button" class="button quiet studio-only" type="button" title="Start an empty layout">New</button>
-                    <div class="examples-picker studio-only">
-                        <button
-                            id="examples_button"
-                            class="button quiet"
-                            type="button"
-                            aria-haspopup="dialog"
-                            aria-expanded="false"
-                            aria-controls="examples_menu"
-                        >Sample screens</button>
-                        <div id="examples_menu" class="examples-menu" role="dialog" aria-label="Sample screens" hidden>
-                            <div class="examples-head">
-                                <div>
-                                    <span class="eyebrow">Catalogue</span>
-                                    <h2>Sample screens</h2>
-                                </div>
-                                <label class="form-field examples-style">
-                                    <span>Style</span>
-                                    <select id="examples_style"></select>
-                                </label>
-                            </div>
-                            <div id="examples_list" class="examples-list"></div>
-                            <p class="examples-note">Each sample loads as predefined gauges, one type per gauge. Loading replaces the layout on screen; undo does not bring it back, Export keeps a copy.</p>
-                        </div>
-                    </div>
-                    <button id="import_button" class="button quiet studio-only" type="button">Import</button>
-                    <button id="export_button" class="button quiet studio-only" type="button">Export</button>
-                    <button id="save_button" class="button quiet studio-only" type="button">Save draft</button>
-                    <button id="install_open_button" class="button primary studio-only" type="button" aria-controls="install_pane" title="Compile this layout for a Gauge and install it">Install on Gauge</button>
-                    <button id="theme_toggle" class="icon-button" type="button" aria-label="Switch to dark theme">
-                        <span aria-hidden="true">◐</span>
-                    </button>
-                </div>
+                <button id="theme_toggle" class="icon-button theme-toggle" type="button" aria-label="Switch to dark theme">
+                    <span aria-hidden="true">◐</span>
+                </button>
             </header>
 
             <section id="fleet_mode" class="mode-panel fleet-layout" aria-label="Project and provisioning" tabindex="-1">
@@ -148,12 +108,19 @@
                         </div>
                         <button id="discover_button" class="button primary compact-button" type="button">Scan</button>
                     </div>
-                    <label class="toggle-field">
-                        <input id="include_unknown_vendors" type="checkbox" />
-                        <span>Probe other vendors too (sends bytes to unknown serial devices)</span>
-                    </label>
                     <p id="discovery_summary" class="pane-note">Not scanned yet. Devices are identified by asking each interface for Hello, never by port order.</p>
                     <div id="discovered_list" class="discovered-list"></div>
+                    <label class="toggle-field show-all-ports">
+                        <input id="show_all_ports" type="checkbox" />
+                        <span id="show_all_ports_label">Show all serial ports</span>
+                    </label>
+                    <div id="other_ports_section" class="other-ports-section" hidden>
+                        <label class="toggle-field">
+                            <input id="include_unknown_vendors" type="checkbox" />
+                            <span>Probe other vendors too (sends bytes to unknown serial devices)</span>
+                        </label>
+                        <div id="other_ports_list" class="discovered-list"></div>
+                    </div>
                 </section>
 
                 <section class="fleet-pane wizard-pane" aria-labelledby="wizard_heading">
@@ -306,6 +273,42 @@
             </section>
 
             <main id="main_content" class="studio-layout mode-panel" tabindex="-1" hidden>
+                <div class="studio-toolbar" role="toolbar" aria-label="Layout">
+                    <button id="new_layout_button" class="button quiet compact-button" type="button" title="Start an empty layout">New</button>
+                    <div class="examples-picker">
+                        <button
+                            id="examples_button"
+                            class="button quiet compact-button"
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded="false"
+                            aria-controls="examples_menu"
+                        >Sample screens</button>
+                        <div id="examples_menu" class="examples-menu" role="dialog" aria-label="Sample screens" hidden>
+                            <div class="examples-head">
+                                <div>
+                                    <span class="eyebrow">Catalogue</span>
+                                    <h2>Sample screens</h2>
+                                </div>
+                                <label class="form-field examples-style">
+                                    <span>Style</span>
+                                    <select id="examples_style"></select>
+                                </label>
+                            </div>
+                            <div id="examples_list" class="examples-list"></div>
+                            <p class="examples-note">Each sample loads as predefined gauges, one type per gauge. Loading replaces the layout on screen; undo does not bring it back, Export keeps a copy.</p>
+                        </div>
+                    </div>
+                    <button id="import_button" class="button quiet compact-button" type="button">Import</button>
+                    <button id="export_button" class="button quiet compact-button" type="button">Export</button>
+                    <button id="save_button" class="button quiet compact-button" type="button">Save draft</button>
+                    <div class="layout-heading">
+                        <label class="sr-only" for="project_name">Layout name</label>
+                        <input id="project_name" value="Road / track" maxlength="48" title="Layout name" />
+                    </div>
+                    <span class="toolbar-spacer"></span>
+                    <button id="install_open_button" class="button primary compact-button" type="button" aria-controls="install_pane" title="Compile this layout for a Gauge and install it">Install</button>
+                </div>
                 <aside class="library-pane" aria-label="Gauge designer library and layers">
                     <section class="pane-section library-section">
                         <div class="section-heading">
@@ -522,7 +525,7 @@
                     <p id="secret_store_status">…</p>
                 </div>
                 <div class="system-section device-status-section">
-                    <span class="eyebrow">Attached serial devices</span>
+                    <span class="eyebrow">Serial ports the OS reports</span>
                     <p id="device_summary">…</p>
                     <div id="device_list"></div>
                 </div>
@@ -534,12 +537,10 @@
             </section>
 
             <footer class="statusbar">
-                <button id="system_toggle" class="status-button" type="button" aria-expanded="false" aria-controls="system_drawer">
-                    <span class="connection-dot" aria-hidden="true"></span>
-                    <span id="connection_label">Checking devices…</span>
-                </button>
-                <span id="console_status" class="draft-status" role="status">No project open</span>
-                <span id="draft_status" class="draft-status studio-only" hidden>Local draft ready</span>
+                <ul id="device_strip" class="device-strip" aria-label="Attached units"></ul>
+                <span id="console_status" class="status-text project-status" role="status">No project open</span>
+                <span id="draft_status" class="status-text draft-status" role="status">Local draft ready</span>
+                <button id="system_toggle" class="status-icon-button" type="button" aria-expanded="false" aria-controls="system_drawer" aria-label="System status and recent messages" title="System status and recent messages"></button>
             </footer>
         </div>
 

@@ -14,7 +14,8 @@ import type {
 } from "../ipc/console_ipc";
 import type { ConsoleController, ConsoleState, Notice, NoticeHold } from "./console_controller";
 import { MAX_VISIBLE_NOTICES } from "./notice_model";
-import { describe_device, split_discovered } from "./device_view";
+import { describe_device, device_row_summary, split_attached } from "./device_view";
+import { device_icon, toolbar_icon } from "./device_icons";
 import { install_display } from "./display_install_model";
 import type { Tone } from "./device_view";
 import { hub_display, project_hub_handles } from "./hub_model";
@@ -125,8 +126,10 @@ export class ConsoleView {
     #current_document: () => DisplayDocument;
     /** Whether Display Studio's state strip was shown for each view as it is now. */
     #strip_review: (() => { ready: boolean; missing: readonly string[] }) | undefined;
-    /** Whether the operator expanded "Other serial ports", kept across redraws. */
-    #other_ports_open = false;
+    /** Whether "Show all serial ports" is on, kept across redraws. */
+    #show_all_ports = false;
+    /** The attached-device rows the operator expanded, by device handle, kept across redraws. */
+    readonly #open_rows = new Set<string>();
     /** The card drawn for each notice showing, by notice ID. */
     #notice_cards = new Map<number, HTMLElement>();
 
@@ -148,6 +151,10 @@ export class ConsoleView {
     }
 
     mount(): void {
+        // The area tabs' icons, which are all a tab shows at narrow widths.
+        document.querySelectorAll<HTMLElement>(".mode-icon[data-icon]").forEach((holder) => {
+            holder.replaceChildren(toolbar_icon(document, holder.dataset.icon as "project" | "live" | "studio", 18));
+        });
         this.#bind();
         this.#controller.subscribe((state) => {
             this.#draw(state);
@@ -230,6 +237,10 @@ export class ConsoleView {
         });
         by_id<HTMLButtonElement>("live_discover_button").addEventListener("click", () => {
             void controller.discover();
+        });
+        by_id<HTMLInputElement>("show_all_ports").addEventListener("change", (event) => {
+            this.#show_all_ports = (event.currentTarget as HTMLInputElement).checked;
+            this.#draw_devices(this.#controller.state);
         });
         by_id<HTMLInputElement>("include_unknown_vendors").addEventListener("change", (event) => {
             controller.set_include_unknown_vendors((event.currentTarget as HTMLInputElement).checked);
@@ -378,26 +389,33 @@ export class ConsoleView {
         this.#drawn_mode = this.#mode;
     }
 
-    /** A strip item was clicked: show its record's row, or its unit's card, on the Project &
-     * provisioning tab, and mark it for a moment. */
+    /** A status-bar badge was clicked: on the Project & provisioning tab, open the attached unit's
+     * row, or with none attached show the record's row (or, with no project, the unit's), and mark
+     * it for a moment. */
     #locate(item: StripItem): void {
         this.set_mode("fleet");
         const target = item.target;
-        const candidates = target.kind === "record"
-            ? Array.from(document.querySelectorAll<HTMLElement>("#record_list [data-record-key]"))
-            : Array.from(document.querySelectorAll<HTMLElement>("#discovered_list [data-handle]"));
-        const found = candidates.find((node) =>
-            target.kind === "record" ? node.dataset.recordKey === target.key : node.dataset.handle === target.device_handle);
+        const handle = item.device_handle ?? (target.kind === "unit" ? target.device_handle : null);
+        let found: HTMLElement | undefined;
+        if (handle !== null) {
+            this.#open_rows.add(handle);
+            this.#draw_devices(this.#controller.state);
+            found = Array.from(document.querySelectorAll<HTMLElement>("#discovered_list [data-handle]")).find((node) => node.dataset.handle === handle);
+        }
+        if (found === undefined && target.kind === "record") {
+            found = Array.from(document.querySelectorAll<HTMLElement>("#record_list [data-record-key]")).find((node) => node.dataset.recordKey === target.key);
+        }
         if (found === undefined) {
             return;
         }
+        const marked = found;
         const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        found.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
-        found.tabIndex = -1;
-        found.focus({ preventScroll: true });
-        found.classList.add("is-located");
+        marked.scrollIntoView({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+        marked.tabIndex = -1;
+        marked.focus({ preventScroll: true });
+        marked.classList.add("is-located");
         setTimeout(() => {
-            found.classList.remove("is-located");
+            marked.classList.remove("is-located");
         }, LOCATED_MARK_MS);
     }
 
@@ -490,35 +508,72 @@ export class ConsoleView {
         by_id<HTMLButtonElement>("discover_button").disabled = state.operation !== null;
         by_id<HTMLButtonElement>("live_discover_button").disabled = state.operation !== null;
         by_id<HTMLInputElement>("include_unknown_vendors").checked = discovery.include_unknown_vendors;
-        const { cards, other_ports } = split_discovered(discovery.devices);
+        const { rows, hidden_rows, hidden_ports } = split_attached(discovery.devices);
         let summary: string;
         if (discovery.generation === 0) {
             summary = "Not scanned yet. Devices are identified by asking each interface for Hello, never by port order.";
-        } else if (cards.length === 0) {
-            summary = `Scan ${String(discovery.generation)}: no USB serial devices found.`;
+        } else if (rows.length === 0) {
+            summary = `Scan ${String(discovery.generation)}: no OBDuck device found.`;
         } else {
-            summary = `Scan ${String(discovery.generation)}: ${String(cards.length)} device(s). ` +
+            summary = `Scan ${String(discovery.generation)}: ${String(rows.length)} device${rows.length === 1 ? "" : "s"}. ` +
                 "Each is named by this scan only; scanning again renames them all.";
         }
         by_id("discovery_summary").textContent = summary;
-        const list: HTMLElement[] = cards.map((device) => this.#device_card(device));
-        if (other_ports.length > 0) {
-            const other = element("details", "other-ports",
-                element("summary", null, `Other serial ports (${String(other_ports.length)})`),
-                element("p", "pane-note", "No USB vendor ID, so not USB devices (Bluetooth serial ports, for example). Never probed."),
-                element("ul", "other-ports-list", ...other_ports.map((path) => element("li", null, path))));
-            other.open = this.#other_ports_open;
-            other.addEventListener("toggle", () => {
-                this.#other_ports_open = other.open;
-            });
-            list.push(other);
+        // Forget the rows a scan no longer finds.
+        const handles = new Set(discovery.devices.map((device) => device.device_handle));
+        for (const handle of this.#open_rows) {
+            if (!handles.has(handle)) {
+                this.#open_rows.delete(handle);
+            }
         }
-        by_id("discovered_list").replaceChildren(...list);
+        by_id("discovered_list").replaceChildren(...rows.map((device) => this.#device_row(device)));
+
+        const hidden = hidden_rows.length + hidden_ports.length;
+        by_id<HTMLInputElement>("show_all_ports").checked = this.#show_all_ports;
+        by_id("show_all_ports_label").textContent = hidden === 0 ? "Show all serial ports" : `Show all serial ports (${String(hidden)} more)`;
+        by_id("other_ports_section").hidden = !this.#show_all_ports;
+        const others: HTMLElement[] = hidden_rows.map((device) => this.#device_row(device));
+        if (hidden_ports.length > 0) {
+            others.push(element("div", "other-ports",
+                element("strong", null, `Not USB (${String(hidden_ports.length)})`),
+                element("p", "pane-note", "No USB vendor ID, so not USB devices (Bluetooth serial ports, for example). Never probed."),
+                element("ul", "other-ports-list", ...hidden_ports.map((path) => element("li", null, path)))));
+        }
+        if (others.length === 0) {
+            others.push(element("p", "pane-note", discovery.generation === 0 ? "Scan to list them." : "No other serial port."));
+        }
+        by_id("other_ports_list").replaceChildren(...others);
+    }
+
+    /** One attached device: a row of its icon, name, role, state and port, which expands to its
+     * full card. */
+    #device_row(device: DiscoveredDevice): HTMLElement {
+        const row = device_row_summary(device);
+        const icon = row.role === null ? element("span", "device-icon device-icon-blank") : device_icon(document, row.role);
+        const summary = element("summary", "device-row-summary",
+            icon,
+            element("strong", "device-row-name", row.name),
+            // "Hub Hub" says nothing twice: the role shows beside a record's name or an unknown kind.
+            element("span", "device-row-role", row.role_label === row.name ? "" : row.role_label),
+            badge(row.state.label, row.state.tone),
+            element("code", "device-row-port", row.port));
+        summary.title = `${row.name}: ${row.state.label}, on ${row.port}`;
+        const details = element("details", "device-row", summary, this.#device_card(device));
+        details.dataset.handle = device.device_handle;
+        details.open = this.#open_rows.has(device.device_handle);
+        details.addEventListener("toggle", () => {
+            if (details.open) {
+                this.#open_rows.add(device.device_handle);
+            } else {
+                this.#open_rows.delete(device.device_handle);
+            }
+        });
+        return details;
     }
 
     #device_card(device: DiscoveredDevice): HTMLElement {
         const model = describe_device(device);
-        const card = element("article", "device-card",
+        const card = element("div", "device-card",
             element("div", "device-card-head",
                 element("strong", null, model.title),
                 badge(model.identification.label, model.identification.tone),
@@ -530,10 +585,9 @@ export class ConsoleView {
             element("p", `device-line tone-text-${model.relation.tone}`, model.relation.label),
             ...model.warnings.map((warning) => element("p", "device-warning", warning)),
             facts_list("project-facts device-facts", model.facts));
-        card.dataset.handle = model.device_handle;
         // Any Gauge that answered Hello can show its identify screen, a factory one included.
         if (device.identification === "product" && device.hello?.role === "gauge") {
-            const identify = element("button", "button quiet", "Identify");
+            const identify = element("button", "button quiet compact-button", "Identify");
             identify.type = "button";
             // The controller refuses it, with a notice, while another Gauge request is in flight.
             identify.disabled = device.busy;

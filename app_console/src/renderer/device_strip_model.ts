@@ -1,6 +1,7 @@
-// The device strip in the window's header: one item per device record of the open project (the
-// Hub, each Gauge, each Bridge), each with a status dot, so the operator sees on every tab which
-// units are attached and whether they are in step with the project.
+// The device badges in the window's status bar: one item per device record of the open project
+// (the Hub, each Gauge, each Bridge), each with a status dot and how it is attached, so the
+// operator sees on every tab which units are attached and whether they are in step with the
+// project. Only OBDuck units appear: other serial ports never do.
 //
 // The dot's colour, in words beside it for the tooltip and the screen reader:
 //
@@ -38,7 +39,12 @@ export interface StripItem {
     state: string;
     /** Why, in words: every reason the state has, then where the unit is attached. */
     detail: string;
-    /** What a click locates on the Project & provisioning tab. */
+    /** How it is attached: over USB (the last scan found it), or null when it is not. "radio" is
+     * a unit heard through another; MVP finds units by USB only, so it does not occur yet. */
+    link: "usb" | "radio" | null;
+    /** The attached unit's handle, whose row a click opens, or null when none is attached. */
+    device_handle: string | null;
+    /** What a click locates on the Project & provisioning tab when no unit is attached. */
     target: { kind: "record"; key: string } | { kind: "unit"; device_handle: string };
 }
 
@@ -161,7 +167,14 @@ const record_item = (project: ProjectSummary, step: WizardStep, context: StripCo
         const why = context.discovery.generation === 0
             ? "Scan to find it."
             : `The last scan found no unit answering with its ID. ${step.status_label}.`;
-        return { ...base, tone: "neutral", state: context.discovery.generation === 0 ? "Not scanned yet" : STATE_WORDS.neutral, detail: why };
+        return {
+            ...base,
+            tone: "neutral",
+            state: context.discovery.generation === 0 ? "Not scanned yet" : STATE_WORDS.neutral,
+            detail: why,
+            link: null,
+            device_handle: null
+        };
     }
     // A unit that is not this record's own, answering with its ID, is what the operator must see.
     const wrong = units.find((unit) => unit.hello?.role !== step.role ||
@@ -169,7 +182,14 @@ const record_item = (project: ProjectSummary, step: WizardStep, context: StripCo
     const unit = wrong ?? units[0]!;
     const hub_status = step.role === "hub" && context.hub.device_handle === unit.device_handle ? context.hub.status : null;
     const judged = state_reasons(step, record?.hardware ?? null, record?.provisioned_revision ?? null, unit, hub_status);
-    return { ...base, tone: judged.tone, state: judged.state, detail: [...judged.reasons, where(unit)].join(" ") };
+    return {
+        ...base,
+        tone: judged.tone,
+        state: judged.state,
+        detail: [...judged.reasons, where(unit)].join(" "),
+        link: "usb",
+        device_handle: unit.device_handle
+    };
 };
 
 export const device_strip = (context: StripContext): DeviceStrip => {
@@ -189,6 +209,8 @@ export const device_strip = (context: StripContext): DeviceStrip => {
                 tone: "good",
                 state: card.identification.label,
                 detail: `${card.identification.explanation} Open a project to see how it relates.`,
+                link: "usb",
+                device_handle: unit.device_handle,
                 target: { kind: "unit", device_handle: unit.device_handle }
             }];
         });

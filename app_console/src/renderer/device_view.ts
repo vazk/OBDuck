@@ -216,3 +216,77 @@ export const describe_device = (device: DiscoveredDevice): DeviceViewModel => {
         facts
     };
 };
+
+/** What a collapsed attached-device row shows: its kind's icon, name, role, state and port. */
+export interface DeviceRowSummary {
+    /** The kind, for its icon, or null for what did not say (a silent or unidentified device). */
+    role: DeviceRoleName | null;
+    /** The project record's name when it has one, else what it is: "Gauge", "Serial port, not USB". */
+    name: string;
+    /** "Hub", "Gauge", "Bridge", or "Unknown". */
+    role_label: string;
+    state: { label: string; tone: Tone };
+    /** The port it was found on, or its handle. */
+    port: string;
+}
+
+const row_state = (device: DiscoveredDevice, model: DeviceViewModel): DeviceRowSummary["state"] => {
+    if (device.busy) {
+        return { label: "In use", tone: "neutral" };
+    }
+    if (device.identification !== "product") {
+        return { label: model.identification.label, tone: model.identification.tone };
+    }
+    if (model.compatibility?.refused === true) {
+        return { label: "Refused", tone: "bad" };
+    }
+    switch (device.relation) {
+        case "this_project":
+            return device.record_name === null ? { label: "Record gone", tone: "bad" } : { label: "This project", tone: "good" };
+        case "other_project":
+            return { label: "Another project", tone: "bad" };
+        case "faulted":
+            return { label: "Configuration fault", tone: "warn" };
+        case "factory":
+            return { label: "Factory-fresh", tone: "neutral" };
+        case "no_project":
+            return { label: "Identified", tone: "good" };
+    }
+};
+
+/** A device's collapsed row: a few words; the details are its expanded card (`describe_device`). */
+export const device_row_summary = (device: DiscoveredDevice): DeviceRowSummary => {
+    const role = device.hello?.role ?? null;
+    const model = describe_device(device);
+    return {
+        role,
+        name: device.record_name ?? model.title,
+        role_label: role === null ? "Unknown" : ROLE_TITLES[role],
+        state: row_state(device, model),
+        port: device.usb.port_path ?? device.usb.port_paths[0] ?? device.device_handle
+    };
+};
+
+/** Discovery split for the Project & provisioning tab: the rows always shown, and what waits
+ * behind "Show all serial ports". */
+export interface AttachedSplit {
+    /** OBDuck units, Espressif devices that did not answer, and busy ones: a row each. */
+    rows: DiscoveredDevice[];
+    /** Other vendors' USB devices, never probed unless asked: a row each, behind the toggle. */
+    hidden_rows: DiscoveredDevice[];
+    /** Every path of the serial ports that are not USB devices, sorted, behind the toggle. */
+    hidden_ports: string[];
+}
+
+/** Another vendor's USB device that was not probed: not an OBDuck unit until it answers Hello. */
+const is_unprobed_usb = (device: DiscoveredDevice): boolean =>
+    device.usb.vendor_id !== null && device.hello === null && device.identification === "not_probed" && !device.busy;
+
+export const split_attached = (devices: readonly DiscoveredDevice[]): AttachedSplit => {
+    const { cards, other_ports } = split_discovered(devices);
+    return {
+        rows: cards.filter((device) => !is_unprobed_usb(device)),
+        hidden_rows: cards.filter(is_unprobed_usb),
+        hidden_ports: other_ports
+    };
+};

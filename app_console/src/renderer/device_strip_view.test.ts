@@ -161,7 +161,7 @@ const shown = (list: FakeElement): string[][] =>
         return [button.dataset.stripKey ?? "", button.all((node) => node.className === "strip-name")[0]?.textContent ?? "", dot?.className ?? "", dot?.getAttribute("aria-label") ?? ""];
     });
 
-describe("the device strip in the header", () => {
+describe("the device badges in the status bar", () => {
     it("renders the open project's devices with icons and words, updates on each scan, and reports a click", async () => {
         const document = new FakeDocument();
         const list = document.createElement("ul");
@@ -200,6 +200,11 @@ describe("the device strip in the header", () => {
         expect(icon.getAttribute("aria-hidden")).toBe("true");
         expect(button.all((node) => node.className === "sr-only")[0]?.textContent).toBe("Gauge ");
         expect(button.title).toContain("Gauge left-pillar. Attached and in step");
+        // Attached over USB: the badge says so, in an icon and in words; the Hub, not attached, has no marker.
+        const marker = button.all((node) => node.className === "strip-link strip-link-usb")[0]!;
+        expect(marker.all((node) => node.tag === "svg")[0]?.getAttribute("class")).toContain("lucide-usb");
+        expect(marker.textContent).toBe(" over USB");
+        expect(list.all((node) => node.dataset.stripKey === "hub")[0]!.all((node) => node.className.startsWith("strip-link"))).toEqual([]);
 
         button.click();
         expect(selected.map((item) => item.target)).toEqual([{ kind: "record", key: "gauge:left-pillar" }]);

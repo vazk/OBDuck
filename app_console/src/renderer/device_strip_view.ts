@@ -1,11 +1,11 @@
-// Draws the device strip (`device_strip_model.ts`) into the header. Presentation only: every
-// state and its words come from the model.
+// Draws the device badges (`device_strip_model.ts`) into the status bar. Presentation only:
+// every state and its words come from the model.
 //
-// Each item is a button: the kind's icon, the name, and a dot whose tooltip and `aria-label`
-// say the state in words. It uses only `createElement`, `createElementNS`, attributes and
+// Each badge is a button: the kind's icon, the name, a USB or radio marker when the unit is
+// attached, and a dot whose tooltip and `aria-label` say the state in words. It uses only `createElement`, `createElementNS`, attributes and
 // `replaceChildren`, so a test draws it into a small fake document.
 
-import { device_icon } from "./device_icons";
+import { device_icon, toolbar_icon } from "./device_icons";
 import { ROLE_TITLES } from "./device_view";
 import type { DeviceStrip, StripItem } from "./device_strip_model";
 
@@ -37,7 +37,15 @@ export const draw_device_strip = (list: HTMLElement, strip: DeviceStrip, on_sele
         dot.setAttribute("role", "img");
         dot.setAttribute("aria-label", words);
         dot.title = words;
-        button.append(device_icon(document, item.role), kind, text_element(document, "span", "strip-name", item.label), dot);
+        button.append(device_icon(document, item.role), kind, text_element(document, "span", "strip-name", item.label));
+        if (item.link !== null) {
+            const marker = document.createElement("span");
+            marker.className = `strip-link strip-link-${item.link}`;
+            marker.title = item.link === "usb" ? "Attached over USB" : "Heard over the radio";
+            marker.append(toolbar_icon(document, item.link, 12), text_element(document, "span", "sr-only", item.link === "usb" ? " over USB" : " over the radio"));
+            button.append(marker);
+        }
+        button.append(dot);
         button.addEventListener("click", () => {
             on_select(item);
         });
