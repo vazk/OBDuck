@@ -325,11 +325,17 @@ Gauge on USB.
   - raw 4 bpp digits at 140 px in a full layout (7.1 ms alone on the spike);
   - PSRAM reads in the draw callbacks;
   - gestures on the new root, and the edge band at the panel's edge.
-- [ ] The 120 ms indicator easing (`style.json`'s `motion.indicator_easing_ms`, already in the
-  generated tables as `indicator_easing_ms`). The arc end, bar end or needle only; text,
-  colours and states change at once. It needs an eased indicator value per channel, kept apart
-  from the value the text shows, and a widget that is still easing repaints on the next frame
-  even when its plan is not dirty.
+- [x] The 120 ms indicator easing, from the style's `indicator_easing_ms`, on the host. Each
+  channel has an eased `indicator` beside the `value` its text shows. Dial, dual, bar, columns
+  and number's level bar ease; lamp, strip, `gforce` and `xy` do not. Text, colours, warnings
+  and states change at once, and a channel that stops showing a value blanks on the next frame.
+  A widget still easing is drawn again by the next frame the cap allows, dirty or not. The curve
+  is an ease-out quadratic, the firmware's choice. A new value starts from where the last easing
+  has the indicator at that moment, so a value that changes every tick keeps it moving. From
+  rest, the frame that draws a new value changes its text, and the indicator moves from the
+  next frame, 33 ms later at the cap. Eight widgets changing every 20 ms send 0.3 % more pixels
+  with it (`gauge_render_budget`). `set_indicator_easing(false)` turns it off, for the tests that
+  measure one step. On the board: whether it reads as smooth at 30 Hz.
 - [ ] The long-press menu, with "Reset peaks" calling `LayoutInterpreter::reset_peaks()`. No
   menu exists yet: `OPEN_MENU` only logs. `10-display-ui.md` lists brightness, view selection,
   reset peaks and device info, with no nested menus and targets of about 15 mm.

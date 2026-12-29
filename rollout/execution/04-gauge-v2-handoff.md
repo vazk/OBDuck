@@ -22,7 +22,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
-| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing, the menu and the brightness cap remain (step 3) |
+| GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing done on the host; the menu and the brightness cap remain (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
 | GV9: the other six styles | Not started |
 | GV10: the 1.75 inch board | Not started. Needs the board |
@@ -157,14 +157,8 @@ None of this needs the board or touches the Console.
   `DEFAULT_BRIGHTNESS` is `0xA0`, 63 % of the maximum, so a 60 % cap of the maximum barely
   dims a light face. Whether the cap is a share of the maximum or of the current brightness is
   the owner's call, on the panel.
-- **The 120 ms indicator easing** (`style.json`'s `motion.indicator_easing_ms`, already in the
-  generated tables). The arc end, bar end or needle only. Text, colours, warnings and states
-  change at once, so a stale or blocked channel still blanks on the first frame (invariants 1
-  and 2). A scene keeps one value per channel for both the text and the indicator, so the
-  renderer needs an eased indicator value beside it. A widget still easing repaints on the
-  next frame even when its plan is not dirty. Easing runs on `plan.now_ms`, so the host can
-  test it. The first apply after a build, and the golden harness, draw the target with no
-  easing.
+- **The 120 ms indicator easing: done on the host** (`04-gauge-v2.md` GV7). Step 1's board run
+  should watch whether it reads as smooth at 30 Hz.
 - **The long-press menu, with "Reset peaks".** No menu exists yet: `OPEN_MENU` only logs, in
   `gauge_main.cpp`'s `handle_display_action()`. `10-display-ui.md` lists brightness, view
   selection, reset peaks and device info, with no nested menus and targets of about 15 mm,

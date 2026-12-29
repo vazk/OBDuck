@@ -111,6 +111,7 @@ void scene_from_plan(const gauge_ui::RenderPlan& plan, uint8_t index, WidgetScen
         live.warning_since_ms = channel->warning_since_ms;
         live.beyond = channel->beyond;
         live.unit = channel->unit == nullptr ? "" : channel->unit;
+        live.indicator = live.value;
     }
 
     out.strip_count = 0;
@@ -149,6 +150,79 @@ void scene_from_plan(const gauge_ui::RenderPlan& plan, uint8_t index, WidgetScen
             out.reference[i] = render.reference_points[i];
         }
     }
+}
+
+namespace {
+
+// The kinds whose indicator is an arc end or a bar end: dial, dual, bar, columns, and number's
+// level bar. A lamp's state, a dot, a trace and a strip's samples are not indicators.
+bool eases(WidgetKind kind) {
+    switch (kind) {
+        case WidgetKind::DIAL:
+        case WidgetKind::NUMBER:
+        case WidgetKind::BAR:
+        case WidgetKind::DUAL:
+        case WidgetKind::COLUMNS:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The value held to the scale, as the painter's fraction() draws it, so an indicator past the
+// scale's end does not spend its easing out of sight.
+float on_scale(const ChannelSpec& spec, float value) {
+    if (!(spec.maximum > spec.minimum)) {
+        return value;
+    }
+    return value < spec.minimum ? spec.minimum : (value > spec.maximum ? spec.maximum : value);
+}
+
+// Where an easing from `from` to `to`, started at `start_ms`, has the indicator at `now_ms`. Ease
+// out: fast at first, so the indicator keeps up with a value that changes every frame, and
+// settling at the end. The curve is the firmware's; docs/18 gives only the time.
+float eased_at(float from, float to, uint32_t start_ms, uint32_t now_ms, uint32_t easing_ms) {
+    const uint32_t elapsed = now_ms - start_ms;
+    if (elapsed >= easing_ms || !std::isfinite(from)) {
+        return to;
+    }
+    const float t = static_cast<float>(elapsed) / static_cast<float>(easing_ms);
+    return from + (to - from) * (1.0f - (1.0f - t) * (1.0f - t));
+}
+
+}  // namespace
+
+bool ease_indicators(const WidgetScene& before, WidgetScene& next, uint32_t now_ms, uint32_t easing_ms) {
+    if (!eases(next.kind)) {
+        return false;
+    }
+    bool moving = false;
+    for (uint8_t c = 0; c < next.channel_count; c++) {
+        const ChannelLive& was = before.live[c];
+        ChannelLive& live = next.live[c];
+        if (live.state != WidgetState::VALUE || !std::isfinite(live.value)) {
+            continue;
+        }
+        const float target = on_scale(next.spec[c], live.value);
+        if (easing_ms == 0 || was.state != WidgetState::VALUE || !std::isfinite(was.indicator)) {
+            live.indicator = target;
+            live.ease_from = target;
+            live.ease_start_ms = now_ms;
+            continue;
+        }
+        // A new value starts a new easing from where the last one has the indicator now, not from
+        // where it was last drawn: a value that changes every frame would otherwise restart the
+        // easing at its first instant each time, and the indicator would never move. The same
+        // value carries on with the easing `next` copied from `before`.
+        const float was_target = on_scale(next.spec[c], was.value);
+        if (target != was_target) {
+            live.ease_from = eased_at(was.ease_from, was_target, was.ease_start_ms, now_ms, easing_ms);
+            live.ease_start_ms = now_ms;
+        }
+        live.indicator = eased_at(live.ease_from, target, live.ease_start_ms, now_ms, easing_ms);
+        moving = moving || live.indicator != target;
+    }
+    return moving;
 }
 
 }  // namespace gauge_render

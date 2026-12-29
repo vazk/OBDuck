@@ -209,6 +209,42 @@ std::size_t count_color(const std::vector<uint16_t>& image, uint16_t rgb565) {
 
 constexpr uint64_t PANEL_PIXELS = static_cast<uint64_t>(PANEL_PX) * PANEL_PX;
 
+// Marks the plan clean, as the next plan of an unchanged view would be, and applies it every 20 ms
+// tick until `until_ms`, refreshing after each: the frames an easing draws on its own.
+void settle(gauge_render::GaugeRenderer& renderer, gauge_ui::RenderPlan& plan, uint32_t until_ms) {
+    for (uint8_t i = 0; i < plan.widget_count; i++) {
+        plan.widgets[i].dirty = false;
+    }
+    for (uint8_t c = 0; c < plan.channel_count; c++) {
+        plan.channels[c].dirty = false;
+    }
+    for (uint32_t t = plan.now_ms + 20u; t <= until_ms; t += 20u) {
+        plan.now_ms = t;
+        gauge_render::host::set_time(t);
+        renderer.apply(plan);
+        gauge_render::host::refresh();
+    }
+}
+
+// A full-face dial's pixels, split at a radius: the ring (the track and the indicator) outside,
+// the value text inside. rounded_ring's widest value text reaches about 170 px from the centre,
+// and its ring starts at about 180 px.
+constexpr int32_t RING_FROM_PX = 178;
+
+bool in_ring(std::size_t index) {
+    const int32_t dx = static_cast<int32_t>(index % PANEL_PX) - PANEL_PX / 2;
+    const int32_t dy = static_cast<int32_t>(index / PANEL_PX) - PANEL_PX / 2;
+    return dx * dx + dy * dy >= RING_FROM_PX * RING_FROM_PX;
+}
+
+std::size_t differing_in(const std::vector<uint16_t>& a, const std::vector<uint16_t>& b, bool ring) {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < a.size(); i++) {
+        n += a[i] != b[i] && in_ring(i) == ring;
+    }
+    return n;
+}
+
 }  // namespace
 
 // First, so LVGL's pool peak is this test's: eight widgets, the most a view holds, built and
@@ -507,6 +543,8 @@ OBDUCK_TEST(a_value_change_repaints_only_what_moves_and_ends_as_a_whole_repaint_
         gauge_render::host::reset_flush_stats();
         renderer.apply(plan);
         gauge_render::host::refresh();
+        // And the frames of the indicator's easing, with nothing new in the plan, until it rests.
+        settle(renderer, plan, 1240);
         const std::vector<uint16_t> incremental = frame();
         const uint64_t repainted = gauge_render::host::flush_stats().pixels;
         const std::vector<uint16_t> whole = fresh(renderer, view, style, plan);
@@ -647,6 +685,9 @@ OBDUCK_TEST(the_refresh_cap_draws_30_frames_a_second_by_the_plans_clock_and_lose
     static gauge_ui::View view;
     static gauge_ui::RenderPlan plan;
     const gauge_ui::GaugeStyle style = style_for(0);
+    // This test is the cap's: each frame it compares draws its plan whole, as with the easing off.
+    // The easing's own frames are tested below.
+    renderer.set_indicator_easing(false);
     OBDUCK_CHECK_EQ(static_cast<int>(renderer.refresh_cap_hz()), static_cast<int>(gauge_render::DEFAULT_REFRESH_HZ));
     OBDUCK_CHECK_EQ(static_cast<int>(gauge_render::DEFAULT_REFRESH_HZ), 30);
     make_view(view, WidgetKind::DIAL);
@@ -719,6 +760,138 @@ OBDUCK_TEST(the_refresh_cap_draws_30_frames_a_second_by_the_plans_clock_and_lose
     OBDUCK_CHECK(renderer.apply(plan));
     gauge_render::host::refresh();
     OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+    renderer.set_indicator_easing(true);
+}
+
+OBDUCK_TEST(an_indicator_eases_to_a_new_value_over_120_ms_while_its_text_changes_at_once) {
+    start();
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    const gauge_ui::GaugeStyle style = style_for(0);
+    OBDUCK_CHECK(renderer.indicator_easing());
+    OBDUCK_CHECK_EQ(static_cast<int>(gauge_styles::style_tables(1)->indicator_easing_ms), 120);
+    make_view(view, WidgetKind::DIAL);
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 1.5f, 1000);
+    const std::vector<uint16_t> at_rest = fresh(renderer, view, style, plan);
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, -0.5f, 1000);
+    const std::vector<uint16_t> before = fresh(renderer, view, style, plan);
+
+    // The first frame of the change: the text is the new value's, the indicator where it was.
+    make_plan(plan, WidgetKind::DIAL, WidgetState::VALUE, 1.5f, 1040);
+    gauge_render::host::set_time(1040);
+    OBDUCK_CHECK(renderer.apply(plan));
+    gauge_render::host::refresh();
+    std::vector<uint16_t> shown = frame();
+    OBDUCK_CHECK_EQ(differing_in(shown, at_rest, false), 0u);
+    OBDUCK_CHECK_EQ(differing_in(shown, before, true), 0u);
+    OBDUCK_CHECK(differing_in(before, at_rest, true) > 0u);
+
+    // Then on its way, a frame at a time at the 30 Hz cap, with nothing new in the plan.
+    std::size_t last_gap = differing_in(shown, at_rest, true);
+    uint32_t moving_frames = 0;
+    plan.widgets[0].dirty = false;
+    plan.channels[0].dirty = false;
+    for (uint32_t t = 1060; t < 1160; t += 20) {
+        plan.now_ms = t;
+        gauge_render::host::set_time(t);
+        gauge_render::host::reset_flush_stats();
+        const bool drew = renderer.apply(plan);
+        gauge_render::host::refresh();
+        if (!drew) {
+            continue;
+        }
+        shown = frame();
+        const std::size_t gap = differing_in(shown, at_rest, true);
+        if (gauge_render::host::flush_stats().flushes > 0) {
+            moving_frames++;
+            OBDUCK_CHECK(gap < last_gap);
+        }
+        last_gap = gap;
+        OBDUCK_CHECK_EQ(differing_in(shown, at_rest, false), 0u);
+    }
+    std::printf("    -0.5 to 1.5 bar: %u frames on the way\n", static_cast<unsigned>(moving_frames));
+    OBDUCK_CHECK(moving_frames >= 2u);
+    // 120 ms after the change it is at rest, exactly as a whole repaint draws it, and stays.
+    settle(renderer, plan, 1200);
+    OBDUCK_CHECK_EQ(differing(frame(), at_rest), 0u);
+    gauge_render::host::reset_flush_stats();
+    settle(renderer, plan, 1300);
+    OBDUCK_CHECK_EQ(gauge_render::host::flush_stats().flushes, 0u);
+}
+
+OBDUCK_TEST(an_eased_indicator_follows_a_value_that_changes_every_tick_and_rests_where_it_stops) {
+    start();
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    const gauge_ui::GaugeStyle style = style_for(0);
+    for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::BAR, WidgetKind::DUAL, WidgetKind::COLUMNS,
+                            WidgetKind::NUMBER}) {
+        make_view(view, kind);
+        make_plan(plan, kind, WidgetState::VALUE, -0.8f, 0);
+        fresh(renderer, view, style, plan);
+        // A new value every 20 ms tick for 1 s: each drawn frame moves the indicator, though every
+        // frame starts a new easing, except the first. From rest, an easing starts at the frame
+        // that first draws the new value, where its text changes, and moves from the next. The
+        // dial's ring is its indicator alone; its text changes every frame too.
+        const bool ring_only = kind == WidgetKind::DIAL;
+        std::vector<uint16_t> last = frame();
+        uint32_t frames = 0;
+        uint32_t still = 0;
+        for (uint32_t t = 20; t <= 1000; t += 20) {
+            make_plan(plan, kind, WidgetState::VALUE, -0.8f + 0.0025f * static_cast<float>(t), t);
+            gauge_render::host::set_time(t);
+            if (!renderer.apply(plan)) {
+                continue;
+            }
+            gauge_render::host::refresh();
+            const std::vector<uint16_t> now = frame();
+            frames++;
+            if (frames > 1u) {
+                still += (ring_only ? differing_in(now, last, true) : differing(now, last)) == 0u ? 1u : 0u;
+            }
+            last = now;
+        }
+        OBDUCK_CHECK(frames >= 29u);
+        if (still != 0u) {
+            std::printf("    kind %d: %u of %u frames did not move\n", static_cast<int>(kind),
+                        static_cast<unsigned>(still), static_cast<unsigned>(frames));
+        }
+        OBDUCK_CHECK_EQ(still, 0u);
+        // Where the value stops, the indicator comes to rest, as a whole repaint draws it.
+        settle(renderer, plan, 1200);
+        OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+    }
+}
+
+OBDUCK_TEST(an_easing_indicator_blanks_at_once_when_its_channel_stops_and_snaps_when_it_returns) {
+    start();
+    static gauge_render::GaugeRenderer renderer;
+    static gauge_ui::View view;
+    static gauge_ui::RenderPlan plan;
+    const gauge_ui::GaugeStyle style = style_for(0);
+    for (WidgetKind kind : {WidgetKind::DIAL, WidgetKind::BAR, WidgetKind::DUAL, WidgetKind::COLUMNS}) {
+        for (WidgetState stopped : {WidgetState::NO_DATA, WidgetState::UNAVAILABLE, WidgetState::BLOCKED}) {
+            make_view(view, kind);
+            make_plan(plan, kind, WidgetState::VALUE, -0.5f, 1000);
+            fresh(renderer, view, style, plan);
+            make_plan(plan, kind, WidgetState::VALUE, 1.5f, 1040);
+            renderer.apply(plan);
+            gauge_render::host::refresh();
+            // Mid-easing, the channel stops: the next frame is the stopped state, whole.
+            make_plan(plan, kind, stopped, 1.5f, 1080);
+            OBDUCK_CHECK(renderer.apply(plan));
+            gauge_render::host::refresh();
+            OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+            // It returns at a new value: drawn there at once, with no easing from a value it did
+            // not show.
+            make_plan(plan, kind, WidgetState::VALUE, 0.25f, 1200);
+            OBDUCK_CHECK(renderer.apply(plan));
+            gauge_render::host::refresh();
+            OBDUCK_CHECK_EQ(differing(frame(), fresh(renderer, view, style, plan)), 0u);
+        }
+    }
 }
 
 OBDUCK_TEST(a_light_face_view_caps_the_brightness_and_a_dark_one_does_not) {
