@@ -126,7 +126,8 @@ float number(const std::string& s) {
     return s == "nan" ? NAN : std::strtof(s.c_str(), nullptr);
 }
 
-bool read_cases(const char* path, std::vector<Case>& cases) {
+// Reads the cases file: its `style` line, then one block per case.
+bool read_cases(const char* path, std::string& style_id, std::vector<Case>& cases) {
     FILE* f = std::fopen(path, "r");
     if (f == nullptr) {
         std::fprintf(stderr, "cannot read %s\n", path);
@@ -144,7 +145,9 @@ bool read_cases(const char* path, std::vector<Case>& cases) {
             continue;
         }
         const std::string& key = w[0];
-        if (key == "case") {
+        if (key == "style") {
+            style_id = w[1];
+        } else if (key == "case") {
             current = Case();
             current.name = w[1];
         } else if (key == "kind") {
@@ -623,10 +626,22 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::vector<Case> cases;
-    if (!read_cases(cases_path, cases)) {
+    std::string style_id;
+    if (!read_cases(cases_path, style_id, cases)) {
         return 2;
     }
-    const gauge_styles::StyleTables& tables = gauge_styles::STYLES[0];
+    // The cases' style, by its style_id: a palette index means nothing in another style's tables.
+    const gauge_styles::StyleTables* found = nullptr;
+    for (const gauge_styles::StyleTables& candidate : gauge_styles::STYLES) {
+        if (style_id == candidate.style_id) {
+            found = &candidate;
+        }
+    }
+    if (found == nullptr) {
+        std::fprintf(stderr, "%s names no compiled style ('%s')\n", cases_path, style_id.c_str());
+        return 2;
+    }
+    const gauge_styles::StyleTables& tables = *found;
     const std::map<std::string, std::string> expected = read_expected(expect_path);
     if (out_dir != nullptr) {
         std::string command = std::string("mkdir -p '") + out_dir + "'";
