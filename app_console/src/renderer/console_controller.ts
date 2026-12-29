@@ -47,6 +47,7 @@ import type {
     ProjectSummary,
     RecordingStatus
 } from "../ipc/console_ipc";
+import { brightness_from_input } from "./brightness_model";
 import { describe_device } from "./device_view";
 import { describe_ipc_error, rejected_call_error } from "./error_wording";
 import { auto_dismiss_ms, MAX_VISIBLE_NOTICES, with_recent } from "./notice_model";
@@ -348,6 +349,40 @@ export class ConsoleController {
             `Remove ${name} from the project? The broadcast key is rotated, so every remaining device needs provisioning.`
         );
         return agreed && this.#change("remove_device", name, "project_remove_device");
+    }
+
+    /**
+     * Sets the project's display brightness from what the operator typed, or unsets it with null
+     * (D-101). A level outside 20 to 100 % is refused here, before any call.
+     */
+    async set_display_brightness(input: string | null): Promise<boolean> {
+        if (this.#state.project === null) {
+            this.#error(local_error("NO_PROJECT_OPEN", "open or create a project first"));
+            return false;
+        }
+        let brightness_percent: number | null = null;
+        if (input !== null) {
+            const parsed = brightness_from_input(input);
+            if (!parsed.ok) {
+                this.#notice("warn", "Choose a brightness from 20 to 100 %", parsed.message);
+                return false;
+            }
+            brightness_percent = parsed.percent;
+        }
+        return this.#exclusive("Changing the project", async () => {
+            const result = await this.#call("project_set_display_brightness", { brightness_percent });
+            if (!result.ok) {
+                this.#error(result.error);
+                return false;
+            }
+            this.#set({ project: result.value });
+            this.#notice("info",
+                brightness_percent === null ? "Gauge brightness unset" : `Gauge brightness ${String(brightness_percent)} %`,
+                brightness_percent === null
+                    ? "Each Gauge goes back to its built-in level at its next layout install."
+                    : "Every Gauge takes it at its next layout install.");
+            return true;
+        });
     }
 
     // --- devices -------------------------------------------------------------------------------

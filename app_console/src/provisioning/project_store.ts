@@ -31,6 +31,12 @@
 //   roster_fingerprint  the Hub's: which roster its bundle carried, computed from the entries
 //                       that bundle was built from, so a Gauge whose MAC entered the roster
 //                       while the Hub's transaction ran still shows the Hub as needing it.
+//   display_brightness_percent
+//                       D-101: the one level every Gauge of the project shows, 20 to 100, or
+//                       null for unset, when each Gauge keeps its built-in level. The Console
+//                       writes it into every display bundle it compiles for the project's
+//                       Gauges. It is in no provisioning bundle, so changing it moves no
+//                       revision; a Gauge takes it at its next layout install.
 //
 // Removing or replacing a unit rotates the broadcast key (D-084 (3), D-086 (1)): the outgoing
 // unit still holds the old one, and the rotation is what keeps it from joining a later revision.
@@ -40,6 +46,12 @@
 // Gauges it already holds, and since their bundles carried none, bumps the revision and marks
 // them and the Hub as needing provisioning.
 //
+// `display_brightness_percent` came later, within format 2: a format 2 file without it reads as
+// unset, and every save writes it. It is additive, and its absence has one meaning, so it takes
+// no new format: a Console that predates it still opens the file, keeps the field when it saves
+// (it copies fields it does not know), and compiles bundles with the level unset. A value present
+// and out of range is refused, as every other malformed field is.
+//
 // The directory must not be inside a git work tree. A project directory is named after what it
 // holds, never `secrets/`: the repository's `.gitignore` rule for that name matches at any depth.
 
@@ -48,6 +60,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 
+import { BRIGHTNESS_PERCENT, brightness_percent_valid } from "../display_studio/compiler/bundle_rules";
 import { write_file_durably } from "../secret_store/durable_file";
 import { HeadlessFileSecrets } from "../secret_store/headless_file_secrets";
 import { OsProtectedProjectSecrets } from "../secret_store/project_secrets";
@@ -119,6 +132,9 @@ export interface ProjectDocument {
     secret_store: SecretStoreKind;
     broadcast_key_ref: string;
     devices: DeviceRecord[];
+    /** D-101: 20 to 100 %, or null for unset, when every Gauge keeps its built-in level. A
+     * format 2 file written before the field existed reads as null. */
+    display_brightness_percent: number | null;
 }
 
 // --- errors a caller can tell apart ---------------------------------------------------------
@@ -220,6 +236,14 @@ const require_name = (name: string): void => {
     }
 };
 
+/** Whether `value` is a project's display brightness: null for unset, or 20 to 100 (D-101). The
+ * wire's 0 for unset is not a project value: the project says unset with null. */
+export const project_brightness_valid = (value: unknown): value is number | null =>
+    value === null || (typeof value === "number" && value !== BRIGHTNESS_PERCENT.unset && brightness_percent_valid(value));
+
+/** The project's level as a display bundle carries it: 0 for unset (docs/14 § format 2). */
+export const bundle_brightness_of = (level: number | null): number => level ?? BRIGHTNESS_PERCENT.unset;
+
 const require_channel = (channel: number): void => {
     if (!Number.isInteger(channel) || channel < ESPNOW_CHANNEL_MIN || channel > ESPNOW_CHANNEL_MAX) {
         throw new RangeError(`espnow_channel must be ${String(ESPNOW_CHANNEL_MIN)} to ${String(ESPNOW_CHANNEL_MAX)}`);
@@ -274,8 +298,15 @@ const check_document = (value: unknown, path: string): ProjectDocument => {
     if (!ok) {
         throw new ProjectFormatError(`${path} is not a project this Console understands`);
     }
+    // Absent in a file written before D-101: unset.
+    const display_brightness_percent = document.display_brightness_percent ?? null;
+    if (!project_brightness_valid(display_brightness_percent)) {
+        throw new ProjectFormatError(
+            `${path}: display_brightness_percent is neither null nor ${String(BRIGHTNESS_PERCENT.minimum)} to ${String(BRIGHTNESS_PERCENT.maximum)}`
+        );
+    }
     const devices = (document.devices as unknown[]).map((record) => check_record(record, path));
-    return { ...(document as ProjectDocument), devices };
+    return { ...(document as ProjectDocument), devices, display_brightness_percent };
 };
 
 interface V1Record {
@@ -346,7 +377,8 @@ const upgrade_v1 = (v1: V1Document, directory: string): ProjectDocument => {
         espnow_channel: v1.espnow_channel,
         secret_store: "headless-file",
         broadcast_key_ref: V1_BROADCAST_REF,
-        devices
+        devices,
+        display_brightness_percent: null
     };
 };
 
@@ -449,7 +481,8 @@ export class ProjectStore {
             espnow_channel: options.espnow_channel,
             secret_store: options.secret_store,
             broadcast_key_ref,
-            devices: []
+            devices: [],
+            display_brightness_percent: null
         };
         const store = new ProjectStore(root, document, secrets, keys, new Set(keys.keys()), null);
         await mkdir(root, { recursive: true, mode: DIRECTORY_MODE });
@@ -557,6 +590,24 @@ export class ProjectStore {
 
     get broadcast_key(): SecretValue {
         return this.#require_key(this.#document.broadcast_key_ref);
+    }
+
+    /** D-101: the level every Gauge of the project shows, 20 to 100, or null for unset. */
+    get display_brightness_percent(): number | null {
+        return this.#document.display_brightness_percent;
+    }
+
+    /**
+     * Sets the project's display brightness, or unsets it with null. No device's provisioning
+     * bundle holds it, so the revision stays; each Gauge takes it at its next layout install.
+     */
+    set_display_brightness(percent: number | null): void {
+        if (!project_brightness_valid(percent)) {
+            throw new RangeError(
+                `the display brightness is ${String(BRIGHTNESS_PERCENT.minimum)} to ${String(BRIGHTNESS_PERCENT.maximum)} %, or unset`
+            );
+        }
+        this.#document.display_brightness_percent = percent;
     }
 
     /** The device's record, or null when the project has no device of that name. */

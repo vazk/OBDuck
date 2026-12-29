@@ -31,6 +31,7 @@ import type {
 } from "../ipc/console_ipc";
 import {
     InsideRepositoryError,
+    project_brightness_valid,
     ProjectExistsError,
     ProjectFormatError,
     ProjectNotFoundError,
@@ -107,6 +108,15 @@ const one_of = <T extends string>(fields: Fields, key: string, allowed: readonly
 };
 
 const MAX_UINT32 = 0xffffffff;
+
+/** The project's display brightness: null to unset it, or an integer from 20 to 100 (D-101). */
+const brightness_of = (fields: Fields): number | null => {
+    const value = fields["brightness_percent"];
+    if (!project_brightness_valid(value)) {
+        throw new InvalidRequest("brightness_percent must be null or an integer from 20 to 100");
+    }
+    return value;
+};
 
 const LOG_MARKERS = ["generic", "run_start", "run_end", "fault"] as const satisfies readonly LogMarkerKindName[];
 
@@ -349,6 +359,7 @@ const HANDLERS: { [M in IpcMethod]: Handler<M> } = {
     project_add_bridge: (service, raw) => service.add_bridge(string_of(object_of(raw), "name", 64)),
     project_replace_gauge: (service, raw) => service.replace_gauge(string_of(object_of(raw), "name", 64)),
     project_remove_device: (service, raw) => service.remove_device(string_of(object_of(raw), "name", 64)),
+    project_set_display_brightness: (service, raw) => service.set_display_brightness(brightness_of(object_of(raw))),
     devices_discover: (service, raw) =>
         service.discover({ include_unknown_vendors: boolean_of(object_of(raw), "include_unknown_vendors") }),
     device_provision: (service, raw) => {

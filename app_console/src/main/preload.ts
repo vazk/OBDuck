@@ -35,6 +35,7 @@ const METHODS = [
     "project_add_bridge",
     "project_replace_gauge",
     "project_remove_device",
+    "project_set_display_brightness",
     "devices_discover",
     "device_provision",
     "live_start",

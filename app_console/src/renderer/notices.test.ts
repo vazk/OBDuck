@@ -32,6 +32,7 @@ const PROJECT: ProjectSummary = {
     secret_store_kind: "os-protected",
     secret_store_backend: "fake",
     dictionary: { name: "obduck_mvp", sha256_hex: "dd".repeat(32) },
+    display_brightness_percent: null,
     devices: [{
         name: "left",
         role: "gauge",
@@ -60,7 +61,8 @@ const PLAN: DisplayInstallPlan = {
     encoded_size: 2048,
     max_encoded_bytes: 65536,
     dictionary_sha256_hex: "dd".repeat(32),
-    already_active: false
+    already_active: false,
+    brightness_percent: null
 };
 
 const ANSWERS: Partial<Record<keyof ConsoleApi, unknown>> = {

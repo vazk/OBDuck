@@ -97,6 +97,22 @@
                         </form>
 
                         <div id="last_change" class="change-note" role="status" hidden></div>
+
+                        <h3 class="subheading" id="brightness_heading">Gauge brightness</h3>
+                        <form id="brightness_form" class="brightness-form" aria-labelledby="brightness_heading">
+                            <label class="form-field brightness-field">
+                                <span>Level, 20 to 100 %</span>
+                                <span class="brightness-input">
+                                    <input id="brightness_input" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="63" aria-describedby="brightness_note" />
+                                    <span aria-hidden="true">%</span>
+                                </span>
+                            </label>
+                            <div class="record-add-actions">
+                                <button id="brightness_set_button" class="button quiet compact-button" type="submit">Set</button>
+                                <button id="brightness_clear_button" class="button quiet compact-button" type="button">Use built-in</button>
+                            </div>
+                        </form>
+                        <p id="brightness_note" class="pane-note"></p>
                     </div>
                 </section>
 
@@ -518,6 +534,7 @@
                 <h3 id="install_send_heading">Will be sent</h3>
                 <div id="install_states" class="install-states"></div>
                 <p id="install_plan_summary" class="install-note" aria-live="polite"></p>
+                <p id="install_brightness" class="install-note" hidden></p>
                 <ul id="install_plan_issues" class="install-issues"></ul>
             </section>
             <p id="install_error" class="install-note tone-text-bad" role="alert" hidden></p>

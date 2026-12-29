@@ -82,6 +82,7 @@ const project = (devices: DeviceSummary[] = [record("left", GAUGE_ID), record("r
     secret_store_kind: "os-protected",
     secret_store_backend: "fake",
     dictionary: { name: "obduck_mvp", sha256_hex: "dd".repeat(32) },
+    display_brightness_percent: null,
     devices
 });
 
@@ -123,6 +124,7 @@ const plan = (change: Partial<DisplayInstallPlan> = {}): DisplayInstallPlan => (
     max_encoded_bytes: 9414,
     dictionary_sha256_hex: "dd".repeat(32),
     already_active: false,
+    brightness_percent: null,
     ...change
 });
 
@@ -241,6 +243,13 @@ describe("the Install dialog's view model", () => {
 
     it("offers Install without the state strip having been shown", () => {
         expect(install_display(chosen({ plan: plan() }), context)).toMatchObject({ can_install: true, install_label: "Install" });
+    });
+
+    it("says which brightness the layout carries, and none when nothing would be sent (D-101)", () => {
+        expect(install_display(chosen({ plan: plan({ brightness_percent: 70 }) }), context).brightness).toBe("Brightness: 70 % (project)");
+        expect(install_display(chosen({ plan: plan({ brightness_percent: null }) }), context).brightness).toBe("Brightness: the Gauge's built-in level");
+        expect(install_display(chosen({ plan: plan({ ok: false, sha256_hex: null, brightness_percent: 70 }) }), context).brightness).toBe("");
+        expect(install_display(chosen(), context).brightness).toBe("");
     });
 
     it("judges a plan stale after an edit, and only then", () => {

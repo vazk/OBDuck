@@ -115,6 +115,7 @@ const summary = (devices: DeviceSummary[], revision = 2): ProjectSummary => ({
     secret_store_kind: "os-protected",
     secret_store_backend: "fake",
     dictionary: { name: "obduck/sigdict-canonical/v1", sha256_hex: "dd".repeat(32) },
+    display_brightness_percent: null,
     devices
 });
 
@@ -312,6 +313,30 @@ describe("projects", () => {
         // An operator's slip is answered here, in words, not sent to be refused as a malformed request.
         expect(await controller.create_project("/elsewhere", "STI", 12)).toBe(false);
         expect(controller.state.notices[0]).toMatchObject({ tone: "warn", title: "Choose an ESP-NOW channel" });
+    });
+
+    it("sets the project's brightness from 20 to 100 %, refuses any other entry before calling, and unsets it only on its own button (D-101)", async () => {
+        const project = summary([record("left", "gauge")]);
+        const { bridge, controller } = await started({
+            project_get: () => ok(project),
+            project_set_display_brightness: (request) => ok({ ...project, display_brightness_percent: request.brightness_percent })
+        });
+        for (const typed of ["15", "101", "0", "", "  ", "abc", "70.5", "-40", "1e2"]) {
+            expect(await controller.set_display_brightness(typed)).toBe(false);
+            expect(controller.state.notices[0]).toMatchObject({ tone: "warn", title: "Choose a brightness from 20 to 100 %" });
+        }
+        expect(methods(bridge)).not.toContain("project_set_display_brightness");
+
+        expect(await controller.set_display_brightness(" 70 % ")).toBe(true);
+        expect(bridge.calls.at(-1)).toEqual({ method: "project_set_display_brightness", request: { brightness_percent: 70 } });
+        expect(controller.state.project?.display_brightness_percent).toBe(70);
+        expect(controller.state.notices[0]).toMatchObject({ title: "Gauge brightness 70 %", text: "Every Gauge takes it at its next layout install." });
+        expect(await controller.set_display_brightness("20")).toBe(true);
+        expect(await controller.set_display_brightness("100")).toBe(true);
+
+        expect(await controller.set_display_brightness(null)).toBe(true);
+        expect(bridge.calls.at(-1)).toEqual({ method: "project_set_display_brightness", request: { brightness_percent: null } });
+        expect(controller.state.project?.display_brightness_percent).toBeNull();
     });
 });
 

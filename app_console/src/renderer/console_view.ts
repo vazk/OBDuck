@@ -13,6 +13,7 @@ import type {
     ProjectSummary
 } from "../ipc/console_ipc";
 import type { ConsoleController, ConsoleState, Notice, NoticeHold } from "./console_controller";
+import { project_brightness_words } from "./brightness_model";
 import { MAX_VISIBLE_NOTICES } from "./notice_model";
 import { describe_device, device_row_summary, split_attached } from "./device_view";
 import { device_icon, toolbar_icon } from "./device_icons";
@@ -130,6 +131,9 @@ export class ConsoleView {
     #install_poll: ReturnType<typeof setInterval> | null = null;
     /** Whether "Show all serial ports" is on, kept across redraws. */
     #show_all_ports = false;
+    /** The project brightness the level field was last filled from, so a redraw keeps what the
+     * operator is typing until the project's level itself changes. */
+    #drawn_brightness: { directory: string; percent: number | null } | null = null;
     /** The attached-device rows the operator expanded, by device handle, kept across redraws. */
     readonly #open_rows = new Set<string>();
     /** The card drawn for each notice showing, by notice ID. */
@@ -268,6 +272,15 @@ export class ConsoleView {
         });
         by_id<HTMLButtonElement>("add_bridge_button").addEventListener("click", () => {
             void controller.add_bridge(record_name.value).then(after_add);
+        });
+
+        const brightness = by_id<HTMLInputElement>("brightness_input");
+        by_id<HTMLFormElement>("brightness_form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            void controller.set_display_brightness(brightness.value);
+        });
+        by_id<HTMLButtonElement>("brightness_clear_button").addEventListener("click", () => {
+            void controller.set_display_brightness(null);
         });
 
         by_id<HTMLButtonElement>("discover_button").addEventListener("click", () => {
@@ -481,7 +494,7 @@ export class ConsoleView {
         close.hidden = project === null;
         close.disabled = busy;
         document.querySelectorAll<HTMLButtonElement>(
-            "#project_create_form button, #project_open_form button, #record_add_form button"
+            "#project_create_form button, #project_open_form button, #record_add_form button, #brightness_form button"
         ).forEach((node) => {
             node.disabled = busy;
         });
@@ -489,6 +502,7 @@ export class ConsoleView {
             ? (project === null ? "No project open" : `${project.name} · revision ${String(project.project_revision)}`)
             : `${state.operation}…`;
         if (project === null) {
+            this.#drawn_brightness = null;
             return;
         }
 
@@ -502,6 +516,8 @@ export class ConsoleView {
             ["Key store", `${project.secret_store_kind} · ${project.secret_store_backend}`],
             ["Dictionary", `${project.dictionary.name} · ${short_hex(project.dictionary.sha256_hex)}`]
         ]);
+
+        this.#draw_brightness(project);
 
         const rows = project.devices.map((record) => {
             const [status, tone] = record_status(record, project);
@@ -553,6 +569,19 @@ export class ConsoleView {
                     : `Now needing provisioning: ${change.needing_provisioning.join(", ")}.`)
             );
         }
+    }
+
+    /** The project's one display brightness (D-101): its level field and what it means. */
+    #draw_brightness(project: ProjectSummary): void {
+        const percent = project.display_brightness_percent;
+        const drawn = this.#drawn_brightness;
+        if (drawn === null || drawn.directory !== project.directory || drawn.percent !== percent) {
+            by_id<HTMLInputElement>("brightness_input").value = percent === null ? "" : String(percent);
+            this.#drawn_brightness = { directory: project.directory, percent };
+        }
+        by_id("brightness_note").textContent = project_brightness_words(percent);
+        const clear = by_id<HTMLButtonElement>("brightness_clear_button");
+        clear.disabled = clear.disabled || percent === null;
     }
 
     #draw_devices(state: ConsoleState): void {
@@ -955,6 +984,9 @@ export class ConsoleView {
         const summary = by_id("install_plan_summary");
         summary.textContent = display.plan_summary;
         summary.className = `install-note${display.plan_tone === "neutral" ? "" : ` tone-text-${display.plan_tone}`}`;
+        const brightness = by_id("install_brightness");
+        brightness.hidden = display.brightness === "";
+        brightness.textContent = display.brightness;
         by_id("install_plan_issues").replaceChildren(...display.plan_issues.map((issue) => element("li", `tone-text-${issue.tone}`, issue.text)));
 
         const error = by_id("install_error");

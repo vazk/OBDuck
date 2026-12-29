@@ -464,6 +464,13 @@ export class ConsoleService {
         });
     }
 
+    /** D-101: the project's one display brightness, or null to unset it. */
+    async set_display_brightness(percent: number | null): Promise<ProjectSummary> {
+        return this.#mutate((store) => {
+            store.set_display_brightness(percent);
+        });
+    }
+
     async add_bridge(name: string): Promise<ProjectSummary> {
         return this.#mutate((store) => {
             store.add_bridge(name);
@@ -938,6 +945,9 @@ export class ConsoleService {
     async display_install_plan(request: DisplayInstallPlanRequest): Promise<DisplayInstallPlan> {
         const target = this.#install_target(request.device_id_hex);
         const dictionary_text = await this.#deps.load_dictionary();
+        // D-101: the project's level goes to the project's own Gauges. A Gauge it does not hold,
+        // or any Gauge with no project open, gets it unset and keeps its built-in level.
+        const brightness_percent = target.in_project ? this.#store?.display_brightness_percent ?? null : null;
         if (target.hardware === null || !target.provisioned) {
             const document = request.document;
             return {
@@ -957,14 +967,15 @@ export class ConsoleService {
                 encoded_size: null,
                 max_encoded_bytes: null,
                 dictionary_sha256_hex: hex_of(dictionary_sha256_of(dictionary_text)),
-                already_active: false
+                already_active: false,
+                brightness_percent
             };
         }
         let planned;
         try {
             planned = plan_layout(
                 request.document,
-                { device_id_hex: target.device_id_hex, record_name: target.name, hardware: target.hardware, dictionary_text },
+                { device_id_hex: target.device_id_hex, record_name: target.name, hardware: target.hardware, dictionary_text, brightness_percent },
                 this.#known_gauges.get(target.device_id_hex) ?? null
             );
         } catch (error: unknown) {
@@ -1682,7 +1693,8 @@ export class ConsoleService {
             secret_store_kind: store.secret_store_kind,
             secret_store_backend: store.secrets_description,
             dictionary: { name: labels.name, sha256_hex: hex_of(labels.identity) },
-            devices: document.devices.map((record) => this.#device_summary(store, record, admitted))
+            devices: document.devices.map((record) => this.#device_summary(store, record, admitted)),
+            display_brightness_percent: store.display_brightness_percent
         };
     }
 

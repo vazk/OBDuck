@@ -260,8 +260,9 @@ widget. In `BLOCKED` only the static chrome remains. A peak marker, a peak envel
 reference run stay during `NO_DATA`, because they are records, not readings.
 
 **Brightness.** A car's Gauges share one level: the project's brightness, 20 to 100 %, which
-the Console writes into every display bundle it compiles from that project. Unset, a Gauge uses
-its built-in 63 % (D-101). Changing it means reinstalling the layouts. Changing it from the
+the Console writes into every display bundle it compiles for that project's Gauges. Unset, a
+Gauge uses its built-in 63 % (D-101). A Gauge the open project does not hold, and any install with
+no project open, gets it unset. Changing it means reinstalling the layouts. Changing it from the
 long-press menu, and sending the change to the other Gauges, is deferred.
 
 **Light faces.** Some palettes have a light face. Every style's first palette is dark. A view

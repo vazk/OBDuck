@@ -21,6 +21,7 @@ import {
     PROJECT_FILE,
     PROJECT_V1_BACKUP_FILE,
     ProjectExistsError,
+    ProjectFormatError,
     ProjectStore,
     RecordConflictError,
     SecretBackendUnavailableError
@@ -311,6 +312,64 @@ describe("add, replace and remove", () => {
     });
 });
 
+describe("the project's display brightness (D-101)", () => {
+    it("starts unset, is saved and read back, and moves no revision", async () => {
+        const store = await headless_project();
+        expect(store.display_brightness_percent).toBeNull();
+        const revision = store.revision;
+        store.set_display_brightness(70);
+        await store.save();
+        expect(store.revision).toBe(revision);
+        const text = JSON.parse(await readFile(join(store.directory, PROJECT_FILE), "utf8")) as Record<string, unknown>;
+        expect(text["display_brightness_percent"]).toBe(70);
+        expect(text["version"]).toBe(2);
+        expect((await ProjectStore.open(store.directory, HEADLESS)).display_brightness_percent).toBe(70);
+
+        store.set_display_brightness(null);
+        await store.save();
+        const unset = JSON.parse(await readFile(join(store.directory, PROJECT_FILE), "utf8")) as Record<string, unknown>;
+        expect(unset["display_brightness_percent"]).toBeNull();
+        expect((await ProjectStore.open(store.directory, HEADLESS)).display_brightness_percent).toBeNull();
+    });
+
+    it("refuses a level that is neither unset nor 20 to 100, and keeps the one it had", async () => {
+        const store = await headless_project();
+        store.set_display_brightness(20);
+        for (const level of [0, 19, 101, 55.5, Number.NaN]) {
+            expect(() => store.set_display_brightness(level)).toThrow(RangeError);
+        }
+        expect(store.display_brightness_percent).toBe(20);
+        store.set_display_brightness(100);
+        expect(store.display_brightness_percent).toBe(100);
+    });
+
+    it("reads a format 2 file written before the field as unset, and writes the field at its next save", async () => {
+        const store = await headless_project();
+        store.add_gauge("gauge-1");
+        await store.save();
+        const path = join(store.directory, PROJECT_FILE);
+        const older = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+        delete older["display_brightness_percent"];
+        await writeFile(path, JSON.stringify(older, null, 2));
+
+        const reopened = await ProjectStore.open(store.directory, HEADLESS);
+        expect(reopened.display_brightness_percent).toBeNull();
+        expect(reopened.document).toEqual(store.document);
+        await reopened.save();
+        expect(JSON.parse(await readFile(path, "utf8"))).toHaveProperty("display_brightness_percent", null);
+    });
+
+    it("refuses a project file whose level is out of range", async () => {
+        const store = await headless_project();
+        const path = join(store.directory, PROJECT_FILE);
+        const document = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+        for (const level of [0, 19, 101, "70"]) {
+            await writeFile(path, JSON.stringify({ ...document, display_brightness_percent: level }));
+            await expect(ProjectStore.open(store.directory, HEADLESS)).rejects.toThrow(ProjectFormatError);
+        }
+    });
+});
+
 // A step-5 bench project exactly as the format-1 tool wrote it.
 const write_v1_project = async (directory: string): Promise<{ broadcast: string; root: string }> => {
     const broadcast = Buffer.alloc(32, 0x11).toString("base64");
@@ -369,6 +428,8 @@ describe("an existing format-1 bench project", () => {
         // Its bundles carried no address, so the Gauge and the Hub need provisioning again;
         // the Bridge's bundle did not change.
         expect(store.document.devices.map((record) => store.needs_provisioning(record))).toEqual([true, true, false]);
+        // D-101's level came later; a bench project has none.
+        expect(store.display_brightness_percent).toBeNull();
 
         await store.save();
         expect(JSON.parse(await readFile(join(directory, PROJECT_V1_BACKUP_FILE), "utf8"))).toMatchObject({ version: 1 });

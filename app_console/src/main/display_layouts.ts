@@ -31,6 +31,7 @@ import {
 import type { GetObjectStatusResponse, StoredObject } from "../protocol/object_messages";
 import { OBJECT_BOOT_OUTCOME } from "../protocol/usb_constants";
 import { NO_DICTIONARY_MESSAGE, OTHER_DICTIONARY_MESSAGE } from "../display_install/install_target";
+import { bundle_brightness_of } from "../provisioning/project_store";
 import { CANONICAL_FORM_V1 } from "../provisioning/telemetry_view";
 
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString("hex");
@@ -93,6 +94,9 @@ export interface PlanTarget {
     record_name: string;
     hardware: string;
     dictionary_text: Uint8Array;
+    /** The brightness the bundle carries (D-101): the open project's level, 20 to 100, when the
+     * Gauge is one of its own, or null for unset, and the Gauge keeps its built-in level. */
+    brightness_percent: number | null;
 }
 
 /** A bundle the desk accepted, held until it is installed. */
@@ -154,7 +158,8 @@ export const plan_layout = (
         retargeted_from,
         panel_known: panel !== undefined,
         max_encoded_bytes: known?.max_encoded_bytes ?? null,
-        dictionary_sha256_hex: hex(dictionary_sha256)
+        dictionary_sha256_hex: hex(dictionary_sha256),
+        brightness_percent: target.brightness_percent
     };
     const result = compile_display_bundle(compiled_document, {
         signals: signal_catalog_of(target.dictionary_text),
@@ -164,6 +169,7 @@ export const plan_layout = (
             dictionary_sha256
         },
         profiles: DISPLAY_PROFILES,
+        brightness_percent: bundle_brightness_of(target.brightness_percent),
         ...(known?.image === null || known?.image === undefined ? {} : { image: known.image })
     });
     issues.push(...result.issues.map((issue): DisplayPlanIssue => ({

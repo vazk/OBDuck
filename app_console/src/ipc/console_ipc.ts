@@ -205,6 +205,9 @@ export interface ProjectSummary {
     /** The canonical dictionary the Console provisions and decodes with. */
     dictionary: { name: string; sha256_hex: string };
     devices: DeviceSummary[];
+    /** D-101: the level every Gauge of the project shows, 20 to 100 %, or null for unset, when
+     * each keeps its built-in level. A Gauge takes it at its next layout install. */
+    display_brightness_percent: number | null;
 }
 
 // --- devices ---------------------------------------------------------------------------------
@@ -311,6 +314,11 @@ export interface ChooseDirectoryRequest {
 
 export interface DeviceNameRequest {
     name: string;
+}
+
+export interface DisplayBrightnessRequest {
+    /** 20 to 100, or null to unset it (D-101). */
+    brightness_percent: number | null;
 }
 
 export interface DiscoverRequest {
@@ -655,6 +663,10 @@ export interface DisplayInstallPlan {
     dictionary_sha256_hex: string;
     /** The Gauge's last status read shows this bundle active already. */
     already_active: boolean;
+    /** The brightness the bundle carries (D-101): the open project's level, 20 to 100, for one of
+     * its Gauges, or null when unset, and the Gauge then keeps its built-in level. A Gauge the
+     * open project does not hold, or any Gauge with no project open, gets null. */
+    brightness_percent: number | null;
 }
 
 export interface DisplayInstallRequest {
@@ -747,6 +759,9 @@ export interface IpcMethods {
     project_replace_gauge: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
     /** Removes a Gauge or Bridge, rotates the broadcast key; bumps the revision. */
     project_remove_device: { request: DeviceNameRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "RECORD_CONFLICT" | "INTERNAL" };
+    /** Sets or unsets the project's display brightness (D-101). The revision stays: no
+     * provisioning bundle holds it, and each Gauge takes it at its next layout install. */
+    project_set_display_brightness: { request: DisplayBrightnessRequest; response: ProjectSummary; errors: "INVALID_REQUEST" | "NO_PROJECT_OPEN" | "INTERNAL" };
     /** Enumerates USB devices and identifies each by probing (SLCAN query, then Hello), never by port order. */
     devices_discover: { request: DiscoverRequest; response: DiscoveredDevice[]; errors: "INVALID_REQUEST" | "INTERNAL" };
     device_provision: {
@@ -966,6 +981,7 @@ export const IPC_METHODS = [
     "project_add_bridge",
     "project_replace_gauge",
     "project_remove_device",
+    "project_set_display_brightness",
     "devices_discover",
     "device_provision",
     "live_start",

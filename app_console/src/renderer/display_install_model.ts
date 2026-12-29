@@ -32,6 +32,7 @@ import type {
     ProjectSummary,
     StoredLayout
 } from "../ipc/console_ipc";
+import { install_brightness_words } from "./brightness_model";
 import type { Tone } from "./device_view";
 import type { OperatorMessage } from "./error_wording";
 
@@ -286,6 +287,8 @@ export interface InstallDisplay {
     plan_summary: string;
     plan_tone: Tone;
     plan_issues: DisplayIssueLine[];
+    /** The brightness the bundle carries (D-101), in words; empty when nothing would be sent. */
+    brightness: string;
     can_install: boolean;
     install_label: string;
     can_cancel: boolean;
@@ -425,6 +428,7 @@ export const install_display = (state: DisplayPanelState, context: InstallContex
         plan_summary,
         plan_tone,
         plan_issues,
+        brightness: plan?.ok === true ? `Brightness: ${install_brightness_words(plan.brightness_percent)}` : "",
         can_install: idle && reachable && target !== null && !active_already,
         install_label: target?.resume === true ? "Resume install" : active_already ? "Installed" : "Install",
         can_cancel: running && !state.cancelling,

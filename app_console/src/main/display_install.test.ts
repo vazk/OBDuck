@@ -16,6 +16,7 @@ import { ipc_channel_of } from "../ipc/console_ipc";
 import type { ConsoleEvent, DisplayDocument, IpcMethod, IpcMethodResult, IpcRequest, IpcResponse } from "../ipc/console_ipc";
 import { create_display_document, single_channel_widget } from "../display_studio/domain/defaults";
 import { DISPLAY_PROFILE_IDS } from "../display_studio/domain/profiles";
+import { DisplayBundleV2 } from "../protocol/generated/display";
 import { DETAIL_CODE, MESSAGE_TYPE, OBJECT_BOOT_OUTCOME, STATUS_CODE } from "../protocol/usb_constants";
 import { SecretStore } from "../secret_store/secret_store";
 import type { EncryptionBackend } from "../secret_store/secret_store";
@@ -582,6 +583,49 @@ describe("installing a layout from Display Studio", () => {
         expect(after.status?.reinstall_previous?.sha256_hex).toBe(first.sha256_hex);
         const back = await ok("display_install", { device_id_hex: id, sha256_hex: first.sha256_hex! });
         expect(back.status?.active?.sha256_hex).toBe(first.sha256_hex);
+    });
+
+    it("writes the project's brightness into the bundle it installs, and leaves it unset with no project open (D-101)", async () => {
+        const { gauge, id } = await provisioned_gauge("gauge-1");
+        const sent_brightness = (): number => DisplayBundleV2.decode(gauge.active?.bytes ?? new Uint8Array()).brightness_percent;
+
+        const unset = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(unset.brightness_percent).toBeNull();
+
+        const revision = (await ok("project_get", {}))?.project_revision;
+        const project = await ok("project_set_display_brightness", { brightness_percent: 70 });
+        expect(project.display_brightness_percent).toBe(70);
+        // No provisioning bundle holds it, so the revision stays and nothing needs provisioning.
+        expect(project.project_revision).toBe(revision);
+        expect(project.devices.every((device) => !device.needs_provisioning)).toBe(true);
+        const planned = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(planned.brightness_percent).toBe(70);
+        expect(planned.sha256_hex).not.toBe(unset.sha256_hex);
+        await ok("display_install", { device_id_hex: id, sha256_hex: planned.sha256_hex! });
+        expect(sent_brightness()).toBe(70);
+
+        // The project file holds it, so a reopened project still sends it.
+        await ok("project_close", {});
+        await ok("project_open", { directory: project_directory });
+        expect((await ok("project_get", {}))?.display_brightness_percent).toBe(70);
+
+        // With no project open, the same document goes with the level unset: the Gauge's own.
+        await ok("project_close", {});
+        await ok("devices_discover", { include_unknown_vendors: false });
+        const without = await ok("display_install_plan", { device_id_hex: id, document: layout() });
+        expect(without.brightness_percent).toBeNull();
+        await ok("display_install", { device_id_hex: id, sha256_hex: without.sha256_hex! });
+        expect(sent_brightness()).toBe(0);
+    });
+
+    it("takes a project brightness of 20 to 100 or null only", async () => {
+        for (const brightness_percent of [0, 19, 101, 55.5, "70", undefined]) {
+            expect((await failure("project_set_display_brightness", { brightness_percent })).code).toBe("INVALID_REQUEST");
+        }
+        expect((await ok("project_set_display_brightness", { brightness_percent: 20 })).display_brightness_percent).toBe(20);
+        expect((await ok("project_set_display_brightness", { brightness_percent: null })).display_brightness_percent).toBeNull();
+        await ok("project_close", {});
+        expect((await failure("project_set_display_brightness", { brightness_percent: 50 })).code).toBe("NO_PROJECT_OPEN");
     });
 
     it("says a Gauge provisioned with another dictionary needs its project, and refuses at the desk", async () => {

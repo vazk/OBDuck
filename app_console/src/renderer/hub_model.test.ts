@@ -27,6 +27,7 @@ const PROJECT: ProjectSummary = {
     secret_store_kind: "os-protected",
     secret_store_backend: "fake",
     dictionary: { name: "obduck_mvp", sha256_hex: "dd".repeat(32) },
+    display_brightness_percent: null,
     devices: []
 };
 

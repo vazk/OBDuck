@@ -1139,7 +1139,8 @@ apply. Steps 4 and 11 do not. A bundle compiled against another dictionary is ke
 - Compute `flags` from the user's choices. It has no default: 0, which the wire omits, shows
   neither value nor label.
 - Leave every numeric field of a `lamp` channel unset.
-- Write the project's brightness in `brightness_percent`, or 0 when no project is open.
+- Write the open project's brightness in `brightness_percent` for one of its own Gauges. Write 0
+  for a Gauge the project does not hold, and when no project is open.
 
 ECU packages add a target ECU identity and an ECU-image-key signature over the canonical
 manifest and content hash. B transports the object but cannot authorize it. A accepts an ECU
