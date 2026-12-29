@@ -362,6 +362,11 @@ void handle_display_action(uint32_t now) {
     if (!obduck_gauge::display::lvgl_take_action(action, x, y)) {
         return;
     }
+    // IdentifyGauge's pattern covers the screen and takes no input (D-094): a touch while it shows
+    // would open settings mode or change the view unseen beneath it.
+    if (g_identify_shown) {
+        return;
+    }
 
     bool view_changed = false;
     switch (g_settings.input(touch_input(action, x, y), now)) {
