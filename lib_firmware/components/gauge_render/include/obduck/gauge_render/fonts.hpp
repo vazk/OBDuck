@@ -9,10 +9,15 @@
 // printable ASCII and the degree sign, at the label steps and the system screens' sizes.
 //
 // Under TrueType a value font is created on first use, one per face and step, and kept for the
-// life of the image in a fixed table. Creating it rasterises every value glyph and looks up every
-// kerning pair among them, into Tiny TTF's caches in LVGL's pool, sized to hold them all: so the
-// first frame that draws a face at a step is the slow one, and nothing a later value draws
-// allocates (D-092). Call these from the task that runs LVGL.
+// life of the image in a fixed table. Creating it rasterises every value glyph and its no-data
+// form's, and looks up every kerning pair they can show, into Tiny TTF's caches in LVGL's pool,
+// sized to hold them all: so the first frame that draws a face at a step is the slow one, and
+// nothing a later value draws allocates (D-092). Call these from the task that runs LVGL.
+//
+// The Gauge does no text shaping. What a shaper would change in value text is built into each face
+// by the generator (D-106): a sign's code point draws the form the face gives it before a digit
+// (Inter's raised minus), and the no-data text is drawn as the face's no-data form, whose
+// private-use code points are its joined dashes (Barlow Condensed's, Manrope's, JetBrains Mono's).
 
 #include "lvgl.h"
 
@@ -32,6 +37,13 @@ const lv_font_t* compiled_value_font(uint8_t value_font, uint16_t size_px);
 // Montserrat 500 at `size_px`, or nullptr when this image does not carry that size.
 const lv_font_t* compiled_label_font(uint16_t size_px);
 
+// The text a value shows when its channel has no data, as gen.py writes it.
+constexpr char NO_DATA_TEXT[] = "---";
+
+// NO_DATA_TEXT as `font` draws it: a compiled value font's no-data form, NO_DATA_TEXT itself in any
+// other font (the label font's). A static string.
+const char* no_data_text(const lv_font_t* font);
+
 // True when this image draws `value_font` at every value step: under TrueType, every face a
 // palette names; under the bitmap option, the faces it compiles.
 bool value_font_compiled(uint8_t value_font);
@@ -42,10 +54,11 @@ uint32_t value_fonts_made();
 bool value_font_made(uint8_t value_font, uint16_t size_px);
 
 // Where a font's glyphs can put ink, measured from the baseline: the union of the glyph boxes of
-// its glyph set (the value glyphs for a value font, printable ASCII and the degree sign for the
-// label font), as LVGL places them. A text is placed and repainted by this, not by the font's line
-// height: a TrueType line is the whole face's, about twice the digits' height, while lv_font_conv
-// trims a bitmap's line to exactly this union, so for a bitmap the two are the same.
+// its glyph set (the value glyphs and the no-data form's for a value font, printable ASCII and the
+// degree sign for the label font), as LVGL places them. A text is placed and repainted by this, not
+// by the font's line height: a TrueType line is the whole face's, about twice the digits' height,
+// while lv_font_conv trims a bitmap's line to exactly this union, so for a bitmap the two are the
+// same.
 struct TextInk {
     // Rows above the baseline, and rows below it, that a glyph's box can reach.
     int16_t above = 0;

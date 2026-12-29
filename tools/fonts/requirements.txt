@@ -4,6 +4,9 @@
 #
 # fontTools turns the pinned @fontsource WOFF2 files into TTF, and cuts each value face down to
 # its 14 glyphs for LVGL's Tiny TTF. brotli is what fontTools needs to read WOFF2. Both are the
-# versions installed and run on the development host on 2026-12-28.
+# versions installed and run on the development host on 2026-12-28. uharfbuzz is HarfBuzz, which
+# shapes each value face as the golden images' Chromium does, so gen_gauge_fonts.py can build the
+# face's ligatures and contextual forms into its subset (D-106); 0.57.0 carries HarfBuzz 15.0.0.
 fonttools==4.62.1
 brotli==1.2.0
+uharfbuzz==0.57.0

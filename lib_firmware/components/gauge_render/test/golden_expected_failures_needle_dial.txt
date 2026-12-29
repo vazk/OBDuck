@@ -1,7 +1,6 @@
 # Golden cases the renderer is allowed to fail in needle_dial, one per line: the PNG name, then why.
 # gauge_render_golden fails on any other failure, and says when one of these starts to pass.
 dial-value-mid.png A harness limit: in the golden image the anti-aliased edges of the label BOOST over black are exactly motorsport_classic's track RGB565 (0x2945) in about 100 places; the firmware's Montserrat bitmap draws other blends there.
-number-no_data.png Not drawable without a shaper: motorsport_classic's barlow_condensed_600 has a 'liga' that joins two hyphens into one long dash, which Chromium applies to the no-data '---' in the golden image. The firmware draws the value subset unshaped (Tiny TTF reads no GSUB), so three short dashes. The dashes are muted here, so muted is what differs.
 gforce-value-high.png The golden envelope is gen.py's fixed ENV; the firmware's envelope is a record and grows to the 1.34 g reading at 120 degrees, past ENV's 1.3 (as rounded_ring's).
 gforce-over-range.png The golden envelope is gen.py's fixed ENV; the firmware's envelope records the 1.75 g reading at 90 degrees (drawn at the 1.5 g ring), past ENV's 1.25 (as rounded_ring's).
 dial-target-value-mid.png A harness limit: in the golden image the anti-aliased edges of the label BOOST over black are exactly motorsport_classic's track RGB565 (0x2945) in about 100 places; the firmware's Montserrat bitmap draws other blends there.

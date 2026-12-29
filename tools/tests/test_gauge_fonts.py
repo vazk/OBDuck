@@ -1,10 +1,13 @@
 """gen_gauge_fonts.py: the committed fonts against style.json and their manifest (GV7), and the
 TrueType value subsets as it commits them (D-102). Read back from their C arrays, each subset is
 named by its ValueFont number and never by its face's name, carries only the value glyphs and the
-tables stb_truetype reads, and keeps the kerning a shaper would apply.
+tables stb_truetype reads, and keeps the kerning a shaper would apply. Each face's forms (D-106),
+what HarfBuzz changes in the text a value draws, are built into its subset and its bitmaps and handed
+to the renderer.
 
-The --check tests and the C-array round trip need nothing installed; reading the subsets needs
-fontTools, and those tests skip without it.
+The --check tests, the forms' records and the C-array round trip need nothing installed; reading the
+subsets needs fontTools, shaping them needs uharfbuzz and the @fontsource packages, and those tests
+skip without them.
 """
 
 import json
@@ -150,6 +153,59 @@ class CArrayTests(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(FONTS_DIR, face["file"])), face["file"])
 
 
+class FormsTests(unittest.TestCase):
+    """D-106: what HarfBuzz (and so the golden images' Chromium) changes in the text a value draws,
+    as the manifest records it, the registry hands it to the renderer and the bitmaps carry it."""
+
+    # Of all 19 faces, these are the ones the shaper changes, and how: the glyph a sign becomes
+    # before a digit, and the no-data '---' as the Gauge draws it. Every other face draws '---'.
+    CHANGED = {
+        # Inter's contextual alternates raise '-' and '+' before a figure; '---' stays three plain
+        # hyphens, which '-' no longer reaches.
+        "inter_600": ({"-", "+"}, ""),
+        "inter_300": ({"-", "+"}, ""),
+        # A 'liga' joins two hyphens into one long dash, then the third.
+        "barlow_condensed_600": (set(), "-"),
+        "manrope_700": (set(), "-"),
+        # Contextual pieces: two empty glyphs, then one long dash drawn back over them.
+        "jetbrains_mono_500": (set(), ""),
+    }
+
+    def test_only_the_faces_a_shaper_changes_carry_forms(self):
+        for face in manifest()["truetype"]["faces"]:
+            with self.subTest(font_id=face["font_id"]):
+                signs, no_data = self.CHANGED.get(face["font_id"], (set(), "---"))
+                self.assertEqual(set(face["forms"]["signs"]), signs)
+                self.assertEqual(face["forms"]["no_data"], no_data)
+                self.assertEqual([chr(codepoint) for codepoint, _glyph in face["forms"]["extra"]],
+                                 sorted(set(ch for ch in no_data if ord(ch) >= 0xE000)))
+
+    def test_the_registry_gives_the_renderer_each_faces_no_data_form(self):
+        registry = support.read(os.path.join(FONTS_DIR, "gauge_fonts_generated.cpp"))
+        for face in manifest()["truetype"]["faces"]:
+            with self.subTest(font_id=face["font_id"]):
+                no_data = face["forms"]["no_data"]
+                letters = ", ".join("0x%04X" % ord(ch) for ch in no_data)
+                line = "    {%d, %s, {%s, 0}}," % (face["value_font"], gen_gauge_fonts.c_string(no_data), letters)
+                self.assertIn(line, registry.splitlines())
+
+    def test_a_c_string_is_the_forms_utf_8(self):
+        self.assertEqual(gen_gauge_fonts.c_string("---"), '"---"')
+        self.assertEqual(gen_gauge_fonts.c_string("-"), '"\\xee\\x80\\x80" "-"')
+        self.assertEqual(gen_gauge_fonts.c_string(""), '"\\xee\\x80\\x80" "\\xee\\x80\\x81"')
+
+    def test_the_bitmap_value_fonts_carry_their_subsets_forms(self):
+        faces = {face["font_id"]: face for face in manifest()["truetype"]["faces"]}
+        for entry in manifest()["fonts"]:
+            if not entry["value_font"]:
+                continue
+            with self.subTest(file=entry["file"]):
+                self.assertEqual(entry["forms"], faces[entry["font_id"]]["forms"])
+                source = support.read(os.path.join(FONTS_DIR, entry["file"]))
+                for codepoint, _glyph in entry["forms"]["extra"]:
+                    self.assertIn("/* U+%04X " % codepoint, source)
+
+
 class SubsetTests(unittest.TestCase):
     def setUp(self):
         try:
@@ -180,7 +236,8 @@ class SubsetTests(unittest.TestCase):
         for face in manifest()["truetype"]["faces"]:
             with self.subTest(font_id=face["font_id"]):
                 font, _data = load_subset(face)
-                self.assertEqual(sorted(chr(c) for c in font.getBestCmap()), sorted(glyphs))
+                extra = [chr(codepoint) for codepoint, _glyph in face["forms"]["extra"]]
+                self.assertEqual(sorted(chr(c) for c in font.getBestCmap()), sorted(glyphs) + extra)
                 self.assertLessEqual(set(font.keys()) - {"GlyphOrder"}, set(gen_gauge_fonts.TTF_TABLES))
                 self.assertNotIn("fpgm", font)
                 self.assertNotIn("GPOS", font)
@@ -195,6 +252,35 @@ class SubsetTests(unittest.TestCase):
             pairs = font["kern"].kernTables[0].kernTable
             self.assertEqual(pairs.get(("zero", "period")), units, font_id)
             self.assertEqual(len(pairs), faces[font_id]["kerning_pairs"])
+
+    def test_a_subset_drawn_unshaped_is_what_a_shaper_draws_with_the_whole_face(self):
+        # D-106: Tiny TTF reads a subset's cmap and 'kern' table and nothing else. Drawn that way,
+        # every neighbour a value's letters can have, a few whole values, and the face's no-data form
+        # must be the glyphs and advances HarfBuzz gives the published face for the text they stand
+        # for: Barlow Condensed's joined '--', Inter's raised minus and the rest.
+        try:
+            import uharfbuzz  # noqa: F401
+        except ImportError:
+            self.skipTest("uharfbuzz is not installed (tools/fonts/requirements.txt)")
+        from fontTools.ttLib import TTFont
+        import io
+        import measure_fonts
+        fontsource = os.path.join(support.TOOLS_DIR, "gauge_gen", "node_modules", "@fontsource")
+        glyphs = manifest()["truetype"]["glyphs"]
+        unchanged = dict(signs={}, extra=[], no_data="---")
+        for face in manifest()["truetype"]["faces"]:
+            with self.subTest(font_id=face["font_id"]):
+                try:
+                    source = measure_fonts.font_source(fontsource, face["font_id"])
+                except SystemExit:
+                    self.skipTest("the @fontsource packages are not installed (npm install --prefix tools/gauge_gen)")
+                data = gen_gauge_fonts.face_bytes(source["woff2"])
+                whole = TTFont(io.BytesIO(data))
+                subset, _data = load_subset(face)
+                problems = gen_gauge_fonts.shaping_problems(
+                    subset, whole, gen_gauge_fonts.Shaper(data, whole.getGlyphOrder()), glyphs,
+                    face.get("forms", unchanged))
+                self.assertEqual(problems, [])
 
     def test_the_labels_kerning_is_every_lookups_as_a_shaper_applies_it(self):
         # Montserrat keeps zero records in one kern lookup for pairs another kerns, such as

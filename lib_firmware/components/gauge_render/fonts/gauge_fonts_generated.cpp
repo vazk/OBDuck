@@ -74,9 +74,9 @@ const std::size_t VALUE_BITMAP_COUNT = 12;
 const TrueTypeFace VALUE_FACES[] = {
     {1, obduck_value_ttf_nunito_800, 2560},
     {2, obduck_value_ttf_outfit_500, 2516},
-    {3, obduck_value_ttf_inter_600, 2444},
-    {4, obduck_value_ttf_manrope_700, 2232},
-    {5, obduck_value_ttf_barlow_condensed_600, 2820},
+    {3, obduck_value_ttf_inter_600, 2516},
+    {4, obduck_value_ttf_manrope_700, 2296},
+    {5, obduck_value_ttf_barlow_condensed_600, 2912},
     {6, obduck_value_ttf_oswald_500, 2344},
     {7, obduck_value_ttf_jost_500, 2232},
     {8, obduck_value_ttf_russo_one_400, 2060},
@@ -89,12 +89,37 @@ const TrueTypeFace VALUE_FACES[] = {
     {15, obduck_value_ttf_share_tech_mono_400, 1960},
     {16, obduck_value_ttf_saira_condensed_600, 2164},
     {17, obduck_value_ttf_chakra_petch_600, 2004},
-    {18, obduck_value_ttf_inter_300, 2440},
-    {19, obduck_value_ttf_jetbrains_mono_500, 2040},
+    {18, obduck_value_ttf_inter_300, 2512},
+    {19, obduck_value_ttf_jetbrains_mono_500, 2108},
 };
 const std::size_t VALUE_FACE_COUNT = 19;
 static_assert(19 <= MAX_VALUE_FACES, "more value faces than the font table holds");
 #endif
+
+// Each face's no-data form (D-106), in either option: "---" as HarfBuzz shapes it in the face.
+const ValueForms VALUE_FORMS[] = {
+    {1, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {2, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {3, "\xee\x80\x80" "\xee\x80\x80" "\xee\x80\x80", {0xE000, 0xE000, 0xE000, 0}},
+    {4, "\xee\x80\x80" "-", {0xE000, 0x002D, 0}},
+    {5, "\xee\x80\x80" "-", {0xE000, 0x002D, 0}},
+    {6, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {7, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {8, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {9, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {10, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {11, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {12, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {13, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {14, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {15, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {16, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {17, "---", {0x002D, 0x002D, 0x002D, 0}},
+    {18, "\xee\x80\x80" "\xee\x80\x80" "\xee\x80\x80", {0xE000, 0xE000, 0xE000, 0}},
+    {19, "\xee\x80\x80" "\xee\x80\x80" "\xee\x80\x81", {0xE000, 0xE000, 0xE001, 0}},
+};
+const std::size_t VALUE_FORM_COUNT = 19;
+static_assert(2 <= MAX_FORM_GLYPHS, "a no-data form adds more glyphs than the font table holds");
 
 const BitmapFont LABEL_FONTS[] = {
     {0, 34, &obduck_label_montserrat_500_34},

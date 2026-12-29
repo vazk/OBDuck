@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Size: 44 px
  * Bpp: 4
- * Opts: --font manrope_700.ttf --size 44 --bpp 4 --format lvgl --lv-include lvgl.h --lv-font-name obduck_value_manrope_700_44 -o obduck_value_manrope_700_44.c --symbols 0123456789.-+: --no-compress
+ * Opts: --font manrope_700.ttf --size 44 --bpp 4 --format lvgl --lv-include lvgl.h --lv-font-name obduck_value_manrope_700_44 -o obduck_value_manrope_700_44.c --symbols 0123456789.-+: --no-compress
  ******************************************************************************/
 
 #ifdef LV_LVGL_H_INCLUDE_SIMPLE
@@ -539,7 +539,16 @@ static LV_ATTRIBUTE_LARGE_CONST const uint8_t glyph_bitmap[] = {
     0x0, 0x0, 0x0, 0x0, 0x0, 0x1, 0x99, 0x99,
     0x92, 0x2f, 0xff, 0xff, 0x42, 0xff, 0xff, 0xf4,
     0x2f, 0xff, 0xff, 0x42, 0xff, 0xff, 0xf4, 0x2f,
-    0xff, 0xff, 0x40
+    0xff, 0xff, 0x40,
+
+    /* U+E000 "" */
+    0x5f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xf1, 0x5f, 0xff, 0xff, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xf2, 0x5f, 0xff, 0xff, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xf2, 0x5f, 0xff,
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf2,
+    0x13, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33, 0x33,
+    0x33, 0x30
 };
 
 
@@ -562,24 +571,25 @@ static const lv_font_fmt_txt_glyph_dsc_t glyph_dsc[] = {
     {.bitmap_index = 2708, .adv_w = 376, .box_w = 21, .box_h = 32, .ofs_x = 1, .ofs_y = 0},
     {.bitmap_index = 3044, .adv_w = 431, .box_w = 23, .box_h = 34, .ofs_x = 2, .ofs_y = -1},
     {.bitmap_index = 3435, .adv_w = 438, .box_w = 23, .box_h = 34, .ofs_x = 2, .ofs_y = -1},
-    {.bitmap_index = 3826, .adv_w = 241, .box_w = 7, .box_h = 19, .ofs_x = 4, .ofs_y = 3}
+    {.bitmap_index = 3826, .adv_w = 241, .box_w = 7, .box_h = 19, .ofs_x = 4, .ofs_y = 3},
+    {.bitmap_index = 3893, .adv_w = 380, .box_w = 20, .box_h = 5, .ofs_x = 2, .ofs_y = 11}
 };
 
 /*---------------------
  *  CHARACTER MAPPING
  *--------------------*/
 
-static const uint8_t glyph_id_ofs_list_0[] = {
-    0, 0, 1, 2, 0, 3, 4, 5,
-    6, 7, 8, 9, 10, 11, 12, 13
+static const uint16_t unicode_list_0[] = {
+    0x0, 0x2, 0x3, 0x5, 0x6, 0x7, 0x8, 0x9,
+    0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0xdfd5
 };
 
 /*Collect the unicode lists and glyph_id offsets*/
 static const lv_font_fmt_txt_cmap_t cmaps[] =
 {
     {
-        .range_start = 43, .range_length = 16, .glyph_id_start = 1,
-        .unicode_list = NULL, .glyph_id_ofs_list = glyph_id_ofs_list_0, .list_length = 16, .type = LV_FONT_FMT_TXT_CMAP_FORMAT0_FULL
+        .range_start = 43, .range_length = 57302, .glyph_id_start = 1,
+        .unicode_list = unicode_list_0, .glyph_id_ofs_list = NULL, .list_length = 15, .type = LV_FONT_FMT_TXT_CMAP_SPARSE_TINY
     }
 };
 

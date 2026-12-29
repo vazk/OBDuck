@@ -420,6 +420,10 @@ OBDUCK_TEST(a_value_font_is_warmed_whole_when_first_drawn_so_later_digits_alloca
         renderer.apply(plan);
         gauge_render::host::refresh();
     }
+    // And the no-data form, whose joined dash is a glyph no value shows (D-106).
+    make_plan(plan, WidgetKind::NUMBER, WidgetState::NO_DATA, 0.0f, t + 100u);
+    renderer.apply(plan);
+    gauge_render::host::refresh();
     g_counting = false;
     OBDUCK_CHECK_EQ(g_allocations, 0u);
     OBDUCK_CHECK_EQ(pool_used(), used);
@@ -563,6 +567,55 @@ OBDUCK_TEST(the_image_draws_every_value_font_it_reports_and_no_other) {
     std::printf("\n");
     OBDUCK_CHECK_EQ(faces, 19u);
     OBDUCK_CHECK_EQ(drawn, static_cast<uint32_t>(sizeof(display_bundle::SUPPORTED_VALUE_FONTS) / sizeof(uint32_t)));
+}
+
+// D-106: the Gauge does no shaping, so a value face draws the no-data text as its own form, what
+// HarfBuzz (and so the golden images' Chromium) makes of "---" in it. Five faces change it: Barlow
+// Condensed's and Manrope's joined '--' and JetBrains Mono's joined pieces at private-use code
+// points, and Inter's plain hyphens, which '-' no longer reaches once it is the raised minus. Every
+// letter of a form is in its font, and the label font draws "---" itself. The bitmap option carries
+// the same forms for its four faces.
+OBDUCK_TEST(a_value_face_draws_the_no_data_text_as_its_shaper_does) {
+    start();
+    const uint8_t changed[] = {3, 4, 5, 18, 19};
+    uint32_t faces = 0, forms = 0;
+    for (uint8_t v = 1; v < 64; v++) {
+        if (!gauge_render::value_font_compiled(v)) {
+            continue;
+        }
+        faces++;
+        bool expect_form = false;
+        for (uint8_t c : changed) {
+            expect_form = expect_form || c == v;
+        }
+        for (uint8_t i = 0; i < rounded_ring().type.value_count; i++) {
+            const lv_font_t* font = gauge_render::compiled_value_font(v, rounded_ring().type.value_px[i]);
+            OBDUCK_CHECK(font != nullptr);
+            const char* text = gauge_render::no_data_text(font);
+            OBDUCK_CHECK_EQ(std::strcmp(text, gauge_render::NO_DATA_TEXT) != 0, expect_form);
+            std::size_t letters = 0;
+            for (const char* at = text; *at != '\0'; letters++) {
+                uint32_t letter = static_cast<uint8_t>(*at);
+                std::size_t length = 1;
+                if ((letter & 0xF0u) == 0xE0u) {
+                    letter = ((letter & 0x0Fu) << 12) | ((static_cast<uint8_t>(at[1]) & 0x3Fu) << 6) |
+                             (static_cast<uint8_t>(at[2]) & 0x3Fu);
+                    length = 3;
+                }
+                lv_font_glyph_dsc_t g;
+                std::memset(&g, 0, sizeof(g));
+                OBDUCK_CHECK(lv_font_get_glyph_dsc(font, &g, letter, 0));
+                at += length;
+            }
+            OBDUCK_CHECK(letters >= 2 && letters <= 3);
+        }
+        forms += expect_form ? 1u : 0u;
+    }
+    std::printf("    %u of %u compiled value faces draw their own no-data form\n", static_cast<unsigned>(forms),
+                static_cast<unsigned>(faces));
+    OBDUCK_CHECK(std::strcmp(gauge_render::no_data_text(gauge_render::compiled_label_font(24)),
+                             gauge_render::NO_DATA_TEXT) == 0);
+    OBDUCK_CHECK_EQ(forms, gauge_render::value_fonts_truetype() ? 5u : 2u);
 }
 
 // A bitmap's line is lv_font_conv's union of its glyph boxes, so its ink is its line, and a text in
@@ -747,8 +800,10 @@ OBDUCK_TEST(a_value_glyph_sits_where_lv_font_convs_bitmap_puts_it) {
     OBDUCK_CHECK(all_edge <= 1);
     OBDUCK_CHECK(all_cx <= 0.25 && all_cy <= 1.25);
     // Without the drop, a face's glyphs sit about a pixel high on average (nunito_800 at 140 px:
-    // -1.2 px); with it, within about half a pixel either way.
-    OBDUCK_CHECK(all_mean_cy <= 0.6);
+    // -1.2 px); with it, within about half a pixel either way. inter_600's '-' is its raised minus
+    // (D-106), which sits 0.6 px lower here at 140 px where its plain hyphen sat 0.9 px higher, so
+    // that face's mean there is +0.62 px.
+    OBDUCK_CHECK(all_mean_cy <= 0.65);
     OBDUCK_CHECK(all_advance <= 1);
 }
 

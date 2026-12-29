@@ -15,12 +15,24 @@ carries a neutral family name, "OBDuck Value NN" by its ValueFont number, for ev
 faces reserve their name (D-102), and none is presented under it. The copyright, version and licence
 records are kept.
 
+The Gauge does no text shaping, so what a shaper would change in the text a value draws is built
+into each face here (D-106), with HarfBuzz as the oracle: the golden images' Chromium shapes with it.
+A value's sign always comes before a digit, so a face that gives a sign another glyph there (Inter's
+raised minus and plus) maps the sign's code point to that glyph. The no-data text, NO_DATA_TEXT, is
+shaped whole; a glyph the shaper puts there that no value glyph maps to (Barlow Condensed's and
+Manrope's joined dashes, JetBrains Mono's, Inter's plain hyphen once '-' is the raised one) gets a
+private-use code point from U+E000, and the face's no-data form, the text the renderer draws in
+place of NO_DATA_TEXT, is those code points. Every subset is then checked: drawn unshaped, by its
+cmap and its 'kern' table as stb_truetype does, each text a value can show and the no-data form
+are the glyphs and advances HarfBuzz gives the whole face for the text they stand for.
+
 The build option that draws compiled bitmaps instead (GV6's 4 bpp raw) keeps its fonts: for each
-style in DRAWN_STYLES (rounded_ring), every palette's value face at the style's value steps. The
-labels are always bitmaps: Montserrat 500 at the label steps, printable ASCII plus U+00B0, for
-labels, units, the overlays and the system screens. The faces are tools/gauge_gen's pinned
-@fontsource packages, the same WOFF2 the golden images and the Console use; lv_font_conv is
-tools/fonts' pinned 1.5.3, and fontTools is requirements.txt's.
+style in DRAWN_STYLES (rounded_ring), every palette's value face at the style's value steps, with
+the same forms as the face's subset. The labels are always bitmaps: Montserrat 500 at the label
+steps, printable ASCII plus U+00B0, for labels, units, the overlays and the system screens. The
+faces are tools/gauge_gen's pinned @fontsource packages, the same WOFF2 the golden images and the
+Console use; lv_font_conv is tools/fonts' pinned 1.5.3, and fontTools and uharfbuzz (HarfBuzz) are
+requirements.txt's.
 
 Output, in lib_firmware/components/gauge_render/fonts/:
 
@@ -32,8 +44,8 @@ Output, in lib_firmware/components/gauge_render/fonts/:
 
 --check needs no Node: it fails when the manifest does not list exactly the fonts style.json and
 index.json ask for, or when a file differs from its recorded SHA-256 (an edit by hand). When
-lv_font_conv, the font packages and fontTools are installed it also converts everything again and
-compares the bytes; without them it says so, loudly, and that half is skipped.
+lv_font_conv, the font packages, fontTools and uharfbuzz are installed it also converts everything
+again and compares the bytes; without them it says so, loudly, and that half is skipped.
 """
 
 import argparse
@@ -71,6 +83,19 @@ TTF_KEPT_NAME_IDS = (0, 5, 13, 14)
 TTF_NAMING_IDS = (1, 3, 4, 6)
 # The bitmap option's value fonts sit in the registry under this preprocessor condition.
 BITMAP_CONDITION = "OBDUCK_GAUGE_VALUE_FONTS_BITMAP"
+
+# What a shaper changes in value text (D-106, the module docstring). NO_DATA_TEXT is gauge_render's
+# (fonts.hpp) and gen.py's. A sign is always followed by a digit; ':' is never drawn by a value (no
+# value format writes one), so its contextual forms are not built in.
+NO_DATA_TEXT = "---"
+SIGNS = "-+"
+DIGITS = "0123456789"
+FORM_FIRST_CODEPOINT = 0xE000
+# font_tables.hpp's MAX_FORM_GLYPHS and MAX_NO_DATA_LETTERS.
+MAX_FORM_GLYPHS = 2
+MAX_NO_DATA_LETTERS = len(NO_DATA_TEXT)
+# Longer values, besides every pair of neighbours a value can have, checked against the shaper.
+CHECKED_VALUES = ("-12.5", "-0.85", "1234567890", "-1234.5", "+0.25")
 
 
 def read_json(path):
@@ -236,8 +261,8 @@ def replace_gpos_with_kern(font, characters, keep_empty, every_lookup):
 
 
 def flatten_kerning(ttf_path, characters, every_lookup):
-    """replace_gpos_with_kern() on a TTF file in place, for lv_font_conv: the labels by the shaper's
-    reading, the bitmap value fonts by the first record (gpos_kern_pairs)."""
+    """replace_gpos_with_kern() on a TTF file in place, for lv_font_conv: the labels, by the
+    shaper's reading (gpos_kern_pairs). The bitmap value fonts are bitmap_value_face's."""
     from fontTools.ttLib import TTFont
     font = TTFont(ttf_path)
     if "GPOS" not in font:
@@ -247,12 +272,171 @@ def flatten_kerning(ttf_path, characters, every_lookup):
     return count
 
 
+def bitmap_value_face(ttf_path, glyphs):
+    """A whole value face, in place, as lv_font_conv converts it for the bitmap option: its forms
+    in its cmap, the same as its subset's (value_forms), and its kerning flattened by the first
+    record (flatten_kerning). Returns its kerning pairs and its forms."""
+    from fontTools.ttLib import TTFont
+    with open(ttf_path, "rb") as handle:
+        data = handle.read()
+    font = TTFont(io.BytesIO(data))
+    forms = value_forms(data, font, glyphs)
+    apply_forms(font, forms)
+    pairs = 0
+    if "GPOS" in font:
+        pairs = replace_gpos_with_kern(font, drawn_characters(glyphs, forms), keep_empty=True, every_lookup=False)
+    font.save(ttf_path)
+    return pairs, forms
+
+
+def face_bytes(woff2):
+    """The face as the TrueType bytes HarfBuzz reads (it reads no WOFF2): its tables as published."""
+    from fontTools.ttLib import TTFont
+    font = TTFont(woff2)
+    font.flavor = None
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
+class Shaper:
+    """HarfBuzz over one whole face, with its default features, as Chromium shapes the golden
+    images' SVG text: a text's glyphs, by name in `order` (the face's glyph order as fontTools reads
+    it), and their positions in font units."""
+
+    def __init__(self, data, order):
+        import uharfbuzz
+        self.hb = uharfbuzz
+        self.font = uharfbuzz.Font(uharfbuzz.Face(data))
+        self.order = order
+
+    def shape(self, text):
+        buf = self.hb.Buffer()
+        buf.add_str(text)
+        buf.guess_segment_properties()
+        self.hb.shape(self.font, buf, {})
+        return [dict(glyph=self.order[info.codepoint], advance=pos.x_advance, dx=pos.x_offset, dy=pos.y_offset)
+                for info, pos in zip(buf.glyph_infos, buf.glyph_positions)]
+
+
+def value_forms(data, font, glyphs):
+    """What a shaper changes in the text a value draws, in the whole face `data` (TTF bytes) that
+    `font` (fontTools) reads (the module docstring): {"signs": {sign: glyph a digit after it makes
+    it}, only where that is not its cmap glyph; "extra": [[code point, glyph]] for the glyphs the
+    no-data text needs that no value glyph maps to; "no_data": the no-data form}."""
+    shaper = Shaper(data, font.getGlyphOrder())
+    cmap = font.getBestCmap()
+    signs = {}
+    for sign in SIGNS:
+        if sign not in glyphs:
+            continue
+        found = sorted({shaper.shape(sign + digit)[0]["glyph"] for digit in DIGITS})
+        if len(found) != 1:
+            raise SystemExit("%r before a digit is %s, not one glyph: one cmap entry cannot draw it" % (sign, found))
+        if found[0] != cmap[ord(sign)]:
+            signs[sign] = found[0]
+    drawn = {}
+    for ch in glyphs:
+        drawn.setdefault(signs.get(ch, cmap[ord(ch)]), ch)
+    extra = []
+    no_data = ""
+    for glyph in (item["glyph"] for item in shaper.shape(NO_DATA_TEXT)):
+        if glyph not in drawn:
+            drawn[glyph] = chr(FORM_FIRST_CODEPOINT + len(extra))
+            extra.append([FORM_FIRST_CODEPOINT + len(extra), glyph])
+        no_data += drawn[glyph]
+    if len(extra) > MAX_FORM_GLYPHS or len(no_data) > MAX_NO_DATA_LETTERS:
+        raise SystemExit("the no-data form %r needs %d glyphs beyond the value glyphs, more than font_tables.hpp's %d"
+                         % (no_data, len(extra), MAX_FORM_GLYPHS))
+    return dict(signs=signs, extra=extra, no_data=no_data)
+
+
+def apply_forms(font, forms):
+    """Maps each sign to its form and each extra glyph to its private-use code point, in every
+    Unicode cmap subtable of `font`, which must hold those glyphs."""
+    for table in font["cmap"].tables:
+        if not table.isUnicode():
+            continue
+        for sign, glyph in forms["signs"].items():
+            table.cmap[ord(sign)] = glyph
+        for codepoint, glyph in forms["extra"]:
+            table.cmap[codepoint] = glyph
+    if "OS/2" in font:
+        font["OS/2"].updateFirstAndLastCharIndex(font)
+
+
+def drawn_characters(glyphs, forms):
+    """The characters a value font is drawn with: the value glyphs and the no-data form's extras."""
+    return glyphs + "".join(chr(codepoint) for codepoint, _glyph in forms["extra"])
+
+
+def glyph_key(font, name):
+    """What makes a glyph the same in two fonts: its advance and side bearing and its outline."""
+    glyf = font["glyf"]
+    coordinates, ends, flags = glyf[name].getCoordinates(glyf)
+    return font["hmtx"][name], tuple(coordinates), tuple(ends), tuple(flags)
+
+
+def unshaped(font, text):
+    """`text` as stb_truetype lays it out in `font`: each letter's cmap glyph, and its advance plus
+    the 'kern' table's pair with the next."""
+    cmap = font.getBestCmap()
+    kern = font["kern"].kernTables[0].kernTable if "kern" in font else {}
+    names = [cmap.get(ord(ch)) for ch in text]
+    out = []
+    for i, name in enumerate(names):
+        if name is None:
+            out.append(dict(glyph=None, advance=0))
+            continue
+        following = names[i + 1] if i + 1 < len(names) else None
+        out.append(dict(glyph=name, advance=font["hmtx"][name][0] + kern.get((name, following), 0)))
+    return out
+
+
+def checked_texts(glyphs, forms):
+    """(what a value means, what the Gauge draws for it): every neighbour a value's letters can
+    have (a sign then a digit, two digits, a digit and the point either way), a few whole values,
+    and the no-data text and its form."""
+    signs = [sign for sign in SIGNS if sign in glyphs]
+    texts = [sign + digit for sign in signs for digit in DIGITS]
+    texts += [a + b for a in DIGITS for b in DIGITS]
+    texts += [digit + "." for digit in DIGITS] + ["." + digit for digit in DIGITS]
+    texts += [text for text in CHECKED_VALUES if all(ch in glyphs for ch in text)]
+    return [(text, text) for text in texts] + [(NO_DATA_TEXT, forms["no_data"])]
+
+
+def shaping_problems(subset, face, shaper, glyphs, forms):
+    """Where `subset`, drawn unshaped, differs from what `shaper` draws with the whole `face` for
+    the same text (checked_texts): a glyph, an advance, or an offset a 'kern' table cannot carry."""
+    problems = []
+    for meant, drawn in checked_texts(glyphs, forms):
+        shaped = shaper.shape(meant)
+        plain = unshaped(subset, drawn)
+        if len(shaped) != len(plain):
+            problems.append("%r: the shaper draws %d glyphs, the subset %d" % (meant, len(shaped), len(plain)))
+            continue
+        for i, (want, got) in enumerate(zip(shaped, plain)):
+            if want["dx"] or want["dy"]:
+                problems.append("%r: the shaper offsets glyph %d by (%d, %d)" % (meant, i, want["dx"], want["dy"]))
+            elif got["glyph"] is None or glyph_key(face, want["glyph"]) != glyph_key(subset, got["glyph"]):
+                problems.append("%r: glyph %d is %s, not the shaper's %s" % (meant, i, got["glyph"], want["glyph"]))
+            elif want["advance"] != got["advance"]:
+                problems.append("%r: glyph %d advances %d, not the shaper's %d" % (meant, i, got["advance"],
+                                                                                 want["advance"]))
+    return problems
+
+
 def truetype_subset(woff2, out_path, glyphs, value_font):
-    """One value face as Tiny TTF's subset (see the module docstring). Returns its kerning pairs.
+    """One value face as Tiny TTF's subset (see the module docstring), with its forms built in.
+    Returns its kerning pairs and its forms (value_forms).
 
     The face is read from the WOFF2 file and saved with its own head.modified, so the bytes depend
-    on the face and on fontTools alone."""
+    on the face, fontTools and HarfBuzz alone."""
     from fontTools import subset
+    from fontTools.ttLib import TTFont
+    data = face_bytes(woff2)
+    face = TTFont(io.BytesIO(data))
+    forms = value_forms(data, face, glyphs)
     options = subset.Options()
     options.hinting = False
     options.layout_features = ["kern"]
@@ -261,11 +445,15 @@ def truetype_subset(woff2, out_path, glyphs, value_font):
     options.flavor = None
     font = subset.load_font(woff2, options)
     subsetter = subset.Subsetter(options)
-    subsetter.populate(text=glyphs)
+    subsetter.populate(text=glyphs, glyphs=list(forms["signs"].values()) + [glyph for _cp, glyph in forms["extra"]])
     subsetter.subset(font)
-    pairs = replace_gpos_with_kern(font, glyphs, keep_empty=False, every_lookup=True)
+    apply_forms(font, forms)
+    pairs = replace_gpos_with_kern(font, drawn_characters(glyphs, forms), keep_empty=False, every_lookup=True)
     if "glyf" not in font:
         raise SystemExit("%s has no TrueType outlines (glyf)" % woff2)
+    problems = shaping_problems(font, face, Shaper(data, face.getGlyphOrder()), glyphs, forms)
+    if problems:
+        raise SystemExit("%s drawn unshaped is not what HarfBuzz draws:\n    %s" % (woff2, "\n    ".join(problems)))
     for tag in list(font.keys()):
         if tag != "GlyphOrder" and tag not in TTF_TABLES:
             del font[tag]
@@ -276,7 +464,7 @@ def truetype_subset(woff2, out_path, glyphs, value_font):
     for name_id, text in ((1, family), (2, "Regular"), (3, postscript), (4, family), (6, postscript)):
         name.setName(text, name_id, 3, 1, 0x409)
     subset.save_font(font, out_path, options)
-    return pairs
+    return pairs, forms
 
 
 def naming_records(ttf_path):
@@ -295,8 +483,9 @@ def ttf_c_source(job, data, glyphs):
     w(" *")
     w(" * ValueFont %d as a TrueType subset for LVGL's Tiny TTF (D-102): the glyphs %s only, no hinting," % (
         job["value_font"], glyphs))
-    w(" * its kerning as a 'kern' table, named \"%s\". A Modified Version under the SIL Open Font" % job["family"])
-    w(" * License 1.1, whose copyright and licence records it keeps. MANIFEST.json says from what. */")
+    w(" * its kerning as a 'kern' table, its shaped forms in its cmap (D-106), named \"%s\". A" % job["family"])
+    w(" * Modified Version under the SIL Open Font License 1.1, whose copyright and licence records it")
+    w(" * keeps. MANIFEST.json says from what. */")
     w("")
     w("#include <stdint.h>")
     w("")
@@ -312,7 +501,22 @@ def sha256(path):
         return hashlib.sha256(handle.read()).hexdigest()
 
 
-def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps):
+def c_string(text):
+    """`text` as a C string literal of UTF-8: a code point past ASCII as its bytes in hex, in a
+    literal of its own so no hex escape runs into the letter after it."""
+    parts = []
+    for ch in text:
+        if ord(ch) < 0x80:
+            if parts and not parts[-1].startswith("\\x"):
+                parts[-1] += ch
+            else:
+                parts.append(ch)
+        else:
+            parts.append("".join("\\x%02x" % b for b in ch.encode("utf-8")))
+    return " ".join('"%s"' % part for part in parts) if parts else '""'
+
+
+def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms):
     values = [j for j in jobs if j["value_font"]]
     labels = [j for j in jobs if not j["value_font"]]
     o = []
@@ -359,6 +563,17 @@ def registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps):
     w("static_assert(%d <= MAX_VALUE_FACES, \"more value faces than the font table holds\");" % len(ttf_jobs))
     w("#endif")
     w("")
+    w("// Each face's no-data form (D-106), in either option: \"%s\" as HarfBuzz shapes it in the face." % NO_DATA_TEXT)
+    w("const ValueForms VALUE_FORMS[] = {")
+    for job in ttf_jobs:
+        text = forms[job["font_id"]]["no_data"]
+        letters = ", ".join("0x%04X" % ord(ch) for ch in text)
+        w("    {%d, %s, {%s, 0}}," % (job["value_font"], c_string(text), letters))
+    w("};")
+    w("const std::size_t VALUE_FORM_COUNT = %d;" % len(ttf_jobs))
+    w("static_assert(%d <= MAX_FORM_GLYPHS, \"a no-data form adds more glyphs than the font table holds\");" %
+      max(len(forms[job["font_id"]]["extra"]) for job in ttf_jobs))
+    w("")
     w("const BitmapFont LABEL_FONTS[] = {")
     for job in labels:
         w("    {0, %d, &%s}," % (job["size"], job["name"]))
@@ -390,9 +605,12 @@ def convert(repo, jobs, out_dir, fontsource, converter):
             source = measure_fonts.font_source(fontsource, job["font_id"])
             ttf_name = job["font_id"] + ".ttf"
             measure_fonts.to_ttf(source["woff2"], os.path.join(work, ttf_name))
-            characters = "".join(chr(c) for c in range(0x20, 0x7F)) + "°" if job["symbols"] is None else job["symbols"]
-            source["kerning_pairs"] = flatten_kerning(os.path.join(work, ttf_name), characters,
-                                                      every_lookup=job["value_font"] == 0)
+            if job["symbols"] is None:
+                characters = "".join(chr(c) for c in range(0x20, 0x7F)) + "°"
+                source["kerning_pairs"] = flatten_kerning(os.path.join(work, ttf_name), characters, every_lookup=True)
+                source["forms"] = None
+            else:
+                source["kerning_pairs"], source["forms"] = bitmap_value_face(os.path.join(work, ttf_name), job["symbols"])
             source["ttf_name"] = ttf_name
             sources[job["font_id"]] = source
         os.makedirs(out_dir, exist_ok=True)
@@ -404,7 +622,7 @@ def convert(repo, jobs, out_dir, fontsource, converter):
                        "--bpp", str(BPP), "--format", "lvgl", "--lv-include", "lvgl.h", "--lv-font-name", job["name"],
                        "-o", job["name"] + ".c"]
             if job["symbols"] is not None:
-                command += ["--symbols", job["symbols"]]
+                command += ["--symbols", drawn_characters(job["symbols"], sources[job["font_id"]]["forms"])]
             for item in job["ranges"]:
                 command += ["-r", item]
             if not COMPRESSED:
@@ -414,31 +632,38 @@ def convert(repo, jobs, out_dir, fontsource, converter):
             files.append(dict(file=job["name"] + ".c", font_id=job["font_id"], size_px=job["size"],
                               value_font=job["value_font"], glyphs=job["symbols"], ranges=job["ranges"],
                               kerning_pairs=sources[job["font_id"]]["kerning_pairs"],
+                              forms=sources[job["font_id"]]["forms"],
                               sha256=sha256(os.path.join(out_dir, job["name"] + ".c"))))
         packages = {}
         for font_id, source in sources.items():
             packages[source["package"]] = source["version"]
         faces = []
         ttf_sizes = {}
+        forms = {}
         for job in ttf_jobs:
             source = measure_fonts.font_source(fontsource, job["font_id"])
             packages[source["package"]] = source["version"]
             ttf_path = os.path.join(work, job["name"] + ".ttf")
-            pairs = truetype_subset(source["woff2"], ttf_path, glyphs, job["value_font"])
+            pairs, face_forms = truetype_subset(source["woff2"], ttf_path, glyphs, job["value_font"])
+            if sources.get(job["font_id"], {}).get("forms") not in (None, face_forms):
+                raise SystemExit("%s's bitmap forms differ from its subset's" % job["font_id"])
+            forms[job["font_id"]] = face_forms
             with open(ttf_path, "rb") as handle:
                 data = handle.read()
             ttf_sizes[job["name"]] = len(data)
             c_path = os.path.join(out_dir, job["name"] + ".c")
             write_text(c_path, ttf_c_source(job, data, glyphs))
             faces.append(dict(file=job["name"] + ".c", font_id=job["font_id"], value_font=job["value_font"],
-                              family=job["family"], ttf_bytes=len(data), kerning_pairs=pairs,
+                              family=job["family"], ttf_bytes=len(data), kerning_pairs=pairs, forms=face_forms,
                               ttf_sha256=hashlib.sha256(data).hexdigest(), sha256=sha256(c_path)))
         registry = os.path.join(out_dir, "gauge_fonts_generated.cpp")
-        write_text(registry, registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps))
+        write_text(registry, registry_cpp(jobs, ttf_jobs, ttf_sizes, glyphs, steps, forms))
         import fontTools
+        import uharfbuzz
         manifest = dict(
             generator=GENERATOR, bpp=BPP, compressed=COMPRESSED, drawn_styles=list(DRAWN_STYLES),
-            lv_font_conv=converter_version, fonttools=fontTools.version, packages=dict(sorted(packages.items())),
+            lv_font_conv=converter_version, fonttools=fontTools.version, uharfbuzz=uharfbuzz.__version__,
+            harfbuzz=uharfbuzz.version_string(), packages=dict(sorted(packages.items())),
             registry=dict(file="gauge_fonts_generated.cpp", sha256=sha256(registry)), fonts=files,
             truetype=dict(glyphs=glyphs, steps_px=steps, tables=list(TTF_TABLES),
                           ttf_bytes=sum(face["ttf_bytes"] for face in faces), faces=faces),
@@ -540,15 +765,16 @@ def check(repo, out_dir, fontsource, converter):
         return 1
     try:
         import fontTools  # noqa: F401  (the conversion reads kerning and writes the subsets with it)
-        has_fonttools = True
+        import uharfbuzz  # noqa: F401  (and shapes each face for its forms, D-106)
+        has_python_packages = True
     except ImportError:
-        has_fonttools = False
+        has_python_packages = False
     count = len(manifest["fonts"]) + len(truetype["faces"])
-    if not os.path.isfile(converter) or not os.path.isdir(fontsource) or not has_fonttools:
+    if not os.path.isfile(converter) or not os.path.isdir(fontsource) or not has_python_packages:
         print("gen_gauge_fonts: OK - %d fonts match the manifest and what style.json asks for" % count)
-        print("SKIPPED: lv_font_conv, the @fontsource packages or fontTools are not installed, so the fonts were "
-              "not converted again and compared, and the subsets' names were not read back. Run 'npm install "
-              "--prefix tools/gauge_gen && npm install --prefix tools/fonts' and 'python3 -m pip install -r "
+        print("SKIPPED: lv_font_conv, the @fontsource packages, fontTools or uharfbuzz are not installed, so the "
+              "fonts were not converted again and compared, and the subsets' names were not read back. Run 'npm "
+              "install --prefix tools/gauge_gen && npm install --prefix tools/fonts' and 'python3 -m pip install -r "
               "tools/fonts/requirements.txt'. Under ESP-IDF's export.sh, python3 is ESP-IDF's own, which has no "
               "fontTools.")
         return 0

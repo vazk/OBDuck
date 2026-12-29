@@ -7,6 +7,8 @@
  ],
  "lv_font_conv": "1.5.3",
  "fonttools": "4.62.1",
+ "uharfbuzz": "0.57.0",
+ "harfbuzz": "15.0.0",
  "packages": {
   "@fontsource/audiowide": "6.0.0",
   "@fontsource/barlow-condensed": "6.0.1",
@@ -29,7 +31,7 @@
  },
  "registry": {
   "file": "gauge_fonts_generated.cpp",
-  "sha256": "e04a41dd202a9bb7f343f5f5698c66a2a33766e65fd2c6d7ebc7f59c8469d2db"
+  "sha256": "a78f8c7efb69c7bdb7a5558b314e76d5e15f75c2aaa529c10190932ec53603cb"
  },
  "fonts": [
   {
@@ -40,6 +42,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 4,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "82fdd0dbd3a71330d8c540b5678bd72886be10a1622bb05e172508ef2cd42fdb"
   },
   {
@@ -50,6 +57,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 4,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "f633a084044c9e0f8b23a27c1f209b16024a5c2e2fbf627a6310be72526c421f"
   },
   {
@@ -60,6 +72,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 4,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "a657bc3a3130bd628bffaeba174a4074f231ba8b011d6cb211d9c89ef11d31f5"
   },
   {
@@ -70,6 +87,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 52,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "6b47578d9ff2c9b090f6cfa461fe096bca686ee328fd7f07cc7e2b71a89479fa"
   },
   {
@@ -80,6 +102,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 52,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "929002546141e196b790dda0f60dd59fc80bc1cfd88064034d7d4fe318e60260"
   },
   {
@@ -90,6 +117,11 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 52,
+   "forms": {
+    "signs": {},
+    "extra": [],
+    "no_data": "---"
+   },
    "sha256": "fb55752d044805ae406ac047d4b9b4a0360afe4aacdbb93aa2b722a454271be8"
   },
   {
@@ -100,7 +132,20 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 3,
-   "sha256": "1409ac2b39887586ef2e19edaa5fbfc59ce2218a7a111d18dc316d3d5559117b"
+   "forms": {
+    "signs": {
+     "-": "glyph00420",
+     "+": "glyph00457"
+    },
+    "extra": [
+     [
+      57344,
+      "hyphen"
+     ]
+    ],
+    "no_data": ""
+   },
+   "sha256": "972c90d20cb075b83540d78eecfaa273cf0bc43d52c57f1c8dd3f9d70aa2eb12"
   },
   {
    "file": "obduck_value_inter_600_84.c",
@@ -110,7 +155,20 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 3,
-   "sha256": "a27cad6dabda10f0bc1784f1b9dfcdb47bfcecc5d889816eab9d553f577542d0"
+   "forms": {
+    "signs": {
+     "-": "glyph00420",
+     "+": "glyph00457"
+    },
+    "extra": [
+     [
+      57344,
+      "hyphen"
+     ]
+    ],
+    "no_data": ""
+   },
+   "sha256": "db2b7e017691dddb6a55ff27ef5e2121e83008e77110e1f5489e4cd781c0a948"
   },
   {
    "file": "obduck_value_inter_600_44.c",
@@ -120,7 +178,20 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 3,
-   "sha256": "4011aa3d492a27eef0905dedbf4fed698eab15d16eebb08b165f8f103544b40a"
+   "forms": {
+    "signs": {
+     "-": "glyph00420",
+     "+": "glyph00457"
+    },
+    "extra": [
+     [
+      57344,
+      "hyphen"
+     ]
+    ],
+    "no_data": ""
+   },
+   "sha256": "f6396acf0b70882c47115c6b070a5ab26d40e5f0ef095bb175fe664b229b72ff"
   },
   {
    "file": "obduck_value_manrope_700_140.c",
@@ -130,7 +201,17 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 14,
-   "sha256": "94db9f8f6614b35dba23ec189374be5a3a297939ebf46df851ed0d5d1ace3321"
+   "forms": {
+    "signs": {},
+    "extra": [
+     [
+      57344,
+      "glyph00227"
+     ]
+    ],
+    "no_data": "-"
+   },
+   "sha256": "36c46d5faea101bf9b41e1d7e4a463ed2ae041f1561fcbf22d368c78a089a5c1"
   },
   {
    "file": "obduck_value_manrope_700_84.c",
@@ -140,7 +221,17 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 14,
-   "sha256": "da9c68452ae09eb42b5a6b07a844016443308a7ca62d7eac77dee825458aa368"
+   "forms": {
+    "signs": {},
+    "extra": [
+     [
+      57344,
+      "glyph00227"
+     ]
+    ],
+    "no_data": "-"
+   },
+   "sha256": "db4cd7296ee38c207894ffd82a506d9933a364d60a35424f11b1ed60f4606f46"
   },
   {
    "file": "obduck_value_manrope_700_44.c",
@@ -150,7 +241,17 @@
    "glyphs": "0123456789.-+:",
    "ranges": [],
    "kerning_pairs": 14,
-   "sha256": "3f80430073a6ea450348dce7622b714170009a055110a8a721faa7238a851048"
+   "forms": {
+    "signs": {},
+    "extra": [
+     [
+      57344,
+      "glyph00227"
+     ]
+    ],
+    "no_data": "-"
+   },
+   "sha256": "e7125564398fba53b2e4f941e8c5a71e62397ef4038c41b7e819a5995f18d345"
   },
   {
    "file": "obduck_label_montserrat_500_34.c",
@@ -163,6 +264,7 @@
     "0xB0"
    ],
    "kerning_pairs": 2627,
+   "forms": null,
    "sha256": "f41aaa730c4baaa91c9a689f1325addbc8c2266bb91ab76bb2dc830a0b13e264"
   },
   {
@@ -176,6 +278,7 @@
     "0xB0"
    ],
    "kerning_pairs": 2627,
+   "forms": null,
    "sha256": "be569cd04a94e3a4b9754a8e798f7826cefa4d756f288c508a72246b8e377e6b"
   },
   {
@@ -189,6 +292,7 @@
     "0xB0"
    ],
    "kerning_pairs": 2627,
+   "forms": null,
    "sha256": "5becb69f607beba95967062be5cc20377c8c545ac0c9384f8f944d25ee105235"
   },
   {
@@ -202,6 +306,7 @@
     "0xB0"
    ],
    "kerning_pairs": 2627,
+   "forms": null,
    "sha256": "9f8744f5c821d166f496144a6bd538970cd1239cb0a5301b95715b8edb66f313"
   }
  ],
@@ -225,7 +330,7 @@
    "OS/2",
    "post"
   ],
-  "ttf_bytes": 43436,
+  "ttf_bytes": 43804,
   "faces": [
    {
     "file": "obduck_value_ttf_nunito_800.c",
@@ -234,8 +339,13 @@
     "family": "OBDuck Value 01",
     "ttf_bytes": 2560,
     "kerning_pairs": 4,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "56f49915c976a14412edb1e7aa9f434f928b52daeec2a69af958798a4d77c4c2",
-    "sha256": "0e66a602000d8ec8280381067d5dacf86883077086f35e6f62c7fb92e2d70a1c"
+    "sha256": "aa34924a2619e509bedcdd518a5552e6bc0b6528a967925b40af03d528915a77"
    },
    {
     "file": "obduck_value_ttf_outfit_500.c",
@@ -244,38 +354,76 @@
     "family": "OBDuck Value 02",
     "ttf_bytes": 2516,
     "kerning_pairs": 52,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "50513faa78881ba3d76b802709a2042cad83ff8a4a0b86f0450408ad896f0ba2",
-    "sha256": "b6c4082b91a4b4181e925041edc915322697841a59e316db5c2221c7c33e02f7"
+    "sha256": "1831dc302aeaf1a82b83d335330436c32ad8c367210c9f7feed3f2ca7f49e5c8"
    },
    {
     "file": "obduck_value_ttf_inter_600.c",
     "font_id": "inter_600",
     "value_font": 3,
     "family": "OBDuck Value 03",
-    "ttf_bytes": 2444,
-    "kerning_pairs": 35,
-    "ttf_sha256": "d744be54fb0ec899879ad0d06acd2637ee66fc257e9d840de3a183a44be28604",
-    "sha256": "3a9daaa132ff75142fbfbca4ec4dfa84dbd7bae54847c900a4a1d9575498419d"
+    "ttf_bytes": 2516,
+    "kerning_pairs": 38,
+    "forms": {
+     "signs": {
+      "-": "glyph00420",
+      "+": "glyph00457"
+     },
+     "extra": [
+      [
+       57344,
+       "hyphen"
+      ]
+     ],
+     "no_data": ""
+    },
+    "ttf_sha256": "ced3165555d0bf5297cd4a28f06b4c4a61c0e9c2b23ee4e1a3dbb5a8915074cd",
+    "sha256": "542883232883497ec96ab9d2c7e4213691745d84ee343578f90d509c7a45ffe0"
    },
    {
     "file": "obduck_value_ttf_manrope_700.c",
     "font_id": "manrope_700",
     "value_font": 4,
     "family": "OBDuck Value 04",
-    "ttf_bytes": 2232,
+    "ttf_bytes": 2296,
     "kerning_pairs": 17,
-    "ttf_sha256": "7cd446b2b0efd11fcea3c8d17d98f0c042f258192599d65e557fa2f57f8c8901",
-    "sha256": "412b4ad7b774bdd5bfc9b887162810eb2834410f5a14310ec00d1b50ff002342"
+    "forms": {
+     "signs": {},
+     "extra": [
+      [
+       57344,
+       "glyph00227"
+      ]
+     ],
+     "no_data": "-"
+    },
+    "ttf_sha256": "cf846d33d435c7d058cce1c5157fe7e413cbf827d22d16a3184db4a6daf82107",
+    "sha256": "b2289c612dc8f053abe97702483458dd4af4b87cfc7e95f53e63d046275719bb"
    },
    {
     "file": "obduck_value_ttf_barlow_condensed_600.c",
     "font_id": "barlow_condensed_600",
     "value_font": 5,
     "family": "OBDuck Value 05",
-    "ttf_bytes": 2820,
+    "ttf_bytes": 2912,
     "kerning_pairs": 18,
-    "ttf_sha256": "e4ee3613d023366801662678bfac2ddf7400ca2c616a1990692284ff08686dc8",
-    "sha256": "5b7886cf861f81656bfc43303500a42ef4341d1ca49bc4b8620ac2f86db19471"
+    "forms": {
+     "signs": {},
+     "extra": [
+      [
+       57344,
+       "glyph00254"
+      ]
+     ],
+     "no_data": "-"
+    },
+    "ttf_sha256": "f383928aa82e134be24c52f62123e0c19931845780750a89633c39d4e2903608",
+    "sha256": "d469178e3fcd676482f2b0e240f1395cdea52eb084ec476da125206b7cd1c662"
    },
    {
     "file": "obduck_value_ttf_oswald_500.c",
@@ -284,8 +432,13 @@
     "family": "OBDuck Value 06",
     "ttf_bytes": 2344,
     "kerning_pairs": 13,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "9c6b6ebfaa45774c0df2a7991231c276d76394636ee1606a102688041a15d3a7",
-    "sha256": "f6714e44313403ba92f440e9945589ac2377555b3889fc83e3e0a00deae3f848"
+    "sha256": "298f5fc5f2357f47cb80cd0003e5cec2b3676342d2b1a5a7080456770fccbd83"
    },
    {
     "file": "obduck_value_ttf_jost_500.c",
@@ -294,8 +447,13 @@
     "family": "OBDuck Value 07",
     "ttf_bytes": 2232,
     "kerning_pairs": 7,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "18249cd65a74ddc27feceb8eb554aaece5165f1d29fb3d7f64e6c9beb6cb9103",
-    "sha256": "104d8bd586541440b808a1d4399e195e4763815d1e73f29ec2d502c6c2930b33"
+    "sha256": "211880cb5fd56f92bc1b1073755937fc3d5ee5641f2526f18a2c8f0fe3a589fa"
    },
    {
     "file": "obduck_value_ttf_russo_one_400.c",
@@ -304,8 +462,13 @@
     "family": "OBDuck Value 08",
     "ttf_bytes": 2060,
     "kerning_pairs": 19,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "4e246d3a31b994a12ea30f0dc01bb23624b60ec60ca994b8866c3e7141366eb9",
-    "sha256": "a96fe4c8502dff941042dbd65b31ef0793c844075fc875e268b2289664cc9a64"
+    "sha256": "513cfaa51379147d6b9e06224f13dbd2a0b0b6abce00c90f53a8dd3ebaf443bc"
    },
    {
     "file": "obduck_value_ttf_orbitron_600.c",
@@ -314,8 +477,13 @@
     "family": "OBDuck Value 09",
     "ttf_bytes": 2244,
     "kerning_pairs": 0,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "5058e79bdbb4dce8d3359a47b2cede46d0fb9c9a7ee228647bb6f18259bd3f52",
-    "sha256": "7365b49173bd7d502ac3b68ce2a8aca4bbf4fb4d7c7435922f894001a9e3d8e9"
+    "sha256": "f230c6f39acf337f22f19f8d88059e0a8221177e85426a7b4956e7a8ba89dffd"
    },
    {
     "file": "obduck_value_ttf_audiowide_400.c",
@@ -324,8 +492,13 @@
     "family": "OBDuck Value 10",
     "ttf_bytes": 2724,
     "kerning_pairs": 32,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "9e0a52d224a32a72f7426a73f393a2c876b25549d5f909041e5845fd8cd21802",
-    "sha256": "937f6d3380ba936a451ff9a0068dc95f83439c94330ebb04efc03041a8b1196f"
+    "sha256": "ca0108fb8785da96cc99b40b0955c91671df58998d5958254117764fedff3bf9"
    },
    {
     "file": "obduck_value_ttf_bebas_neue_400.c",
@@ -334,8 +507,13 @@
     "family": "OBDuck Value 11",
     "ttf_bytes": 1924,
     "kerning_pairs": 0,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "7331a2a7ea9efd755c5aea00cf32d0779e7103db1f90aebbf598d058761f60a0",
-    "sha256": "a245a20fcae75482faeb228c3ad45e3c671e3a13d8e4e03ad8641b99cd3e7003"
+    "sha256": "e46117035d7270e06751c07aa0ced7d68e303133ad168405e15f3731c0455138"
    },
    {
     "file": "obduck_value_ttf_space_grotesk_600.c",
@@ -344,8 +522,13 @@
     "family": "OBDuck Value 12",
     "ttf_bytes": 2392,
     "kerning_pairs": 34,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "5aae4ce1f1447f1143c232facf4e192f44685e3a97d0655145e8d086f15e3711",
-    "sha256": "b8289eff56a4c807e7b0c03df5a0c5a1ff42c037b09c12fbcf29e54cade4f3df"
+    "sha256": "6e87860c5d8cea15ce8ad68fb71c099d06c4537031459f4172592c64ef419bb9"
    },
    {
     "file": "obduck_value_ttf_teko_600.c",
@@ -354,8 +537,13 @@
     "family": "OBDuck Value 13",
     "ttf_bytes": 2180,
     "kerning_pairs": 0,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "95528143900ba9f7f3b7d517b00fe10d12eefb9519c848bb7e02d9f21078251b",
-    "sha256": "47e1c158b7702047353183a00790629c9dd95835b5e044e5fbc0bb724848d64c"
+    "sha256": "e409b8b3d472fa07fb0dd6b76206941a287a3ccafc8de6023dabc5e290355a80"
    },
    {
     "file": "obduck_value_ttf_saira_condensed_700.c",
@@ -364,8 +552,13 @@
     "family": "OBDuck Value 14",
     "ttf_bytes": 2156,
     "kerning_pairs": 2,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "327ae4588eff1556a1860a190372d996be00e3fdf0e42d3d9d191eb9940575c4",
-    "sha256": "67bd8ec0a4153074ce957cbd2ec129e5a8d1c5ac92ccb49d959d1d6b14b60bd8"
+    "sha256": "eb094dc1a4a1b108a60ae542000bd5d8691020ffe23aec13e4ed6bd632102522"
    },
    {
     "file": "obduck_value_ttf_share_tech_mono_400.c",
@@ -374,8 +567,13 @@
     "family": "OBDuck Value 15",
     "ttf_bytes": 1960,
     "kerning_pairs": 0,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "dfd95bebd3df44e765e023bd137a0781f52bde53163b5032ad8ce5d76046ff86",
-    "sha256": "8ed3c085ed4584ccaeddafa8dc6112916acd58058ecf3d90711bc4336c19abbb"
+    "sha256": "1af8ab59f19fa5b8e324793ff94e21655a7139bc96e53825dd8b138a41cd9bbc"
    },
    {
     "file": "obduck_value_ttf_saira_condensed_600.c",
@@ -384,8 +582,13 @@
     "family": "OBDuck Value 16",
     "ttf_bytes": 2164,
     "kerning_pairs": 2,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "fa7960fbbb1ce9eec7efa01f2f1b673e9fa196072fea9c765ed402c4f20ada92",
-    "sha256": "e80850b1435e09e87adbb1ced9b37b7c8c5dd5eaabb899a57ac8e172fc6ed780"
+    "sha256": "2ead2236e8e834c584493ce7dfc4975f99b27bdd89ce8e9b72070f605a7db8ba"
    },
    {
     "file": "obduck_value_ttf_chakra_petch_600.c",
@@ -394,28 +597,60 @@
     "family": "OBDuck Value 17",
     "ttf_bytes": 2004,
     "kerning_pairs": 20,
+    "forms": {
+     "signs": {},
+     "extra": [],
+     "no_data": "---"
+    },
     "ttf_sha256": "6c96844bcfcab649401b404f139e44cb8e51c6bf9511266f0315e801df051f53",
-    "sha256": "92880cb8f36ce0ef7aea59a4b40d82cb99d9543ef8748225333d6ddc4887e4b0"
+    "sha256": "acb609f19450fc022987a2760c24fcee812eb510612599a50cc48548b96c4cf3"
    },
    {
     "file": "obduck_value_ttf_inter_300.c",
     "font_id": "inter_300",
     "value_font": 18,
     "family": "OBDuck Value 18",
-    "ttf_bytes": 2440,
-    "kerning_pairs": 35,
-    "ttf_sha256": "4d45bd5d6556b067b97e38514248fc1eb2a759a3aaed13b9649057da7ae830b6",
-    "sha256": "1ee0d744e43775b32f3e1c63fcfcb0531e40db166e71fb6cac0d3251a9e429cf"
+    "ttf_bytes": 2512,
+    "kerning_pairs": 38,
+    "forms": {
+     "signs": {
+      "-": "glyph00420",
+      "+": "glyph00457"
+     },
+     "extra": [
+      [
+       57344,
+       "hyphen"
+      ]
+     ],
+     "no_data": ""
+    },
+    "ttf_sha256": "af4be6b75bae456f58c5328d02c1eb970df38dfda9bb71ae6931b2880d8a7e37",
+    "sha256": "e36c2f2f6f6b91b2c5f6748450b4e448872ae9e7b954b7c0d1d3fe96d3d7d318"
    },
    {
     "file": "obduck_value_ttf_jetbrains_mono_500.c",
     "font_id": "jetbrains_mono_500",
     "value_font": 19,
     "family": "OBDuck Value 19",
-    "ttf_bytes": 2040,
+    "ttf_bytes": 2108,
     "kerning_pairs": 0,
-    "ttf_sha256": "aa44b151020b6764db0698656feac18b0b0cb8030b7b80941c62e59eab683429",
-    "sha256": "7a9235e1f0c4fea71faa0f513ae4e165984e234cc54750e65e24eea8df4a3897"
+    "forms": {
+     "signs": {},
+     "extra": [
+      [
+       57344,
+       "glyph00435"
+      ],
+      [
+       57345,
+       "glyph00216"
+      ]
+     ],
+     "no_data": ""
+    },
+    "ttf_sha256": "b4d25dde5d73ce2424faebce2107c9c2c76d8ac56e21cc9a859e0ccecfd73887",
+    "sha256": "23680c3e3d3d60ffc8da887710f20d89799a7a5a74df2a6a069e268d18ea0138"
    }
   ]
  },

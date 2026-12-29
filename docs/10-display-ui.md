@@ -282,7 +282,10 @@ automatic night palette.
 by LVGL's Tiny TTF at 140, 84 and 44 px (D-102). Each size's glyphs are rasterised once, into a
 cache in PSRAM that holds them all, so nothing allocates in steady state (D-092); the first frame
 that draws a size is slower. A build option draws compiled bitmaps instead. A changed digit is
-repainted, and text is placed, by the glyphs' ink, not the font's line height. Labels and units
+repainted, and text is placed, by the glyphs' ink, not the font's line height. The Gauge does no
+text shaping: a face's ligatures and contextual forms that a value can show, such as Inter's raised
+minus and Barlow Condensed's joined dashes in the no-data `---`, are built into its subset when it
+is generated (D-106). Labels and units
 use Montserrat bitmaps in printable ASCII, plus the degree sign for unit text.
 
 ## Degraded states

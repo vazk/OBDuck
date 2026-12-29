@@ -173,20 +173,26 @@ public:
         out.text(part, instance, x, baseline, anchor, compiled_label_font(px), c, text);
     }
 
+    // Value text as `font` draws it: the no-data text in the face's own form (fonts.hpp, D-106).
+    static const char* drawn(const lv_font_t* font, const char* text) {
+        return std::strcmp(text, NO_DATA_TEXT) == 0 ? no_data_text(font) : text;
+    }
+
     // gen.py's c.value: value text centred on y. A single-hue palette draws a warning value
     // inverted, as background text on a foreground box.
     void value(Part part, uint8_t instance, float x, float y, const char* text, uint16_t px,
                bool no_data, bool warn, Anchor anchor = Anchor::MIDDLE) {
         const float baseline = y + static_cast<float>(px) * t.type.baseline_of_size;
+        const lv_font_t* font = value_font(px);
         if (warn && s.palette.single_hue) {
             const float wd = static_cast<float>(std::strlen(text)) * px * 0.62f + 20.0f;
             const float x0 = anchor == Anchor::MIDDLE ? x - wd / 2.0f : (anchor == Anchor::END ? x - wd + 10.0f : x - 10.0f);
             out.rect(part, static_cast<uint8_t>(instance + 100), x0, y - px * 0.47f, wd, px * 0.94f,
                      role(Role::FOREGROUND));
-            out.text(part, instance, x, baseline, anchor, value_font(px), role(Role::BACKGROUND), text);
+            out.text(part, instance, x, baseline, anchor, font, role(Role::BACKGROUND), drawn(font, text));
             return;
         }
-        out.text(part, instance, x, baseline, anchor, value_font(px), color(part, warn, no_data), text);
+        out.text(part, instance, x, baseline, anchor, font, color(part, warn, no_data), drawn(font, text));
     }
 
     // The unavailable mark: one diagonal line in muted across the widget.
@@ -453,7 +459,7 @@ void paint_needle_dial(Ctx& c) {
     }
     bool warn = false;
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     if (st == WidgetState::VALUE) {
         warn = live.warning;
         fmt(text, sizeof(text), live.value, ch.decimals);
@@ -618,7 +624,7 @@ void paint_dial(Ctx& c) {
     }
     char text[16];
     if (st == WidgetState::NO_DATA) {
-        std::strcpy(text, "---");
+        std::strcpy(text, NO_DATA_TEXT);
     } else {
         fmt(text, sizeof(text), live.value, ch.decimals);
     }
@@ -677,7 +683,7 @@ void paint_number(Ctx& c) {
     }
     bool warn = false;
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     if (st == WidgetState::VALUE) {
         warn = live.warning;
         fmt(text, sizeof(text), live.value, ch.decimals);
@@ -736,7 +742,7 @@ void paint_bar(Ctx& c) {
     const bool show_value = c.flag(gauge_ui::WIDGET_FLAG_SHOW_VALUE) && c.shows(gauge_styles::SHOW_VALUE);
     const bool show_label = c.flag(gauge_ui::WIDGET_FLAG_SHOW_LABEL) && c.shows(gauge_styles::SHOW_LABEL);
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     bool warn = false;
     if (st == WidgetState::VALUE) {
         warn = live.warning;
@@ -942,7 +948,7 @@ void paint_dual(Ctx& c) {
         }
         bool warn = false;
         char text[16];
-        std::strcpy(text, "---");
+        std::strcpy(text, NO_DATA_TEXT);
         const Part ind = outer ? Part::OUTER_INDICATOR : Part::INNER_INDICATOR;
         if (st == WidgetState::VALUE) {
             warn = live.warning;
@@ -1099,7 +1105,7 @@ void paint_columns(Ctx& c) {
     }
     if (c.flag(gauge_ui::WIDGET_FLAG_SHOW_VALUE)) {
         char text[16];
-        std::strcpy(text, "---");
+        std::strcpy(text, NO_DATA_TEXT);
         bool warn_hi = false;
         if (hi >= 0) {
             fmt(text, sizeof(text), hi_value, ch0.decimals);
@@ -1167,7 +1173,7 @@ void paint_gforce(Ctx& c) {
                 c.color(Part::RING_LABEL), Anchor::START);
     }
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     if (st == WidgetState::VALUE) {
         const float vx = s.live[0].value;
         const float vyv = s.live[1].value;
@@ -1208,8 +1214,9 @@ void paint_gforce(Ctx& c) {
     }
     if (c.flag(gauge_ui::WIDGET_FLAG_SHOW_VALUE)) {
         const float baseline = vy + vsz * c.t.type.baseline_of_size;
-        c.out.text(Part::VALUE, 0, cx - 8.0f, baseline, Anchor::MIDDLE, c.value_font(vsz),
-                   c.color(Part::VALUE, false, st == WidgetState::NO_DATA), text);
+        const lv_font_t* font = c.value_font(vsz);
+        c.out.text(Part::VALUE, 0, cx - 8.0f, baseline, Anchor::MIDDLE, font,
+                   c.color(Part::VALUE, false, st == WidgetState::NO_DATA), Ctx::drawn(font, text));
         if (st == WidgetState::VALUE) {
             c.label(Part::UNIT, 0, cx - 8.0f + std::strlen(text) * vsz * 0.31f + 6.0f, baseline, s.live[0].unit[0] ? s.live[0].unit : "g",
                     GFORCE_UNIT_PX, c.color(Part::UNIT), Anchor::START);
@@ -1339,7 +1346,7 @@ void paint_strip(Ctx& c) {
     }
     const bool warn = st == WidgetState::VALUE && live.warning;
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     if (st == WidgetState::VALUE) {
         fmt(text, sizeof(text), live.value, ch.decimals);
     }
@@ -1400,7 +1407,7 @@ void paint_xy(Ctx& c) {
     }
     bool warn = false;
     char text[16];
-    std::strcpy(text, "---");
+    std::strcpy(text, NO_DATA_TEXT);
     if (st == WidgetState::VALUE) {
         const float vx = s.live[0].value;
         const float vyv = s.live[1].value;

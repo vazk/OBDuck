@@ -37,6 +37,21 @@ struct TrueTypeFace {
     uint32_t size;
 };
 
+// The most glyphs a face's no-data form adds to the value glyphs, at private-use code points from
+// U+E000, and the most letters the form has: the no-data text's three. The generated table
+// static_asserts the first; the second is the array below.
+constexpr std::size_t MAX_FORM_GLYPHS = 2;
+constexpr std::size_t MAX_NO_DATA_LETTERS = 3;
+
+// A value face's no-data form (D-106): the no-data text (fonts.hpp) as HarfBuzz shapes it in the
+// face, which is what the golden images show. Barlow Condensed's joined dashes, say, are a glyph at
+// U+E000 then '-'. In UTF-8, as the renderer draws it, and as its code points, ended by 0.
+struct ValueForms {
+    uint8_t value_font;
+    const char* no_data;
+    uint32_t no_data_letters[MAX_NO_DATA_LETTERS + 1];
+};
+
 // The value glyphs every style shares, and the value steps, largest first.
 extern const char VALUE_GLYPHS[];
 extern const uint16_t VALUE_STEPS_PX[];
@@ -49,6 +64,10 @@ extern const std::size_t VALUE_BITMAP_COUNT;
 extern const TrueTypeFace VALUE_FACES[];
 extern const std::size_t VALUE_FACE_COUNT;
 #endif
+
+// Every face's no-data form, in either option: the bitmaps carry the same forms as the subsets.
+extern const ValueForms VALUE_FORMS[];
+extern const std::size_t VALUE_FORM_COUNT;
 
 extern const BitmapFont LABEL_FONTS[];
 extern const std::size_t LABEL_FONT_COUNT;

@@ -597,7 +597,7 @@ void add_rect_border(AreaSink& sink, const Prim& p) {
 }
 
 // The next code point of UTF-8 `text` at `at`, advancing it; 0 at the end. Labels carry the degree
-// sign; value text is ASCII.
+// sign; a value face's no-data form, private-use code points (fonts.hpp).
 uint32_t next_letter(const char* text, std::size_t& at) {
     const uint8_t c = static_cast<uint8_t>(text[at]);
     if (c == 0) {
