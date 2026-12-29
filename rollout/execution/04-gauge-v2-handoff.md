@@ -21,10 +21,10 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV3: firmware channel logic | Done |
 | GV4: Console data model | Done |
 | GV5: style tables generator | Done |
-| GV6: font spike | Done on the board. The firmware already draws raw 4 bpp (`0a81269`), but **the decision is not recorded** (step 2) |
+| GV6: font spike | Done on the board. Decided by D-102: TrueType, with raw bitmaps as a build option |
 | GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing and D-101's brightness done, except the Console's project field; the menu remains (step 3) |
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes. **A UI restructure is in flight** (below) |
-| GV9: the other six styles | Indicator modes done and every style a ctest. **Fonts open** (step 2's font decision), then the design agent's questions (step 4) |
+| GV9: the other six styles | Indicator modes and D-102's TrueType fonts done; every style a ctest. The image batch and the design agent's questions remain (step 4) |
 | GV10: the 1.75 inch board | Not started. Needs the board |
 | GV11: freeze format 2 and merge | Not started |
 
@@ -135,12 +135,10 @@ Run each command from the repository root, on one line.
 
 ### 2. Decisions for the owner
 
-Each becomes a `D-nnn` (the next is **D-102**; D-101 settled brightness), with the current-state rewrites it implies.
+Each becomes a `D-nnn` (the next is **D-103**; D-101 settled brightness and D-102 the fonts), with the current-state rewrites it implies.
 
 | Question | Recommendation | Where it is argued |
 |---|---|---|
-| Value fonts | Bitmaps, option A, **4 bpp raw**: 19 faces at 140, 84 and 44 px, about 2.44 MB of firmware, 78 % of the app. RLE missed the frame budget (22.6 ms per 140 px value). Tiny TTF is viable since the link fix (15 ms), and is the route to a 200 px gear digit if one is wanted | `gv6-font-spike.md` §4 and §5 |
-| Five fonts whose OFL reserves their name (Russo One, Orbitron, Audiowide, Saira Condensed, Share Tech Mono) | Keep them, and never present a converted face under its reserved name in the firmware or the Console. Otherwise, replace them | `04-gauge-v2.md` GV6 |
 | Where format 2 sits in the rollout | Owner's call. It is an open row in `MVP-PLAN.md` | `MVP-PLAN.md` § *Open decisions* |
 
 ### 3. GV7's remaining code
@@ -167,8 +165,9 @@ None of this needs the board or touches the Console.
 
 **Where it stands (2026-12-28):** the firmware draws every indicator mode, the harness judges
 each style in its own tables, and all seven styles run as ctests with their expected failures
-listed (`04-gauge-v2.md` GV9). What is left: the value fonts for every palette, which wait for
-step 2's font decision, and the questions below. The list that follows is the original plan,
+listed (`04-gauge-v2.md` GV9), and every palette draws its own value font in TrueType (D-102).
+What is left: the image batch and the questions below, and on the board, the first-draw cost
+of a face, the 10 KB main stack while glyphs are rasterised, and the PSRAM pools coming up. The list that follows is the original plan,
 kept for its references.
 
 **The image batch** (owner, 2026-12-28): the golden images are regenerated once, with the

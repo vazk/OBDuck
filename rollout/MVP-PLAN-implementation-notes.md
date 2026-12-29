@@ -2845,6 +2845,35 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-102: the value fonts in TrueType — 2026-12-28
+
+The owner chose TrueType after the spike's figures were read again, and an agent built it
+(`6bb2282` to `f2ba324`). Every palette now draws its own face: needle_dial went from 31 to 89
+of 104, glow_arc 28 to 80 of 86, flat_block 25 to 80 of 95, led_segments 29 to 83 of 102,
+tick_scale 27 to 78 of 86 and fine_line 28 to 56 of 86. rounded_ring stays at 103 of 107 in
+both font builds. `fw_gauge` lost 170 KB, to 1,531,952 B.
+
+- **What surprised.**
+  - Tiny TTF's glyph box is one row taller than stb_truetype's, so every glyph sat one row high.
+    TrueType glyphs are drawn one row lower; each digit's ink is then within 1 px of
+    lv_font_conv's.
+  - The font generator took a kerning pair's first record across all lookups, even a zero one.
+    Inter keeps a zero for (0, .) in one lookup and −52 units in another, so its "0.85" came out
+    7 px wide. The subsets read kerning as Chromium does. The bitmaps keep the old reading, so
+    the bitmap build's bytes stay the same, and Montserrat's labels still lose 534 pairs to it.
+  - LVGL's allocator takes a block from any pool. The 3 MB of PSRAM pools guarantee room for the
+    caches, not that they land in PSRAM rather than the 40 KB internal pool.
+  - The firmware does no shaping, so Barlow Condensed's `--` ligature and Inter's raised minus
+    are not drawn; five golden cases fail on it.
+- **What it chose.** Text is placed and repainted by the union of the glyph set's ink, computed
+  once per font; for a bitmap, lv_font_conv already trims the line to it, which a test asserts.
+  A font per face and step is made on first use and warmed, so nothing allocates after a face's
+  first frame. One host configure builds both font builds, each with its unit, budget and golden
+  tests (80 ctests).
+- **Not proven, on the board:** the first-draw cost of a face (about 21 ms at 140 px on the
+  spike), the 10 KB main stack while glyphs are rasterised, the PSRAM pools coming up, and LVGL's
+  assert if they ever run out.
+
 ## GV9: the other six styles' indicator modes — 2026-12-28
 
 Two agents drew the six styles in parallel, one with the needle, segments and tick fan, the other

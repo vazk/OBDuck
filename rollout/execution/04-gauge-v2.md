@@ -246,14 +246,13 @@ recorded, though the firmware already draws raw 4 bpp (`0a81269`).
 - [x] The board run (2026-12-28). A 140 px value took 22.6 ms from 4 bpp RLE, over the 20 ms
   frame, and 7.1 ms raw. Tiny TTF took 15 ms once the panel link's tick wait was fixed
   (`e2979a9`). `0a81269` regenerated `rounded_ring`'s fonts raw.
-- [ ] **Decide: TrueType or bitmaps,** and record it in a `D-nnn`. The recommendation is bitmaps,
-  option A at **4 bpp raw**: about 2.44 MB of firmware with all 19 faces, 78 % of the app
-  partition. A 200 px step does not fit raw; Tiny TTF is the route to one. The firmware already
-  draws raw, so the decision approves what is built or reverses it.
-- [ ] **Owner: confirm the font licences.** All 19 faces are OFL-1.1. Five declare a Reserved
-  Font Name: Russo One, Orbitron, Audiowide, Saira Condensed and Share Tech Mono. A bitmap or
-  subset conversion is a Modified Version under the OFL, which may not be distributed under the
-  reserved name.
+- [x] **Decided: TrueType** (D-102, owner, 2026-12-28). Read again, the spike showed a cached
+  Tiny TTF value drawing as fast as raw bitmaps (6.4 ms against 7.1 ms at 140 px); its frame was
+  slower only because the renderer repainted a box as tall as the font's line. Raw bitmaps stay
+  as a build option.
+- [x] **Decided: the font licences** (D-102). The five Reserved Font Name faces are kept; the
+  subsets carry a neutral family name (`OBDuck Value NN`), and nothing the firmware or the
+  Console shows calls a converted face by its reserved name.
 
 ## GV7: the firmware renderer, `rounded_ring`
 
@@ -442,18 +441,29 @@ the validator, with the vectors passing their fixture's full set.
   fixed: a square arc end's anti-aliasing, and LVGL drawing an arc to whole degrees.
 - [ ] Each style passes the host render harness against its golden images. The harness is now
   style-aware (`477b3b1`), and every style is a ctest with its own expected-failures file. Pass
-  counts: rounded_ring 103/107, needle_dial 31/104, glow_arc 28/86, flat_block 25/95,
-  led_segments 29/102, tick_scale 27/86, fine_line 28/86. Most remaining failures are the value
-  text in a font the image lacks; with the value text masked, needle_dial, led_segments and
-  tick_scale pass 85, 78 and 75. The rest are listed with their causes: gen.py's 180° arc and
+  counts with D-102's fonts: rounded_ring 103/107 in both font builds, needle_dial 89/104,
+  glow_arc 80/86, flat_block 80/95, led_segments 83/102, tick_scale 78/86, fine_line 56/86
+  (28 of its failures are the size-step question alone). The firmware does no text shaping, so
+  a face's ligatures and contextual forms are not drawn: Barlow Condensed's `--` and Inter's
+  raised minus fail five cases. The rest are listed with their causes: gen.py's 180° arc and
   fixed g-force envelope, its dash lengths rounded to 0.1 px (`svg_px()` copies that drift in
   the firmware and the Console), 60 strip samples against gen.py's 61, fine_line's size steps,
   glow_arc's glow past the panel's edge, and golden edges that equal a palette colour. A dashed
   style's repaint may differ from a whole redraw by one anti-aliasing step at a dash corner (at
   most 8 px); every other style is held to exact equality.
 - [ ] The Console preview draws all seven.
-- [ ] The value fonts for every palette, as GV6's decision says (raw 4 bpp, if the
-  recommendation is accepted).
+- [x] The value fonts for every palette (`6bb2282` to `f2ba324`): 19 TrueType subsets, 43,436 B,
+  plus 16,864 B of Tiny TTF; `fw_gauge` fell to 1,531,952 B. A font per face and step is made on
+  first use into a fixed table and warmed, all 14 glyphs and 196 kerning pairs, so nothing
+  allocates after a face's first frame. Text is placed and repainted by its glyphs' ink: a
+  140 px step is 9,116 px in both font builds. Tiny TTF's glyph box sits one row higher than
+  stb_truetype's, so TrueType glyphs are drawn one row lower. The bitmap build reports only
+  its four faces in `SUPPORTED_VALUE_FONTS`, and a test holds every build to drawing exactly
+  what it reports. `fw_gauge` adds 3 MB of PSRAM to LVGL in 64 KB pools, but LVGL's allocator
+  may still place a font cache in the 40 KB internal pool: the PSRAM guarantees room, not
+  placement. Found on the way: the generator took a kerning pair's first record across all
+  lookups, even a zero; the subsets read kerning as Chromium applies it, and Montserrat's
+  labels still lose 534 pairs to it, a separate change that will move the golden figures.
 
 ## GV10: the 1.75 inch board
 

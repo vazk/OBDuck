@@ -125,18 +125,22 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   The work is planned in [`execution/04-gauge-v2.md`](execution/04-gauge-v2.md), GV0 to GV11,
   on the branch `feat/gaugev2`. **To continue it, read
   [`execution/04-gauge-v2-handoff.md`](execution/04-gauge-v2-handoff.md)**: GV0 to GV6 and GV8
-  are done. GV7's board half remains; GV9 draws every style but lacks their fonts; GV10 and GV11
-  remain.
+  are done. GV7's board half remains; GV9 draws every style in its own font, with the image
+  batch left; GV10 and GV11 remain.
 - **D-101 (2026-12-28):** Gauge brightness. A project holds one level, unset or 20 to 100 %,
   and the Console writes it into every format 2 bundle as `brightness_percent`; unset keeps the
   built-in 63 %, and 1 to 19 or above 100 is refused as `BRIGHTNESS_INVALID`. A light-face view
   gets 60 % of the level. Built in the firmware, the vectors and the Console compiler; the
   Console's project field and control are not built yet.
+- **D-102 (2026-12-28):** the Gauge's value fonts are TrueType subsets drawn by Tiny TTF, with
+  raw bitmaps kept as a build option. Text is placed and repainted by its glyphs' ink. The five
+  Reserved Font Name faces are kept, never presented under their reserved name. Built; not yet
+  run on a board.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101.
+D-098, D-099, D-100, D-101, D-102.
 
-**The next decision is D-102.**
+**The next decision is D-103.**
 
 ## In flight
 
