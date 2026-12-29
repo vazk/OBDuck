@@ -805,7 +805,11 @@ button:disabled {
 .workspace {
     display: flex;
     flex-direction: column;
-    --panel-reserve: 400px;
+    /* The round preview fits the window's height less the chrome, the States strip and the Issues
+       panel, each by what it takes when open or closed. */
+    --states-reserve: 168px;
+    --issues-reserve: 34px;
+    --panel-reserve: calc(296px + var(--states-reserve) + var(--issues-reserve));
     min-width: 0;
     min-height: 0;
     background: var(--surface-base);
@@ -848,27 +852,6 @@ button:disabled {
     min-height: 32px;
     padding: 5px 9px;
     font-size: 0.71rem;
-}
-
-.validation-banner {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 34px;
-    padding: 6px var(--space-4);
-    color: var(--ink-muted);
-    background: color-mix(in oklch, var(--surface-base) 82%, var(--accent-soft));
-    border-bottom: 1px solid var(--line);
-    font-size: 0.72rem;
-}
-
-.validation-banner.has-errors {
-    color: var(--danger);
-    background: var(--danger-soft);
-}
-
-.status-symbol {
-    font-weight: 800;
 }
 
 .workbench {
@@ -2154,7 +2137,7 @@ button:disabled {
 /* --- the gauge designer (GV8) --------------------------------------------------------------- */
 
 .issue-list[hidden],
-.state-strip[hidden],
+.states-body[hidden],
 .designer-note[hidden],
 .install-note[hidden] {
     display: none;
@@ -2397,40 +2380,180 @@ button:disabled {
     background: oklch(82% 0.12 85);
 }
 
-.validation-banner.has-warnings {
-    color: oklch(42% 0.09 70);
-    background: color-mix(in oklch, var(--surface-base) 80%, oklch(88% 0.09 85));
+.issue-list {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    height: 160px;
+    margin: 0;
+    padding: 4px var(--space-4) 8px;
+    overflow: auto;
+    list-style: none;
+    background: var(--surface-raised);
+    font-size: 0.7rem;
 }
 
-:root[data-theme="dark"] .validation-banner.has-warnings {
+.issue-none {
+    padding: 4px 6px;
+    color: var(--ink-muted);
+}
+
+/* --- the States strip and the Issues panel, below the screens ---------------------------------- */
+
+.workspace.states-closed {
+    --states-reserve: 34px;
+}
+
+.workspace.issues-open {
+    --issues-reserve: 196px;
+}
+
+.studio-panel {
+    flex: none;
+    background: var(--surface-raised);
+    border-top: 1px solid var(--line);
+}
+
+.panel-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 33px;
+    padding: 0 var(--space-3);
+}
+
+.panel-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 26px;
+    padding: 2px 8px 2px 4px;
+    color: var(--ink-strong);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    font-size: 0.72rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+
+.panel-toggle:hover,
+.panel-toggle:focus-visible {
+    background: var(--surface-soft);
+    border-color: var(--line);
+}
+
+.panel-chevron {
+    display: inline-grid;
+    place-items: center;
+    color: var(--ink-muted);
+    transition: transform 120ms ease;
+}
+
+.panel-toggle[aria-expanded="false"] .panel-chevron {
+    transform: rotate(-90deg);
+}
+
+.panel-meta {
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: 0.64rem;
+}
+
+.issues-panel.has-blocks .panel-meta {
+    color: var(--danger);
+}
+
+.issues-panel.has-warnings .panel-meta {
+    color: oklch(55% 0.1 70);
+}
+
+:root[data-theme="dark"] .issues-panel.has-warnings .panel-meta {
     color: oklch(85% 0.1 85);
-    background: color-mix(in oklch, var(--surface-base) 85%, oklch(60% 0.09 85));
 }
 
-#validation_text {
-    flex: 1;
+.states-body {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-4);
+    padding: 0 var(--space-4) 10px;
+}
+
+.state-tiles {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: var(--space-2);
+    max-width: 640px;
     min-width: 0;
+}
+
+.state-tile {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+}
+
+.state-tile-button {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 6px 4px 5px;
+    color: var(--ink-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.state-tile-button:hover {
+    background: var(--surface-soft);
+    border-color: var(--line);
+}
+
+.state-tile-button[aria-pressed="true"] {
+    color: var(--ink-strong);
+    background: var(--accent-soft);
+    border-color: var(--accent);
+}
+
+.state-tile-button .strip-panel {
+    max-width: 76px;
+    border-width: 2px;
+}
+
+.state-tile-label {
+    max-width: 100%;
     overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 0.6rem;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.issues-toggle {
-    min-height: 24px;
-    padding: 2px 8px;
+.state-value-text {
+    color: var(--ink-muted);
 }
 
-.issue-list {
+.state-value {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    accent-color: var(--accent);
+}
+
+.state-toggles {
     display: grid;
     gap: 2px;
-    max-height: 168px;
-    margin: 0;
-    padding: 6px var(--space-4);
-    overflow: auto;
-    list-style: none;
-    background: var(--surface-raised);
-    border-bottom: 1px solid var(--line);
-    font-size: 0.7rem;
+    padding-top: 6px;
+}
+
+.state-toggles .toggle-field {
+    min-height: 26px;
+    padding: 0;
+    white-space: nowrap;
 }
 
 .issue-line {
@@ -2495,73 +2618,6 @@ button:disabled {
 
 .issue-warn .issue-severity {
     color: oklch(55% 0.1 70);
-}
-
-.state-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: 8px var(--space-4);
-    background: var(--surface-raised);
-    border-bottom: 1px solid var(--line);
-}
-
-.state-bar .toggle-field {
-    min-height: 0;
-    padding: 0;
-}
-
-.state-slider {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--ink-muted);
-    font-size: 0.64rem;
-    font-weight: 600;
-}
-
-.state-slider input {
-    width: 130px;
-    accent-color: var(--accent);
-}
-
-.state-slider output {
-    min-width: 62px;
-    font-family: var(--font-mono);
-    font-size: 0.62rem;
-}
-
-.state-target {
-    color: var(--ink-muted);
-    font-size: 0.64rem;
-}
-
-.workspace.strip-open {
-    --panel-reserve: 620px;
-}
-
-.workspace.issues-open {
-    --panel-reserve: 620px;
-}
-
-.state-strip {
-    padding: var(--space-3) var(--space-4);
-    background: var(--surface-raised);
-    border-top: 1px solid var(--line);
-}
-
-.strip-head {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-3);
-    margin-bottom: var(--space-2);
-}
-
-.strip-head h2 {
-    margin: 0;
-    color: var(--ink-strong);
-    font-size: 0.8rem;
 }
 
 .strip-frames {
