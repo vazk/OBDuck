@@ -293,7 +293,7 @@ The states are the Gauge firmware’s own. The design draws them and adds no tim
 | `value`, over range | The value is beyond a scale end | The indicator stops at the end. A chevron in `foreground` sits just past it. The value text shows the true number. |
 | `no_data` | The signal resolved, but its data is older than its group allows, has not arrived yet, or is the failure sentinel | The indicator is removed. The value shows `---` in `muted`. The track, the label and the peak marker stay. |
 | `unavailable` | The dictionary lacks the signal, or carries it in another unit than `source_unit` | The track, indicator and value are removed. One diagonal line in `muted` crosses the widget. The label stays. |
-| `blocked` | The Gauge has no dictionary it may render from | Only the track and other static chrome. No text. |
+| `blocked` | The Gauge has no dictionary it may render from | Only the track and other static chrome, which includes `needle_dial`'s printed scale and its numerals (they belong to the face, not to a reading). No other text. |
 
 Rules for particular kinds:
 

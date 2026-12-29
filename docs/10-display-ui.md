@@ -286,9 +286,8 @@ that draws a size is slower. A build option draws compiled bitmaps instead, at t
 only, so it draws the numerals in the label font. A changed digit is repainted, and text is placed,
 by the glyphs' ink, not the font's line height. The Gauge does no text shaping: a face's ligatures
 and contextual forms that a value can show, such as Inter's raised minus and Barlow Condensed's
-joined dashes in the no-data `---`, are built into its subset when it is generated (D-106). Labels
-and units
-use Montserrat bitmaps in printable ASCII, plus the degree sign for unit text.
+joined dashes in the no-data `---`, are built into its subset when it is generated (D-106).
+Labels and units use Montserrat bitmaps in printable ASCII, plus the degree sign for unit text.
 
 ## Degraded states
 

@@ -2845,6 +2845,48 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-106: the owner's review of the designer's renders, built — 2026-12-29
+
+The designer sent reference renders of every style, palette, kind and state, 1,540 images,
+pixel-identical to our golden images where the two overlap. The firmware drew all 1,540 from the
+same inputs, one agent per style compared them, and the owner chose a response to each of 13
+differences on a review page. They chose to own the styles rather than send changes back (D-106).
+Three agents built it in worktrees; the lead merged and ran the batch's gates.
+
+- **Exact arc ends** (`db280a9`). LVGL's software arc casts its angles to int, so solid arcs
+  ended up to 3.6 px off. The middle is LVGL's, unrounded; each end is a quad from the exact
+  angle, and a round cap a disc there. LVGL takes triangle corners and disc boxes in whole pixels
+  only, so ends land within about 0.5 px, not exactly. Golden pass counts did not change; missing
+  plus extra pixels fell in every style with solid arcs.
+- **Shaping built into the fonts** (`ecc20b5`). HarfBuzz at generation time found five of 19
+  faces that shape the strings a value can show: Barlow Condensed's and Manrope's joined `--`,
+  JetBrains Mono's joined `---`, and both Inters' raised sign before a digit. A sign maps to its
+  raised glyph; each face has a no-data form at private-use code points, which the painter
+  draws in place of `---`. The bitmap option carries the same forms. +1,104 B of image.
+  needle_dial's ligature expected failure is gone. `tools/fonts` now needs uharfbuzz, which the
+  system Python lacks, so `make ci` skips that half of the check as it already did for fontTools.
+- **The size rule and four style changes** (`6611fff` to `9c59387`). Counts are now
+  `round(length / pitch)` with ties up, the same function in all three renderers; Python's
+  half-to-even and the firmware's float had split a 13.5-segment tie. Full-face counts:
+  tick_scale's dial 97 ticks, its vertical bar 24; led_segments' dial 54, its column 13 (columns
+  now use the bar's 12 px pitch, so "bars and columns use the same blocks" stays true).
+  needle_dial's numerals are a new set of TrueType sizes (40, 32, 24, 18 px) in the value face,
+  moved inward to clear the longer ticks; its label sits above the pivot. The g-force plot grew
+  7.6 % in radius, not 10 %: past 0.24 the dot's halo and the over-range chevron leave the safe
+  circle or the ring meets the reading. gen.py now asserts the badge zone too. fine_line follows
+  the size steps gen.py draws, and its golden count rose from 58 to 76 (Console 64 to 84).
+- **What surprised.** Two sessions appended a D-106 within minutes; the later one became D-107.
+  The owner's choice to keep needle_dial's numerals in `blocked` was not in D-106, so docs/18's
+  `blocked` row now counts the printed scale as static chrome.
+- **What it does not prove.** Nobody has looked at any of it on the glass. The new tick and
+  segment sizes are a judgement about the panel made from arithmetic; the GV7 board run should
+  check them, and the arc ends' nine LVGL draws per arc have not been timed on the Gauge.
+
+Gates for the batch: make ci, host ctest 82 of 82 and the same under ASan and UBSan,
+tools/run_tests.py 451 (5 font checks skipped under ESP-IDF's Python; gen_gauge_fonts.py --check
+and test_gauge_fonts passed with uharfbuzz), vitest 2,354, every firmware target (fw_gauge
+1,542,256 B), no key material.
+
 ## GV8's four leftovers, and GV10 deferred — 2026-12-29
 
 Three were small changes and one was already built.

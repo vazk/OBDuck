@@ -422,14 +422,15 @@ screenshots are in `build/gv8-screens/`, which is not committed.
 - [x] `gen_gauge_styles.py` writes the Console's copy of the tables
   (`display_studio/preview/gauge_styles_generated.ts`) itself, as `gen_schema.py` writes the
   Console's signals, and `--check` fails when it is stale (`996de02`).
-- [ ] **Design questions for the designer agent:**
-  - `fine_line`'s size steps are 1.25 times the others in the tables, but `gen.py` hard-codes
-    `S >= 380`, so its golden images show labels that the tables drop.
-  - `needle_dial`'s numerals stay in `blocked`, where the doc says "no text".
-- [ ] **Lamp size, for the designer.** Screen 02's lamp is now 100 × 60, and its note calls 60
-  px the minimum in every style. `types.json` still gives `status_lamp` a `min_size_px` of
-  48 × 48, and the Console's lamp defaults to 100 × 48. Which minimum holds is the design
-  agent's to say.
+- [x] **Design questions, settled by the owner instead (D-106):**
+  - `fine_line`'s size steps now agree with what `gen.py` draws, so a full-face dial keeps its
+    unit and peak line (`6611fff`).
+  - `needle_dial`'s numerals stay in `blocked`: they belong to the printed face, and docs/18's
+    `blocked` row now says so. The held commit `e353d76` (branch
+    `gaugev2-held-for-design-review`), which dropped them, is superseded.
+- [ ] **Lamp size, now ours to settle (D-106).** Screen 02's lamp is now 100 × 60, and its note
+  calls 60 px the minimum in every style. `types.json` still gives `status_lamp` a `min_size_px`
+  of 48 × 48, and the Console's lamp defaults to 100 × 48.
 
 ## GV9: the other six styles
 
@@ -486,16 +487,18 @@ The owner reviewed every difference between the firmware and the designer's 1,54
 renders on 2026-12-29 (the review page is an artifact; its findings are in D-106). Each change is
 made in `tools/gauge_gen/gen.py` and in both renderers, the firmware's and the Console preview's.
 
-- [ ] Arc ends at their exact angle in the firmware, not cut to a whole degree.
-- [ ] Ligatures and Inter's raised minus built into the value-font subsets (`tools/fonts`).
-- [ ] The size rule: ticks and segments at least 4 px, gaps at least 3 px, counts derived from the
-  length available, in `tick_scale`, `led_segments` and `needle_dial`.
-- [ ] `needle_dial`'s numerals in the palette's value face, about 40 px at full size.
-- [ ] `needle_dial`'s label above the pivot.
-- [ ] `gforce`'s plot about 10 % larger, its reading lower.
-- [ ] `fine_line`'s size steps agree with what is drawn: a full-face dial and dual keep label,
-  unit and peak.
-- [ ] Golden images, tables and catalogue regenerated; `18-gauge-styles.md` rewritten to match.
+- [x] Arc ends at their exact angle in the firmware, not cut to a whole degree (`db280a9`).
+- [x] Ligatures and Inter's raised minus built into the value-font subsets (`tools/fonts`,
+  `ecc20b5`).
+- [x] The size rule: ticks and segments at least 4 px, gaps at least 3 px, counts derived from the
+  length available, in `tick_scale`, `led_segments` and `needle_dial` (`043618b`).
+- [x] `needle_dial`'s numerals in the palette's value face, about 40 px at full size (`0476b5c`).
+- [x] `needle_dial`'s label above the pivot (`7cf776a`).
+- [x] `gforce`'s plot larger (radius +7.6 %, the most that fits), its reading lower (`91079a2`).
+- [x] `fine_line`'s size steps agree with what is drawn: a full-face dial and dual keep label,
+  unit and peak (`6611fff`).
+- [x] Golden images, tables and catalogue regenerated with each change; `18-gauge-styles.md`
+  rewritten to match.
 
 ## GV10: the 1.75 inch board
 

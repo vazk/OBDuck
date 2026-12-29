@@ -23,8 +23,8 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV5: style tables generator | Done |
 | GV6: font spike | Done on the board. Decided by D-102: TrueType, with raw bitmaps as a build option |
 | GV7: firmware renderer, `rounded_ring` | Host half done. Link fix and pixel budget done. **The board half is open** (step 1). Easing, D-101's brightness and D-104's settings mode done on the host (step 3) |
-| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design agent's questions remain (step 4) |
-| GV9: the other six styles | Indicator modes and D-102's TrueType fonts done; every style a ctest. The image batch and the design agent's questions remain (step 4) |
+| GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design questions were settled by the owner (D-106) |
+| GV9: the other six styles | Done on the host: indicator modes, D-102's TrueType fonts, the image batch, and D-106's review changes (GV9b). What remains is the board |
 | GV10: the 1.75 inch board | Deferred by the owner (2026-12-29); not a blocker of GV11 |
 | GV11: freeze format 2 and merge | Frozen (D-105), format 1 retired, docs rewritten. **The merge to `main` waits for the owner's rollout placement** |
 
@@ -158,7 +158,11 @@ set out to fix, for reference:
 - `glow_arc`'s glow and markers inside the safe circle, and `fine_line`'s size steps (below);
 - GV0's leftover: the rebuild with Playwright 1.63.0's Chromium.
 
-Still open with the design agent: `needle_dial`'s numerals in `blocked`.
+**D-106 (owner, 2026-12-29):** the styles are OBDuck's, with `gen.py` as their source; nothing
+is open with the design agent. The owner's review of the designer's reference renders set one
+size rule for small features and five other changes, all merged (GV9b). `needle_dial`'s numerals
+stay in `blocked`, so `e353d76` on the held branch is superseded; `f9f67a1`'s approach to
+`fine_line`'s size steps is in `6611fff`.
 
 CI fetches every style's images on Linux (21 MB) and `rounded_ring`'s on macOS (3.3 MB), cached
 under their LFS object IDs, so a run downloads them only when an image changes. No hosted run

@@ -146,7 +146,8 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
 - **D-106 (2026-12-29):** OBDuck owns the Gauge styles: `tools/gauge_gen/gen.py` is their source,
   not the designer's renders. One size rule for small features (ticks and segments at least 4 px,
   gaps at least 3 px, counts from the length available), with the owner's other review choices
-  (GV9b in `execution/04-gauge-v2.md`). Being built.
+  (GV9b in `execution/04-gauge-v2.md`). Built and merged (`db280a9` to `9c59387`); not yet seen
+  on the glass.
 - **D-107 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
   it holds no authority key. The receive-only build check stays until V1-B1.
 - **D-108 (2026-12-29):** corrects D-107: the V1 Bridge also forwards class-12 bootstrap frames,
