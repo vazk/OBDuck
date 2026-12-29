@@ -599,11 +599,13 @@ frames.
    when the response arrives, not when its acknowledgement is delivered.
 
 The response acknowledges the request. Until it arrives, the initiator resends its `OPEN` on
-the retransmit schedule in § *Bounds*, at 60, 180 and 420 ms, each time under a new counter; a
-responder that is already answering ignores the repeat. The responder resends its response on
-the same schedule until the `CLOSE` arrives. Each side closes `TIMEOUT` 500 ms after its first
-send if its answer never comes. The transport runs a request once. A caller that retries opens
-a new stream, which D-064's request-ID cache makes safe.
+the retransmit schedule in § *Bounds*, 60, 180 and 420 ms after its first send, each time under
+a new counter; a responder that is already answering ignores the repeat. The responder resends
+its response on the same schedule until the `CLOSE` arrives. If its answer never comes, the
+initiator closes `TIMEOUT` 500 ms after the request was queued, however long it waited for
+budget before its first send, and the responder 500 ms after its response's first send. The
+transport runs a request once. A caller that retries opens a new stream, which D-064's
+request-ID cache makes safe.
 
 ### Longer messages and objects
 
@@ -651,16 +653,17 @@ MVP and V1. A later decision may tune them from bench and car data.
 |---|---|---|
 | Per-fragment retransmit timeout | 60 ms, doubling, capped at 240 ms | Above ESP-NOW's own MAC retries and one 60 Hz RT period, so a fragment is not resent while the link is still trying |
 | Retransmissions per fragment | 4 (five transmissions), whether a timer or a `NACK` prompts them | At 10 % loss, 1 in 100,000 fragments exhausts |
-| Deadline, single-fragment request | 500 ms from `OPEN` | Succeed or fail explicitly within 500 ms under 60 Hz RT |
-| Deadline, single-fragment response | 500 ms from its first send, until the initiator's `CLOSE` arrives | The same bound for the answer |
-| Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one | Explicit and bounded; an ECU package states its own |
-| Deadline, multi-fragment response | 2 s + 100 ms × its `frag_total`, never more than 60 s from `OPEN`: for the initiator from the arrival of its first fragment, for the responder from that fragment's first send | A response's size is learned only when it arrives |
+| Deadline, single-fragment request | 500 ms from the request, when it is queued, not from its first send (D-109) | Succeed or fail explicitly within 500 ms of the operator's request under 60 Hz RT; a request that waits for budget gets no more time |
+| Deadline, single-fragment response | 500 ms from its first send, until the initiator's `CLOSE` arrives (D-079) | The same bound for the answer |
+| Deadline, multi-fragment stream | 2 s + 100 ms per fragment, never more than 60 s unless the opening message states a longer one: for the initiator from the request, when it is queued; for the responder from the `OPEN`'s arrival | Explicit and bounded; an ECU package states its own |
+| Deadline, multi-fragment response | 2 s + 100 ms × its `frag_total`, never more than 60 s from the stream's start above: for the initiator from the arrival of its first fragment, for the responder from that fragment's first send | A response's size is learned only when it arrives |
 | Total attempts per stream | 2 × `frag_total` + 8; exhausting it closes `RETRY_EXHAUSTED` | Bounds a lossy link that keeps losing different fragments |
 | Window | 4 fragments in flight per stream | |
 | Streams | 2 open per peer per direction | One command and one object, so a status query is not queued behind a bundle |
 
 A single-fragment request cannot reach `RETRY_EXHAUSTED`: its sends fall at 0, 60, 180 and
-420 ms, and its 500 ms deadline comes first, so it closes `TIMEOUT`.
+420 ms after the first, and its deadline, 500 ms from the request, comes first, so it closes
+`TIMEOUT`.
 
 ### `ctl` never starves `rt`
 

@@ -326,6 +326,8 @@ OpenStatus CtlTransport::request(uint8_t peer_address, const uint8_t* message, s
     slot->handler_context = context;
     prepare_outgoing(*slot, message, length, false);
     slot->window_open = slot->outgoing_total == 1;
+    // From the request, when it is queued, not from the first send (D-109): a request that
+    // waits for budget gets no more time.
     slot->deadline_us = slot->outgoing_total == 1
                             ? now_us + SINGLE_FRAGMENT_DEADLINE_US
                             : multi_fragment_deadline(now_us, now_us, slot->outgoing_total);

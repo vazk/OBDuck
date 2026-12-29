@@ -768,6 +768,48 @@ OBDUCK_TEST(a_long_response_moves_the_initiators_deadline_out) {
     OBDUCK_CHECK(late.closed_at_us - late.opened_at_us > 500 * MS);
 }
 
+OBDUCK_TEST(a_request_that_waits_for_budget_still_ends_500_ms_after_it_was_queued) {
+    // D-109 part 2: the initiator's deadline runs from the request, when it is queued, so a
+    // request held back by the budget gets no more than 500 ms in all.
+    Rig rig;
+    // RT is running, and four bare CLOSEs owed to the Gauge take the whole bucket.
+    rig.hub_ctl.on_rt_sent(rig.now);
+    for (uint16_t stream = 0; stream < 4; ++stream) {
+        rig.gauge_sends_data(static_cast<uint16_t>(0x8100 + stream), 1, 2, false, 10);
+    }
+    rig.network.pump();
+    rig.hub_ctl.poll(rig.now);
+    OBDUCK_CHECK_EQ(rig.hub_ctl.counters().frames_sent, 4u);
+
+    FaultConfig faults;
+    faults.loss_ppm = FAULT_PPM_ALWAYS;
+    rig.network.set_faults(faults);
+    Outcome outcome;
+    const uint64_t queued = rig.now;
+    OBDUCK_CHECK(rig.hub_asks(pattern(20, 1), outcome) == OpenStatus::OK);
+    // No RT for 100 ms: the bucket stays empty and the request waits.
+    while (rig.now < queued + 100 * MS) {
+        rig.now = rig.now + MS;
+        rig.hub_ctl.poll(rig.now);
+        rig.network.pump();
+    }
+    OBDUCK_CHECK_EQ(rig.hub_ctl.counters().frames_sent, 4u);
+    uint64_t next_rt = rig.now;
+    while (!outcome.done() && rig.now < queued + 2000 * MS) {
+        if (rig.now >= next_rt) {
+            rig.hub_ctl.on_rt_sent(rig.now);
+            next_rt = next_rt + 16667;
+        }
+        rig.hub_ctl.poll(rig.now);
+        rig.network.pump();
+        rig.now = rig.now + MS;
+    }
+    OBDUCK_CHECK(rig.hub_ctl.counters().frames_sent > 4u);
+    OBDUCK_CHECK_EQ(outcome.code, code_of(CloseCode::TIMEOUT));
+    OBDUCK_CHECK_EQ(outcome.opened_at_us, queued);
+    OBDUCK_CHECK_EQ(outcome.closed_at_us, queued + 500 * MS);
+}
+
 // --- Streams -------------------------------------------------------------------------------
 
 OBDUCK_TEST(a_frame_for_an_unknown_stream_draws_unknown_stream_and_that_close_is_never_answered) {
