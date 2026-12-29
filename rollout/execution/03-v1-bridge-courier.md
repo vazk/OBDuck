@@ -6,9 +6,9 @@ V1.md § *Device B*, § *Wireless display provisioning*, § *Reliable object tra
 displays*, and the Bridge lines of § *V1 acceptance*. The rest of V1 (the automotive Hub, the
 harness, OTA, Secure Boot, flash encryption) is not here.
 
-**Nothing in this file is built before MVP acceptance.** That is the owner's choice of
-2026-12-23, and it follows the rollout rule that "useful later" does not pull work forward.
-This file decides nothing: every task marked **Decide** becomes a `D-nnn` with the rewrite of
+**V1 work may start before MVP acceptance** (owner, 2026-12-29), which replaces the owner's
+choice of 2026-12-23 to build nothing here first. MVP's remaining steps wait on the bench, the
+car and parts, not on code. This file decides nothing: every task marked **Decide** becomes a `D-nnn` with the rewrite of
 the current-state documents it implies.
 
 ```text

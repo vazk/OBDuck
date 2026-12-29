@@ -421,6 +421,8 @@ shows the Hub's values, dictionary identity and per-group ages; a held group sho
 others update; no radio send path, enforced by a symbol check in `make firmware-build`; the
 build. ExecuteCommand's refusal is proven on the host.
 
+**Status (2026-12-29).** Met. The Hub on its own power, away from the laptop, was tested by the owner and works.
+
 **Status (2026-12-26).** The Hub switched off: met. With `watch` on the Bridge at 20 Hz and the
 Hub unplugged twice, every group was STALE by about 500 ms (to the 50 ms sampling) and no stale
 value was shown. The Hub was still powered from the laptop's USB, with the Bridge's values coming

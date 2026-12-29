@@ -369,9 +369,10 @@ deferred. Where it falls in the rollout is an open row in `MVP-PLAN.md`. The lis
 **To order:** an SN74LVC1G32 OR gate, a reference USB-CAN adapter (a CANable or PEAK PCAN-USB), a
 microSD breakout, a third Gauge, and a logic analyser.
 
-**After MVP:** V1's Bridge courier is planned in
-[`execution/03-v1-bridge-courier.md`](execution/03-v1-bridge-courier.md). By the owner's choice,
-nothing V1 is built before MVP acceptance.
+**V1:** the Bridge courier is planned in
+[`execution/03-v1-bridge-courier.md`](execution/03-v1-bridge-courier.md). Since 2026-12-29 it may
+start before MVP acceptance (owner). WP4, WP5 and WP10 are deferred (owner, 2026-12-29), and
+WP3 is met: the Hub on its own power works.
 
 ## Open decisions that block later work
 

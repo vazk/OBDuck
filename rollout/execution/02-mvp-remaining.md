@@ -48,12 +48,12 @@ the same files.
   (2026-12-26, twice).
 - [x] Pass: every value shows no data within 500 ms, never its last value. Measured: the
   passive groups STALE after about 200 ms, every group by about 500 ms, at 20 Hz sampling.
-- [ ] `MVP-PLAN.md` step 4b status: met. Not yet: the Hub on its own power rather than the
-  laptop's USB.
+- [x] `MVP-PLAN.md` step 4b status: met. The Hub on its own power, away from the laptop's USB,
+  was tested by the owner and works (2026-12-29).
 
 ## WP4: step 5, the Hub's RT on the Gauges
 
-Starts on the Hub's simulated source. Its exit needs WP5's real signals.
+**Deferred by the owner (2026-12-29).** Starts on the Hub's simulated source. Its exit needs WP5's real signals.
 
 **Decided: D-084**, as recommended in the table below. Each blocks code below. The receive-queue question moved to WP1 §1.4, because
 the radio runner needs it.
@@ -104,7 +104,7 @@ Then:
 
 ## WP5: step 2's vehicle half
 
-The owner's sessions at the car; the laptop work in between is mine.
+**Deferred by the owner (2026-12-29).** The owner's sessions at the car; the laptop work in between is mine.
 
 - [ ] The Hub's diagnostics build, which the handover's capture command runs against.
 - [ ] Physical, at the car: ignition on, engine running, a capture of several minutes:
@@ -179,7 +179,7 @@ Blocked on parts: the SN74LVC1G32 OR gate and a reference USB-CAN adapter.
   - `SelectTelemetryPlan`;
   - the log commands, answered `WRONG_STATE` until WP9 provides storage.
   - Today every one is refused `NOT_IMPLEMENTED_IN_THIS_BUILD`.
-- [ ] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority.
+- [x] Wire-format class 9 in C++ and TypeScript: retry, stale nonce, authority.
   - [x] The corpus, `schema/testvectors/command_authority_v1.json`, written from docs/14 and
     docs/17 before reading the code, with a Python check that replays it through its own model.
     It found two answers no document stated, settled as D-083.
@@ -212,7 +212,7 @@ until the Hub has storage; P2's format proposal is kept as analysis for that ste
 
 ## WP10: step 9, in the car
 
-Needs the third Gauge.
+**Deferred by the owner (2026-12-29).** Needs the third Gauge.
 
 - [ ] Install the Hub and three Gauges as intended. Start from channels 1, 10 and 3.
 - [ ] The RF run of `MVP.md` § *RF validation*, engine running, with phone, hotspot and
