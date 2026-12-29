@@ -39,6 +39,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 4,
    "sha256": "82fdd0dbd3a71330d8c540b5678bd72886be10a1622bb05e172508ef2cd42fdb"
   },
   {
@@ -48,6 +49,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 4,
    "sha256": "f633a084044c9e0f8b23a27c1f209b16024a5c2e2fbf627a6310be72526c421f"
   },
   {
@@ -57,6 +59,7 @@
    "value_font": 1,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 4,
    "sha256": "a657bc3a3130bd628bffaeba174a4074f231ba8b011d6cb211d9c89ef11d31f5"
   },
   {
@@ -66,6 +69,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 52,
    "sha256": "6b47578d9ff2c9b090f6cfa461fe096bca686ee328fd7f07cc7e2b71a89479fa"
   },
   {
@@ -75,6 +79,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 52,
    "sha256": "929002546141e196b790dda0f60dd59fc80bc1cfd88064034d7d4fe318e60260"
   },
   {
@@ -84,6 +89,7 @@
    "value_font": 2,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 52,
    "sha256": "fb55752d044805ae406ac047d4b9b4a0360afe4aacdbb93aa2b722a454271be8"
   },
   {
@@ -93,6 +99,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 3,
    "sha256": "1409ac2b39887586ef2e19edaa5fbfc59ce2218a7a111d18dc316d3d5559117b"
   },
   {
@@ -102,6 +109,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 3,
    "sha256": "a27cad6dabda10f0bc1784f1b9dfcdb47bfcecc5d889816eab9d553f577542d0"
   },
   {
@@ -111,6 +119,7 @@
    "value_font": 3,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 3,
    "sha256": "4011aa3d492a27eef0905dedbf4fed698eab15d16eebb08b165f8f103544b40a"
   },
   {
@@ -120,6 +129,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 14,
    "sha256": "94db9f8f6614b35dba23ec189374be5a3a297939ebf46df851ed0d5d1ace3321"
   },
   {
@@ -129,6 +139,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 14,
    "sha256": "da9c68452ae09eb42b5a6b07a844016443308a7ca62d7eac77dee825458aa368"
   },
   {
@@ -138,6 +149,7 @@
    "value_font": 4,
    "glyphs": "0123456789.-+:",
    "ranges": [],
+   "kerning_pairs": 14,
    "sha256": "3f80430073a6ea450348dce7622b714170009a055110a8a721faa7238a851048"
   },
   {
@@ -150,7 +162,8 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "a8b27dad5ac90331f350ed9416c4ecf46580ba7a14c3649d00eb9eb499fa3a12"
+   "kerning_pairs": 2627,
+   "sha256": "f41aaa730c4baaa91c9a689f1325addbc8c2266bb91ab76bb2dc830a0b13e264"
   },
   {
    "file": "obduck_label_montserrat_500_28.c",
@@ -162,7 +175,8 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "b472c4e6e310d6737afbe6cabb99a90e977a1b0f1ba77d507d0b12a86cdc794c"
+   "kerning_pairs": 2627,
+   "sha256": "be569cd04a94e3a4b9754a8e798f7826cefa4d756f288c508a72246b8e377e6b"
   },
   {
    "file": "obduck_label_montserrat_500_24.c",
@@ -174,7 +188,8 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "70c5af547d7ac4540322df16e566262bf2962af60981b0c71a96353787e244ff"
+   "kerning_pairs": 2627,
+   "sha256": "5becb69f607beba95967062be5cc20377c8c545ac0c9384f8f944d25ee105235"
   },
   {
    "file": "obduck_label_montserrat_500_14.c",
@@ -186,7 +201,8 @@
     "0x20-0x7E",
     "0xB0"
    ],
-   "sha256": "768441b711026688be7331bc79cdbd7eda2283f5b015203a5b47c342d5a6862c"
+   "kerning_pairs": 2627,
+   "sha256": "9f8744f5c821d166f496144a6bd538970cd1239cb0a5301b95715b8edb66f313"
   }
  ],
  "truetype": {

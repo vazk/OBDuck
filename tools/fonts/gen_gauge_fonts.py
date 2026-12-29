@@ -156,9 +156,9 @@ def gpos_kern_pairs(font, characters, every_lookup):
     them: in each of the kern feature's lookups the first subtable that covers the pair (a class
     pair table covers every right glyph, its class 0 included), and the lookups' values summed.
     Inter keeps a zero record for (zero, period) in one lookup and its -52 units in another, so
-    both matter. False is the reading the bitmap fonts were converted with, kept so the bitmap
-    option's bytes do not move: the first record for a pair in any lookup wins, a zero one too,
-    which loses such pairs."""
+    both matter; so does Montserrat, whose labels would lose 534 pairs. False is the reading the
+    bitmap value fonts were converted with, kept so the bitmap option's bytes do not move: the first
+    record for a pair in any lookup wins, a zero one too, which loses such pairs."""
     cmap = font.getBestCmap()
     glyphs = sorted({cmap[ord(ch)] for ch in characters if ord(ch) in cmap})
     wanted = set(glyphs)
@@ -235,13 +235,14 @@ def replace_gpos_with_kern(font, characters, keep_empty, every_lookup):
     return len(pairs)
 
 
-def flatten_kerning(ttf_path, characters):
-    """replace_gpos_with_kern() on a TTF file in place, for lv_font_conv, by the bitmaps' reading."""
+def flatten_kerning(ttf_path, characters, every_lookup):
+    """replace_gpos_with_kern() on a TTF file in place, for lv_font_conv: the labels by the shaper's
+    reading, the bitmap value fonts by the first record (gpos_kern_pairs)."""
     from fontTools.ttLib import TTFont
     font = TTFont(ttf_path)
     if "GPOS" not in font:
         return 0
-    count = replace_gpos_with_kern(font, characters, keep_empty=True, every_lookup=False)
+    count = replace_gpos_with_kern(font, characters, keep_empty=True, every_lookup=every_lookup)
     font.save(ttf_path)
     return count
 
@@ -390,7 +391,8 @@ def convert(repo, jobs, out_dir, fontsource, converter):
             ttf_name = job["font_id"] + ".ttf"
             measure_fonts.to_ttf(source["woff2"], os.path.join(work, ttf_name))
             characters = "".join(chr(c) for c in range(0x20, 0x7F)) + "°" if job["symbols"] is None else job["symbols"]
-            source["kerning_pairs"] = flatten_kerning(os.path.join(work, ttf_name), characters)
+            source["kerning_pairs"] = flatten_kerning(os.path.join(work, ttf_name), characters,
+                                                      every_lookup=job["value_font"] == 0)
             source["ttf_name"] = ttf_name
             sources[job["font_id"]] = source
         os.makedirs(out_dir, exist_ok=True)
@@ -411,6 +413,7 @@ def convert(repo, jobs, out_dir, fontsource, converter):
             shutil.copy(os.path.join(work, job["name"] + ".c"), os.path.join(out_dir, job["name"] + ".c"))
             files.append(dict(file=job["name"] + ".c", font_id=job["font_id"], size_px=job["size"],
                               value_font=job["value_font"], glyphs=job["symbols"], ranges=job["ranges"],
+                              kerning_pairs=sources[job["font_id"]]["kerning_pairs"],
                               sha256=sha256(os.path.join(out_dir, job["name"] + ".c"))))
         packages = {}
         for font_id, source in sources.items():

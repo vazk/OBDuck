@@ -196,6 +196,27 @@ class SubsetTests(unittest.TestCase):
             self.assertEqual(pairs.get(("zero", "period")), units, font_id)
             self.assertEqual(len(pairs), faces[font_id]["kerning_pairs"])
 
+    def test_the_labels_kerning_is_every_lookups_as_a_shaper_applies_it(self):
+        # Montserrat keeps zero records in one kern lookup for pairs another kerns, such as
+        # (ampersand, backslash) at -80 units; the first record found would lose 534 such pairs.
+        from fontTools.ttLib import TTFont
+        import measure_fonts
+        fontsource = os.path.join(support.TOOLS_DIR, "gauge_gen", "node_modules", "@fontsource")
+        try:
+            source = measure_fonts.font_source(fontsource, gen_gauge_fonts.LABEL_FONT_ID)
+        except SystemExit:
+            self.skipTest("the @fontsource packages are not installed (npm install --prefix tools/gauge_gen)")
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "label.ttf")
+            measure_fonts.to_ttf(source["woff2"], path)
+            characters = "".join(chr(c) for c in range(0x20, 0x7F)) + "°"
+            shaped = gen_gauge_fonts.gpos_kern_pairs(TTFont(path), characters, every_lookup=True)
+        self.assertEqual(shaped.get(("ampersand", "backslash")), -80)
+        labels = [entry for entry in manifest()["fonts"] if entry["font_id"] == gen_gauge_fonts.LABEL_FONT_ID]
+        self.assertEqual(len(labels), 4)
+        for entry in labels:
+            self.assertEqual(entry["kerning_pairs"], len(shaped), entry["file"])
+
 
 if __name__ == "__main__":
     unittest.main()
