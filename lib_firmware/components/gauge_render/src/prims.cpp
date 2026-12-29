@@ -307,8 +307,13 @@ void add_arc(AreaSink& sink, float cx, float cy, float r, float w, float a0, flo
         }
     }
     const float split = ro * 0.70710678f;
+    // A square (butt) end is a radial edge, and its anti-aliasing reaches past the end's angle: a
+    // slice must meet the span widened by the margin, in degrees at the inner edge, where that is
+    // the most. A round end's cap box holds it.
+    const float pad = caps ? 0.0f : (margin + 1.0f) / (ri > 1.0f ? ri : 1.0f) * 180.0f / PI_F;
+    const bool padded_full = full || a1 - a0 + 2.0f * pad >= 359.99f;
     const auto meets = [&](const lv_area_t& slice) {
-        return full || slice_meets_span(slice, cx, cy, a0, a1);
+        return padded_full || slice_meets_span(slice, cx, cy, a0 - pad, a1 + pad);
     };
     // Rows, each a left and a right slice.
     const int32_t row_first = floor_i(cy - split) & ~static_cast<int32_t>(1);
