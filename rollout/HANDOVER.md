@@ -382,7 +382,8 @@ microSD breakout, a third Gauge, and a logic analyser.
 
 **V1:** the Bridge courier is planned in
 [`execution/03-v1-bridge-courier.md`](execution/03-v1-bridge-courier.md). Since 2026-12-29 it may
-start before MVP acceptance (owner). WP2, WP4 to WP11 are deferred (owner, 2026-12-29), WP1's
+start before MVP acceptance (owner). **To start it, read
+[`execution/05-v1-handoff.md`](execution/05-v1-handoff.md).** WP2, WP4 to WP11 are deferred (owner, 2026-12-29), WP1's
 board run waits for a bench session, and WP3 is met: the Hub on its own power works.
 
 ## Open decisions that block later work
