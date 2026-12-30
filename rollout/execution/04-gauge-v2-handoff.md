@@ -26,7 +26,7 @@ Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file
 | GV8: Console designer and styled preview | Done, through two rounds of the owner's fixes, the Console restructure and its four leftovers. The design questions were settled by the owner (D-106) |
 | GV9: the other six styles | Done on the host: indicator modes, D-102's TrueType fonts, the image batch, and D-106's review changes (GV9b). What remains is the board |
 | GV10: the 1.75 inch board | Deferred by the owner (2026-12-29); not a blocker of GV11 |
-| GV11: freeze format 2 and merge | Frozen (D-105), format 1 retired, docs rewritten. **The merge to `main` waits for the owner's rollout placement** |
+| GV11: freeze format 2 and merge | Done: frozen (D-105), format 1 retired, docs rewritten, placed in MVP and merged to `main` (D-110) |
 
 Nothing is in flight. The Console restructure to
 [`console-ux-redesign.md`](console-ux-redesign.md) and its Install dialog are merged.

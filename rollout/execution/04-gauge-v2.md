@@ -524,5 +524,6 @@ work is done when a board is in hand.
   it still migrates saved format 1 documents, so every layout can be reinstalled from them.
 - [x] `10-display-ui.md`, `17-mvp-usb-protocol.md` and `18-gauge-styles.md` rewritten to the
   built state, D-101 to D-104 included (`4053d36`).
-- [ ] Merge to `main` once the owner has placed the work in the rollout. Reflash every Gauge,
-  and reinstall each layout from its saved document.
+- [x] Merged to `main` by fast-forward once the owner placed the work in MVP (D-110). Still to
+  do at the bench: reflash every Gauge from `main` and reinstall each layout from its saved
+  document.

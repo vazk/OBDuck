@@ -661,9 +661,10 @@ previous bundle to roll back to. Radio delivery is V1 (V1-B5).
 - An interrupted, corrupt or refused transfer leaves the previous layout active.
 - A display is identified, and its layout is assigned by its stable device ID, never by port.
 
-**Status (2026-12-24).** Built on the host (D-094). The bundle is a bounded protobuf
-`DisplayBundle`, installed by the USB object transfer `0x0060`–`0x0065`, with vector class 14 and
-an object-transfer corpus that the Gauge firmware and the Console both run. The Gauge decodes and
+**Status (2026-12-29).** Built on the host (D-094, D-100, D-105, D-110). The bundle is display
+bundle format 2, frozen (`DisplayBundleV2`, with the seven compiled Gauge styles), installed by the
+USB object transfer `0x0060`–`0x0065`, with vector class 17 and an object-transfer corpus that the
+Gauge firmware and the Console both run. The Gauge decodes and
 judges it, keeps two slots and falls back at boot, restarts to activate, and answers
 `IdentifyGauge`; with no layout it shows the built-in one with a notice. Display Studio compiles,
 identifies, installs with progress, cancels, resumes and reinstalls the previous layout, by stable
@@ -787,7 +788,7 @@ that settled them.
 | `TelemetryEvent.signals` bound | Step 6 entry | A `D-nnn` stating whether the bound is one topic, which is 16, or a sum across topics. The current 32 in `schema/usb.options` cites pre-D-055 reasoning |
 | Per-device provisioning bundle contents | **closed; R3 implements** | D-068 — identity, keys, the roster, the channel and the canonical dictionary. The vehicle profile, telemetry plan, display layout and permissions are deferred to later bundle formats, not rejected |
 | How the nanopb generator is obtained | **closed** | D-065 — the `generator/` directory of a fetched checkout of the pinned tag; there is no pip route and `versions.json` no longer claims one |
-| Where display bundle format 2 and the Gauge styles fall in the rollout | Owner | D-100 decides the design and leaves the schedule here. Until it is placed, step 7b's format 1 is what Gauges run |
+| Where display bundle format 2 and the Gauge styles fall in the rollout | **closed** | D-110 — MVP: step 7b installs format 2, and MVP's Gauges draw the compiled styles |
 | Secure Boot v2 and flash encryption flow | **not MVP** | See below |
 
 **Secure Boot and flash encryption are V1, and MVP prototypes are explicitly unsecured

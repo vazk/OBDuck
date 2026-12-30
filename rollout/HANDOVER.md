@@ -5,8 +5,11 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-28. `main` is at `0dadd53` and unchanged since 2026-12-26. All work
-since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not pushed.
+Date of this record: 2026-12-29. **`main` was fast-forwarded to `feat/gaugev2`** (D-110): format 2
+and the Gauge styles are MVP scope, and both branches hold the same history, including the `ctl`
+and V1 Bridge work of D-107 to D-109. Nothing is pushed. `feat/gaugev2` stays checked out in this
+checkout because another session works in it; new work may continue there and fast-forward `main`
+again, or move to `main`.
 
 ## Start here
 
@@ -154,11 +157,14 @@ since then is on the branch **`feat/gaugev2`** (Gauge v2, D-100), which is not p
   unchanged, during wireless provisioning, as docs/14 already specifies.
 - **D-109 (2026-12-29):** `ctl` stays small while RT runs: one `ctl` frame per RT frame
   sustained, a deadline from the request, restarts recognised by boot nonce, one frame in flight.
+- **D-110 (2026-12-29):** display bundle format 2 and the Gauge styles are MVP scope (step 7b), and
+  `feat/gaugev2` merged into `main` by fast-forward. Every Gauge is reflashed from `main` and its
+  layout reinstalled.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108, D-109.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108, D-109, D-110.
 
-**The next decision is D-110.**
+**The next decision is D-111.**
 
 ## In flight
 

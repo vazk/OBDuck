@@ -3493,3 +3493,28 @@ callback for the last, as ESP-IDF advises. With the cap in 1, this costs almost 
 
 `14-wire-format.md` § *`ctl` never starves `rt`* and its deadline and peer-restart rules, and
 `12-system-overview.md`'s budget rule, are rewritten to match.
+
+## D-110 — Display bundle format 2 and the Gauge styles ship in MVP, and `feat/gaugev2` merges
+
+D-100 designed display bundle format 2 and the compiled Gauge styles and left their place in the
+rollout to the owner, as an open row in `MVP-PLAN.md`; D-105 froze the format. Every piece is
+built on the host on `feat/gaugev2`: the format, its vectors, the firmware's seven styles, the
+Console's designer and preview, and D-106's review. A board run of the styled Gauge on 2026-12-29
+showed it binding to the Hub and drawing in an average frame of about 16 ms.
+
+**Format 2 and the Gauge styles are MVP scope: step 7b installs a format 2 bundle, and MVP's
+Gauges draw the compiled styles. `feat/gaugev2` merges into `main` by fast-forward, and `main`
+carries format 2 only.**
+
+- **Why MVP.** D-105 retired format 1, so a Gauge built from either branch would otherwise run a
+  different format; holding format 2 back would mean keeping format 1 alive on `main` for nothing.
+  Nothing in MVP depends on format 1.
+- **What the merge carries.** Everything committed to `feat/gaugev2` since 2026-12-26, including
+  the work on `ctl` and the V1 Bridge decided in D-107 to D-109, which was built on the same
+  branch.
+- **After it.** Every Gauge is reflashed from `main` and each layout reinstalled from its saved
+  document (D-100), as GV11 planned. Step 7b's exit still needs its run on the board.
+
+- **Rejected:** placing format 2 in V1, which would keep two formats alive through MVP.
+
+`MVP-PLAN.md`'s open row is closed and step 7b's status names format 2.
