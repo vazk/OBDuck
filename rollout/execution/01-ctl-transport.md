@@ -18,7 +18,7 @@ bench gates.
 | The spec | `docs/14` § *CTL plane* | Normative for D-074 and D-077 to D-079; nothing left "not yet specified" |
 | Vector class 13 | `schema/testvectors/radio_ctl_fragment_v1.json`, checked by `tools/tests/test_ctl_fragment_vector.py` | 30 valid frames, 32 refusals, none provisional |
 | Fragment codec | `lib_firmware/components/ctl_transport/fragment.*` | Committed; passes all of class 13 |
-| Streams | `lib_firmware/components/ctl_transport/ctl_transport.*` | Committed, to D-079 and the review's fixes. 44 registered tests pass, under ASan and UBSan too |
+| Streams | `lib_firmware/components/ctl_transport/ctl_transport.*` | Committed, to D-079, the review's fixes and D-109. 55 registered tests pass, under ASan and UBSan too |
 | Echo | `schema/control.proto`, registry values 7 and 8 | Schema only |
 | PMK | `link_espnow` sets `OBDuck-PMK-v1` on every start | Proven only to compile. What a mismatch does is to be observed (D-079) |
 | LMK | `RadioSession::add_peer()` derives it into `Peer::lmk`; `EspNowLink::add_peer(mac, lmk)` installs one | No firmware calls either |
@@ -230,7 +230,7 @@ type does, and D-075's "never critical" is a rule for senders.
 Built by an agent in its own worktree. Permission is decided before the request ID and nonce, so
 every radio mutation answers exactly `PERMISSION_DENIED` and never reaches `CommandTarget`; only
 `get_status` and `get_log_status` are named as reads, so a command added later is refused by
-default. 40 tests, written first against stubs (38 failed), and 24 injected defects each caught.
+default. 40 tests at first, written against stubs (38 failed), and 24 injected defects each caught; 44 now, 37 in `ctl_dispatch_test` and 7 in `ctl_dispatch_loopback_test`.
 One injection found a gap: a 15-byte `sender_id` decodes zero-filled and matched a peer whose ID
 ends in `0x00`; that case is now tested. Not yet called from any esp32s3 image.
 
@@ -317,6 +317,21 @@ Limits:
   fits shows in the boot record's `heap_free`.
 
 **Commit:** *Give the protocol bench its ctl roles and gates.*
+
+## D-109's changes, from the outside-expert design review (2026-12-29)
+
+`reviews/ctl-transport-design.md` (untracked) reviewed this transport for an outside expert. Its
+findings are fixed (`8dd242d` to `715de40`): while RT runs, `ctl` sustains one frame per RT frame
+after a burst of 4 (RT counts as running for 250 ms after its last frame); an initiator's deadline
+runs from the request; a peer restart is recognised from its authenticated boot nonce, not its
+epoch; one frame is in flight per link, a lost send report released after 50 ms; a peer's state is
+freed when it leaves the roster (`radio_runner::remove_peer()`); and a peer opens no more streams
+than its closed-stream memory covers, 8 a 2 s (the responder counts 1.5 s), refused
+`RATE_LIMITED`. No byte on the wire changed. The board run below now also measures airtime and RT
+inter-arrival with `ctl` at the cap, that every send report arrives well inside 50 ms
+(`send_reports_lost` and `tx_in_flight_forgotten` stay 0 on a clean link), and the 250 ms "RT
+running" threshold at the Hub's real rates. The bench's `ctl status 600 20` now takes about 150 s,
+and echo runs about 4 a second.
 
 ## 1.7 Board run
 

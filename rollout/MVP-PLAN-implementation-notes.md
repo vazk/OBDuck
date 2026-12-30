@@ -2911,6 +2911,27 @@ that this firmware drives the board: the profile names a board and controller, a
 `board_pins.hpp` is the 1.43 inch SKU's. The 1.75 inch board stays a target (D-100) and is no
 longer a blocker of GV11.
 
+## The ctl transport's design review, and D-107 to D-109 — 2026-12-29
+
+An agent wrote `reviews/ctl-transport-design.md` for an outside expert: the transport, its link
+and security, dispatch, bounds, verification and 21 questions. Writing it found two errors in our
+own records, fixed by D-108 (the V1 Bridge also forwards bootstrap frames) and a corrected
+handover (single-frame `ctl` had run on boards since 2026-12-26). A second agent then fixed the
+review's eight findings (`8dd242d` to `715de40`), under D-109.
+
+- **What surprised.**
+  - The budget allowed 240 `ctl` frames a second, about 80 % of the channel at 1 Mbps; docs/14
+    called it "well below ESP-NOW's capacity". The cap is now one frame per RT frame while RT runs.
+  - Learning a restart from the boot nonce changes one guarantee: the answer from a rebooted
+    responder now completes the stream, so a request may have run twice across that reboot.
+    Commands are idempotent and the boot nonce check bounds it.
+  - The open-rate limit (about 4 a second) is now tighter than echo's 10-a-second bucket.
+- **Chosen in the code, with no decision entry yet:** RT counts as running for 250 ms after its
+  last frame; a lost send report is released after 50 ms; the responder counts its closes over
+  1.5 s. A slow-RT Hub (5 Hz) gets about 5 `ctl` frames a second; a floor may be wanted.
+- **Not proven, on the board:** airtime and RT inter-arrival at the cap, every send report inside
+  50 ms, and the extra runner wake per send report.
+
 ## The image batch, and D-105: format 2 frozen and format 1 retired — 2026-12-29
 
 Two agents. One regenerated the golden images for the gen.py fixes the owner approved
