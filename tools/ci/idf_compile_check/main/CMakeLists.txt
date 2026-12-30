@@ -44,4 +44,5 @@ idf_component_register(
         gauge_link
         e2e_envelope
         hub_admin
+        gauge_management
 )

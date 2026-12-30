@@ -137,6 +137,7 @@ add_subdirectory(components/gauge_link)
 # nanopb, boot_identity and crypto, which they link. The Bridge links none of them.
 add_subdirectory(components/e2e_envelope)
 add_subdirectory(components/hub_admin)
+add_subdirectory(components/gauge_management)
 
 # The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host
 # tests run with everything else, but kept outside components/ so that no product build can

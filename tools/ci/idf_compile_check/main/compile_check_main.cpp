@@ -13,6 +13,7 @@
 #include "obduck/bridge_rx/bridge_rx.hpp"
 #include "obduck/crypto/crypto.hpp"
 #include "obduck/e2e_envelope/envelope.hpp"
+#include "obduck/gauge_management/gauge_management.hpp"
 #include "obduck/gauge_ui/burn_in.hpp"
 #include "obduck/gauge_ui/dictionary.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
@@ -722,6 +723,49 @@ bool check_hub_admin() {
     return challenged && refused;
 }
 
+// gauge_management: a Gauge draws a management challenge for an envelope sealed under its own
+// key, and refuses one sealed under its device -> Console key.
+bool check_gauge_management() {
+    using namespace obduck;
+
+    e2e_envelope::Id project = {};
+    project.fill(0x01);
+    e2e_envelope::Id gauge = {};
+    gauge.fill(0x03);
+    e2e_envelope::RootKey root = {};
+    root.fill(0xA0);
+    gauge_management::ManagementKeys keys;
+    if (!gauge_management::derive_management_keys(root, project, gauge, keys)) {
+        return false;
+    }
+    static gauge_management::GaugeManagement management(project, gauge, keys, g_envelope_random,
+                                                        g_envelope_random);
+    e2e_envelope::BootNonce boot = {};
+    boot.fill(0x30);
+    management.boot(boot);
+
+    e2e_envelope::Header header;
+    header.purpose = static_cast<uint8_t>(e2e_envelope::Purpose::MANAGEMENT);
+    header.direction = static_cast<uint8_t>(e2e_envelope::Direction::CONSOLE_TO_TARGET);
+    header.kind = e2e_envelope::KIND_MANAGEMENT_CHALLENGE_REQUEST;
+    header.project_id = project;
+    header.target_id = gauge;
+    uint8_t request[e2e_envelope::MIN_ENVELOPE_BYTES] = {};
+    std::size_t length = e2e_envelope::seal(keys.console_to_device, header, nullptr, 0, request,
+                                            sizeof(request));
+    management.receive(request, length, 1000000, g_envelope_answer);
+    const bool challenged = g_envelope_answer.kind == e2e_envelope::AnswerKind::SEALED;
+
+    length = e2e_envelope::seal(keys.device_to_console, header, nullptr, 0, request,
+                                sizeof(request));
+    management.receive(request, length, 1000001, g_envelope_answer);
+    const bool refused = g_envelope_answer.kind == e2e_envelope::AnswerKind::PLAIN_RESULT;
+    ESP_LOGI(TAG, "gauge_management: challenge %s, the wrong key %s",
+             challenged ? "sealed" : "missing", refused ? "refused" : "accepted");
+    keys.wipe();
+    return challenged && refused;
+}
+
 // Device-only components: referenced so the linker resolves them, not run, because they
 // need NVS and Wi-Fi initialised.
 bool check_device_radio() {
@@ -758,6 +802,7 @@ const Check CHECKS[] = {
     {"radio_session", check_radio_session},
     {"step_4b", check_step_4b},
     {"hub_admin", check_hub_admin},
+    {"gauge_management", check_gauge_management},
     {"device_radio", check_device_radio},
 };
 
