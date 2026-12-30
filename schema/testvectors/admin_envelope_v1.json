@@ -56,6 +56,7 @@
     },
     "detail_codes": {
       "NONE": 0,
+      "NOT_IMPLEMENTED_IN_THIS_BUILD": 4,
       "MALFORMED_PAYLOAD": 6,
       "WRONG_TARGET": 7,
       "ROLLBACK_REVISION": 9,
@@ -4859,6 +4860,261 @@
             "body": {
               "result": {
                 "request_id": 2004318071,
+                "status": 3,
+                "detail_code": 0,
+                "state_revision": 0
+              }
+            },
+            "status": "WRONG_STATE",
+            "detail": "NONE"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        }
+      ]
+    },
+    {
+      "name": "get_log_status_is_a_read",
+      "description": "GetLogStatus carries deadline 0 and is answered at step 4, as GetStatus is: neither deadline-checked nor recorded, and before the state and project revisions (D-112). Unlike GetStatus it needs the current boot nonce, so the zero wildcard and an old boot's nonce are refused. This Hub keeps no log, so its answer is UNSUPPORTED / NOT_IMPLEMENTED_IN_THIS_BUILD, sealed.",
+      "steps": [
+        {
+          "op": "boot",
+          "boot_nonce_hex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf"
+        },
+        {
+          "op": "request",
+          "step": "deadline_zero",
+          "uptime_us": 1000000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe7ce1172dccb5dc514aabe6e2a48e7c49f75286eb9e4f307e334e9e23dcd23ad2bc19af8cdc608686bce0ec228ba907660e6340b152d31c0ff3f1e4f3fb626bd33eeab47f397cd8313a254bf515438a",
+          "sealed_with": "runtime_c2h",
+          "purpose": 2,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "7ce1172dccb5dc514aabe6e2",
+          "body": {
+            "message": "obduck.admin.RuntimeCommand",
+            "fields": {
+              "deadline_uptime_us": 0,
+              "expected_state_revision": 4,
+              "request": {
+                "sender_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+                "request_id": 2290649224,
+                "project_revision": 7,
+                "boot_nonce": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+                "get_log_status": {}
+              }
+            },
+            "protoc_text": "expected_state_revision: 4\nrequest { sender_id: \"\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\" request_id: 2290649224 project_revision: 7 boot_nonce: \"\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\" get_log_status {} }",
+            "body_hex": "10041a2f0a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf108891a2c40818072210b0b1b2b3b4b5b6b7b8b9babbbcbdbebf820100"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649224,
+                "status": 2,
+                "detail_code": 4,
+                "state_revision": 0
+              }
+            },
+            "status": "UNSUPPORTED",
+            "detail": "NOT_IMPLEMENTED_IN_THIS_BUILD"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "step": "asked_again",
+          "uptime_us": 1100000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe7ce1172dccb5dc514aabe6e2a48e7c49f75286eb9e4f307e334e9e23dcd23ad2bc19af8cdc608686bce0ec228ba907660e6340b152d31c0ff3f1e4f3fb626bd33eeab47f397cd8313a254bf515438a",
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649224,
+                "status": 2,
+                "detail_code": 4,
+                "state_revision": 0
+              }
+            },
+            "status": "UNSUPPORTED",
+            "detail": "NOT_IMPLEMENTED_IN_THIS_BUILD"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          },
+          "note": "Not recorded: the same request is answered again, by the same step."
+        },
+        {
+          "op": "request",
+          "step": "another_state_revision",
+          "uptime_us": 1200000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfeeaf19b481590006783e623e2dadd94429e612745c49990c2d4792ebd15c7f3bda18a1c0345479a9e096b723be7bb36c6e470301ca7a4a4a8a006b33c4c6234dbaa30b8b729c88636ab9a6926e3c9fc",
+          "sealed_with": "runtime_c2h",
+          "purpose": 2,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "eaf19b481590006783e623e2",
+          "body": {
+            "message": "obduck.admin.RuntimeCommand",
+            "fields": {
+              "deadline_uptime_us": 0,
+              "expected_state_revision": 9,
+              "request": {
+                "sender_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+                "request_id": 2290649225,
+                "project_revision": 7,
+                "boot_nonce": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+                "get_log_status": {}
+              }
+            },
+            "protoc_text": "expected_state_revision: 9\nrequest { sender_id: \"\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\" request_id: 2290649225 project_revision: 7 boot_nonce: \"\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\" get_log_status {} }",
+            "body_hex": "10091a2f0a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf108991a2c40818072210b0b1b2b3b4b5b6b7b8b9babbbcbdbebf820100"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649225,
+                "status": 2,
+                "detail_code": 4,
+                "state_revision": 0
+              }
+            },
+            "status": "UNSUPPORTED",
+            "detail": "NOT_IMPLEMENTED_IN_THIS_BUILD"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "step": "another_project_revision",
+          "uptime_us": 1300000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe578b7338e51ea88b0e2f07fdd3b53240b2501f0572d1ce2532d7ca9c5e9ce36af0653495357e0f8a65aec812a12dd75197345a0395c0be0755892af5acef325d709855d5ff5ffcf1d6c18c5ea0752a",
+          "sealed_with": "runtime_c2h",
+          "purpose": 2,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "578b7338e51ea88b0e2f07fd",
+          "body": {
+            "message": "obduck.admin.RuntimeCommand",
+            "fields": {
+              "deadline_uptime_us": 0,
+              "expected_state_revision": 4,
+              "request": {
+                "sender_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+                "request_id": 2290649226,
+                "project_revision": 6,
+                "boot_nonce": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+                "get_log_status": {}
+              }
+            },
+            "protoc_text": "expected_state_revision: 4\nrequest { sender_id: \"\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\" request_id: 2290649226 project_revision: 6 boot_nonce: \"\\260\\261\\262\\263\\264\\265\\266\\267\\270\\271\\272\\273\\274\\275\\276\\277\" get_log_status {} }",
+            "body_hex": "10041a2f0a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf108a91a2c40818062210b0b1b2b3b4b5b6b7b8b9babbbcbdbebf820100"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649226,
+                "status": 2,
+                "detail_code": 4,
+                "state_revision": 0
+              }
+            },
+            "status": "UNSUPPORTED",
+            "detail": "NOT_IMPLEMENTED_IN_THIS_BUILD"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "request",
+          "step": "zero_nonce",
+          "uptime_us": 1400000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe85b5dc3f3bec52a755f3f686db56e89313a8c59c2950d75e2964ba6e536cef5a139e0bd7a72af88cc7b08e6a682049b36eace143eb1ff7dc7c229cb25ccce2bea4b672e9857a93bda9ee5d192fa3b8",
+          "sealed_with": "runtime_c2h",
+          "purpose": 2,
+          "direction": 1,
+          "kind": 1,
+          "nonce_hex": "85b5dc3f3bec52a755f3f686",
+          "body": {
+            "message": "obduck.admin.RuntimeCommand",
+            "fields": {
+              "deadline_uptime_us": 0,
+              "expected_state_revision": 4,
+              "request": {
+                "sender_id": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecf",
+                "request_id": 2290649227,
+                "project_revision": 7,
+                "boot_nonce": "00000000000000000000000000000000",
+                "get_log_status": {}
+              }
+            },
+            "protoc_text": "expected_state_revision: 4\nrequest { sender_id: \"\\300\\301\\302\\303\\304\\305\\306\\307\\310\\311\\312\\313\\314\\315\\316\\317\" request_id: 2290649227 project_revision: 7 boot_nonce: \"\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\" get_log_status {} }",
+            "body_hex": "10041a2f0a10c0c1c2c3c4c5c6c7c8c9cacbcccdcecf108b91a2c4081807221000000000000000000000000000000000820100"
+          },
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649227,
+                "status": 3,
+                "detail_code": 0,
+                "state_revision": 0
+              }
+            },
+            "status": "WRONG_STATE",
+            "detail": "NONE"
+          },
+          "state_after": {
+            "active_revision": 7,
+            "pending": null,
+            "streaming": true,
+            "state_revision": 4
+          }
+        },
+        {
+          "op": "boot",
+          "boot_nonce_hex": "e0e1e2e3e4e5e6e7e8e9eaebecedeeef"
+        },
+        {
+          "op": "request",
+          "step": "old_boot_nonce",
+          "uptime_us": 2000000,
+          "envelope_hex": "ae0100020101330000112233445566778899aabbccddeeff102132435465768798a9babcbddcedfe7ce1172dccb5dc514aabe6e2a48e7c49f75286eb9e4f307e334e9e23dcd23ad2bc19af8cdc608686bce0ec228ba907660e6340b152d31c0ff3f1e4f3fb626bd33eeab47f397cd8313a254bf515438a",
+          "expect": {
+            "answer": "sealed",
+            "kind": 2,
+            "body": {
+              "result": {
+                "request_id": 2290649224,
                 "status": 3,
                 "detail_code": 0,
                 "state_revision": 0

@@ -501,6 +501,17 @@ void HubAdmin::answer_runtime(const uint8_t* body, std::size_t length, uint64_t 
         return;
     }
 
+    // 4. GetLogStatus: a read, answered now by the domain; neither deadline-checked nor
+    // recorded, and before the state and project revisions (D-112). Step 3 held it to this boot.
+    if (request.which_command == obduck_ctl_CommandRequest_get_log_status_tag) {
+        const RuntimeOutcome outcome = runtime_.execute(request);
+        const uint32_t state_revision =
+            outcome.status == obduck_ctl_StatusCode_STATUS_CODE_OK ? runtime_.state_revision() : 0;
+        runtime_result(request_id, outcome.status, outcome.detail_code, state_revision, nullptr,
+                       answer_out);
+        return;
+    }
+
     // 5. The deadline, on this boot's uptime: good up to and including it.
     if (now_us > command.deadline_uptime_us) {
         runtime_refusal(request_id, obduck_ctl_StatusCode_STATUS_CODE_WRONG_STATE,

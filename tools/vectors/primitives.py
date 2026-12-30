@@ -372,6 +372,7 @@ def die(message):
 
 V1_DETAIL_CODES = {
     "NONE": 0,
+    "NOT_IMPLEMENTED_IN_THIS_BUILD": 4,
     "MALFORMED_PAYLOAD": 6,
     "WRONG_TARGET": 7,
     "ROLLBACK_REVISION": 9,

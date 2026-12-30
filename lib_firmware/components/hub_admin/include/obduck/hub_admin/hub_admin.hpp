@@ -50,7 +50,8 @@
 //    3. boot_nonce the current one, or zero for         WRONG_STATE  NONE
 //       GetStatus only (D-045). First, so an old envelope's deadline cannot look current on
 //       a new boot's uptime clock.
-//    4. GetStatus: answered now with the StatusReport, neither deadline-checked nor recorded
+//    4. GetStatus: answered now with the StatusReport, neither deadline-checked nor recorded.
+//       GetLogStatus: answered now by the domain, likewise (D-112); step 3 holds it to this boot
 //    5. uptime at most the deadline                     WRONG_STATE  DEADLINE_EXPIRED
 //       the deadline at most 30 s ahead                 INVALID_ARGUMENT DEADLINE_TOO_FAR
 //    6. the result cache, keyed (sender_id, boot_nonce, request_id): a replay gets the
@@ -159,7 +160,8 @@ public:
     virtual void fill_status(obduck_ctl_StatusReport& report) = 0;
 
     // Runs a command HubAdmin accepted: every check passed and the cache had no record of it.
-    // The domain moves its state revision when the state changed.
+    // The domain moves its state revision when the state changed. GetLogStatus is a read, run
+    // at step 4 and never recorded (D-112): the domain answers it and changes nothing.
     virtual RuntimeOutcome execute(const obduck_ctl_CommandRequest& request) = 0;
 };
 

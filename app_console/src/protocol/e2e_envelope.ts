@@ -376,8 +376,7 @@ export const E2E_REFUSAL = {
     COMMAND_REFUSED: "command_refused",
     DEADLINE_INVALID: "deadline_invalid",
     DEADLINE_TOO_FAR: "deadline_too_far",
-    HUB_UPTIME_UNKNOWN: "hub_uptime_unknown",
-    UNSPECIFIED_COMMAND: "unspecified_command"
+    HUB_UPTIME_UNKNOWN: "hub_uptime_unknown"
 } as const;
 
 export type E2eRefusalValue = (typeof E2E_REFUSAL)[keyof typeof E2E_REFUSAL];
@@ -663,9 +662,8 @@ export interface RuntimeContext {
  * `GetStatus` only. `GetStatus` carries deadline 0. Any other command needs A's uptime from a
  * sealed `GetStatus` and a deadline after it by at most 10 s.
  *
- * `GetLogStatus` is refused: docs/14 gives it deadline 0 while A's check 5 refuses a past
- * deadline for everything but `GetStatus`, so as written it can never succeed. That is an open
- * point for the owner, and log commands travel only from V1-B4.
+ * `GetLogStatus` is a read that A answers at step 4, as it does `GetStatus` (D-112): it carries
+ * deadline 0, but unlike `GetStatus` it needs A's current boot nonce, never the wildcard.
  */
 export const build_runtime_command = (
     route: E2eRoute,
@@ -687,12 +685,9 @@ export const build_runtime_command = (
     if (command === null) {
         return refuse(E2E_REFUSAL.COMMAND_REFUSED, "a CommandRequest with no command is refused");
     }
-    if (command.kind === "get_log_status") {
-        return refuse(E2E_REFUSAL.UNSPECIFIED_COMMAND, "GetLogStatus's deadline rule is not yet consistent in docs/14");
-    }
-    if (command.kind === "get_status") {
+    if (command.kind === "get_status" || command.kind === "get_log_status") {
         if (draft.deadline_uptime_us !== 0) {
-            return refuse(E2E_REFUSAL.DEADLINE_INVALID, "GetStatus carries deadline 0");
+            return refuse(E2E_REFUSAL.DEADLINE_INVALID, "GetStatus and GetLogStatus carry deadline 0");
         }
     } else {
         if (context.hub_uptime_us === null) {

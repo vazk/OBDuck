@@ -298,6 +298,9 @@ def command_request(request_id, kind, args, boot=HUB_BOOT_1, sender=CONSOLE_ID, 
     elif kind == "select_telemetry_plan":
         inner = scalar_message("obduck.ctl.SelectTelemetryPlanCommand", [(1, "plan_id", "uint")], args)
         number = 12
+    elif kind == "get_log_status":
+        inner = empty("obduck.ctl.GetLogStatusCommand")
+        number = 16
     else:
         raise ValueError(kind)
     encoded = head.encoded + p.pb_message(number, inner.encoded)
@@ -636,6 +639,9 @@ class Hub(Target):
             return self.runtime_answer(request_id, "WRONG_STATE", "NONE")
         if is_status:
             return self.runtime_answer(request_id, "OK", "NONE", report=True)
+        if command_number == 16:
+            # D-112: a read, answered at step 4 and never recorded. This Hub keeps no log (D-095).
+            return self.runtime_answer(request_id, "UNSUPPORTED", "NOT_IMPLEMENTED_IN_THIS_BUILD")
         if now > deadline:
             return self.runtime_answer(request_id, "WRONG_STATE", "DEADLINE_EXPIRED")
         if deadline > now + RUNTIME_DEADLINE_MAX_US:
@@ -964,6 +970,18 @@ def runtime_scenarios():
     _, accepted, _ = runtime_send(s, "accepted", 1_600_000, "rt3-ok", start, 11_000_000, 4)
     s.boot(HUB_BOOT_2)
     s.send("replayed_after_reboot", accepted, 2_000_000)
+    out.append(s.document())
+
+    s = Scenario("get_log_status_is_a_read", "GetLogStatus carries deadline 0 and is answered at step 4, as GetStatus is: neither deadline-checked nor recorded, and before the state and project revisions (D-112). Unlike GetStatus it needs the current boot nonce, so the zero wildcard and an old boot's nonce are refused. This Hub keeps no log, so its answer is UNSUPPORTED / NOT_IMPLEMENTED_IN_THIS_BUILD, sealed.", Hub())
+    s.boot(HUB_BOOT_1)
+    log = command_request(0x88888888, "get_log_status", {})
+    _, asked, _ = runtime_send(s, "deadline_zero", 1_000_000, "rt4-ls", log, 0, 4)
+    s.send("asked_again", asked, 1_100_000, note="Not recorded: the same request is answered again, by the same step.")
+    runtime_send(s, "another_state_revision", 1_200_000, "rt4-sr", command_request(0x88888889, "get_log_status", {}), 0, 9)
+    runtime_send(s, "another_project_revision", 1_300_000, "rt4-pr", command_request(0x8888888a, "get_log_status", {}, revision=6), 0, 4)
+    runtime_send(s, "zero_nonce", 1_400_000, "rt4-z", command_request(0x8888888b, "get_log_status", {}, boot=bytes(16)), 0, 4)
+    s.boot(HUB_BOOT_2)
+    s.send("old_boot_nonce", asked, 2_000_000)
     out.append(s.document())
     return out
 

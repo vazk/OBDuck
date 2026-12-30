@@ -1661,8 +1661,10 @@ the project revision, the state revision, the request ID, the desired state and 
 3. `boot_nonce` is A's current one, or zero for `GetStatus` only: `WRONG_STATE / NONE`
    (D-045). After a reboot, an old envelope's deadline could look current on the new uptime
    clock; this check comes first and refuses it.
-4. `GetStatus` is answered now, with the `StatusReport`; it is neither deadline-checked nor
-   recorded.
+4. `GetStatus` is answered now, with the `StatusReport`. `GetLogStatus` is answered now too,
+   with the command executor's `CommandResult`, and changes nothing (D-112). Neither is
+   deadline-checked or recorded, and neither meets steps 5 to 8. A Hub with no log storage
+   answers `GetLogStatus` `UNSUPPORTED / NOT_IMPLEMENTED_IN_THIS_BUILD`, sealed.
 5. A's uptime is at most `deadline_uptime_us`, `WRONG_STATE / DEADLINE_EXPIRED`, and the
    deadline is at most 30 s ahead, `INVALID_ARGUMENT / DEADLINE_TOO_FAR`.
 6. `CommandTarget`'s result cache, keyed by `(sender_id, boot_nonce, request_id)`: a replay

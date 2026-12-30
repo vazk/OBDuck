@@ -373,7 +373,11 @@ const BUILDER: Readonly<Record<string, BuilderExpectation>> = {
     "runtime_refusals/zero_request_id": { refusal: E2E_REFUSAL.COMMAND_REFUSED, command_refusal: "request_id_invalid" },
     "runtime_refusals/zero_nonce_mutation": { refusal: E2E_REFUSAL.COMMAND_REFUSED, command_refusal: "wildcard_nonce" },
     "runtime_refusals/stale_project_revision": "builds",
-    "runtime_refusals/accepted": "builds"
+    "runtime_refusals/accepted": "builds",
+    "get_log_status_is_a_read/deadline_zero": "builds",
+    "get_log_status_is_a_read/another_state_revision": "builds",
+    "get_log_status_is_a_read/another_project_revision": "builds",
+    "get_log_status_is_a_read/zero_nonce": { refusal: E2E_REFUSAL.COMMAND_REFUSED, command_refusal: "wildcard_nonce" }
 };
 
 /** Runs the Console's own builder for a step, with the step's nonce as its random draw. */

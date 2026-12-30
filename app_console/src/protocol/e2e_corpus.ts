@@ -92,7 +92,10 @@ const command_from = (request: JsonValue): Command | null => {
             args: { plan_id: number_or_zero(field_of(request, "select_telemetry_plan"), "plan_id") }
         };
     }
-    for (const kind of ["start_log", "stop_log", "add_log_marker", "get_log_status"]) {
+    if (has_field(request, "get_log_status")) {
+        return { kind: "get_log_status", args: {} };
+    }
+    for (const kind of ["start_log", "stop_log", "add_log_marker"]) {
         if (has_field(request, kind)) {
             throw new Error(`the class 10 corpus names ${kind}, which this runner does not read yet`);
         }
