@@ -43,7 +43,7 @@ this file orders it and adds what the last sessions learned. This file decides n
   |---|---|---|---|
   | 10 | Console↔Hub end-to-end envelopes (roster and runtime control) | `schema/testvectors/admin_envelope_v1.json` | Hub (C++), Console (TypeScript) |
   | 11 | Console↔Gauge management envelope | `schema/testvectors/management_envelope_v1.json` | Gauge (C++), Console (TypeScript) |
-  | 12 | Provisioning bootstrap (SRP6a inside OBDuck's frame) | `schema/testvectors/provisioning_bootstrap_v1.json` | Gauge (C++; `esp_srp` is vendored and its SRP section has a host test), Console (TypeScript SRP6a client, transcribed from `srp6a.py`) |
+  | 12 | Provisioning bootstrap (SRP6a inside OBDuck's frame) | `schema/testvectors/provisioning_bootstrap_v1.json` | Gauge (C++; `esp_srp` is vendored and its SRP section has a host test), Console (TypeScript SRP6a client, transcribed from ESP-IDF's reference client `~/esp/esp-idf-v5.5.5/tools/esp_prov/security/srp6a.py`, as D-096 says) |
   | 16 | Join proof (`JOIN_PROOF`, `JOIN_ACCEPTED`, `PEER_CONFIRMED`) | `schema/testvectors/join_proof_v1.json` | Gauge, Hub and Bridge (C++) |
 
   The TypeScript pair-root KDF already passes `pair_root_kdf_v1.json`.
