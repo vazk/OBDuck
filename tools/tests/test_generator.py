@@ -49,7 +49,7 @@ FIXTURE_VECTORS = ("sigdict_tombstone_v1.json",)
 SIGDICT_ARTIFACTS = ("sigdict_generated.h", "signals.ts", "sigdict_canonical_v1.txt")
 NANOPB_ARTIFACTS = (
     "control.pb.h", "control.pb.c", "display.pb.h", "display.pb.c", "usb.pb.h", "usb.pb.c",
-    "provisioning.pb.h", "provisioning.pb.c",
+    "provisioning.pb.h", "provisioning.pb.c", "admin.pb.h", "admin.pb.c",
 )
 STYLE_ARTIFACTS = ("gauge_styles_generated.hpp", "gauge_styles.ts")
 
