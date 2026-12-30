@@ -5,16 +5,12 @@ document, and it decides nothing. A decision is a `D-nnn` entry in
 [`../docs/00-decisions.md`](../docs/00-decisions.md), together with a rewrite of the current-state
 documents it changes. A scope change belongs in [`MVP-PLAN.md`](MVP-PLAN.md).
 
-Date of this record: 2026-12-29. **`main` was fast-forwarded to `feat/gaugev2`** (D-110): format 2
-and the Gauge styles are MVP scope, and both branches hold the same history, including the `ctl`
-and V1 Bridge work of D-107 to D-109. Nothing is pushed. `feat/gaugev2` stays checked out in this
-checkout because another session works in it; new work may continue there and fast-forward `main`
-again, or move to `main`.
-
-**V1's Bridge courier work is on `feat/v1-courier`**, ten commits on `main` at `44c89d5`, in the
-worktree `.claude/worktrees/v1-courier`. It is not merged to `main` and not pushed. Phase A of
-[`execution/05-v1-handoff.md`](execution/05-v1-handoff.md) is done there: classes 10, 11, 12 and
-16 in code, and nine pairwise peers.
+Date of this record: 2026-12-29. **`main` holds everything and is pushed to `origin`** (owner,
+2026-12-29). `main` was fast-forwarded to `feat/gaugev2` (D-110), then to `feat/v1-courier`,
+which holds V1's Phase A and D-111 to D-113. `feat/gaugev2` stays checked out in this checkout
+because another session works in it, and it is now behind `main`. Fast-forward it to `main`
+before committing there (`git merge --ff-only main` with a clean tree), or move to `main`.
+`feat/v1-courier` has its worktree at `.claude/worktrees/v1-courier`.
 
 ## Start here
 
@@ -165,11 +161,20 @@ worktree `.claude/worktrees/v1-courier`. It is not merged to `main` and not push
 - **D-110 (2026-12-29):** display bundle format 2 and the Gauge styles are MVP scope (step 7b), and
   `feat/gaugev2` merged into `main` by fast-forward. Every Gauge is reflashed from `main` and its
   layout reinstalled.
+- **D-111 (2026-12-29):** the Console's ChaCha20-Poly1305 is `@noble/ciphers` 2.5.0 behind
+  `aead.ts`, because Electron's BoringSSL has none. `npm run verify:host` runs RFC 8439's known
+  answer inside Electron.
+- **D-112 (2026-12-29):** A answers `GetLogStatus` at runtime step 4, beside `GetStatus`, with
+  the current boot nonce, never deadline-checked or recorded. Class 10 gains the scenario
+  `get_log_status_is_a_read`, by addition.
+- **D-113 (2026-12-29):** a sealed answer settles only the request it echoes: challenge and
+  transaction, or request ID.
 
 The log was appended in the order written: D-095, D-094, D-096, D-097, then D-090 to D-093, then
-D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108, D-109, D-110.
+D-098, D-099, D-100, D-101, D-102, D-103, D-104, D-105, D-106, D-107, D-108, D-109, D-110, D-111,
+D-112, D-113.
 
-**The next decision is D-111.**
+**The next decision is D-114.**
 
 ## In flight
 
@@ -177,8 +182,7 @@ The Console restructure is merged, all three steps: an app bar of tabs only, a s
 OBDuck device badges, collapsible device rows, one Display Studio toolbar, the screens side by
 side, Look and then Gauge types or Custom on the left, the States strip, the Issues panel, and
 Properties without the look. So is the Install dialog. Nothing of this session's is in flight.
-V1 Phase A is merged onto `feat/v1-courier`, and nothing of it is in flight. Phase B waits for
-the owner (see *Open decisions*).
+V1 Phase A and D-111 to D-113 are on `main`, and nothing of them is in flight. Phase B is next.
 Another session has also committed to `feat/gaugev2` in this checkout, including D-101, so stage
 by explicit paths only.
 
@@ -221,16 +225,14 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Console tests | 2,259 in 77 files |
 | Firmware | Every target, then `No key material found` |
 
-**On `feat/v1-courier`** (2026-12-29, the batch before its status commit): `make ci` passes. Its
-first run failed two generator tests on `admin.pb.*`, fixed by `5f39234`. The targets after that
-failure then ran, and the schema tests were rerun. The branch was then rebased onto `main`'s
-D-110, which changed documents only.
+**On `main` with V1 Phase A and D-111 to D-113** (2026-12-29, `make ci` on `cceffe1`): passes, with no
+compiler warnings.
 
 | Gate | Result |
 |---|---|
 | Host C++ tests | 89 programs, and the same 89 under ASan and UBSan |
 | Schema and tool tests | 453, 5 font checks skipped as below |
-| Console tests | 2,845 in 83 files |
+| Console tests | 2,862 in 84 files |
 | Firmware | Every target with no compiler warnings, the Bridge's no-send check, then `No key material found` |
 
 One step skips, loudly: `gen_gauge_fonts.py --check` does not reconvert the fonts under ESP-IDF's
@@ -410,11 +412,12 @@ microSD breakout, a third Gauge, and a logic analyser.
 start before MVP acceptance (owner). **To start it, read
 [`execution/05-v1-handoff.md`](execution/05-v1-handoff.md).** WP2, WP4 to WP11 are deferred (owner, 2026-12-29), WP1's
 board run waits for a bench session, and WP3 is met: the Hub on its own power works.
-**Phase A is done** on `feat/v1-courier` (2026-12-29): V1-B0's four runner boxes and V1-B1's
-first two are ticked. Next is Phase B: B1 (object transfer), B2 (provisioning bundle format 2)
-and B3 (the Bridge's USB courier surface). Each is drafted for the owner's approval, never
-merged as a decision without it. The open rows below that block V1-B2 should be settled
-before Phase C.
+**Phase A is done** and on `main` (2026-12-29): V1-B0's four runner boxes and V1-B1's first two
+are ticked. D-111 to D-113 settled the three questions it raised that block V1-B2 and V1-B4.
+Next is Phase B: B1 (object transfer), B2 (provisioning bundle format 2) and B3 (the Bridge's
+USB courier surface). Each is drafted for the owner's approval, never merged as a decision
+without it. Before Phase C, the questions in the handoff's *Blocked on the owner* table that
+block V1-B2 still need answers.
 
 ## Open decisions that block later work
 
@@ -428,12 +431,9 @@ decision, and the two V1 envelope answers.
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
 | D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
 | The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified. docs/14 defers the delay to docs/16, which sets none, so the Gauge's bootstrap leaves it unbuilt. The agent suggests 60 s |
-| **ChaCha20-Poly1305 in the Console.** Electron 41's BoringSSL has no `chacha20-poly1305`, so classes 10 to 12 pass under Node and fail in the app. Only `aead.ts` holds the cipher | V1-B2 | Adopt `@noble/ciphers` (audited, pure JS) and list it in `docs/07-libraries.md`, or write RFC 8439 in TypeScript, pinned by its vectors and ours |
-| **`GetLogStatus`'s deadline.** docs/14 gives it deadline 0, but only `GetStatus` is exempt from the deadline check, so it is always refused `DEADLINE_EXPIRED` | V1-B4 | Exempt it at step 4 like `GetStatus`, with the current boot nonce, recording nothing |
-| **Binding a sealed answer to its request.** The Console requires the echoed challenge and transaction (or request ID) to match, else B could replay an old sealed answer; docs/14 does not say so | V1-B2 | Add the sentence to docs/14's *Envelope* section |
 | **Smaller spec gaps found by the Phase A runners**, none decided in code. Class 10/11: an expired pending record at steps 7 and 8; step 8's "aborted and replaced" against the vector; a pending record "persisted" but deleted at boot; no answer for a failed install; no rule for a target without a boot identity. Class 12: the AAD of fragments that differ in `minor`; fragments from two MACs interleaving. Class 16: the Gauge ignores `version`. Vector gaps: rules 4 and 5's order in class 16; class 11 never challenges after a reboot; header overrides and inner plaintexts not recorded | Before each format's endpoint is wired (Phase C, V1-B6) | Each, with a recommendation, is in the notes' *V1 Phase A* entry |
-| **Stream slots with nine peers.** Four slots and a BUSY with no turn left some of nine continuously asking peers unanswered for 4 s; a request every 100 ms from each was served | V1-B1's bench run | Settle the slot count and any fairness rule with the bench's real traffic |
-| **One result cache or two.** If USB `ExecuteCommand` and the runtime envelope share `CommandTarget`, their records differ (USB stores a fingerprint); `HubAdmin` owns its own for now | V1-B2 | Decide when wiring |
+| **Stream slots with nine peers.** Four slots and a BUSY with no turn left some of nine continuously asking peers unanswered for 4 s; a request every 100 ms from each was served | V1-B1's bench run | Owner, 2026-12-29: settle the slot count and any fairness rule at that run, with the bench's real traffic |
+| **One result cache or two.** If USB `ExecuteCommand` and the runtime envelope share `CommandTarget`, their records differ (USB stores a fingerprint); `HubAdmin` owns its own for now | V1-B2 | Owner, 2026-12-29: decide when Phase C wires `HubAdmin` into `fw_hub` |
 | Not yet proven on a hosted runner: the workflow's schema job now installs Node, the Console's packages and protoc 29.0, so its ts-proto check and strict-mode tsc tests should run there instead of skipping | Nothing | Check the next hosted run's log for SKIPPED |
 | A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, as the Console's message now says (`f5c721b`). Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | — |
 | D-098's management resend assumes the Gauge keeps its last applied `transaction_id` across a restart; docs/14 and docs/16 never say so, and without it a resend after a restart gets a sealed conflict, not `already_applied` | V1-B6 | Raised by the fix-round review |
@@ -456,9 +456,10 @@ Gauge power design (step 9). The Hub's own log storage waits until the Hub has s
 - **SRP6a** has never run on an S3 (V1-B0's bench measurement).
 - **V1 classes 10, 11, 12 and 16** run every vector case on the host, on `feat/v1-courier`: the C++
   runners for all four under ASan and UBSan, and the TypeScript runners for 10, 11 and 12. None
-  is wired into a `fw_*` app, and none has run on a board. The Console's AEAD runs only under
-  Node, not Electron. The pending roster record, the Gauge's last `transaction_id` and the
-  runtime result cache are RAM models.
+  is wired into a `fw_*` app, and none has run on a board. The class runners run under Node.
+  Inside Electron only RFC 8439's known answer has run (`npm run verify:host`), on the same
+  `aead.ts`. The pending roster record, the Gauge's last `transaction_id` and the runtime result
+  cache are RAM models.
 
 Read this before reporting anything as working.
 
@@ -610,6 +611,9 @@ group key (D-045).
     cherry-pick with conflicts.
     Agents also share the session's scratchpad: give each its own subfolder in the brief, since
     on 2026-12-29 one agent's injection script replaced another's of the same name.
+    **Never symlink `app_console/node_modules` into a worktree.** `make ci`'s `npm ci` empties
+    the directory a link points to. On 2026-12-29 it emptied the main checkout's copy, which
+    `npm ci` there restored. Run `npm ci` in the worktree instead.
 11. **The repository was renamed** from `esp-obd2-ecosystem` to `OBDuck` on 2026-12-24. CMake
     build directories record absolute paths, so every `build/` subdirectory but `vendor` was
     deleted and rebuilt. The class 9 and exchange-corpus generators lived in the session's
@@ -618,6 +622,11 @@ group key (D-045).
     generator written into `tools/`. The older `esp-obd2-ecosystem-r5` worktree still points at
     the old path; `git worktree repair /Users/vazkus/workspace/esp-obd2-ecosystem-r5` reconnects
     it.
+
+12. **`ELECTRON_RUN_AS_NODE=1` is set in a VS Code terminal,** and a shell started from it
+    inherits it. Electron then runs as plain Node, and `npm run verify:host` fails with
+    `Cannot read properties of undefined (reading 'whenReady')`. Run it as
+    `env -u ELECTRON_RUN_AS_NODE npm run verify:host`.
 
 ## How the work was done
 

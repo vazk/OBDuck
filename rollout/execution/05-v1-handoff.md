@@ -179,7 +179,8 @@ designer.
   Do not put `/opt/homebrew/bin` first on `PATH`: its `python3` lacks PyYAML and the schema
   tests fail on it. The Console's `provision_e2e` test needs `cmake` on `PATH`.
 - **Worktrees lack untracked dependencies.** Symlink them from the main checkout and never commit
-  them: `build/vendor/nanopb-0.4.9.2` (needed by `tools/gen_nanopb.py`) and, for font or
+  them. Never symlink `app_console/node_modules`: `make ci`'s `npm ci` empties a linked target, so
+  run `npm ci` in the worktree. The others: `build/vendor/nanopb-0.4.9.2` (needed by `tools/gen_nanopb.py`) and, for font or
   generator work, `tools/gauge_gen/node_modules` and `tools/fonts/node_modules`. Delete the
   symlinks before removing the worktree.
 - **Generated files** come from their generators only: `tools/gen_nanopb.py`,

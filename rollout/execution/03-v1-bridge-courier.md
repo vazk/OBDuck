@@ -81,7 +81,7 @@ TypeScript runners both pass.
   Replace the no-send symbol check with checks that still mean something: the Bridge image
   holds no `project_admin_key` and links no encoder for a roster or runtime-control envelope,
   and a host test proves the relay forwards ciphertext it cannot open.
-- [x] **Class 10, Console↔Hub envelopes.** Frozen by D-097 and D-098, vectors and generator committed. The C runner (`hub_admin`) and the TypeScript runner pass every case (2026-12-29). The Console's AEAD does not yet run inside Electron (see the handover). Purpose-separated keys from `project_admin_key`
+- [x] **Class 10, Console↔Hub envelopes.** Frozen by D-097 and D-098, vectors and generator committed. The C runner (`hub_admin`) and the TypeScript runner pass every case (2026-12-29). The Console's AEAD is `@noble/ciphers`, which runs inside Electron (D-111). D-112 added `GetLogStatus`'s scenario. Purpose-separated keys from `project_admin_key`
   (one for roster mutation, one for runtime control), nonce construction, canonical field
   order, maximum plaintext, replay and deadline rules. The roster envelope binds a one-use
   `AdminChallenge`, A's boot identity, current and next revision, transaction ID and expiry.

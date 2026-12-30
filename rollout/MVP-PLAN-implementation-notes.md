@@ -2845,6 +2845,37 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## D-111 to D-113, and V1 on `main` — 2026-12-29
+
+The owner took the recommendations for Phase A's first three open questions, deferred the next
+two (the stream slots, to V1-B1's bench run; one result cache or two, to Phase C's wiring), and
+asked for everything on `main` and pushed. The lead built each decision.
+
+- **D-111, the Console's AEAD** (`5d7093f`). `aead.ts` now calls `@noble/ciphers` 2.5.0, pinned
+  exactly. RFC 8439's known answer lives in `aead_known_answer.ts`: `aead.test.ts` runs it under
+  Node, and `verify/host_check.ts` inside Electron. With the old `aead.ts`, that check failed in
+  Electron with `Unknown cipher`; with this one it passes. That run also shows that the CommonJS
+  build loads the ESM-only package in Electron 41's Node 24.
+- **D-112, `GetLogStatus`** (`32e1692`). The class 10 generator gains `get_log_status_is_a_read`,
+  six steps, by addition only. Both runners failed it first: the Hub with `DEADLINE_EXPIRED`,
+  the Console in 16 tests. The shared detail table gains code 4, so classes 11 and 16 each gain
+  one constants line.
+- **D-113, answers bound to requests** (`cceffe1`). docs/14 only: the Console already applied it.
+- **What surprised.**
+  - **`make ci`'s `npm ci` follows a symlinked `node_modules`.** The worktree had linked the main
+    checkout's `app_console/node_modules`, and the first Phase A `make ci` emptied it, leaving
+    the other session's Console without packages. `npm ci` in the main checkout restored it from
+    its own lockfile. Recorded as an environment trap.
+  - **This session's shell has `ELECTRON_RUN_AS_NODE=1`**, set by VS Code, so Electron first ran
+    as Node and `verify:host` failed for a reason unrelated to the change.
+- **What it does not prove.** The class runners still run under Node only. In Electron, only the
+  known answer has run on `aead.ts`. Nothing carries a `LogStatus` body yet (V1-B4).
+
+Gates: make ci on `cceffe1`, with no compiler warnings: host ctest 89 of 89 and the same under ASan
+and UBSan; tools/run_tests.py 453 (5 font checks skipped); vitest 2,862 in 84 files, with
+typecheck and lint clean; every firmware target, the Bridge's no-send check, no key material.
+`npm run verify:host` passed inside Electron 41.10.7.
+
 ## V1 Phase A: classes 10, 11, 12 and 16 in code, and nine pairwise peers — 2026-12-29
 
 The first V1 batch, from [`execution/05-v1-handoff.md`](execution/05-v1-handoff.md)'s Phase A.
