@@ -37,6 +37,7 @@
         "@fontsource/share-tech-mono": "6.0.0",
         "@fontsource/space-grotesk": "6.0.1",
         "@fontsource/teko": "6.0.0",
+        "@noble/ciphers": "2.5.0",
         "serialport": "13.0.0"
     },
     "devDependencies": {

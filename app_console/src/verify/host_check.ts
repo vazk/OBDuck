@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { app } from "electron";
 import { create_console_window, register_ipc_handlers } from "../main/console_window";
+import { aead_known_answer_failures } from "../protocol/aead_known_answer";
 import { group_ports_by_device, list_serial_ports, select_probe_candidates } from "../serial/port_discovery";
 import { create_safe_storage_backend } from "../secret_store/safe_storage_backend";
 import { default_store_file_path, SecretStore } from "../secret_store/secret_store";
@@ -122,6 +123,23 @@ const check_secret_store = async (): Promise<void> => {
     }
 };
 
+/**
+ * The V1 envelopes' AEAD inside Electron itself. Its BoringSSL has no ChaCha20-Poly1305, so a
+ * test under Node cannot show that the implementation the app ships runs here (D-111).
+ */
+const check_aead = (): void => {
+    report("");
+    report("ChaCha20-Poly1305 (RFC 8439)");
+
+    const aead_failures = aead_known_answer_failures();
+    for (const line of aead_failures) {
+        fail(line);
+    }
+    if (aead_failures.length === 0) {
+        report("  RFC 8439's known answer, and a changed tag and AAD refused: OK");
+    }
+};
+
 const sleep = (milliseconds: number): Promise<void> => {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 };
@@ -190,6 +208,7 @@ const run = async (): Promise<void> => {
 
     await check_serial_discovery();
     await check_secret_store();
+    check_aead();
     await check_window_startup();
 
     report("");

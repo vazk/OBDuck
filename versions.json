@@ -60,6 +60,13 @@
         "note": "The wire codec the ts-proto output imports, so it is a runtime dependency of the Console rather than a build tool. NOT protobufjs: ts-proto 2.x emits BinaryReader and BinaryWriter from @bufbuild/protobuf/wire, and protobufjs at the version available on 2026-09-20 carried an unfixed critical advisory."
     },
 
+    "noble_ciphers": {
+        "version": "2.5.0",
+        "npm_package": "@noble/ciphers@2.5.0",
+        "verified": "npm registry on 2026-12-29: published 2026-12-08, no dependencies; npm audit --omit=dev reports no vulnerability; RFC 8439's known answer passes under Node and inside Electron 41.10.7 (npm run verify:host)",
+        "note": "The Console's ChaCha20-Poly1305 (D-111), a runtime dependency used only by app_console/src/protocol/aead.ts. Electron's BoringSSL has no chacha20-poly1305 cipher, so node:crypto cannot provide it in the app."
+    },
+
     "python": {
         "version": "3.12.8",
         "minimum": "3.11",
