@@ -12,6 +12,7 @@
 #include "obduck/boot_identity/boot_identity.hpp"
 #include "obduck/bridge_rx/bridge_rx.hpp"
 #include "obduck/crypto/crypto.hpp"
+#include "obduck/e2e_envelope/envelope.hpp"
 #include "obduck/gauge_ui/burn_in.hpp"
 #include "obduck/gauge_ui/dictionary.hpp"
 #include "obduck/gauge_ui/interpreter.hpp"
@@ -19,6 +20,7 @@
 #include "obduck/gauge_ui/snapshot.hpp"
 #include "obduck/epoch_store/epoch_store.hpp"
 #include "obduck/epoch_store_nvs/nvs_epoch_cell.hpp"
+#include "obduck/hub_admin/hub_admin.hpp"
 #include "obduck/join_proof/join_proof.hpp"
 #include "obduck/link/link.hpp"
 #include "obduck/link_espnow/espnow_receive_link.hpp"
@@ -650,6 +652,76 @@ bool check_step_4b() {
     return count == 1 && status != obduck::product_stack::PlanStatus::OK && g_event.signal_count == 0;
 }
 
+// A fixed draw: nothing here is sealed for anyone, and the device's RNG is the firmware's to
+// supply.
+class FixedRandom : public obduck::e2e_envelope::RandomSource {
+public:
+    bool fill(uint8_t* out, std::size_t length) override {
+        std::memset(out, 0x5A, length);
+        return true;
+    }
+};
+
+class IdleRuntime : public obduck::hub_admin::RuntimeDomain {
+public:
+    uint32_t state_revision() const override {
+        return 1;
+    }
+    void fill_status(obduck_ctl_StatusReport& report) override {
+        report.streaming = false;
+    }
+    obduck::hub_admin::RuntimeOutcome execute(const obduck_ctl_CommandRequest& request) override {
+        (void)request;
+        return obduck::hub_admin::RuntimeOutcome();
+    }
+};
+
+FixedRandom g_envelope_random;
+IdleRuntime g_idle_runtime;
+obduck::e2e_envelope::Answer g_envelope_answer;
+
+// e2e_envelope and hub_admin: an envelope for another project is refused before it opens, and
+// the Hub draws a challenge for one it can open.
+bool check_hub_admin() {
+    using namespace obduck;
+
+    e2e_envelope::Id project = {};
+    project.fill(0x01);
+    e2e_envelope::Id hub = {};
+    hub.fill(0x02);
+    e2e_envelope::RootKey admin_key = {};
+    admin_key.fill(0x60);
+    hub_admin::AdminKeys keys;
+    if (!hub_admin::derive_admin_keys(admin_key, project, hub, keys)) {
+        return false;
+    }
+    static hub_admin::HubAdmin admin(project, hub, keys, g_idle_runtime, g_envelope_random,
+                                     g_envelope_random);
+    e2e_envelope::BootNonce boot = {};
+    boot.fill(0xB0);
+    admin.boot(boot);
+
+    e2e_envelope::Header header;
+    header.purpose = static_cast<uint8_t>(e2e_envelope::Purpose::ROSTER);
+    header.direction = static_cast<uint8_t>(e2e_envelope::Direction::CONSOLE_TO_TARGET);
+    header.kind = e2e_envelope::KIND_ADMIN_CHALLENGE_REQUEST;
+    header.project_id = project;
+    header.target_id = hub;
+    uint8_t request[e2e_envelope::MIN_ENVELOPE_BYTES] = {};
+    const std::size_t length = e2e_envelope::seal(keys.roster_c2h, header, nullptr, 0, request,
+                                                  sizeof(request));
+    admin.receive(request, length, 1000000, g_envelope_answer);
+    const bool challenged = g_envelope_answer.kind == e2e_envelope::AnswerKind::SEALED;
+
+    request[8] = static_cast<uint8_t>(request[8] ^ 1);
+    admin.receive(request, length, 1000001, g_envelope_answer);
+    const bool refused = g_envelope_answer.kind == e2e_envelope::AnswerKind::PLAIN_RESULT;
+    ESP_LOGI(TAG, "hub_admin: challenge %s, another project %s", challenged ? "sealed" : "missing",
+             refused ? "refused" : "accepted");
+    keys.wipe();
+    return challenged && refused;
+}
+
 // Device-only components: referenced so the linker resolves them, not run, because they
 // need NVS and Wi-Fi initialised.
 bool check_device_radio() {
@@ -685,6 +757,7 @@ const Check CHECKS[] = {
     {"provisioning", check_provisioning},
     {"radio_session", check_radio_session},
     {"step_4b", check_step_4b},
+    {"hub_admin", check_hub_admin},
     {"device_radio", check_device_radio},
 };
 

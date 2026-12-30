@@ -100,6 +100,8 @@ same target on Linux and macOS.
 | [`crypto`](components/crypto) | SHA-256, HMAC-SHA256, HKDF-SHA256 and ChaCha20-Poly1305 behind a thin interface with a selectable backend. D-057 selects `mbedtls` on both builds; `portable` stays selectable as the cross-check |
 | [`pair_keys`](components/pair_keys) | D-044 pair-root derivation. Reproduces `pair_root_kdf_v1.json` exactly |
 | [`srp6a`](components/srp6a) | ESP-IDF's SRP6a, the V1 PAKE (D-096), compiled on both builds from the byte-for-byte copy in `third_party/esp_srp`, its debug logging compiled out. Its test runs vector class 12's SRP known answers through `esp_srp.c` |
+| [`e2e_envelope`](components/e2e_envelope) | V1's end-to-end envelope (D-097, D-098): the 52-byte header, seal and open, the checks before an envelope opens with their plain `CommandResult` refusals, the one-use challenge table, and the D-044-style key schedule. The Bridge links none of it |
+| [`hub_admin`](components/hub_admin) | The Hub's end of vector class 10: keys from `project_admin_key`, `AdminChallenge`, the roster's pending record and its checks, and runtime commands through the result cache and the state-revision precondition. Its runner replays `admin_envelope_v1.json` |
 | [`wire`](components/wire) | `NetHeader` and its version gate, nonce construction, the epoch/counter sequencer, replay windows, frame protect and open |
 | [`beacon`](components/beacon) | D-046 plane `0x03` — both fixed bodies, receive verdicts, peer binding, cadence and rate limit |
 | [`boot_identity`](components/boot_identity) | D-045 `boot_nonce` validation and the duplicate-result cache |

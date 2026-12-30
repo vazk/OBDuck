@@ -42,4 +42,6 @@ idf_component_register(
         rt_receiver
         bridge_rx
         gauge_link
+        e2e_envelope
+        hub_admin
 )

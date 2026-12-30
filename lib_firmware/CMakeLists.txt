@@ -132,6 +132,12 @@ add_subdirectory(components/bridge_rx)
 # radio runner, over link_loopback.
 add_subdirectory(components/gauge_link)
 
+# V1's end-to-end envelopes (D-097, D-098): the envelope, its gate and its challenges, then the
+# Hub's end of class 10 and a Gauge's end of class 11, each with its vector runner. Listed after
+# nanopb, boot_identity and crypto, which they link. The Bridge links none of them.
+add_subdirectory(components/e2e_envelope)
+add_subdirectory(components/hub_admin)
+
 # The protocol bench's logic (MVP-PLAN.md step 4). Test equipment, built here so its host
 # tests run with everything else, but kept outside components/ so that no product build can
 # find it: it carries the committed vectors' public test keys, which D-060 keeps out of every
