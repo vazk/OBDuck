@@ -3518,3 +3518,76 @@ carries format 2 only.**
 - **Rejected:** placing format 2 in V1, which would keep two formats alive through MVP.
 
 `MVP-PLAN.md`'s open row is closed and step 7b's status names format 2.
+
+## D-111 — The Console's ChaCha20-Poly1305 is `@noble/ciphers`
+
+The Console's V1 code for classes 10, 11 and 12 (2026-12-29) sealed and opened with Node's
+`createCipheriv("chacha20-poly1305")`, and passed every vector under Node. Electron's main
+process is built on BoringSSL, which has no such cipher: Electron 41.10.7 answers
+`Unknown cipher`. So the Console app could not run any V1 envelope, though every test passed.
+The owner chose the recommendation on 2026-12-29.
+
+**The Console's ChaCha20-Poly1305 is `@noble/ciphers` 2.5.0, pinned exactly, a runtime
+dependency behind `app_console/src/protocol/aead.ts` alone.** Nothing else in the Console calls
+an AEAD.
+
+- **Why this library.** It is pure JavaScript with no dependencies, so it runs the same under
+  Node, Electron and the tests. It was audited by Cure53 in 2024, and it is a small, single-purpose
+  package from the noble family. The vectors of classes 10, 11 and 12 pin it byte for byte, as
+  they pinned the OpenSSL path.
+- **Proved inside Electron.** `npm run verify:host` runs RFC 8439 § 2.8.2's known answer in
+  Electron itself, as `aead.test.ts` runs it under Node. Before the change, that check failed in
+  Electron with `Unknown cipher`.
+- **What it does not give.** A JavaScript AEAD makes no constant-time promise, as its own README
+  says. The Console is a laptop the owner operates, reached over USB, while the targets that
+  the radio reaches seal and open with mbedTLS.
+- **Rejected:**
+  - writing RFC 8439 in TypeScript here, which is more code to own for the same result;
+  - Web Crypto, which has no ChaCha20-Poly1305;
+  - a native module, which must be rebuilt for each Electron;
+  - moving the classes to AES-GCM, which docs/05 rejected on timing grounds and which would
+    change three frozen formats.
+
+`07-libraries.md` lists it beside mbedTLS, and `versions.json` pins it.
+
+## D-112 — `GetLogStatus` is answered at runtime step 4, beside `GetStatus`
+
+docs/14's `RuntimeCommand` table gave `GetLogStatus` deadline 0. But A's check order exempted
+only `GetStatus` from the deadline check, so a `GetLogStatus` envelope was always refused
+`DEADLINE_EXPIRED`. Both endpoints followed the check order, and the Console refused to build one.
+Found by the V1 Phase A runners. The owner chose the recommendation on 2026-12-29.
+
+**A answers `GetLogStatus` at step 4, as it does `GetStatus`: neither deadline-checked nor
+recorded, and before the state and project revisions. Unlike `GetStatus`, it needs A's current
+boot nonce: the zero wildcard stays `GetStatus`'s alone. Its `CommandResult` comes from the
+command executor and changes nothing. A Hub with no log storage answers
+`UNSUPPORTED / NOT_IMPLEMENTED_IN_THIS_BUILD`, sealed (D-095).**
+
+- **Why not the wildcard too.** `GetStatus` needs it, because it is how the Console learns A's
+  boot nonce. A Console that reads log status has already read `GetStatus`.
+- **Still open.** Nothing in `RuntimeResult` or `ExecuteCommandResponse` carries a `LogStatus`.
+  That body is V1-B4's, beside the log commands.
+- **Vectors.** Class 10 gains the scenario `get_log_status_is_a_read`, by addition: every
+  earlier byte is unchanged. The shared detail table gains `NOT_IMPLEMENTED_IN_THIS_BUILD` (4),
+  docs/17's existing code, which adds one line to classes 11 and 16's constants.
+
+`14-wire-format.md` § *Class 10, runtime* is rewritten to match.
+
+## D-113 — A sealed answer settles only the request it echoes
+
+D-098 says only a sealed answer settles an outcome. It did not say which request a sealed
+answer settles. A Bridge that kept an earlier sealed answer could hand it back for a later
+request of the same purpose, and it would open. The Console's V1 code already refused this.
+Found by the V1 Phase A runners. The owner chose the recommendation on 2026-12-29.
+
+**A sealed answer settles a request only when it echoes that request: the `challenge_id` and
+`transaction_id` of a roster or management request, or the `request_id` of a runtime command,
+in its `CommandResult`. Any other sealed answer, though it opens, is a replay and settles
+nothing; the Console reads the request's outcome as unknown, as for a missing answer.**
+
+- A challenge is one-use, so no earlier answer echoes a later roster or management request.
+  A runtime command's resend keeps its request ID and draws the recorded result, which is the
+  same outcome.
+- Targets are unchanged: they already echo these fields.
+
+`14-wire-format.md` § *Envelope* states the rule.
