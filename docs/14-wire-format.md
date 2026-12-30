@@ -1492,6 +1492,10 @@ payload.
 - **Refusals before the envelope opens are a plain, unauthenticated `CommandResult`** with
   request ID 0 and state revision 0. **Every answer after it opens is an envelope** of the
   purpose's answer kind, sealed under its target → Console key.
+- **A sealed answer settles only the request it echoes** (D-113): the `challenge_id` and
+  `transaction_id` of a roster or management request, or the `request_id` of a runtime
+  command, in its `CommandResult`. Any other sealed answer, though it opens, is a replay and
+  settles nothing.
 - **An answer that is not sealed is never an outcome.** B, or anything else on the path, can
   drop a sealed `OK` and forge a plain refusal in its place. So the Console treats a plain
   refusal, like a missing answer, as an unknown outcome until a sealed answer settles it
