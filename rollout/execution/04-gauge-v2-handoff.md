@@ -10,7 +10,7 @@ in the entries dated 2026-12-27 and 2026-12-28. This file decides nothing.
 
 ## Where it stands
 
-Everything is on the branch **`feat/gaugev2`**, at `bb94064` or later (this file was written there). Nothing is pushed, and
+Everything is on the branch **`feat/gaugev2`**, at `dab2b06` or later (this file was written there). Nothing is pushed, and
 `main` is untouched. Gauges built from this branch run format 2 only.
 
 | Package | State |
@@ -32,7 +32,7 @@ Nothing is in flight. The Console restructure to
 [`console-ux-redesign.md`](console-ux-redesign.md) and its Install dialog are merged.
 `HANDOVER.md` § *In flight* says how an agent's work merges.
 
-**Gates at `bb94064`:**
+**Gates at `dab2b06`:**
 - host ctest: 71 of 71;
 - the golden harness: 103 of 107, with 4 listed failures;
 - `tools/run_tests.py`: about 442;
@@ -113,7 +113,7 @@ Run each command from the repository root, on one line.
    - Is the light-face brightness cap (60 % of the level) right? Is the built-in 63 % right?
 5. Reflash the product build. Record it in the notes, and tick GV7's board boxes.
 6. **Watch for:**
-   - the yield fix in `on_color_trans_done` (`e2979a9`), the most likely place for a surprise
+   - the yield fix in `on_color_trans_done` (`2b0abb9`), the most likely place for a surprise
      on the product build;
    - the 30 Hz refresh cap, which lives in `GaugeRenderer::apply()`, timed by `plan.now_ms`.
 
@@ -145,7 +145,7 @@ What is left: the image batch and the questions below, and on the board, the fir
 of a face, the 10 KB main stack while glyphs are rasterised, and the PSRAM pools coming up. The list that follows is the original plan,
 kept for its references.
 
-**The image batch: merged** (`fde8071` to `9af5e4a`, owner, 2026-12-29), all but the two fixes
+**The image batch: merged** (`774a6d2` to `16deb70`, owner, 2026-12-29), all but the two fixes
 held on branch `gaugev2-held-for-design-review` for the design agent: `fine_line`'s size steps
 (`f9f67a1`, which drops the full-face dial's unit and peak readout) and `needle_dial`'s numerals
 in `blocked` (`e353d76`). Re-applying the first needs its expectations regenerated. What the batch
@@ -162,7 +162,7 @@ set out to fix, for reference:
 is open with the design agent. The owner's review of the designer's reference renders set one
 size rule for small features and five other changes, all merged (GV9b). `needle_dial`'s numerals
 stay in `blocked`, so `e353d76` on the held branch is superseded; `f9f67a1`'s approach to
-`fine_line`'s size steps is in `6611fff`.
+`fine_line`'s size steps is in `9d512da`.
 
 CI fetches every style's images on Linux (21 MB) and `rounded_ring`'s on macOS (3.3 MB), cached
 under their LFS object IDs, so a run downloads them only when an image changes. No hosted run
@@ -210,8 +210,8 @@ until a board is in hand, and GV11 no longer waits for it (`04-gauge-v2.md` GV10
 
 ### 5. GV11: freeze format 2 and merge
 
-Done: format 2 frozen (D-105), format 1 retired (`998e442` to `09a1ad5`), docs/10, 17 and 18
-rewritten (`4053d36`), GV1's and GV0's leftovers. Left:
+Done: format 2 frozen (D-105), format 1 retired (`537f343` to `9ac0b5e`), docs/10, 17 and 18
+rewritten (`b713519`), GV1's and GV0's leftovers. Left:
 1. The owner places Gauge v2 in `MVP-PLAN.md`'s rollout (proposed: format 2 replaces step 7b's
    format 1 within MVP).
 2. Merge `feat/gaugev2` to `main`, push with its LFS objects (the owner confirms the push),

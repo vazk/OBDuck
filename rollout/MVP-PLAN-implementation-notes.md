@@ -2851,16 +2851,16 @@ The owner took the recommendations for Phase A's first three open questions, def
 two (the stream slots, to V1-B1's bench run; one result cache or two, to Phase C's wiring), and
 asked for everything on `main` and pushed. The lead built each decision.
 
-- **D-111, the Console's AEAD** (`5d7093f`). `aead.ts` now calls `@noble/ciphers` 2.5.0, pinned
+- **D-111, the Console's AEAD** (`2e268f9`). `aead.ts` now calls `@noble/ciphers` 2.5.0, pinned
   exactly. RFC 8439's known answer lives in `aead_known_answer.ts`: `aead.test.ts` runs it under
   Node, and `verify/host_check.ts` inside Electron. With the old `aead.ts`, that check failed in
   Electron with `Unknown cipher`; with this one it passes. That run also shows that the CommonJS
   build loads the ESM-only package in Electron 41's Node 24.
-- **D-112, `GetLogStatus`** (`32e1692`). The class 10 generator gains `get_log_status_is_a_read`,
+- **D-112, `GetLogStatus`** (`3685453`). The class 10 generator gains `get_log_status_is_a_read`,
   six steps, by addition only. Both runners failed it first: the Hub with `DEADLINE_EXPIRED`,
   the Console in 16 tests. The shared detail table gains code 4, so classes 11 and 16 each gain
   one constants line.
-- **D-113, answers bound to requests** (`cceffe1`). docs/14 only: the Console already applied it.
+- **D-113, answers bound to requests** (`934374d`). docs/14 only: the Console already applied it.
 - **What surprised.**
   - **`make ci`'s `npm ci` follows a symlinked `node_modules`.** The worktree had linked the main
     checkout's `app_console/node_modules`, and the first Phase A `make ci` emptied it, leaving
@@ -2871,7 +2871,7 @@ asked for everything on `main` and pushed. The lead built each decision.
 - **What it does not prove.** The class runners still run under Node only. In Electron, only the
   known answer has run on `aead.ts`. Nothing carries a `LogStatus` body yet (V1-B4).
 
-Gates: make ci on `cceffe1`, with no compiler warnings: host ctest 89 of 89 and the same under ASan
+Gates: make ci on `934374d`, with no compiler warnings: host ctest 89 of 89 and the same under ASan
 and UBSan; tools/run_tests.py 453 (5 font checks skipped); vitest 2,862 in 84 files, with
 typecheck and lint clean; every firmware target, the Bridge's no-send check, no key material.
 `npm run verify:host` passed inside Electron 41.10.7.
@@ -2879,12 +2879,12 @@ typecheck and lint clean; every firmware target, the Bridge's no-send check, no 
 ## V1 Phase A: classes 10, 11, 12 and 16 in code, and nine pairwise peers — 2026-12-29
 
 The first V1 batch, from [`execution/05-v1-handoff.md`](execution/05-v1-handoff.md)'s Phase A.
-Four agents built it in worktrees, all from `76ad900`. The lead cherry-picked their nine commits
+Four agents built it in worktrees, all from `e39e4e0`. The lead cherry-picked their nine commits
 onto `feat/v1-courier`, ran `make ci` once on the merged tree, and rebased the branch onto `main`
 at D-110. Nothing is wired into a `fw_*`
 app: that is Phase C.
 
-- **Class 10 and 11 at the Hub and the Gauge** (`e6eeb79` to `4df2d5e`). docs/14 named a
+- **Class 10 and 11 at the Hub and the Gauge** (`dc9e45f` to `8548523`). docs/14 named a
   `schema/admin.proto` that did not exist; it is now written from docs/14's field tables, and
   `test_proto.py` encodes all 120 `protoc_text` bodies of both vector files with protoc against
   `body_hex`. There are three new components:
@@ -2896,7 +2896,7 @@ app: that is Phase C.
   The runners open every answer under the file's own keys, so a key-derivation defect shows in
   every scenario. They run 100 scenario steps in class 10 and 20 in class 11, and reseal 91 and
   17 requests.
-- **Class 12 at the Gauge and class 16 everywhere** (`d4d329f`, `03c4b81`).
+- **Class 12 at the Gauge and class 16 everywhere** (`dab347b`, `493d3cb`).
   - `srp6a` gains OBDuck's server wrapper. It draws its own 16-byte salt and verifier, so it never
     reaches ESP-IDF's 15-byte-salt defect. It refuses an out-of-range A before `esp_srp.c` sees
     it, uses one handle per attempt, and wipes the key.
@@ -2905,13 +2905,13 @@ app: that is Phase C.
   - `join_proof` holds the three bodies, the Hub's and the Bridge's verifiers, and the Gauge's
     prover, with every compare in constant time. The Bridge's verifier holds no broadcast key,
     no `project_admin_key` and no `device_management_root`.
-- **The Console's classes 10, 11 and 12** (`3285d0f`, `ca417f3`).
+- **The Console's classes 10, 11 and 12** (`3a4bfa3`, `3a8c112`).
   - The SRP6a client is copied from ESP-IDF's `srp6a.py`, and the bootstrap client is new. Both
     use Node's `crypto` and BigInt, with no new dependency.
   - Answers are read per D-098: only a sealed answer that echoes this request's challenge and
     transaction, or request ID, settles anything.
   - The bodies are encoded by hand: `gen_ts_proto.py` does not yet generate `admin.proto`.
-- **Nine pairwise peers** (`37256d2`, `b439188`). `MAX_CTL_PEERS` is 9.
+- **Nine pairwise peers** (`66f0a0e`, `5f71753`). `MAX_CTL_PEERS` is 9.
   - The Hub's roster is its own 8, with a static_assert that it stays below the peer bound, so
     the ninth slot is the Bridge's.
   - `fw_bridge` sets nine encrypted ESP-NOW peers; `fw_hub` already did. Both now refuse a build
@@ -2987,7 +2987,7 @@ and UBSan; tools/run_tests.py 453 (5 font checks skipped under ESP-IDF's Python)
 83 files, with typecheck and lint clean; every firmware target with no compiler warnings, the
 Bridge's no-send check, and no key material. The first run failed two generator tests:
 `test_generator.py` did not list `admin.pb.h` and `admin.pb.c`, which the class 10 agent's run
-of `test_proto` and `test_nanopb` alone did not reach. `5f39234` fixed it, and the targets after
+of `test_proto` and `test_nanopb` alone did not reach. `4536476` fixed it, and the targets after
 the failure then ran.
 
 ## D-106: the owner's review of the designer's renders, built — 2026-12-29
@@ -2998,19 +2998,19 @@ same inputs, one agent per style compared them, and the owner chose a response t
 differences on a review page. They chose to own the styles rather than send changes back (D-106).
 Three agents built it in worktrees; the lead merged and ran the batch's gates.
 
-- **Exact arc ends** (`db280a9`). LVGL's software arc casts its angles to int, so solid arcs
+- **Exact arc ends** (`6074e1e`). LVGL's software arc casts its angles to int, so solid arcs
   ended up to 3.6 px off. The middle is LVGL's, unrounded; each end is a quad from the exact
   angle, and a round cap a disc there. LVGL takes triangle corners and disc boxes in whole pixels
   only, so ends land within about 0.5 px, not exactly. Golden pass counts did not change; missing
   plus extra pixels fell in every style with solid arcs.
-- **Shaping built into the fonts** (`ecc20b5`). HarfBuzz at generation time found five of 19
+- **Shaping built into the fonts** (`47e476f`). HarfBuzz at generation time found five of 19
   faces that shape the strings a value can show: Barlow Condensed's and Manrope's joined `--`,
   JetBrains Mono's joined `---`, and both Inters' raised sign before a digit. A sign maps to its
   raised glyph; each face has a no-data form at private-use code points, which the painter
   draws in place of `---`. The bitmap option carries the same forms. +1,104 B of image.
   needle_dial's ligature expected failure is gone. `tools/fonts` now needs uharfbuzz, which the
   system Python lacks, so `make ci` skips that half of the check as it already did for fontTools.
-- **The size rule and four style changes** (`6611fff` to `9c59387`). Counts are now
+- **The size rule and four style changes** (`9d512da` to `1655297`). Counts are now
   `round(length / pitch)` with ties up, the same function in all three renderers; Python's
   half-to-even and the firmware's float had split a 13.5-segment tie. Full-face counts:
   tick_scale's dial 97 ticks, its vertical bar 24; led_segments' dial 54, its column 13 (columns
@@ -3036,16 +3036,16 @@ and test_gauge_fonts passed with uharfbuzz), vitest 2,354, every firmware target
 
 Three were small changes and one was already built.
 
-- **`test_support.ts`** is kept out of `dist` by `tsconfig.json`'s exclude (`48dabf6`). The
+- **`test_support.ts`** is kept out of `dist` by `tsconfig.json`'s exclude (`7209034`). The
   name stays, so no test import changed; the typecheck config still includes it.
 - **`gen_gauge_styles.py --console-styles`** writes the Console's copy of `gauge_styles.ts`
-  (`996de02`), the pattern `gen_schema.py` already used for the Console's signals. The schema
+  (`1a109f2`), the pattern `gen_schema.py` already used for the Console's signals. The schema
   copy stays. The generator's tests now always pass the flag: without it, a test that edits a
   style and regenerates would have rewritten the Console's real copy.
 - **"To fix" rows select their gauge** (`3064173`). `other_validation_errors()` resolves a
   validator error's path to its view and widget, as `check_design` did for the mapped codes.
   The panel used to find those errors by comparing message text; it now goes by code.
-- **The physical-size toggle** was already built by the restructure (`8ed7cc8`), to
+- **The physical-size toggle** was already built by the restructure (`545e66e`), to
   `EDITOR_NOTES.md`'s rule: 1.43 inch at 1.43/1.75 of the panel, each held to the room there is.
   Only the box was open.
 - **What it does not prove.** Nobody has looked at the Issues panel's new select buttons in
@@ -3062,7 +3062,7 @@ An agent wrote `reviews/ctl-transport-design.md` for an outside expert: the tran
 and security, dispatch, bounds, verification and 21 questions. Writing it found two errors in our
 own records, fixed by D-108 (the V1 Bridge also forwards bootstrap frames) and a corrected
 handover (single-frame `ctl` had run on boards since 2026-12-26). A second agent then fixed the
-review's eight findings (`8dd242d` to `715de40`), under D-109.
+review's eight findings (`89d5199` to `1a60016`), under D-109.
 
 - **What surprised.**
   - The budget allowed 240 `ctl` frames a second, about 80 % of the channel at 1 Mbps; docs/14
@@ -3080,8 +3080,8 @@ review's eight findings (`8dd242d` to `715de40`), under D-109.
 ## The image batch, and D-105: format 2 frozen and format 1 retired — 2026-12-29
 
 Two agents. One regenerated the golden images for the gen.py fixes the owner approved
-(`fde8071` to `9af5e4a`); the other froze format 2 and removed format 1 (`998e442` to
-`4053d36`). The Identify fix (`22f0c99`) rides in the same batch.
+(`774a6d2` to `16deb70`); the other froze format 2 and removed format 1 (`537f343` to
+`b713519`). The Identify fix (`3a4c0f3`) rides in the same batch.
 
 - **What surprised.**
   - Unrounded dash lengths alone left about a pixel of drift: each dashed arc's ends and radius,
@@ -3107,7 +3107,7 @@ Two agents. One regenerated the golden images for the gen.py fixes the owner app
 ## D-101 in the Console, and D-104's settings mode — 2026-12-29
 
 Two agents, in parallel. The Console now holds the project's Gauge brightness and sends it with
-every install (`7fe19ff`). The Gauge has its settings mode (`a4c1ee2`, `a843625`, `92776eb`).
+every install (`d2d3035`). The Gauge has its settings mode (`584dbc8`, `ce51b32`, `8374fc5`).
 
 - **What it chose.**
   - A Gauge outside the open project gets the level unset, because D-101's "every bundle it
@@ -3153,7 +3153,7 @@ Gates after the merge: Console build, tsc, eslint, vitest 2,343 in 80 files;
 ## D-102: the value fonts in TrueType — 2026-12-28
 
 The owner chose TrueType after the spike's figures were read again, and an agent built it
-(`6bb2282` to `f2ba324`). Every palette now draws its own face: needle_dial went from 31 to 89
+(`282b76b` to `df15a77`). Every palette now draws its own face: needle_dial went from 31 to 89
 of 104, glow_arc 28 to 80 of 86, flat_block 25 to 80 of 95, led_segments 29 to 83 of 102,
 tick_scale 27 to 78 of 86 and fine_line 28 to 56 of 86. rounded_ring stays at 103 of 107 in
 both font builds. `fw_gauge` lost 170 KB, to 1,531,952 B.
@@ -3183,11 +3183,11 @@ both font builds. `fw_gauge` lost 170 KB, to 1,531,952 B.
 
 Two agents drew the six styles in parallel, one with the needle, segments and tick fan, the other
 with the glow, square caps, fine_line's pointer and the strip's plots. The second finished first;
-the first merged its work before reporting, and the main session fast-forwarded to `cb53d06`.
+the first merged its work before reporting, and the main session fast-forwarded to `1005dc1`.
 
 - **What surprised.**
   - The harness had judged every style in `rounded_ring`'s tables, so no other style could pass
-    whatever it drew (`477b3b1`). The real starting point was about 25 cases a style.
+    whatever it drew (`410af4e`). The real starting point was about 25 cases a style.
   - Two stale-pixel bugs, each found by the new test that every style's change ends as a whole
     repaint: a square arc end's anti-aliasing reaches past its angle, and LVGL draws an arc to
     whole degrees, so a short repaint could leave its end a degree behind.
@@ -3206,7 +3206,7 @@ the first merged its work before reporting, and the main session fast-forwarded 
 ## D-101's bundle field, end to end — 2026-12-28
 
 An agent carried `brightness_percent` through the schema, class 17, the three validators and the
-firmware (`31b42d7`, `6cb1dd4`). The Gauge takes the active layout's level at boot; since a
+firmware (`5c764b6`, `17e877b`). The Gauge takes the active layout's level at boot; since a
 commit restarts the Gauge, that is every activation.
 
 - **What surprised.**
@@ -3281,7 +3281,7 @@ warnings and states change at once. Each channel's scene has an eased `indicator
 ## A review of the Gauge v2 handoff, against the code — 2026-12-28
 
 A review compared `execution/04-gauge-v2-handoff.md` and `04-gauge-v2.md` with the code at
-`46d2995`. Its corrections are in both files. Three findings change the work:
+`8903e8a`. Its corrections are in both files. Three findings change the work:
 
 - **The light-face brightness cap never reaches the panel.** `GaugeRenderer` computes 60 % at
   each view build, and `lvgl_brightness_cap_percent()` returns it, but nothing calls
@@ -3387,7 +3387,7 @@ The preview now matches the golden images by the firmware harness's rule: 101 of
 On the board, the spike's new `measure_link()` showed the panel link carries 18.6 MB/s. But every
 chunk sent and waited for took about 10 ms, one FreeRTOS tick. esp_lcd's SPI IO ignores the
 transfer-done callback's return value, so `flush_wait()` woke only at the tick. `fw_gauge` now
-yields from the callback (`e2979a9`). A full-screen frame fell from about 100 ms to 29 ms on the
+yields from the callback (`2b0abb9`). A full-screen frame fell from about 100 ms to 29 ms on the
 spike. The renderer agent's budget figures assume 5 MB/s, so on the board they are about 3.5
 times pessimistic: the capped eight-widget scene needs about 40 ms of link time a second, not
 144 ms.
@@ -3588,9 +3588,9 @@ The result is D-100 and a format 2 candidate section in docs/14.
   ports with no USB identity into one "Other serial ports" line. The same commit adds the header's
   device strip (Lucide `router`, `radio-receiver`, `gauge`, a status dot each), which the owner
   approved on the boards, and `c74adcf` makes notices dismiss themselves by severity, with a
-  "Recent messages" history. `4fe8f48` ships the icons' ISC notice in the bundle.
+  "Recent messages" history. `2180209` ships the icons' ISC notice in the bundle.
 - **Step 7b on the board.** A six-widget layout compiled and installed on gauge-1, and the Gauge
-  boots it. LVGL's pool peaked at 17.0 KB (15.6 KB with the built-in four), so `cdbda9a` sets it to
+  boots it. LVGL's pool peaked at 17.0 KB (15.6 KB with the built-in four), so `26bfba7` sets it to
   40 KB and warns above 75 %. Frames: 14.6 ms average, 18 to 20 ms worst, against 20 ms.
 - **D-099 and two Console edges** (`f75b181`, `7e44a73`, `f5c721b`): staging is dropped only when
   its bytes were judged, so a read failure after the hash matched (K12) and a provisioning commit

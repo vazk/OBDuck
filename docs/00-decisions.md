@@ -3222,7 +3222,7 @@ rules), `18-gauge-styles.md` and `10-display-ui.md` are rewritten to match.
 D-100 left the font format to a spike on the board (`rollout/execution/gv6-font-spike.md`). The
 spike measured both. 4 bpp RLE bitmaps missed the frame budget, so the firmware went to raw
 4 bpp bitmaps, which needed about 0.8 MB more flash for the 15 faces still missing and fix every
-value at three sizes. Once the panel link's tick wait was fixed (`e2979a9`), Tiny TTF drew a
+value at three sizes. Once the panel link's tick wait was fixed (`2b0abb9`), Tiny TTF drew a
 cached 140 px value in 6.4 ms against raw bitmaps' 7.1 ms. Its whole frame was slower only
 because the renderer repainted a box as tall as the font's line, 190 px against the trimmed
 bitmap's 102 px. The owner chose TrueType on 2026-12-28, keeping the bitmaps as a fallback, and
@@ -3398,7 +3398,7 @@ available, not fixed.**
   - The value fonts' ligatures and contextual forms that a value can show (Barlow Condensed's and
     Manrope's joined dashes, JetBrains Mono's joined `---`, Inter's raised minus) are built into
     each subset when `tools/fonts` generates it. The Gauge still does no text shaping.
-- **Kept as built:** `glow_arc`'s ring 0.04 of the size further in (`09f2930`), so its glow stays
+- **Kept as built:** `glow_arc`'s ring 0.04 of the size further in (`fb1285e`), so its glow stays
   inside the safe circle; the strip's 60 samples; the g-force envelope as a record of the
   readings; line widths rounded to whole pixels.
 - **No wire change.** Geometry is compiled into the firmware's tables, and the value faces are the

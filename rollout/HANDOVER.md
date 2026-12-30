@@ -150,7 +150,7 @@ before committing there (`git merge --ff-only main` with a clean tree), or move 
 - **D-106 (2026-12-29):** OBDuck owns the Gauge styles: `tools/gauge_gen/gen.py` is their source,
   not the designer's renders. One size rule for small features (ticks and segments at least 4 px,
   gaps at least 3 px, counts from the length available), with the owner's other review choices
-  (GV9b in `execution/04-gauge-v2.md`). Built and merged (`db280a9` to `9c59387`); not yet seen
+  (GV9b in `execution/04-gauge-v2.md`). Built and merged (`6074e1e` to `1655297`); not yet seen
   on the glass.
 - **D-107 (2026-12-29):** the V1 Bridge transmits, on pairwise `ctl` only, as relay and courier;
   it holds no authority key. The receive-only build check stays until V1-B1.
@@ -216,7 +216,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Console tests | 1820 |
 | Firmware | `fw_hub`, `fw_gauge`, `fw_bridge`, both protocol-bench roles and `tools/ci/idf_compile_check`, for esp32s3 on ESP-IDF 5.5.5, then the key-material search: `No key material found` |
 
-**On `feat/gaugev2`** (2026-12-28, at `dcac104`): `make ci` passes.
+**On `feat/gaugev2`** (2026-12-28, at `efed0fc`): `make ci` passes.
 
 | Gate | Result |
 |---|---|
@@ -225,7 +225,7 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Console tests | 2,259 in 77 files |
 | Firmware | Every target, then `No key material found` |
 
-**On `main` with V1 Phase A and D-111 to D-113** (2026-12-29, `make ci` on `cceffe1`): passes, with no
+**On `main` with V1 Phase A and D-111 to D-113** (2026-12-29, `make ci` on `934374d`): passes, with no
 compiler warnings.
 
 | Gate | Result |
@@ -248,7 +248,7 @@ skipped, is in the notes under *Gate G1, closed by a clean-clone run*.
 | Board | MAC | Runs | State |
 |---|---|---|---|
 | Hub: ESP32-S3-MINI Nano S3-N16R8 with an SN65HVD230 breakout | `44:bd:8d:7c:2e:04` | `fw_hub` from `ec64e6d` | Provisioned at revision 3. Streams simulated RT on channel 6 and over USB. No TX gate; CTX is held high by firmware only |
-| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from **`feat/gaugev2`** at `01b45f3` (2026-12-28): display bundle format 2 only, with resized display partitions | Provisioned as `gauge-1` at revision 3, logical address 0x20. It refuses its old format 1 layout and shows the built-in layout with the notice, until a format 2 layout is installed |
+| Gauge: Waveshare ESP32-S3-Touch-AMOLED-1.43, CO5300 panel | `28:84:85:b0:8a:e4` | `fw_gauge` from **`feat/gaugev2`** at `1bef03b` (2026-12-28): display bundle format 2 only, with resized display partitions | Provisioned as `gauge-1` at revision 3, logical address 0x20. It refuses its old format 1 layout and shows the built-in layout with the notice, until a format 2 layout is installed |
 | Bridge: a second Nano | `44:bd:8d:7a:a0:e0` | `fw_bridge` from `ec64e6d` | Provisioned as `bridge-1` at revision 2, before D-084. A Bridge's bundle carries address 0, which an old bundle reads as, so it boots provisioned and relays the revision-3 Hub |
 
 **Flashed on 2026-12-26** with `tools/flash_board.py`, its first live run since its fix: both
@@ -264,7 +264,7 @@ needed `b746470`: in the product build the radio never started, because Wi-Fi's 
 buffers took the internal RAM the USB driver also needs. With the main stack cut to 10 KB
 (`070e75c`), internal RAM after the radio is 24.4 KB in the diagnostics build and about 16 KB in
 the product build. The status line reports the main stack's headroom (about 5 KB, warning under
-2 KB) and LVGL's pool: 15.6 KB peak of 64 KB with the built-in layout (40 KB since `cdbda9a`, in
+2 KB) and LVGL's pool: 15.6 KB peak of 64 KB with the built-in layout (40 KB since `26bfba7`, in
 step 7b below). Held in reserve: shrinking
 that pool once an 8-widget layout has been measured on the board (about 24 KB), and Wi-Fi's
 optional IRAM code (10 to 20 KB). Measure any feature that takes internal RAM on the board.
@@ -278,7 +278,7 @@ recovered. The Hub simulator's 10 s hold of one group every 30 s also showed STA
 **Step 7b on the boards** (2026-12-27): the Console, with the bench project migrated into the OS
 store, compiled and installed a six-widget Display Studio layout on gauge-1; the Gauge boots it
 (`boot outcome 2, showing the installed layout`). With it, LVGL's pool peaked at 17.0 KB, so
-`cdbda9a` sized the pool to 40 KB; internal RAM after the radio is now 48.9 KB in the diagnostics
+`26bfba7` sized the pool to 40 KB; internal RAM after the radio is now 48.9 KB in the diagnostics
 build. **Frame time with six widgets is 14.6 ms average and 18 to 20 ms worst, against the 20 ms
 period**: eight dials will likely overrun, which the dial styling work (colours and sizes, which
 the owner wants improved) must take into account. The bench project is now `os-protected`:
@@ -289,7 +289,7 @@ the owner wants improved) must take into account. The bench project is now `os-p
   the fonts are now raw 4 bpp.
 - **The panel link carries 18.6 MB/s,** but each flush wait cost one 10 ms tick, because esp_lcd's
   SPI IO ignores the callback's return value. `fw_gauge` now yields from the transfer-done
-  interrupt (`e2979a9`), and a full-screen frame fell from about 100 ms to 29 ms on the spike.
+  interrupt (`2b0abb9`), and a full-screen frame fell from about 100 ms to 29 ms on the spike.
 - **Not yet measured:** the product build's frame time, stack and pool with a format 2 layout.
   That waits for the owner to install one with the Console.
 
@@ -600,7 +600,12 @@ group key (D-045).
    drains it and waits for its own `mark` echo. `--reset` types `reboot` after the marker instead
    of toggling DTR and RTS, so a hung app needs resetting by hand.
 8. **Commit history was rewritten on 2026-12-23** for every commit from D-074's on. Hashes quoted
-   before `7c31c14` in old transcripts do not exist; the documents were corrected.
+   before `7c31c14` in old transcripts do not exist; the documents were corrected. **It was
+   rewritten again on 2026-12-29**, from `14b3c33` on, before the first push of that work, to drop
+   nine `Co-Authored-By: Claude` lines. Trees, authors and dates are unchanged. Hashes quoted
+   in commit messages and in the documents were mapped to the new commits. Hashes from those
+   days in old transcripts, and in the local branch `gaugev2-held-for-design-review`, are the old
+   ones.
 9. **A stale object file after restoring a source.** Restoring a file and rebuilding within the
    same second can reuse a stale object. When injecting and removing a defect, `sleep 1; touch` the
    file before the rebuild.

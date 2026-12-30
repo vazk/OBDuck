@@ -26,7 +26,7 @@ this file orders it and adds what the last sessions learned. This file decides n
 
 ## Where things stand
 
-- **Branch.** All recent work is on `feat/gaugev2`, at `dec83d9` or later, not yet merged to
+- **Branch.** All recent work is on `feat/gaugev2`, at `34d5e8d` or later, not yet merged to
   `main` (the owner has not placed Gauge v2 in the rollout). Cut V1 work from the tip of
   `feat/gaugev2`, on a branch named `feat/v1-courier`, so it has D-107 to D-109 and the `ctl`
   fixes. Rebase it onto `main` once `feat/gaugev2` is merged.

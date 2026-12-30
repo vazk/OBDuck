@@ -52,7 +52,7 @@ Option B's faces are each style's first palette's: `nunito_800`, `barlow_condens
 
 | Image | Bytes | Of the 3 MB factory app |
 |---|---|---|
-| `fw_gauge` at `feat/gaugev2` f2919cf, no new fonts | 1,386,224 | 44.1% |
+| `fw_gauge` at `feat/gaugev2` 69d71aa, no new fonts | 1,386,224 | 44.1% |
 | The spike image (A RLE, labels, 3 more bitmaps, 1 TTF, no radio) | 973,888 | 31.0% |
 | `fw_gauge` plus A at 4 bpp RLE and the labels | 1,693,242 | **53.8%** |
 | `fw_gauge` plus A at 4 bpp raw and the labels | 2,442,348 | 77.6% |

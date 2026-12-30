@@ -73,7 +73,7 @@ What blocks each package:
   The designer's replies stay out of the tree.
 - [x] Rebuild once from the pinned generator on this machine. `gen.py` and `catalogue.py`
   reproduce every JSON and SVG file byte for byte.
-- [x] Rebuilt with Playwright 1.63.0's Chromium (`fde8071`), in the image batch. 606 PNGs
+- [x] Rebuilt with Playwright 1.63.0's Chromium (`774a6d2`), in the image batch. 606 PNGs
   differ by about 2,200 px each, 99.6 % within 1 px of text: small Montserrat labels render
   heavier on macOS, and nothing moves. Playwright 1.63.0 installs Chromium 153.0.8010.12, not
   159 as gauge_gen's README said; the README is corrected.
@@ -113,7 +113,7 @@ What blocks each package:
   27,674 bytes. `tools/tests/test_display_v2_vector.py` replays every case through its own
   decoder and validator, written from `docs/14`, and reads the rule list from the doc's text.
   Class 14 retires at GV11.
-- [x] The catalogue's six `rounded_ring` screens are class 17 encode cases (`45ee14b`), 25 in
+- [x] The catalogue's six `rounded_ring` screens are class 17 encode cases (`d77a3f3`), 25 in
   all. The owner chose to grow the fixture dictionary rather than add a second one: slots 005 to
   008 add `vehicle_speed`, `throttle_pct`, `intake_air_c` and `control_module_voltage_v`, which
   regenerated `display_bundle_v2.json` and `usb_object_exchanges_v1.json`. The generator turns a
@@ -125,8 +125,8 @@ What blocks each package:
 
 ## GV2: the firmware decoder and store
 
-Done by an agent in its own worktree and cherry-picked (`8f3f588`, `2110b76`, `5c01904`), then
-joined to GV4 (`8fbcd1f`).
+Done by an agent in its own worktree and cherry-picked (`f6d9100`, `18a0e20`, `5c2e00b`), then
+joined to GV4 (`d4d1d7e`).
 
 - [x] Partitions sized for 31,302 bytes, and still enough for D-101's 31,308:
   - `disp_a` and `disp_b` are 0x8000 each, and `disp_stage` is 0xA000;
@@ -178,8 +178,8 @@ Done by an agent in its own worktree and cherry-picked (`fe87fe1`, `350e13a`). G
 
 ## GV4: the Console data model
 
-Done by an agent in its own worktree and fast-forwarded (`dc2b681`, `a6d0ad9`, `0546c35`,
-`08d5271`).
+Done by an agent in its own worktree and fast-forwarded (`0e1404c`, `e98d0ee`, `ff55f0b`,
+`9490c73`).
 
 - [x] `obduck/display-document/v2`, with channels, unit, `source_unit`, gain, offset and the
   optional fields. `domain/migrate.ts` migrates v1 on draft load and file import:
@@ -207,8 +207,8 @@ Done by an agent in its own worktree and fast-forwarded (`dc2b681`, `a6d0ad9`, `
 
 ## GV5: the style tables generator
 
-Done with GV7's host half, by one agent in its own worktree, and cherry-picked (`a23c8e7`,
-`36dc2bd`).
+Done with GV7's host half, by one agent in its own worktree, and cherry-picked (`065d610`,
+`1b9ea65`).
 
 - [x] `tools/gen_gauge_styles.py` reads every `style.json` and writes
   `schema/generated/gauge_styles_generated.hpp` and `gauge_styles.ts`:
@@ -227,7 +227,7 @@ Done with GV7's host half, by one agent in its own worktree, and cherry-picked (
 ## GV6: the font spike, on the board
 
 Done on the board on 2026-12-28 (`gv6-font-spike.md` §4 and §5). The decision is not yet
-recorded, though the firmware already draws raw 4 bpp (`0a81269`).
+recorded, though the firmware already draws raw 4 bpp (`a4b4933`).
 
 - [x] Measured flash, with `tools/fonts/measure_fonts.py` (lv_font_conv 1.5.3 and fontTools,
   pinned). Every font is compiled with the ESP-IDF xtensa gcc, and the link map agrees. The 19
@@ -246,7 +246,7 @@ recorded, though the firmware already draws raw 4 bpp (`0a81269`).
   It also counts LVGL's own allocations over 300 frames, and the system heap.
 - [x] The board run (2026-12-28). A 140 px value took 22.6 ms from 4 bpp RLE, over the 20 ms
   frame, and 7.1 ms raw. Tiny TTF took 15 ms once the panel link's tick wait was fixed
-  (`e2979a9`). `0a81269` regenerated `rounded_ring`'s fonts raw.
+  (`2b0abb9`). `a4b4933` regenerated `rounded_ring`'s fonts raw.
 - [x] **Decided: TrueType** (D-102, owner, 2026-12-28). Read again, the spike showed a cached
   Tiny TTF value drawing as fast as raw bitmaps (6.4 ms against 7.1 ms at 140 px); its frame was
   slower only because the renderer repainted a box as tall as the font's line. Raw bitmaps stay
@@ -257,7 +257,7 @@ recorded, though the firmware already draws raw 4 bpp (`0a81269`).
 
 ## GV7: the firmware renderer, `rounded_ring`
 
-The host half is done (`fff0f47`, `e0b01bb`, `6689b6d`, `4e4d9b6`). The board half waits for a
+The host half is done (`0a5e283`, `578a22d`, `68c2289`, `dfd93f4`). The board half waits for a
 Gauge on USB.
 
 - [x] `lib_firmware/components/gauge_render`, built on the host with LVGL 9.6:
@@ -270,7 +270,7 @@ Gauge on USB.
 
   Its 74 KB of state is reserved at construction, in PSRAM. `fw_gauge` draws with it, and the
   image is 1.50 MB, 47.5 % of the app partition.
-- [x] Bitmap fonts, raw 4 bpp since `0a81269` (RLE until then), from
+- [x] Bitmap fonts, raw 4 bpp since `a4b4933` (RLE until then), from
   `tools/fonts/gen_gauge_fonts.py`: `rounded_ring`'s four
   value faces at 140, 84 and 44 px, and Montserrat at 34, 28, 24 and 14 px with the degree
   sign. The sources are committed, with a `--check`. Montserrat's kerning is flattened into a
@@ -280,7 +280,7 @@ Gauge on USB.
   panel's maximum (`capped_panel_level()`, host-tested). `lvgl_build_view()` sends the capped
   level after each build, only when it changed. The level is the built-in `0xA0` until the
   bundle carries one.
-- [x] **D-101's bundle field** (`31b42d7`, `6cb1dd4`). `DisplayBundleV2.brightness_percent`,
+- [x] **D-101's bundle field** (`5c764b6`, `17e877b`). `DisplayBundleV2.brightness_percent`,
   field 10, is in `display.proto` and the generated C and TypeScript. Class 17 accepts 20 and
   100. It refuses 1, 19, 101, 276 (which a validator that narrows to a byte first would read
   as 20) and 0xFFFFFFFF, and three cases pin the brightness rule's place within step 6:
@@ -288,7 +288,7 @@ Gauge on USB.
   firmware, Python and Console validators all judge it. `LayoutInterpreter::brightness_percent()`
   feeds `lvgl_set_brightness_level()` at boot, which is every activation, since a commit
   restarts the Gauge. The built-in layout keeps `0xA0`. The size bound grew 6 bytes, to 31,308.
-- [x] **D-101 in the Console** (`7fe19ff`). The project document holds
+- [x] **D-101 in the Console** (`d2d3035`). The project document holds
   `display_brightness_percent`, unset or 20 to 100, set on the Project & provisioning tab ("Gauge
   brightness": a level, Set, and Use built-in). Every layout installed on one of the project's
   Gauges carries it; a Gauge outside the open project, or an install with no project open, gets
@@ -330,7 +330,7 @@ Gauge on USB.
     buffer the edge band is 24 areas; at 64 it would be 35,456 px.
   - The renderer draws at most 30 frames a second (`DEFAULT_REFRESH_HZ`), by the plans' clock,
     and coalesces the plans in between. It also waits for LVGL to refresh the last apply's
-    areas. Eight widgets changing every 20 ms for 2 s sent 1.46 Mpx a second at `0a81269`,
+    areas. Eight widgets changing every 20 ms for 2 s sent 1.46 Mpx a second at `a4b4933`,
     0.53 Mpx uncapped now, and 0.36 Mpx at 30 Hz: 144 ms of link a second.
 - [ ] On the board:
   - frame time with eight widgets (a dial value change invalidates about 11.6k px, the edge
@@ -352,7 +352,7 @@ Gauge on USB.
   next frame, 33 ms later at the cap. Eight widgets changing every 20 ms send 0.3 % more pixels
   with it (`gauge_render_budget`). `set_indicator_easing(false)` turns it off, for the tests that
   measure one step. On the board: whether it reads as smooth at 30 Hz.
-- [x] Settings mode (D-104; `a4c1ee2`, `a843625`, `92776eb`). `gauge_ui`'s `SettingsMode` holds
+- [x] Settings mode (D-104; `584dbc8`, `ce51b32`, `8374fc5`). `gauge_ui`'s `SettingsMode` holds
   the rules: pages with wrap, the 10 s timeout found by any late input, taps acting only inside,
   and one input per press (LVGL 9.6 sends a click after a swipe and can send a swipe after a long
   press). `gauge_render` draws the pages in the layout's palette, on the system-screen object,
@@ -416,15 +416,15 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   names (`3064173`): `design_check.ts`'s `other_validation_errors()`, so its "To fix" row in the
   Issues panel selects its gauge.
 - [x] The 1.43 and 1.75 inch physical-size toggle in the preview: "Target size" in Properties
-  with nothing selected, built by the Console restructure (`8ed7cc8`).
-- [x] `designer/test_support.ts` is no longer compiled into `dist` (`48dabf6`): `tsconfig.json`
+  with nothing selected, built by the Console restructure (`545e66e`).
+- [x] `designer/test_support.ts` is no longer compiled into `dist` (`7209034`): `tsconfig.json`
   excludes it, and the typecheck still covers it.
 - [x] `gen_gauge_styles.py` writes the Console's copy of the tables
   (`display_studio/preview/gauge_styles_generated.ts`) itself, as `gen_schema.py` writes the
-  Console's signals, and `--check` fails when it is stale (`996de02`).
+  Console's signals, and `--check` fails when it is stale (`1a109f2`).
 - [x] **Design questions, settled by the owner instead (D-106):**
   - `fine_line`'s size steps now agree with what `gen.py` draws, so a full-face dial keeps its
-    unit and peak line (`6611fff`).
+    unit and peak line (`9d512da`).
   - `needle_dial`'s numerals stay in `blocked`: they belong to the printed face, and docs/18's
     `blocked` row now says so. The held commit `e353d76` (branch
     `gaugev2-held-for-design-review`), which dropped them, is superseded.
@@ -443,7 +443,7 @@ compiles its four fonts: another style draws as fill arcs, and another font fall
 `nunito_800`. Either GV9 fills the gap, or the lists become the image's real set, passed into
 the validator, with the vectors passing their fixture's full set.
 
-- [x] Firmware indicator modes (`6259cb8` to `cb53d06`, two agents): the needle with its tick
+- [x] Firmware indicator modes (`15cba41` to `1005dc1`, two agents): the needle with its tick
   scale and numerals, segments and the tick fan as one dashed arc or line each (a fan is up to
   270 ticks, past the 112-primitive list), the glow layers in the palette's blends, square caps
   by the style's rule, fine_line's bar pointer, and the strip's stepped and bar plots. A needle
@@ -452,8 +452,8 @@ the validator, with the vectors passing their fixture's full set.
   21,940 px on led_segments and 12,092 px on tick_scale. Two stale-pixel bugs were found and
   fixed: a square arc end's anti-aliasing, and LVGL drawing an arc to whole degrees.
 - [ ] Each style passes the host render harness against its golden images. The harness is now
-  style-aware (`477b3b1`), and every style is a ctest with its own expected-failures file. Pass
-  counts after the image batch (`fde8071` to `9af5e4a`): rounded_ring 104/107 in both font
+  style-aware (`410af4e`), and every style is a ctest with its own expected-failures file. Pass
+  counts after the image batch (`774a6d2` to `16deb70`): rounded_ring 104/107 in both font
   builds, needle_dial 96/104, glow_arc 84/86, flat_block 77/95, led_segments 85/102,
   tick_scale 84/86, fine_line 58/86 (its size-step cases wait for the design agent). The batch
   drew strips at 60 samples, wrote dashes, arc ends and radii unrounded (so `svg_px()` is gone
@@ -470,7 +470,7 @@ the validator, with the vectors passing their fixture's full set.
   style's repaint may differ from a whole redraw by one anti-aliasing step at a dash corner (at
   most 8 px); every other style is held to exact equality.
 - [ ] The Console preview draws all seven.
-- [x] The value fonts for every palette (`6bb2282` to `f2ba324`): 19 TrueType subsets, 43,436 B,
+- [x] The value fonts for every palette (`282b76b` to `df15a77`): 19 TrueType subsets, 43,436 B,
   plus 16,864 B of Tiny TTF; `fw_gauge` fell to 1,531,952 B. A font per face and step is made on
   first use into a fixed table and warmed, all 14 glyphs and 196 kerning pairs, so nothing
   allocates after a face's first frame. Text is placed and repainted by its glyphs' ink: a
@@ -489,16 +489,16 @@ The owner reviewed every difference between the firmware and the designer's 1,54
 renders on 2026-12-29 (the review page is an artifact; its findings are in D-106). Each change is
 made in `tools/gauge_gen/gen.py` and in both renderers, the firmware's and the Console preview's.
 
-- [x] Arc ends at their exact angle in the firmware, not cut to a whole degree (`db280a9`).
+- [x] Arc ends at their exact angle in the firmware, not cut to a whole degree (`6074e1e`).
 - [x] Ligatures and Inter's raised minus built into the value-font subsets (`tools/fonts`,
-  `ecc20b5`).
+  `47e476f`).
 - [x] The size rule: ticks and segments at least 4 px, gaps at least 3 px, counts derived from the
-  length available, in `tick_scale`, `led_segments` and `needle_dial` (`043618b`).
-- [x] `needle_dial`'s numerals in the palette's value face, about 40 px at full size (`0476b5c`).
-- [x] `needle_dial`'s label above the pivot (`7cf776a`).
-- [x] `gforce`'s plot larger (radius +7.6 %, the most that fits), its reading lower (`91079a2`).
+  length available, in `tick_scale`, `led_segments` and `needle_dial` (`1e83a6d`).
+- [x] `needle_dial`'s numerals in the palette's value face, about 40 px at full size (`fb2bf48`).
+- [x] `needle_dial`'s label above the pivot (`5fa623a`).
+- [x] `gforce`'s plot larger (radius +7.6 %, the most that fits), its reading lower (`8e4a054`).
 - [x] `fine_line`'s size steps agree with what is drawn: a full-face dial and dual keep label,
-  unit and peak (`6611fff`).
+  unit and peak (`9d512da`).
 - [x] Golden images, tables and catalogue regenerated with each change; `18-gauge-styles.md`
   rewritten to match.
 
@@ -520,10 +520,10 @@ work is done when a board is in hand.
 - [x] **Decided: freeze format 2** (D-105, owner, 2026-12-29). `14-wire-format.md`'s format 2
   section is frozen and states every rule itself; format 1's section, messages, vector class 14
   (its number not reused), `display_layout_ir_v1.json` and their generators are removed
-  (`998e442` to `09a1ad5`). The V2 names stay. The Console plans installs for format 2 only;
+  (`537f343` to `9ac0b5e`). The V2 names stay. The Console plans installs for format 2 only;
   it still migrates saved format 1 documents, so every layout can be reinstalled from them.
 - [x] `10-display-ui.md`, `17-mvp-usb-protocol.md` and `18-gauge-styles.md` rewritten to the
-  built state, D-101 to D-104 included (`4053d36`).
+  built state, D-101 to D-104 included (`b713519`).
 - [x] Merged to `main` by fast-forward once the owner placed the work in MVP (D-110). Still to
   do at the bench: reflash every Gauge from `main` and reinstall each layout from its saved
   document.

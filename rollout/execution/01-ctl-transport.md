@@ -321,7 +321,7 @@ Limits:
 ## D-109's changes, from the outside-expert design review (2026-12-29)
 
 `reviews/ctl-transport-design.md` (untracked) reviewed this transport for an outside expert. Its
-findings are fixed (`8dd242d` to `715de40`): while RT runs, `ctl` sustains one frame per RT frame
+findings are fixed (`89d5199` to `1a60016`): while RT runs, `ctl` sustains one frame per RT frame
 after a burst of 4 (RT counts as running for 250 ms after its last frame); an initiator's deadline
 runs from the request; a peer restart is recognised from its authenticated boot nonce, not its
 epoch; one frame is in flight per link, a lost send report released after 50 ms; a peer's state is
