@@ -2845,6 +2845,120 @@ follows. Offsets stay 211 × *k*. Only 208 to 210 bytes are allowed there, so th
 still refuse every other short fragment by itself. Both the C++ codec and the separate Python
 decoder refused the new valid frame before the change.
 
+## V1 Phase A: classes 10, 11, 12 and 16 in code, and nine pairwise peers — 2026-12-29
+
+The first V1 batch, from [`execution/05-v1-handoff.md`](execution/05-v1-handoff.md)'s Phase A.
+Four agents built it in worktrees, all from `76ad900`. The lead cherry-picked their nine commits
+onto `feat/v1-courier`, ran `make ci` once on the merged tree, and rebased the branch onto `main`
+at D-110. Nothing is wired into a `fw_*`
+app: that is Phase C.
+
+- **Class 10 and 11 at the Hub and the Gauge** (`e6eeb79` to `4df2d5e`). docs/14 named a
+  `schema/admin.proto` that did not exist; it is now written from docs/14's field tables, and
+  `test_proto.py` encodes all 120 `protoc_text` bodies of both vector files with protoc against
+  `body_hex`. There are three new components:
+  - `e2e_envelope`: the 52-byte header, seal and open, gate steps 1 to 6, and the challenge table;
+  - `hub_admin`: the four keys from `project_admin_key`, the roster's ten checks over a pending
+    record in RAM, and the runtime's eight steps;
+  - `gauge_management`: `InstallManagerPeer` over a state model.
+
+  The runners open every answer under the file's own keys, so a key-derivation defect shows in
+  every scenario. They run 100 scenario steps in class 10 and 20 in class 11, and reseal 91 and
+  17 requests.
+- **Class 12 at the Gauge and class 16 everywhere** (`d4d329f`, `03c4b81`).
+  - `srp6a` gains OBDuck's server wrapper. It draws its own 16-byte salt and verifier, so it never
+    reaches ESP-IDF's 15-byte-salt defect. It refuses an out-of-range A before `esp_srp.c` sees
+    it, uses one handle per attempt, and wipes the key.
+  - `bootstrap` holds the frame, the record, the device state machine and a C++ requester for
+    host tests.
+  - `join_proof` holds the three bodies, the Hub's and the Bridge's verifiers, and the Gauge's
+    prover, with every compare in constant time. The Bridge's verifier holds no broadcast key,
+    no `project_admin_key` and no `device_management_root`.
+- **The Console's classes 10, 11 and 12** (`3285d0f`, `ca417f3`).
+  - The SRP6a client is copied from ESP-IDF's `srp6a.py`, and the bootstrap client is new. Both
+    use Node's `crypto` and BigInt, with no new dependency.
+  - Answers are read per D-098: only a sealed answer that echoes this request's challenge and
+    transaction, or request ID, settles anything.
+  - The bodies are encoded by hand: `gen_ts_proto.py` does not yet generate `admin.proto`.
+- **Nine pairwise peers** (`37256d2`, `b439188`). `MAX_CTL_PEERS` is 9.
+  - The Hub's roster is its own 8, with a static_assert that it stays below the peer bound, so
+    the ninth slot is the Bridge's.
+  - `fw_bridge` sets nine encrypted ESP-NOW peers; `fw_hub` already did. Both now refuse a build
+    whose `sdkconfig` allows fewer than `MAX_CTL_PEERS`.
+  - `nine_peers_test` runs a Hub-shaped and a Bridge-shaped centre over `link_loopback`.
+  - Each peer slot costs 104 B in `RadioSession`, 216 B in `CtlTransport` and 16 B in
+    `CtlDispatcher`. In `.bss`, `fw_hub` grows by 336 B, `fw_bridge` by 104 B and `fw_gauge` by
+    104 B.
+  - The Bridge's no-send build check is unchanged: the Bridge has no send path yet.
+- **Each runner was seen failing on injected defects**, 42 in all; the commits list them.
+  Examples: a swapped direction key, the revision checked before the cache, a replayed sequence
+  accepted, A = 0 accepted, a truncated tag compare, and the open bound counted across peers.
+  One plausible defect passed class 16: checking the tag before the project and verifier IDs.
+  Its vectors cannot see the order of those two rules.
+- **Gaps found, none decided in code.** Each agent's recommendation follows the gap.
+  - Class 12's lockout delay: docs/14 defers it to docs/16, which sets none. Unbuilt; 60 s.
+  - Class 12, a multi-fragment sealed message whose fragments differ in `minor`: the replace
+    rule names only seq, kind and frag_total. The code takes the first fragment's AAD. Add "any
+    byte 0 to 13 differs" to the rule, with a vector.
+  - Class 12, fragments from two MACs before confirm: unspecified. A fragment from another MAC
+    replaces the message in progress.
+  - Class 12's small choices, built and unpinned by any vector:
+    - the rate window counts an earlier start only under 1000 ms;
+    - `window_seconds_left` rounds down;
+    - `inner_type` 0x00 draws ERROR 1;
+    - an esp_srp allocation failure, or u = 0, drops the request;
+    - seq 0xFFFF ends the session.
+  - The vendored esp_srp compares M1 with `memcmp` and frees S unwiped. Accept it: b is fresh
+    per attempt, with three attempts.
+  - Class 16: the Gauge's rule does not mention `version`. Say it ignores any but 1, with a
+    vector. Add a vector with a wrong target and a bad tag, to fix rules 4 and 5's order.
+  - Class 16, the Bridge's pending peer across its reboot: unspecified. It belongs with
+    provisioning bundle format 2. `reboot()` refuses for the Bridge.
+  - Class 10, roster step 8 says another transaction's pending record "is aborted and
+    replaced", but the vector keeps it when step 9 refuses. Say the replacement happens at
+    step 10.
+  - Class 10, an expired pending record at steps 7 and 8: unspecified. Delete it at expiry.
+  - Class 10, step 10 "persists" a pending record that boot deletes. Say RAM, or say why.
+  - Class 11, a failed slot write, verify or activation: no answer. Use
+    `INTERNAL_ERROR / CONFIGURATION_STORE_FAILED (24)`, as on USB.
+  - A target with no boot identity: the code mirrors `ctl_dispatch`. Runtime commands answer
+    `INTERNAL_ERROR / NONE`, and challenge requests get no answer. docs/14 should say so.
+  - Vector gaps:
+    - class 11 never challenges after a reboot;
+    - its fixture lacks the other Gauge's root;
+    - class 10 and 11 steps do not record their header overrides;
+    - class 12 steps do not record sealed requests' inner plaintext;
+    - two class 12 scenarios advance C's seq before the Console's first request.
+
+    Record each in the files.
+  - `GetLogStatus`'s deadline, binding a sealed answer to its request, the stream slots and the
+    shared result cache are in the handover's *Open decisions*.
+- **What surprised.**
+  - **Electron 41's BoringSSL has no ChaCha20-Poly1305.** The Console's envelope code passes under
+    Node but fails inside the app. The cipher sits behind `aead.ts` alone. This blocks V1-B2.
+  - **`GetLogStatus` cannot succeed as docs/14 is written.** Its deadline must be 0, but only
+    `GetStatus` is exempt from the deadline check. Both endpoints follow the check order.
+  - **Nine peers against four stream slots.** With nine peers asking without pause while RT
+    runs, some went unanswered for 4 s: BUSY gives no turn. A request every 100 ms from each was
+    served. Nothing says how many slots a V1 Hub or Bridge needs.
+  - **The agents shared one scratchpad.** One agent's injection script replaced another's, which
+    left a defect and a `.bak` file in a worktree. Both were found and removed before commit;
+    each agent now keeps its files in its own subfolder. Give each agent its own scratchpad path
+    in the brief.
+- **What it does not prove.** None of this has run on a board. SRP6a's time and heap on an S3,
+  the envelopes under the radio's frame sizes, and nine native LMK peers remain unmeasured. The
+  pending roster record, the Gauge's last `transaction_id` across a restart, and the result
+  cache shared with USB `ExecuteCommand` are RAM models only. Persisting them is Phase C, and two
+  of them wait on owner decisions.
+
+Gates for the batch: make ci on the merged tree: host ctest 89 of 89, and the same under ASan
+and UBSan; tools/run_tests.py 453 (5 font checks skipped under ESP-IDF's Python); vitest 2,845 in
+83 files, with typecheck and lint clean; every firmware target with no compiler warnings, the
+Bridge's no-send check, and no key material. The first run failed two generator tests:
+`test_generator.py` did not list `admin.pb.h` and `admin.pb.c`, which the class 10 agent's run
+of `test_proto` and `test_nanopb` alone did not reach. `5f39234` fixed it, and the targets after
+the failure then ran.
+
 ## D-106: the owner's review of the designer's renders, built — 2026-12-29
 
 The designer sent reference renders of every style, palette, kind and state, 1,540 images,

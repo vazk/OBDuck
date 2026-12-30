@@ -11,6 +11,11 @@ and V1 Bridge work of D-107 to D-109. Nothing is pushed. `feat/gaugev2` stays ch
 checkout because another session works in it; new work may continue there and fast-forward `main`
 again, or move to `main`.
 
+**V1's Bridge courier work is on `feat/v1-courier`**, ten commits on `main` at `44c89d5`, in the
+worktree `.claude/worktrees/v1-courier`. It is not merged to `main` and not pushed. Phase A of
+[`execution/05-v1-handoff.md`](execution/05-v1-handoff.md) is done there: classes 10, 11, 12 and
+16 in code, and nine pairwise peers.
+
 ## Start here
 
 1. Read [`../CLAUDE.md`](../CLAUDE.md). It says how the documents work: two kinds, with opposite
@@ -172,6 +177,8 @@ The Console restructure is merged, all three steps: an app bar of tabs only, a s
 OBDuck device badges, collapsible device rows, one Display Studio toolbar, the screens side by
 side, Look and then Gauge types or Custom on the left, the States strip, the Issues panel, and
 Properties without the look. So is the Install dialog. Nothing of this session's is in flight.
+V1 Phase A is merged onto `feat/v1-courier`, and nothing of it is in flight. Phase B waits for
+the owner (see *Open decisions*).
 Another session has also committed to `feat/gaugev2` in this checkout, including D-101, so stage
 by explicit paths only.
 
@@ -213,6 +220,18 @@ Expected at this record's commit, all passing with no compiler warnings and no s
 | Schema and tool tests | 442 |
 | Console tests | 2,259 in 77 files |
 | Firmware | Every target, then `No key material found` |
+
+**On `feat/v1-courier`** (2026-12-29, the batch before its status commit): `make ci` passes. Its
+first run failed two generator tests on `admin.pb.*`, fixed by `5f39234`. The targets after that
+failure then ran, and the schema tests were rerun. The branch was then rebased onto `main`'s
+D-110, which changed documents only.
+
+| Gate | Result |
+|---|---|
+| Host C++ tests | 89 programs, and the same 89 under ASan and UBSan |
+| Schema and tool tests | 453, 5 font checks skipped as below |
+| Console tests | 2,845 in 83 files |
+| Firmware | Every target with no compiler warnings, the Bridge's no-send check, then `No key material found` |
 
 One step skips, loudly: `gen_gauge_fonts.py --check` does not reconvert the fonts under ESP-IDF's
 Python, which has no fontTools. It still compares them with their manifest and `style.json`. The
@@ -391,6 +410,11 @@ microSD breakout, a third Gauge, and a logic analyser.
 start before MVP acceptance (owner). **To start it, read
 [`execution/05-v1-handoff.md`](execution/05-v1-handoff.md).** WP2, WP4 to WP11 are deferred (owner, 2026-12-29), WP1's
 board run waits for a bench session, and WP3 is met: the Hub on its own power works.
+**Phase A is done** on `feat/v1-courier` (2026-12-29): V1-B0's four runner boxes and V1-B1's
+first two are ticked. Next is Phase B: B1 (object transfer), B2 (provisioning bundle format 2)
+and B3 (the Bridge's USB courier surface). Each is drafted for the owner's approval, never
+merged as a decision without it. The open rows below that block V1-B2 should be settled
+before Phase C.
 
 ## Open decisions that block later work
 
@@ -403,7 +427,13 @@ decision, and the two V1 envelope answers.
 |---|---|---|
 | What a different ESP-NOW PMK does | Nothing; recorded after §1.7 | D-079 made it an observation |
 | D-097's join proof, before V1-B6 builds it: check 7 (transaction and revision) is undefined for an active member and for a Hub connected last, since `RosterEntry` carries neither; C's retries from `LINK_REPAIR` have no cadence or bound (invariant 13); A promotes C before C accepts; the spec should say a JOIN body never travels outside pairwise ctl and is never logged, with a constant-time tag compare | V1-B6 | Raised by the batch review; D-097 is otherwise safe as specified |
-| The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified |
+| The class-12 origin in docs/17's authority model, and the PAKE lockout delay | V1-B6 | Unspecified. docs/14 defers the delay to docs/16, which sets none, so the Gauge's bootstrap leaves it unbuilt. The agent suggests 60 s |
+| **ChaCha20-Poly1305 in the Console.** Electron 41's BoringSSL has no `chacha20-poly1305`, so classes 10 to 12 pass under Node and fail in the app. Only `aead.ts` holds the cipher | V1-B2 | Adopt `@noble/ciphers` (audited, pure JS) and list it in `docs/07-libraries.md`, or write RFC 8439 in TypeScript, pinned by its vectors and ours |
+| **`GetLogStatus`'s deadline.** docs/14 gives it deadline 0, but only `GetStatus` is exempt from the deadline check, so it is always refused `DEADLINE_EXPIRED` | V1-B4 | Exempt it at step 4 like `GetStatus`, with the current boot nonce, recording nothing |
+| **Binding a sealed answer to its request.** The Console requires the echoed challenge and transaction (or request ID) to match, else B could replay an old sealed answer; docs/14 does not say so | V1-B2 | Add the sentence to docs/14's *Envelope* section |
+| **Smaller spec gaps found by the Phase A runners**, none decided in code. Class 10/11: an expired pending record at steps 7 and 8; step 8's "aborted and replaced" against the vector; a pending record "persisted" but deleted at boot; no answer for a failed install; no rule for a target without a boot identity. Class 12: the AAD of fragments that differ in `minor`; fragments from two MACs interleaving. Class 16: the Gauge ignores `version`. Vector gaps: rules 4 and 5's order in class 16; class 11 never challenges after a reboot; header overrides and inner plaintexts not recorded | Before each format's endpoint is wired (Phase C, V1-B6) | Each, with a recommendation, is in the notes' *V1 Phase A* entry |
+| **Stream slots with nine peers.** Four slots and a BUSY with no turn left some of nine continuously asking peers unanswered for 4 s; a request every 100 ms from each was served | V1-B1's bench run | Settle the slot count and any fairness rule with the bench's real traffic |
+| **One result cache or two.** If USB `ExecuteCommand` and the runtime envelope share `CommandTarget`, their records differ (USB stores a fingerprint); `HubAdmin` owns its own for now | V1-B2 | Decide when wiring |
 | Not yet proven on a hosted runner: the workflow's schema job now installs Node, the Console's packages and protoc 29.0, so its ts-proto check and strict-mode tsc tests should run there instead of skipping | Nothing | Check the next hosted run's log for SKIPPED |
 | A crash while holding `console.lock.reclaim` leaves it for good; recovery is by hand, as the Console's message now says (`f5c721b`). Cloned VMs that share a machine ID can both hold a project on a shared drive (documented in the README) | Nothing | — |
 | D-098's management resend assumes the Gauge keeps its last applied `transaction_id` across a restart; docs/14 and docs/16 never say so, and without it a resend after a restart gets a sealed conflict, not `already_applied` | V1-B6 | Raised by the fix-round review |
@@ -424,8 +454,11 @@ Gauge power design (step 9). The Hub's own log storage waits until the Hub has s
   light-face brightness cap is computed but never sent to the panel.
 - **Console recording (step 8)** has never run against a Hub.
 - **SRP6a** has never run on an S3 (V1-B0's bench measurement).
-- **V1 classes 10, 11, 12 and 16** are frozen with vectors and generators, but no TypeScript runner
-  or SRP client exists, no C runner exists for 10, 11 or 16, and class 12 runs only its SRP section.
+- **V1 classes 10, 11, 12 and 16** run every vector case on the host, on `feat/v1-courier`: the C++
+  runners for all four under ASan and UBSan, and the TypeScript runners for 10, 11 and 12. None
+  is wired into a `fw_*` app, and none has run on a board. The Console's AEAD runs only under
+  Node, not Electron. The pending roster record, the Gauge's last `transaction_id` and the
+  runtime result cache are RAM models.
 
 Read this before reporting anything as working.
 
@@ -575,6 +608,8 @@ group key (D-045).
     `main`, and each had to fast-forward before starting. Name the commit to start from in the
     brief, and tell the agent to fast-forward to it. Merging may still need a rebase or a
     cherry-pick with conflicts.
+    Agents also share the session's scratchpad: give each its own subfolder in the brief, since
+    on 2026-12-29 one agent's injection script replaced another's of the same name.
 11. **The repository was renamed** from `esp-obd2-ecosystem` to `OBDuck` on 2026-12-24. CMake
     build directories record absolute paths, so every `build/` subdirectory but `vendor` was
     deleted and rebuilt. The class 9 and exchange-corpus generators lived in the session's

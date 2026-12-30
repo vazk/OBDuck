@@ -24,8 +24,8 @@ What MVP leaves behind, and what is missing:
 |---|---|---|
 | `fw_bridge` | Receives RT, decodes, serves `TelemetryEvent` over USB. Its epoch sequencer is never started. `tools/ci/build_firmware.sh` fails the image if it links `esp_now_send`, `esp_now_add_peer`, `esp_wifi_80211_tx`, `esp_wifi_scan_start` or `esp_wifi_connect` | A transmit path, pair keys, a relay, a scan |
 | ctl transport | Built in MVP ([`01-ctl-transport.md`](01-ctl-transport.md)): single- and multi-fragment streams, window, ACK/NACK, deadlines, echo | An object sink that writes to staging instead of RAM |
-| `radio_session` | `MAX_CTL_PEERS = 8` | B needs 9 (A plus eight Gauges); A needs 9 (B plus eight) |
-| ESP-NOW encrypted peers | `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` raised on the Hub for eight Gauges in MVP step 5 | 9 on B and on A |
+| `radio_session` | `MAX_CTL_PEERS = 8` | B needs 9 (A plus eight Gauges); A needs 9 (B plus eight). Raised to 9 in V1-B1 |
+| ESP-NOW encrypted peers | `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` raised on the Hub for eight Gauges in MVP step 5 | 9 on B and on A. Set in V1-B1 |
 | Provisioning bundle | Format 1. The Bridge role carries only the common fields; a Bridge with Hub material or a roster is `SECTION_FORBIDDEN` | A/B root, B/C roots, peer list with logical addresses, `device_management_root`, `project_admin_key` on A, permissions |
 | Console | `authority.ts` already names a `RADIO` origin "directly or through a Bridge" and refuses local-only types on it | No TypeScript pair-root KDF (D-044 requires the Console to pass its vector), no `project_admin_key`, no PAKE |
 | Classes 10, 11, 12 | Semantics in `docs/14` § *V1 administrator and per-device management envelopes* and `docs/16` | No bytes, no vectors. Both documents call freezing them a gate before implementation |
@@ -81,21 +81,21 @@ TypeScript runners both pass.
   Replace the no-send symbol check with checks that still mean something: the Bridge image
   holds no `project_admin_key` and links no encoder for a roster or runtime-control envelope,
   and a host test proves the relay forwards ciphertext it cannot open.
-- [ ] **Class 10, Console↔Hub envelopes.** Frozen by D-097 and D-098, vectors and generator committed. Not met: the C and TypeScript runners. Purpose-separated keys from `project_admin_key`
+- [x] **Class 10, Console↔Hub envelopes.** Frozen by D-097 and D-098, vectors and generator committed. The C runner (`hub_admin`) and the TypeScript runner pass every case (2026-12-29). The Console's AEAD does not yet run inside Electron (see the handover). Purpose-separated keys from `project_admin_key`
   (one for roster mutation, one for runtime control), nonce construction, canonical field
   order, maximum plaintext, replay and deadline rules. The roster envelope binds a one-use
   `AdminChallenge`, A's boot identity, current and next revision, transaction ID and expiry.
   The runtime envelope binds Console ID, A's `boot_nonce`, project and state revision,
   request ID, desired state and deadline. Vector cases as `docs/14` § *Test vectors* lists
   for class 10.
-- [ ] **Class 11, Console↔Gauge management envelope.** Frozen by D-097 and D-098, vectors committed. Not met: the C and TypeScript runners. Keys from that Gauge's
+- [x] **Class 11, Console↔Gauge management envelope.** Frozen by D-097 and D-098, vectors committed. The C runner (`gauge_management`) and the TypeScript runner pass every case (2026-12-29). Keys from that Gauge's
   `device_management_root`. Binds project revision, target device ID, transaction ID, expiry
   and configuration hash. Carries `InstallManagerPeer` for the "Hub connected last" flow.
 - [x] **Spike `protocomm_security2`.** Done on the host (D-096): its session dies on one lost frame, so ESP-IDF's SRP6a is kept inside OBDuck's class-12 frame. The S3 timing and heap, and the radio parts, wait for a bench session and V1-B6.
 - [ ] (was) **Spike over a custom ESP-NOW transport,** on two boards. Either it
   separates cleanly from its standard transports, or a reviewed alternative PAKE is chosen
   (D-034). Record the result.
-- [ ] **Class 12, the provisioning bootstrap envelope,** frozen by D-096, with `esp_srp` vendored and an SRP6a host test that runs the vector's SRP section. Not met: the rest of its C runner, and the TypeScript SRP client and runner, after the spike: magic and version, message
+- [x] **Class 12, the provisioning bootstrap envelope,** frozen by D-096, with `esp_srp` vendored and an SRP6a host test that runs the vector's SRP section. The rest of its C runner (`bootstrap`, with OBDuck's SRP6a server wrapper) and the TypeScript SRP client and runner pass every case (2026-12-29). The PAKE lockout delay is still unset. The format covers, after the spike: magic and version, message
   type, random session ID, sequence and replay rule, bounded length, and the mapping of PAKE
   messages onto ESP-NOW frames. It does not reuse `NetHeader` (`docs/14` § *Pre-project
   provisioning boundary*).
@@ -115,15 +115,16 @@ TypeScript runners both pass.
 - [ ] **The Bridge's USB courier surface** in `usb.proto`: relay an opaque envelope to a target
   device ID and return its answer, report scan candidates, carry provisioning frames, report
   object-transfer progress. A new authority vector file says which origin may send each type.
-- [ ] **Class 16, the join proof** (`JOIN_PROOF`, `JOIN_ACCEPTED`, `PEER_CONFIRMED`), frozen by D-097 with vectors. The batch review found it safe as specified, with gaps listed in the handover. Not met: the C runners.
+- [x] **Class 16, the join proof** (`JOIN_PROOF`, `JOIN_ACCEPTED`, `PEER_CONFIRMED`), frozen by D-097 with vectors. The batch review found it safe as specified, with gaps listed in the handover. The C runner (`join_proof`, for the Gauge, the Hub and the Bridge) passes every case (2026-12-29); the gaps stay unbuilt.
 - [x] **TypeScript pair-root KDF** passing `schema/testvectors/pair_root_kdf_v1.json`. D-044
   already requires it, and the Console lacks it.
 
 ## V1-B1: pairwise links
 
-- [ ] `radio_session`: raise `MAX_CTL_PEERS` to at least 9 and test a full table.
-- [ ] `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` at least 9 in `fw_bridge` and `fw_hub`
-  `sdkconfig.defaults`; delete the stale `sdkconfig` files so the change takes effect.
+- [x] `radio_session`: raise `MAX_CTL_PEERS` to at least 9 and test a full table. 9, with `nine_peers_test` on a Hub-shaped and a Bridge-shaped centre (2026-12-29). The Hub's roster stays 8.
+- [x] `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` at least 9 in `fw_bridge` and `fw_hub`
+  `sdkconfig.defaults`; delete the stale `sdkconfig` files so the change takes effect. Both are
+  9, and both builds refuse fewer than `MAX_CTL_PEERS` (2026-12-29).
 - [ ] `fw_bridge`: start `epoch_store` and the `NonceSequencer`, load bundle format 2, add the
   Hub and each Gauge as peers with their LMKs.
 - [ ] `fw_hub`: add B from its roster. `fw_gauge`: add B as its second peer.
