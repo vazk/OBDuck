@@ -127,7 +127,22 @@ export const DETAIL_CODE = {
     /** D-094: a `FACTORY` or `FAULTED` device takes no object. */
     NOT_PROVISIONED: 26,
     /** D-094: a Gauge whose panel did not identify takes no display bundle and cannot identify. */
-    DISPLAY_UNAVAILABLE: 27
+    DISPLAY_UNAVAILABLE: 27,
+    // 28 to 39: V1's end-to-end envelopes and join proof (D-097, D-098). No MVP USB request
+    // answers them; a target carries them in an envelope's body or a plain refusal.
+    ENVELOPE_AUTH_FAILED: 28,
+    CHALLENGE_UNKNOWN: 29,
+    CHALLENGE_EXPIRED: 30,
+    DEADLINE_EXPIRED: 31,
+    DEADLINE_TOO_FAR: 32,
+    STATE_REVISION_MISMATCH: 33,
+    REVISION_CONFLICT: 34,
+    TRANSACTION_CONFLICT: 35,
+    MEMBER_CONFLICT: 36,
+    BASE_CONFIGURATION_MISMATCH: 37,
+    /** Registered and never sent: an already-applied answer is `OK` / `NONE` with a field (D-098). */
+    ALREADY_APPLIED: 38,
+    JOIN_PROOF_INVALID: 39
 } as const;
 
 /** `obduck.ctl.ObjectType`: what an object transfer carries. In MVP only a display bundle. */

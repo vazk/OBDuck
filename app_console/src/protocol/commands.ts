@@ -205,6 +205,22 @@ const command_to_pb = (message: CommandRequest, command: Command): ctl.CommandRe
 };
 
 /**
+ * The `CommandRequest`'s bytes exactly as given, with none of the refusals below. Only for a
+ * caller that has made its own checks, or that reproduces a vector's deliberately malformed
+ * request; `build_command_request` is the Console's builder.
+ */
+export const encode_command_request_unchecked = (message: CommandRequest): Uint8Array => {
+    const fields: ctl.CommandRequest = {
+        sender_id: message.sender_id,
+        request_id: message.request_id,
+        project_revision: message.project_revision,
+        boot_nonce: message.boot_nonce
+    };
+    const encoded = message.command === null ? fields : command_to_pb(message, message.command);
+    return ctl.CommandRequest.encode(encoded).finish();
+};
+
+/**
  * Builds the `CommandRequest` payload, or says why this Console may not send it.
  *
  * Refusal is a value, not an exception: a command the operator composed against a nonce the
@@ -266,7 +282,7 @@ export const build_command_request = (
         }
     }
 
-    const payload = ctl.CommandRequest.encode(command_to_pb(message, command)).finish();
+    const payload = encode_command_request_unchecked(message);
     const trouble = inspect(payload, "obduck.ctl.CommandRequest");
     if (trouble !== null) {
         return refuse(COMMAND_REFUSAL.OUT_OF_DOMAIN, `${trouble.field} ${trouble.reason}`);
@@ -294,15 +310,43 @@ const result_from_pb = (message: ctl.CommandResult): CommandResult => ({
     human_detail: message.human_detail
 });
 
+const require_result_integers = (result: CommandResult): void => {
+    for (const value of [result.request_id, result.status, result.detail_code, result.state_revision]) {
+        if (!is_uint32(value)) {
+            throw new RangeError(`CommandResult carries ${String(value)}, which is not a uint32`);
+        }
+    }
+};
+
+/** A bare `CommandResult`: a target's side, for tests and simulators. */
+export const encode_command_result = (result: CommandResult): Uint8Array => {
+    require_result_integers(result);
+    return ctl.CommandResult.encode(result_to_pb(result)).finish();
+};
+
+const RESULT_MESSAGE = "obduck.ctl.CommandResult";
+
+/**
+ * Reads a bare `CommandResult`, as the V1 radio carries a refusal made before an envelope
+ * opens (`CtlEnvelope` type 4) and as `RuntimeResult` nests one, or throws
+ * `CommandDecodeError`. The wire guard runs first, as for every decoder here.
+ */
+export const decode_command_result = (data: Uint8Array): CommandResult => {
+    const trouble = inspect(data, RESULT_MESSAGE);
+    if (trouble !== null) {
+        throw new CommandDecodeError(trouble.field, trouble.reason);
+    }
+    try {
+        return result_from_pb(ctl.CommandResult.decode(data));
+    } catch (error) {
+        throw new CommandDecodeError(RESULT_MESSAGE, `did not decode: ${String(error)}`);
+    }
+};
+
 /** The Hub's side of the exchange, for tests and simulators: the Console never sends one. */
 export const encode_execute_command_response = (message: ExecuteCommandResponse): Uint8Array => {
-    const result = message.result;
-    if (result !== null) {
-        for (const value of [result.request_id, result.status, result.detail_code, result.state_revision]) {
-            if (!is_uint32(value)) {
-                throw new RangeError(`CommandResult carries ${String(value)}, which is not a uint32`);
-            }
-        }
+    if (message.result !== null) {
+        require_result_integers(message.result);
     }
     return pb.ExecuteCommandResponse.encode({
         status: status_to_pb(message.status),

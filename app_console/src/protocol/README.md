@@ -23,7 +23,11 @@ shared vector only one side executes does not close a gate.
 | `telemetry_sink.ts` | The Console's end of backpressure: one slot, latest wins |
 | `usb_client.ts` | Request identity, the `Hello` gate, routing of responses and events, and `begin_execute_command()` |
 | `pair_keys.ts` | The frozen pair-root KDF (docs/14, D-044): canonical peer order, the SHA-256 salt, and each edge's directional CTL keys, ESP-NOW LMK and join-proof keys; V1-B0 groundwork, nothing in a production flow calls it yet |
+| `aead.ts` | ChaCha20-Poly1305 behind one seam, for classes 10 to 12. Node's OpenSSL provides it; Electron's BoringSSL does not, so no production flow may call it until this file's implementation is one Electron has |
+| `admin_messages.ts` | The `obduck.admin` bodies of the V1 end-to-end envelopes, encoded by hand from docs/14's field tables (there is no `schema/admin.proto` yet), with a decoder as strict as the wire guard; the nested `obduck.ctl` messages go through the generated codec |
+| `e2e_envelope.ts` | V1 classes 10 and 11, the Console's end: the purpose- and direction-separated keys, the envelope, the builders that refuse what a Console may not send, and D-098's reading of an answer: only a sealed answer that names this request settles anything. Library code; nothing in a production flow calls it yet, and `project_admin_key` is not in the secret store (V1-B2) |
 | `vector_corpus.ts` | Test support: reading the committed vector files |
+| `e2e_corpus.ts` | Test support: reading classes 10 and 11, turning `fields` into messages and re-sealing a step |
 | `exchange_corpus.ts` | Test support: reading `usb_exchanges_v1.json`, framing what a runner plays, and masking, re-encoding and comparing fields with a wire walker of its own |
 
 ## It owns no I/O
@@ -118,6 +122,8 @@ npm test
 | `usb_client.test.ts` | Negotiation, request identity and retry, unsolicited-response rejection, version-mismatch reporting, telemetry coalescing, and `ExecuteCommand`'s id, sender, nonce and retry |
 | `usb_exchanges.test.ts` | G2 items 4 to 6 (`usb_exchanges_v1.json`): every 1.0 request step built by the client to the corpus's bytes under its forced request ID, both retries returned as the same bytes, every answer decoded into its expected status, detail and fields, and again under every status a placeholder allows; the negotiation gate after every Hello. `../provisioning/usb_exchanges_session.test.ts` plays the same corpus to the provisioning session |
 | `fuzz.test.ts` | 20 000 hostile streams with bounded buffers, guaranteed resynchronisation, and no response ever delivered for a request nobody made; 40 000 payloads up to 2048 bytes, mutated from `usb_messages_v1.json` or noise, across all 19 G2 decoders, each of which returns a message within every bound or null, never throws, and takes both paths; 40 000 mutated `ExecuteCommandResponse`s that decode within every bound or throw `CommandDecodeError` |
+| `admin_envelope.test.ts` | Wire-format class 10 (`admin_envelope_v1.json`): the KDF; the seven envelopes byte for byte; every scenario step sealed under a Console key re-sealed to its bytes, tampering and header changes included; the Console's builders against every step, built exactly or refused for the step's reason; and every answer read as D-098 says: sealed and bound settles, plain or missing stays unknown, a replayed sealed answer settles nothing, `STATE_REVISION_MISMATCH` asks for `GetStatus` |
+| `management_envelope.test.ts` | Wire-format class 11 (`management_envelope_v1.json`), by the same contract, for `InstallManagerPeer` |
 | `vector_corpus.test.ts` | The corpus is present and large enough that the loops above are not vacuous |
 
 ## Not built here
