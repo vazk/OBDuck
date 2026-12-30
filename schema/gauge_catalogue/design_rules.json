@@ -143,7 +143,7 @@
    "number_with_bar": [466, 466],
    "quad_split": [466, 466],
    "rim_ring_centre": [466, 466],
-   "status_lamp": [100, 48]
+   "status_lamp": [100, 60]
   },
   "custom_kinds": ["dial", "number", "bar", "lamp", "dual", "columns", "gforce", "strip", "xy"],
   "same_for_all_styles": true

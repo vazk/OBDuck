@@ -407,7 +407,7 @@ export const slot_bounds = (area: PixelBounds, slot: RecipeWidget["slot"]): Pixe
 
 /**
  * The size a type's gauge starts at: the toolbox's default, raised to the type's minimum in the
- * style when it is below it (`status_lamp` is 100 × 48 by default, and 60 px tall in fine_line).
+ * style when it is below it (`status_lamp`'s minimum is 48 px, 60 px in fine_line).
  */
 export const default_gauge_size = (context: DesignerContext, type: GaugeType, gauge_style: string, panel: Panel): [number, number] => {
     const [default_width, default_height] = context.catalogue.rules.toolbox.default_size_px[type.type_id] ?? [panel.width_px, panel.height_px];

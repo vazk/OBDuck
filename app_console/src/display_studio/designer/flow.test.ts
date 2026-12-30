@@ -14,6 +14,7 @@ import {
     channel_preset,
     channel_quantity,
     customise,
+    default_gauge_size,
     default_palette_of,
     edited_fields,
     gauge_members,
@@ -60,10 +61,18 @@ describe("step 1: style, gauge type and palette", () => {
         expect(gauge_of("rim_ring_centre", record_of("needle_dial")).map((widget) => widget.kind)).toStrictEqual(["dial", "number"]);
     });
 
-    it("raises a default size below the type's minimum to it, and centres the gauge", () => {
+    it("starts the lamp at 100 x 60, which every style allows, and centres it", () => {
         const [lamp] = gauge_of("status_lamp", STYLE);
-        expect(lamp!.bounds).toStrictEqual({ x: 183, y: 209, width: 100, height: 48 });
+        expect(lamp!.bounds).toStrictEqual({ x: 183, y: 203, width: 100, height: 60 });
         expect(gauge_of("status_lamp", record_of("fine_line"))[0]!.bounds.height).toBe(60);
+    });
+
+    it("raises a default size below the type's minimum to it", () => {
+        const rules = { ...CATALOGUE.rules, toolbox: { ...CATALOGUE.rules.toolbox, default_size_px: { ...CATALOGUE.rules.toolbox.default_size_px, status_lamp: [100, 40] as [number, number] } } };
+        const context = { ...CONTEXT, catalogue: { ...CATALOGUE, rules } };
+        const type = CATALOGUE.types.find((candidate) => candidate.type_id === "status_lamp")!;
+        expect(default_gauge_size(context, type, "rounded_ring", PANEL)).toStrictEqual([100, 48]);
+        expect(default_gauge_size(context, type, "fine_line", PANEL)).toStrictEqual([100, 60]);
     });
 
     it("gives each new gauge and widget an ID no other uses", () => {

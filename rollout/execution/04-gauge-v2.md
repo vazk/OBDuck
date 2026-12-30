@@ -428,9 +428,11 @@ screenshots are in `build/gv8-screens/`, which is not committed.
   - `needle_dial`'s numerals stay in `blocked`: they belong to the printed face, and docs/18's
     `blocked` row now says so. The held commit `e353d76` (branch
     `gaugev2-held-for-design-review`), which dropped them, is superseded.
-- [ ] **Lamp size, now ours to settle (D-106).** Screen 02's lamp is now 100 × 60, and its note
-  calls 60 px the minimum in every style. `types.json` still gives `status_lamp` a `min_size_px`
-  of 48 × 48, and the Console's lamp defaults to 100 × 48.
+- [x] **Lamp size, settled by the owner (2026-12-29).** The lamp's minimum stays 48 × 48, which
+  fine_line raises to 60 by its 1.25 factor, so 60 px is the height every style allows. The
+  toolbox's default, `status_lamp` in `design_rules.json`, is now 100 × 60, matching screen 02
+  and the Console's custom lamp. A 60 px minimum was tried and refused by the catalogue's own
+  check: fine_line would need 75 px, past screen 02's lamp.
 
 ## GV9: the other six styles
 

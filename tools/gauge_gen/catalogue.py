@@ -218,7 +218,7 @@ def rules():
        'led_segments': ['Arc resolution is the scale span divided by 54. The editor shows the value of one segment next to the scale fields.'],
        'tick_scale': ['Palettes are single-hue. accent2 differs from accent only in lightness, so dual and the xy reference run are offered with a warning.'],
        'fine_line': ['min_size_px is multiplied by 1.25 for every type. Lines are too thin to read below that.']},
-     'toolbox': {'order': [t['type_id'] for t in TYPES], 'default_size_px': {t['type_id']: ([466, 466] if t['type_id'] != 'status_lamp' else [100, 48]) for t in TYPES}, 'custom_kinds': KINDS, 'same_for_all_styles': True},
+     'toolbox': {'order': [t['type_id'] for t in TYPES], 'default_size_px': {t['type_id']: ([466, 466] if t['type_id'] != 'status_lamp' else [100, 60]) for t in TYPES}, 'custom_kinds': KINDS, 'same_for_all_styles': True},
     }
 
 def main():
