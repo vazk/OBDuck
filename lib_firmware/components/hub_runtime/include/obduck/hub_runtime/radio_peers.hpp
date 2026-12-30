@@ -34,8 +34,11 @@
 namespace obduck {
 namespace hub_runtime {
 
-// The Hub's MVP roster is up to eight Gauges, as many as the session holds peers.
-constexpr std::size_t MAX_ROSTER = radio_session::MAX_CTL_PEERS;
+// The Hub's roster is up to eight Gauges, as many as a bundle lists (provisioning.options). The
+// session holds one peer more, for the V1 Bridge.
+constexpr std::size_t MAX_ROSTER = 8;
+static_assert(MAX_ROSTER < radio_session::MAX_CTL_PEERS,
+              "the session holds every Gauge of a full roster and the Bridge");
 
 struct RosterPeer {
     uint8_t logical_address = 0;

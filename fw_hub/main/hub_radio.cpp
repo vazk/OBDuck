@@ -31,11 +31,12 @@ using namespace obduck;
 
 const char* TAG = "hub_radio";
 
-// Every roster entry is an encrypted ESP-NOW peer at its factory MAC. ESP-IDF's default allows
-// 7; sdkconfig.defaults sets 9, for a full roster and a future Bridge courier. A stale sdkconfig
-// that overrode it built a Hub whose eighth Gauge the link refused, so the build refuses it.
-static_assert(CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM >= hub_runtime::MAX_ROSTER,
-              "CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM must hold every Gauge of a full roster; "
+// Every roster entry is an encrypted ESP-NOW peer at its factory MAC, and in V1 so is the
+// Bridge: as many as the session's peer table holds. ESP-IDF's default allows 7;
+// sdkconfig.defaults sets 9. A stale sdkconfig that overrode it built a Hub whose eighth Gauge
+// the link refused, so the build refuses it.
+static_assert(CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM >= radio_session::MAX_CTL_PEERS,
+              "CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM must hold every peer of a full table; "
               "delete a stale sdkconfig so sdkconfig.defaults applies");
 
 // The epoch lives in NVS in a namespace of its own (epoch_store_nvs). The protocol bench

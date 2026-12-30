@@ -65,9 +65,10 @@
 namespace obduck {
 namespace radio_session {
 
-// A Hub's MVP roster is up to eight Gauges (PROJECT.md: 2-8 around the dash). The table is
-// fixed so the receive path never allocates or evicts.
-constexpr std::size_t MAX_CTL_PEERS = 8;
+// Nine: a project has up to eight Gauges (PROJECT.md: 2-8 around the dash), and in V1 the Hub
+// pairs with the Bridge and each Gauge, and the Bridge with the Hub and each Gauge (D-032,
+// V1-B1). The table is fixed so the receive path never allocates or evicts.
+constexpr std::size_t MAX_CTL_PEERS = 9;
 
 // D-080: the lanes a radio link files received frames into before this session sees them. RT
 // and beacons are latest wins, because a newer frame makes an older one worthless; ctl is

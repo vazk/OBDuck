@@ -22,3 +22,8 @@ obduck_add_host_test(radio_runner_test
     SOURCES test/radio_runner_test.cpp
     LIBRARIES obduck_radio_runner obduck_vectors
 )
+
+obduck_add_host_test(radio_runner_nine_peers_test
+    SOURCES test/nine_peers_test.cpp
+    LIBRARIES obduck_radio_runner obduck_link_loopback obduck_vectors
+)

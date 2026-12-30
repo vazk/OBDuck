@@ -95,6 +95,7 @@ using obduck::link_loopback::FAULT_PPM_ALWAYS;
 using obduck::link_loopback::FaultConfig;
 using obduck::link_loopback::LoopbackLink;
 using obduck::link_loopback::LoopbackNetwork;
+using obduck::radio_session::MAX_CTL_PEERS;
 using obduck::radio_session::Peer;
 using obduck::radio_session::RadioSession;
 using obduck::radio_session::Receiver;
@@ -1718,10 +1719,10 @@ OBDUCK_TEST(forgetting_a_peer_ends_its_streams_once_and_frees_its_state) {
 }
 
 OBDUCK_TEST(a_full_peer_table_reclaims_a_peer_the_session_no_longer_holds) {
-    // Eight more peers than the Hub's Gauge, to fill the transport's table.
+    // As many peers as the table holds, in place of the Hub's Gauge.
     Rig rig;
     rig.hub.remove_peer(GAUGE_ADDRESS);
-    for (uint8_t index = 0; index < 8; ++index) {
+    for (uint8_t index = 0; index < MAX_CTL_PEERS; ++index) {
         Address mac = GAUGE_MAC;
         mac[5] = static_cast<uint8_t>(0x10 + index);
         OBDUCK_CHECK(rig.hub.add_peer(static_cast<uint8_t>(0x30 + index), mac, keys().gauge_id,
@@ -1729,8 +1730,8 @@ OBDUCK_TEST(a_full_peer_table_reclaims_a_peer_the_session_no_longer_holds) {
         rig.hub_ctl.on_peer_boot_nonce(static_cast<uint8_t>(0x30 + index), boot_nonce(index + 1),
                                        rig.now, 0);
     }
-    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), static_cast<std::size_t>(8));
-    // One leaves the session without anyone telling the transport; a ninth joins.
+    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), MAX_CTL_PEERS);
+    // One leaves the session without anyone telling the transport; another joins.
     OBDUCK_CHECK(rig.hub.remove_peer(0x33));
     OBDUCK_CHECK(rig.hub.add_peer(0x40, GAUGE_MAC, keys().gauge_id, keys().pair_root) ==
                  obduck::radio_session::PeerStatus::OK);
@@ -1739,7 +1740,7 @@ OBDUCK_TEST(a_full_peer_table_reclaims_a_peer_the_session_no_longer_holds) {
     OBDUCK_CHECK(rig.hub_ctl.peer_boot_nonce(0x40, known));
     OBDUCK_CHECK(known == boot_nonce(0x40));
     OBDUCK_CHECK(!rig.hub_ctl.peer_boot_nonce(0x33, known));
-    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), static_cast<std::size_t>(8));
+    OBDUCK_CHECK_EQ(rig.hub_ctl.peers_known(), MAX_CTL_PEERS);
 }
 
 // --- One frame in flight (D-109 part 4) ------------------------------------------------------
