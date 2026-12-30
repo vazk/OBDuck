@@ -115,6 +115,11 @@ because an `sdkconfig` left by an earlier configure silently wins over every lat
 `sdkconfig.defaults`; `make firmware-build` does the same. The image is about 800 kB of the 1 MB
 factory partition.
 
+`sdkconfig.defaults` sets `CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM` to 9, for the V1 Bridge's
+pairwise links to the Hub and eight Gauges (V1-B1). ESP-IDF 5.5.5's default is 7. This build
+installs no peer yet, and `bridge_main.cpp` refuses to compile with fewer encrypted peers than
+`radio_session`'s peer table holds.
+
 ## Bring-up
 
 Nothing below has been seen on a board yet. The board is the second ESP32-S3-MINI Nano

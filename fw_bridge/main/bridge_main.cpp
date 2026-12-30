@@ -43,6 +43,14 @@ using namespace obduck;
 
 const char* TAG = "bridge";
 
+// The V1 Bridge's pairwise links (V1-B1) are encrypted ESP-NOW peers: the Hub and eight Gauges,
+// as many as the session's peer table holds. This build installs none yet. ESP-IDF's default
+// allows 7; sdkconfig.defaults sets 9. A stale sdkconfig that overrode it would build a Bridge
+// whose eighth peer the link refused, so the build refuses it, as fw_hub's does.
+static_assert(CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM >= radio_session::MAX_CTL_PEERS,
+              "CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM must hold every peer of a full table; "
+              "delete a stale sdkconfig so sdkconfig.defaults applies");
+
 // The hardware string a provisioning bundle's `hardware` field must equal. Hello reports it in
 // `hardware_revision`, which holds 24 characters.
 const char* const HARDWARE_STRING = "obduck-bridge-mvp";

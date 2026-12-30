@@ -17,3 +17,9 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # D-070), so the ESP-IDF console must not write to it as well. The log goes to UART0.
 # sdkconfig.diagnostics gives the USB port to the log instead.
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# Encrypted ESP-NOW peers: the Hub and eight Gauges, the V1 Bridge's pairwise links (V1-B1,
+# D-032). ESP-IDF 5.5.5's own default is 7, and the eighth peer's native peer would then be
+# refused. This build installs none yet; main/bridge_main.cpp refuses to compile with fewer
+# than radio_session's peer table holds.
+CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=9
