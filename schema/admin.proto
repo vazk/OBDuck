@@ -1,0 +1,149 @@
+// OBDuck V1 end-to-end envelope bodies (D-097, D-098).
+//
+// docs/14-wire-format.md section "V1 end-to-end envelopes - frozen" is normative: this file
+// matches its field tables field for field, and admin.options bounds every bytes field at the
+// size its rule gives. Vector classes 10 (schema/testvectors/admin_envelope_v1.json) and 11
+// (management_envelope_v1.json) carry every body as protoc text beside its bytes, and
+// tools/tests/test_proto.py encodes each one with this file and compares.
+//
+// These are the plaintexts of the envelope's ChaCha20-Poly1305 body, never a message on a live
+// plane by themselves. The envelope's `purpose` and `kind` name which message a body is:
+//
+//   purpose 0x01 roster      1 AdminChallengeRequest   2 AdminChallenge
+//                            3 RosterRequest           4 RosterResult
+//   purpose 0x02 runtime     1 RuntimeCommand          2 RuntimeResult
+//   purpose 0x03 management  1 ManagementChallengeRequest  2 ManagementChallenge
+//                            3 ManagementRequest           4 ManagementResult
+//
+// Roster and runtime bodies are the Hub's (class 10, keys from project_admin_key);
+// management bodies are a Gauge's (class 11, keys from its device_management_root). The Bridge
+// relays the envelopes and decodes none of these.
+//
+// Times are microseconds on the TARGET's monotonic uptime, within the boot its boot_nonce
+// names: no clock is shared (D-097).
+
+syntax = "proto3";
+
+package obduck.admin;
+
+import "control.proto";
+
+// Roster, kind 0x01. Empty: authenticated so that only the Console can make the Hub issue
+// challenges.
+message AdminChallengeRequest {
+}
+
+// Roster, kind 0x02. One-use, bound to the Hub's boot.
+message AdminChallenge {
+    bytes challenge_id = 1;         // 16 bytes, random
+    bytes boot_nonce = 2;           // 16 bytes, the target's current one
+    uint32 project_revision = 3;    // the target's active revision
+    uint64 uptime_us = 4;           // the target's uptime when it issued the challenge
+    uint64 expires_uptime_us = 5;   // uptime_us + 60 s
+}
+
+// RosterEntry's fields under RosterEntry's numbers (provisioning.proto), plus the
+// configuration hash. Permissions follow the role, as in the bundle (D-068).
+message StageMember {
+    bytes device_id = 1;                // 16 bytes
+    bytes factory_mac = 2;              // 6 bytes
+    obduck.ctl.DeviceRole role = 3;     // DEVICE_ROLE_GAUGE
+    bytes pair_root = 4;                // 32 bytes, the A-to-C root
+    uint32 logical_address = 5;         // 0x20 to 0x3F (D-084)
+    bytes configuration_sha256 = 6;     // 32 bytes, the manifest SHA-256 of C's bundle
+}
+
+message AbortTransaction {
+}
+
+// Roster, kind 0x03.
+message RosterRequest {
+    bytes challenge_id = 1;         // 16 bytes
+    bytes boot_nonce = 2;           // 16 bytes
+    uint32 current_revision = 3;
+    uint32 next_revision = 4;
+    bytes transaction_id = 5;       // 16 bytes, random, nonzero
+    uint64 expires_uptime_us = 6;   // the pending record's expiry on the Hub's uptime
+
+    oneof op {
+        StageMember stage_member = 10;
+        AbortTransaction abort_transaction = 11;
+    }
+
+    // RemoveMember and RotateBroadcastKey, which docs/16 section "Remove, replace, and
+    // repair" needs. They are specified with vectors before they are implemented.
+    reserved 12, 13;
+}
+
+// Roster, kind 0x04.
+message RosterResult {
+    bytes challenge_id = 1;         // the request's, echoed
+    bytes transaction_id = 2;
+    obduck.ctl.StatusCode status = 3;
+    uint32 detail_code = 4;
+    uint32 project_revision = 5;    // the Hub's active revision
+    uint32 pending_revision = 6;    // the pending record's next revision, 0 when none
+    // OK only: the request found its effect already in place and changed nothing but a pending
+    // record's expiry (D-098).
+    bool already_applied = 7;
+}
+
+// Runtime, kind 0x01. The existing CommandRequest, unchanged, with a deadline and the state
+// revision it was composed against.
+message RuntimeCommand {
+    uint64 deadline_uptime_us = 1;          // on the Hub's uptime; 0 for GetStatus and GetLogStatus
+    uint32 expected_state_revision = 2;     // the Hub's state_revision the command was composed against
+    obduck.ctl.CommandRequest request = 3;
+}
+
+// Runtime, kind 0x02.
+message RuntimeResult {
+    obduck.ctl.CommandResult result = 1;
+    obduck.ctl.StatusReport status = 2;     // for GetStatus only
+}
+
+// Management, kind 0x01. Empty.
+message ManagementChallengeRequest {
+}
+
+// Management, kind 0x02. AdminChallenge's fields, with the Gauge's own boot_nonce and uptime.
+message ManagementChallenge {
+    bytes challenge_id = 1;         // 16 bytes, random
+    bytes boot_nonce = 2;           // 16 bytes, the Gauge's current one
+    uint32 project_revision = 3;    // the Gauge's active revision
+    uint64 uptime_us = 4;
+    uint64 expires_uptime_us = 5;   // uptime_us + 60 s
+}
+
+// The Hub as the Gauge's manager peer, for the "Hub connected last" flow (docs/16).
+message InstallManagerPeer {
+    bytes hub_device_id = 1;        // 16 bytes
+    bytes hub_mac = 2;              // 6 bytes
+    uint32 hub_logical_address = 3; // 0x01
+    bytes a_to_c_pair_root = 4;     // 32 bytes
+}
+
+// Management, kind 0x03.
+message ManagementRequest {
+    bytes challenge_id = 1;                 // 16 bytes
+    bytes boot_nonce = 2;                   // 16 bytes
+    uint32 current_revision = 3;
+    uint32 next_revision = 4;
+    bytes transaction_id = 5;               // 16 bytes, random, nonzero
+    bytes base_configuration_sha256 = 6;    // 32 bytes, the manifest SHA-256 of the configuration it patches
+
+    oneof op {
+        InstallManagerPeer install_manager_peer = 10;
+    }
+}
+
+// Management, kind 0x04.
+message ManagementResult {
+    bytes challenge_id = 1;         // echoed
+    bytes transaction_id = 2;
+    obduck.ctl.StatusCode status = 3;
+    uint32 detail_code = 4;
+    uint32 project_revision = 5;    // the Gauge's active revision
+    // OK only: the request's transaction was already applied, and nothing changed (D-098).
+    bool already_applied = 6;
+}

@@ -24,8 +24,8 @@ set(OBDUCK_NANOPB_SOURCES
     "src/pb_decode.c"
 )
 
-# Generated from schema/control.proto, schema/display.proto, schema/usb.proto and
-# schema/provisioning.proto. They live beside the schema they are generated from, not beside
+# Generated from schema/control.proto, schema/display.proto, schema/usb.proto,
+# schema/provisioning.proto and schema/admin.proto. They live beside the schema they are generated from, not beside
 # the runtime that encodes them.
 #
 # CMAKE_CURRENT_LIST_DIR, not CMAKE_CURRENT_SOURCE_DIR: ESP-IDF evaluates every component's
@@ -38,6 +38,7 @@ set(OBDUCK_NANOPB_GENERATED_SOURCES
     "${OBDUCK_NANOPB_GENERATED_DIR}/display.pb.c"
     "${OBDUCK_NANOPB_GENERATED_DIR}/usb.pb.c"
     "${OBDUCK_NANOPB_GENERATED_DIR}/provisioning.pb.c"
+    "${OBDUCK_NANOPB_GENERATED_DIR}/admin.pb.c"
 )
 
 foreach(generated_source ${OBDUCK_NANOPB_GENERATED_SOURCES})

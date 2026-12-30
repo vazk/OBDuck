@@ -1,8 +1,11 @@
-"""control.proto: it compiles, and nothing in it can allocate at decode time."""
+"""control.proto and admin.proto: they compile, nothing in them can allocate at decode time, and
+admin.proto encodes every body of vector classes 10 and 11."""
 
+import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 
@@ -138,8 +141,8 @@ class ProtoContentTests(unittest.TestCase):
 # whose decoder casts to int32_t first and keeps the low bits of a ten-byte varint. A signed
 # integer field takes that path too. These keep every enum of schema/ on the unsigned path.
 
-PROTOS = ("control.proto", "usb.proto", "provisioning.proto", "display.proto")
-GENERATED_HEADERS = ("control.pb.h", "usb.pb.h", "provisioning.pb.h", "display.pb.h")
+PROTOS = ("control.proto", "usb.proto", "provisioning.proto", "display.proto", "admin.proto")
+GENERATED_HEADERS = ("control.pb.h", "usb.pb.h", "provisioning.pb.h", "display.pb.h", "admin.pb.h")
 SIGNED_TYPES = ("int32", "sint32", "sfixed32", "int64", "sint64", "sfixed64")
 
 
@@ -199,6 +202,62 @@ class EnumWidthTests(unittest.TestCase):
             self.assertNotRegex(text, r"X\(a,\s*\w+,\s*\w+,\s*ENUM,", name)
             unsigned += len(re.findall(r"X\(a,\s*\w+,\s*\w+,\s*UENUM,", text))
         self.assertGreaterEqual(unsigned, 21)
+
+
+# D-097: schema/admin.proto must match docs/14's envelope field tables field for field. Vector
+# classes 10 and 11 carry every body as protoc text beside the bytes their generator encoded by
+# hand from those tables, so encoding the text with admin.proto proves the schema against them.
+ADMIN_PROTO = os.path.join(support.SCHEMA_DIR, "admin.proto")
+ENVELOPE_VECTORS = ("admin_envelope_v1.json", "management_envelope_v1.json")
+
+
+def envelope_bodies():
+    """Every protobuf body of classes 10 and 11: (where, message, protoc_text, body_hex)."""
+    found = []
+    for name in ENVELOPE_VECTORS:
+        with open(os.path.join(support.VECTORS, name), "r", encoding="utf-8") as handle:
+            document = json.load(handle)
+        for envelope in document["envelopes"]:
+            found.append((name + " " + envelope["name"], envelope["body"]))
+        for key in ("roster_scenarios", "runtime_scenarios", "scenarios"):
+            for scenario in document.get(key, []):
+                for step in scenario["steps"]:
+                    if "body" in step:
+                        found.append((name + " " + scenario["name"] + "/" + step["step"], step["body"]))
+    # A body that is deliberately not protobuf names no message of the schema.
+    return [(where, body["message"], body["protoc_text"], body["body_hex"])
+            for where, body in found if body["message"].startswith("obduck.")]
+
+
+def protoc_encode(schema_dir, proto, message, text):
+    completed = subprocess.run(
+        ["protoc", "--proto_path=" + schema_dir, "--encode=" + message, os.path.join(schema_dir, proto)],
+        input=text.encode("utf-8"), capture_output=True, check=False)
+    if completed.returncode != 0:
+        return None
+    return completed.stdout.hex()
+
+
+@unittest.skipIf(shutil.which("protoc") is None, "protoc is not installed")
+class AdminProtoTests(unittest.TestCase):
+    def mismatches(self, schema_dir):
+        return [where for where, message, text, body_hex in envelope_bodies()
+                if protoc_encode(schema_dir, "admin.proto", message, text) != body_hex]
+
+    def test_every_envelope_body_encodes_from_its_protoc_text(self):
+        bodies = envelope_bodies()
+        self.assertGreaterEqual(len(bodies), 100)
+        self.assertEqual(self.mismatches(support.SCHEMA_DIR), [])
+
+    def test_a_renumbered_field_is_found(self):
+        # The check above can fail: with one field number moved, bodies stop matching.
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copy(CONTROL_PROTO, os.path.join(directory, "control.proto"))
+            text = support.read(ADMIN_PROTO)
+            moved = text.replace("uint32 pending_revision = 6;", "uint32 pending_revision = 8;")
+            self.assertNotEqual(moved, text)
+            support.write(os.path.join(directory, "admin.proto"), moved)
+            self.assertNotEqual(self.mismatches(directory), [])
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ control.proto (+ .options)   ctl messages, compiled by nanopb and ts-proto
 usb.proto (+ .options)       Console USB product protocol payloads (D-047)
 provisioning.proto (+ .options)  the provisioning bundle (D-068)
 display.proto (+ .options)   the display bundle, format 2 (D-100, D-105)
+admin.proto (+ .options)     the V1 end-to-end envelope bodies, classes 10 and 11 (D-097, D-098)
 gauge_styles/<style_id>/     a Gauge style: style.json, kind SVGs, golden images (Git LFS), notes (D-100)
 gauge_catalogue/             the Console's gauge types, units, presets, editor rules and example screens
 slots.lock.json              append-only registry of every slot ever issued (invariant 7)
@@ -24,7 +25,7 @@ Three generators write into `generated/`, and each has a `--check` mode that CI 
 | Generator | Writes | From |
 |---|---|---|
 | `../tools/gen_schema.py` | `sigdict_generated.h`, `signals.ts`, `sigdict_canonical_v1.txt`, two vector files, `slots.lock.json` | `signals.yaml` |
-| `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `display.pb.{c,h}`, `usb.pb.{c,h}`, `provisioning.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
+| `../tools/gen_nanopb.py` | `control.pb.{c,h}`, `display.pb.{c,h}`, `usb.pb.{c,h}`, `provisioning.pb.{c,h}`, `admin.pb.{c,h}` | `*.proto` + `*.options`, D-059 |
 | `../tools/gen_gauge_styles.py` | `gauge_styles_generated.hpp`, `gauge_styles.ts`: the style tables and the unit text, and the Console's copy of `gauge_styles.ts` in `app_console/src/display_studio/preview/` | `gauge_styles/*/style.json`, `gauge_styles/_system/`, `gauge_catalogue/types.json`, `display.proto`'s enum numbers, D-100 |
 
 `gauge_styles/` and `gauge_catalogue/` are written by `../tools/gauge_gen/` (its README has the

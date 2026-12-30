@@ -31,7 +31,7 @@ MANIFEST = os.path.join(COMPONENT, "VENDOR.json")
 GENERATED = os.path.join(support.SCHEMA_DIR, "generated")
 GENERATED_FILES = (
     "control.pb.h", "control.pb.c", "display.pb.h", "display.pb.c", "usb.pb.h", "usb.pb.c",
-    "provisioning.pb.h", "provisioning.pb.c",
+    "provisioning.pb.h", "provisioning.pb.c", "admin.pb.h", "admin.pb.c",
 )
 
 

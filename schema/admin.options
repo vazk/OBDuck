@@ -1,0 +1,44 @@
+# nanopb options for admin.proto, the V1 end-to-end envelope bodies (D-097).
+#
+# Every bytes field gets the exact size its rule in docs/14-wire-format.md section "V1
+# end-to-end envelopes - frozen" gives, so decoding a body performs no dynamic allocation and a
+# field sent longer than its rule fails decoding. tools/check_proto_options.py fails if a field
+# is added without a bound here, or if a line names a field that does not exist.
+#
+#     16 B  every stable ID, boot_nonce, challenge_id and transaction_id
+#     32 B  every pair root and every SHA-256
+#      6 B  a factory Wi-Fi MAC
+#
+# The largest body these bounds allow is far under the envelope's 512-byte body bound:
+# RuntimeResult with a full StatusReport is the largest, and lib_firmware's e2e_envelope
+# component asserts each message's bound against it at compile time.
+
+obduck.admin.AdminChallenge.challenge_id                    max_size:16
+obduck.admin.AdminChallenge.boot_nonce                      max_size:16
+
+obduck.admin.StageMember.device_id                          max_size:16
+obduck.admin.StageMember.factory_mac                        max_size:6
+obduck.admin.StageMember.pair_root                          max_size:32
+obduck.admin.StageMember.configuration_sha256               max_size:32
+
+obduck.admin.RosterRequest.challenge_id                     max_size:16
+obduck.admin.RosterRequest.boot_nonce                       max_size:16
+obduck.admin.RosterRequest.transaction_id                   max_size:16
+
+obduck.admin.RosterResult.challenge_id                      max_size:16
+obduck.admin.RosterResult.transaction_id                    max_size:16
+
+obduck.admin.ManagementChallenge.challenge_id               max_size:16
+obduck.admin.ManagementChallenge.boot_nonce                 max_size:16
+
+obduck.admin.InstallManagerPeer.hub_device_id               max_size:16
+obduck.admin.InstallManagerPeer.hub_mac                     max_size:6
+obduck.admin.InstallManagerPeer.a_to_c_pair_root            max_size:32
+
+obduck.admin.ManagementRequest.challenge_id                 max_size:16
+obduck.admin.ManagementRequest.boot_nonce                   max_size:16
+obduck.admin.ManagementRequest.transaction_id               max_size:16
+obduck.admin.ManagementRequest.base_configuration_sha256    max_size:32
+
+obduck.admin.ManagementResult.challenge_id                  max_size:16
+obduck.admin.ManagementResult.transaction_id                max_size:16

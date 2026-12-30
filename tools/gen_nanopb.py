@@ -5,6 +5,7 @@
     schema/display.proto      (+ .options) -> schema/generated/display.pb.{c,h}
     schema/usb.proto          (+ .options) -> schema/generated/usb.pb.{c,h}
     schema/provisioning.proto (+ .options) -> schema/generated/provisioning.pb.{c,h}
+    schema/admin.proto        (+ .options) -> schema/generated/admin.pb.{c,h}
 
 Usage:
 
@@ -63,10 +64,10 @@ VENDORED_PB_H = os.path.join(
     REPO_ROOT, "lib_firmware", "components", "nanopb", "include", "pb.h"
 )
 
-# Order matters: usb.proto imports control.proto and display.proto, provisioning.proto imports
-# control.proto, and all are generated in one protoc invocation so the imports resolve without
-# a second proto_path.
-PROTO_FILES = ("control.proto", "display.proto", "usb.proto", "provisioning.proto")
+# Order matters: usb.proto imports control.proto and display.proto, provisioning.proto and
+# admin.proto import control.proto, and all are generated in one protoc invocation so the
+# imports resolve without a second proto_path.
+PROTO_FILES = ("control.proto", "display.proto", "usb.proto", "provisioning.proto", "admin.proto")
 GENERATED_SUFFIXES = (".pb.h", ".pb.c")
 
 EXIT_OK = 0
