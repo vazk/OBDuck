@@ -43,6 +43,10 @@ add_subdirectory(components/boot_identity)
 # Listed after crypto, whose vendored mbedTLS it links.
 add_subdirectory(components/srp6a)
 
+# Device C's side of the V1 provisioning bootstrap around that SRP6a (D-096), and the firmware
+# runner for vector class 12.
+add_subdirectory(components/bootstrap)
+
 # The frozen rules above assembled into one send path and one receive path over `link`, with
 # every refusal counted by reason (MVP-PLAN.md step 4). Its tests run over link_loopback,
 # faults included.

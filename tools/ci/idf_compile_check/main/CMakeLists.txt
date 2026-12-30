@@ -14,6 +14,7 @@ idf_component_register(
         wire
         pair_keys
         srp6a
+        bootstrap
         beacon
         boot_identity
         usb_protocol

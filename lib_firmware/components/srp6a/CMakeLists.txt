@@ -11,17 +11,19 @@
 # ESP_LOGD to nothing. tools/ci/check_secret_logging.py checks each build's object file for
 # the string, so a debug build of this component cannot pass by accident.
 #
-# This component is the vendored code and nothing else yet. OBDuck's wrapper (its own salt and
-# verifier, the A range check, wiping) belongs to the class-12 slice and lands here beside it.
+# Beside the vendored code, src/srp_server.cpp is OBDuck's server wrapper for class 12 (D-096):
+# its own salt and verifier, the A range check, one esp_srp handle per attempt, and wiping.
+# include/obduck/srp6a/srp_server.hpp says what it adds and why.
 
 set(OBDUCK_ESP_SRP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../third_party/esp_srp")
 
 if(ESP_PLATFORM)
     idf_component_register(
         SRCS "${OBDUCK_ESP_SRP_DIR}/src/esp_srp.c" "${OBDUCK_ESP_SRP_DIR}/src/esp_srp_mpi.c"
-        INCLUDE_DIRS "${OBDUCK_ESP_SRP_DIR}/include"
+             "src/srp_server.cpp"
+        INCLUDE_DIRS "${OBDUCK_ESP_SRP_DIR}/include" "include"
         PRIV_INCLUDE_DIRS "${OBDUCK_ESP_SRP_DIR}/src"
-        PRIV_REQUIRES mbedtls esp_hw_support log
+        PRIV_REQUIRES mbedtls esp_hw_support log crypto
     )
     target_compile_definitions(${COMPONENT_LIB} PRIVATE "LOG_LOCAL_LEVEL=ESP_LOG_INFO")
     return()
@@ -58,4 +60,13 @@ target_link_libraries(obduck_srp6a PRIVATE obduck_mbedtls)
 obduck_add_host_test(srp6a_test
     SOURCES test/srp6a_test.cpp
     LIBRARIES obduck_srp6a obduck_vectors
+)
+
+# OBDuck's wrapper, held to the repository's warnings, which the vendored C above is not.
+obduck_host_library(obduck_srp_server src/srp_server.cpp)
+target_link_libraries(obduck_srp_server PUBLIC obduck_srp6a PRIVATE obduck_crypto obduck_mbedtls)
+
+obduck_add_host_test(srp_server_test
+    SOURCES test/srp_server_test.cpp
+    LIBRARIES obduck_srp_server obduck_vectors
 )

@@ -8,6 +8,7 @@
 // This runs on no board. If it ever did, it would print one line per component and stop.
 
 #include "obduck/beacon/beacon.hpp"
+#include "obduck/bootstrap/device.hpp"
 #include "obduck/boot_identity/boot_identity.hpp"
 #include "obduck/bridge_rx/bridge_rx.hpp"
 #include "obduck/crypto/crypto.hpp"
@@ -31,6 +32,7 @@
 #include "obduck/product_stack/product_stack.hpp"
 #include "obduck/product_stack/topic_plan.hpp"
 #include "obduck/rt_publisher/rt_publisher.hpp"
+#include "obduck/srp6a/srp_server.hpp"
 #include "obduck/usb_protocol/dispatcher.hpp"
 #include "obduck/usb_protocol/framing.hpp"
 #include "obduck/usb_transport/product_pump.hpp"
@@ -46,6 +48,7 @@
 #include "usb.pb.h"
 
 #include "esp_log.h"
+#include "esp_random.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -220,6 +223,44 @@ bool check_srp6a() {
     ESP_LOGI(TAG, "srp6a: B is %d bytes", length_b);
     esp_srp_free(handle);
     return ok && length_b > 0;
+}
+
+// The class-12 bootstrap needs an inner handler and a sink; these only count.
+class NoInnerHandler : public obduck::bootstrap::InnerHandler {
+public:
+    std::size_t handle_inner(const uint8_t*, std::size_t, uint8_t*, std::size_t) override {
+        return 0;
+    }
+};
+
+class CountingFrameSink : public obduck::bootstrap::FrameSink {
+public:
+    void send_frame(const obduck::link::Address&, const uint8_t*, std::size_t) override {
+        count = count + 1;
+    }
+
+    std::size_t count = 0;
+};
+
+NoInnerHandler g_no_inner_handler;
+// About 10 KB of reassembly and answer buffers: static, never a task's stack.
+obduck::bootstrap::BootstrapDevice g_bootstrap_device(g_no_inner_handler);
+
+// Device C's V1 provisioning bootstrap (D-096): a window opened on a drawn code, which computes
+// the SRP6a verifier through srp6a's wrapper, and its first DISCOVERY.
+bool check_bootstrap() {
+    obduck::bootstrap::WindowConfig config;
+    config.session_id[0] = 1;
+    obduck::srp6a::draw_code(esp_random, config.code);
+    esp_fill_random(config.salt, sizeof(config.salt));
+    config.discovery.device_role = 3;
+    CountingFrameSink sink;
+    const bool opened = g_bootstrap_device.open_window(config, 0);
+    g_bootstrap_device.poll(0, sink);
+    ESP_LOGI(TAG, "bootstrap: window %s, %u DISCOVERY frame(s)",
+             obduck::bootstrap::device_state_name(g_bootstrap_device.state()), static_cast<unsigned>(sink.count));
+    g_bootstrap_device.cancel();
+    return opened && sink.count == 1;
 }
 
 bool check_beacon() {
@@ -603,6 +644,7 @@ const Check CHECKS[] = {
     {"wire", check_wire},
     {"pair_keys", check_pair_keys},
     {"srp6a", check_srp6a},
+    {"bootstrap", check_bootstrap},
     {"beacon", check_beacon},
     {"boot_identity", check_boot_identity},
     {"usb_protocol", check_usb_protocol},
