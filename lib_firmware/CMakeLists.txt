@@ -73,6 +73,10 @@ add_subdirectory(components/usb_protocol)
 # The vendored nanopb runtime and the generated .pb sources (D-059).
 add_subdirectory(components/nanopb)
 
+# The V1 join proof's bodies, A's and B's verifier and C's prover (D-097), and the firmware runner
+# for vector class 16. Listed after nanopb and pair_keys, which it links.
+add_subdirectory(components/join_proof)
+
 # The Gauge's runtime dictionary, layout interpreter, freshness evaluation, burn-in policy
 # and simulated signal source (MVP-PLAN.md step 3). Everything that decides WHAT to draw;
 # nothing that draws. Listed after `wire` and `crypto`, which it links.

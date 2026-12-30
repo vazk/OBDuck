@@ -15,6 +15,7 @@ idf_component_register(
         pair_keys
         srp6a
         bootstrap
+        join_proof
         beacon
         boot_identity
         usb_protocol

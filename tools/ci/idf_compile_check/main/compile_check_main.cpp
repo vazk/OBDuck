@@ -19,6 +19,7 @@
 #include "obduck/gauge_ui/snapshot.hpp"
 #include "obduck/epoch_store/epoch_store.hpp"
 #include "obduck/epoch_store_nvs/nvs_epoch_cell.hpp"
+#include "obduck/join_proof/join_proof.hpp"
 #include "obduck/link/link.hpp"
 #include "obduck/link_espnow/espnow_receive_link.hpp"
 #include "obduck/link_espnow/link_espnow.hpp"
@@ -261,6 +262,35 @@ bool check_bootstrap() {
              obduck::bootstrap::device_state_name(g_bootstrap_device.state()), static_cast<unsigned>(sink.count));
     g_bootstrap_device.cancel();
     return opened && sink.count == 1;
+}
+
+// The V1 join proof (D-097): C's proof to A, verified by A's verifier, which promotes C and
+// answers JOIN_ACCEPTED, and C's verdict on that answer.
+bool check_join_proof() {
+    using namespace obduck::join_proof;
+
+    JoinFields fields;
+    fields.prover_id[15] = 3;
+    fields.verifier_id[15] = 1;
+    fields.project_revision = 2;
+    const obduck::pair_keys::PairRoot root = {};
+    const DictionarySha256 dictionary = {};
+    JoinProver prover;
+    if (!prover.begin(VerifierRole::HUB, fields, root, &dictionary)) {
+        return false;
+    }
+    JoinVerifier verifier(fields.project_id, fields.verifier_id, fields.verifier_boot_nonce, 1, dictionary,
+                          BroadcastKey{});
+    if (!verifier.add_member(MemberState::PENDING, fields.prover_id, fields.transaction_id, 2, root)) {
+        return false;
+    }
+    uint8_t answer[MAX_BODY_BYTES] = {};
+    const VerifierOutcome outcome =
+        verifier.handle(fields.prover_id, prover.proof(), prover.proof_length(), answer, sizeof(answer));
+    BroadcastKey key = {};
+    const ProverVerdict verdict = prover.judge(answer, outcome.body_length, key);
+    ESP_LOGI(TAG, "join_proof: promoted %d, verdict %s", outcome.promoted ? 1 : 0, prover_verdict_name(verdict));
+    return outcome.promoted && verdict == ProverVerdict::ACCEPT;
 }
 
 bool check_beacon() {
@@ -645,6 +675,7 @@ const Check CHECKS[] = {
     {"pair_keys", check_pair_keys},
     {"srp6a", check_srp6a},
     {"bootstrap", check_bootstrap},
+    {"join_proof", check_join_proof},
     {"beacon", check_beacon},
     {"boot_identity", check_boot_identity},
     {"usb_protocol", check_usb_protocol},
